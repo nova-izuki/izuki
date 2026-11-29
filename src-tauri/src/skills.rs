@@ -26,7 +26,8 @@ pub struct Skill {
 }
 
 /// Every skill that ships with Izuki.
-pub const BUNDLED: &[Skill] = &[Skill {
+pub const BUNDLED: &[Skill] = &[
+Skill {
     key: "video-editing",
     name: "Video editing for content creators",
     says: &[
@@ -36,7 +37,20 @@ pub const BUNDLED: &[Skill] = &[Skill {
         "youtube video", "instagram", "premiere", "ffmpeg",
     ],
     body: include_str!("../../skills/video-editing/SKILL.md"),
-}];
+},
+// Writing or fixing code: the smallest change that fully works (saves the
+// person's time and tokens). Coding words only, so "fix my wifi" stays out.
+Skill {
+    key: "lean-coding",
+    name: "Lean coding",
+    says: &[
+        "code", "coding", "script", "function", "bug", "bugs", "refactor", "compile", "compiler",
+        "python", "javascript", "typescript", "rust", "java", "html", "css", "sql", "api",
+        "program", "repo", "codebase", "stack trace", "unit test", "pull request",
+    ],
+    body: include_str!("../../skills/lean-coding/SKILL.md"),
+},
+];
 
 /// How many of a skill's own words an ask needs before the skill is loaded.
 /// Two: "trim my clip" is editing, "play that video" is not.
@@ -115,6 +129,18 @@ mod tests {
             assert_eq!(found.len(), 1, "\"{ask}\" should load the video skill");
             assert_eq!(found[0].key, "video-editing");
         }
+    }
+
+    #[test]
+    fn a_coding_ask_loads_the_lean_skill_and_nothing_else_does() {
+        for ask in ["fix this bug in my python code", "write a javascript function that sorts names", "refactor this rust script"] {
+            let found = matched(ask);
+            assert_eq!(found.first().map(|s| s.key), Some("lean-coding"), "\"{ask}\" should load the lean skill");
+        }
+        for ask in ["fix my wifi", "trim my clip to 30 seconds", "what's the weather", "play that video on youtube"] {
+            assert!(matched(ask).iter().all(|s| s.key != "lean-coding"), "\"{ask}\" must not load the lean skill");
+        }
+        assert!(prompt_block("fix the bug in this python script").contains("smallest change that fully works"));
     }
 
     #[test]
