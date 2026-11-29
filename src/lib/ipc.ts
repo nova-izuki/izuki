@@ -961,8 +961,8 @@ export const api = {
       folders: [],
     })),
   /** Do exactly what the preview showed, after the user approved it. */
-  organizerRun: () =>
-    call<OrganizerDone>("organizer_run", undefined, () => {
+  organizerRun: (approved: string[]) =>
+    call<OrganizerDone>("organizer_run", { approved }, () => {
       throw new Error("Organizing files only works inside Izuki on your PC.");
     }),
   /** Put every file of the last organization back. */

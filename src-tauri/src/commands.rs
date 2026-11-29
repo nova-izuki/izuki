@@ -3060,8 +3060,8 @@ pub async fn organizer_plan() -> R<crate::organizer::Plan> {
 
 /// Tidy the loose files on the Desktop and in Downloads into Izuki_Organized.
 #[tauri::command]
-pub async fn organizer_run() -> R<crate::organizer::Done> {
-    blocking(|| crate::organizer::organize().map(|(_, done)| done)).await?
+pub async fn organizer_run(approved: Vec<String>) -> R<crate::organizer::Done> {
+    blocking(move || crate::organizer::organize(&approved).map(|(_, done)| done)).await?
 }
 
 /// Put every file the last organization moved back where it came from.

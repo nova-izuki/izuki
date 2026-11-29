@@ -50,10 +50,18 @@ Write the `.srt` with real timings from what is actually said — never invent d
 ffmpeg -i in.mp4 -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:v copy "in - loud.mp4"
 ```
 
-**Join clips** (same size and codec; make a list file and concat):
+**Join clips** ("join all my clips into one"):
+1. Order: by file name, or by filming date (`ffprobe -show_entries format_tags=creation_time`) when names are camera names like `IMG_0412`. Say the order in one line before the encode.
+2. Probe every clip. **All the same** size, frame rate, codec and audio? Join without re-encoding (seconds, no quality loss). One line per clip in `list.txt`: `file 'C:/clips/a.mp4'` (forward slashes; a `'` in a name is written `'\''`):
 ```
 ffmpeg -f concat -safe 0 -i list.txt -c copy "joined.mp4"
 ```
+3. **Different** (phone + screen recording, portrait + landscape, 30 + 60 fps) — the usual case, and `-c copy` would give a broken file. Fit every clip to the first one's size with black bars, one frame rate, one audio format:
+```
+ffmpeg -i a.mp4 -i b.mp4 -filter_complex "[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:-1:-1,setsar=1,fps=30[v0];[0:a]aresample=48000,aformat=channel_layouts=stereo[a0];[1:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:-1:-1,setsar=1,fps=30[v1];[1:a]aresample=48000,aformat=channel_layouts=stereo[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]" -map "[v]" -map "[a]" -c:v libx264 -crf 18 -preset veryfast -c:a aac -b:a 192k "joined.mp4"
+```
+   A clip with **no audio** gets silence of its own length instead of `[N:a]`: add `-f lavfi -t <its duration> -i anullsrc=r=48000:cl=stereo` and use that input's audio. Vertical clips joined to vertical ones: use 1080:1920.
+4. Check the result: its duration should be the clips' durations added up (within a second).
 
 **Thumbnail** at a chosen second, and a title card:
 ```

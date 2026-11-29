@@ -75,7 +75,7 @@ export function FileOrganizer() {
     setBusy("run");
     setError("");
     try {
-      const result = await api.organizerRun();
+      const result = await api.organizerRun(plan?.moves.map((m) => m.from) ?? []);
       setDone(result);
       setPlan(null);
       setLast(await api.organizerLast());

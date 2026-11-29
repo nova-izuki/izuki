@@ -130,9 +130,10 @@ fn plain(p: &Path) -> PathBuf {
 
 /// Folders nothing here may ever move, create in, or sort.
 pub fn forbidden(p: &Path) -> bool {
-    let text = format!("\\{}", p.to_string_lossy().to_lowercase().replace('/', "\\"));
-    const BAD: [&str; 6] = ["\\windows", "\\program files", "\\programdata", "\\appdata", "\\system32", "\\$recycle.bin"];
-    BAD.iter().any(|b| text.contains(b))
+    // Whole folder names only: a user called "windowsfan" or a "Windows tips" folder is not a system folder.
+    const BAD: [&str; 7] =
+        ["windows", "program files", "program files (x86)", "programdata", "appdata", "system32", "$recycle.bin"];
+    p.components().any(|c| BAD.contains(&c.as_os_str().to_string_lossy().to_lowercase().as_str()))
 }
 
 /// A folder the owner asked to tidy, if it's somewhere this may look: a real
@@ -535,10 +536,18 @@ pub fn apply(plan: &Plan, logs: &Path) -> Result<Done, String> {
 }
 
 /// Sort the owner's Desktop and Downloads, after they approved the preview.
-pub fn organize() -> Result<(Plan, Done), String> {
-    let plan = preview()?;
+/// Only files that were in the approved preview AND still pass a fresh scan
+/// move: a file that arrived since, or that the screen never showed, stays.
+pub fn organize(approved: &[String]) -> Result<(Plan, Done), String> {
+    let mut plan = preview()?;
+    keep_approved(&mut plan, approved);
     let done = apply(&plan, &log_dir())?;
     Ok((plan, done))
+}
+
+fn keep_approved(plan: &mut Plan, approved: &[String]) {
+    let ok: BTreeSet<String> = approved.iter().map(|p| p.to_lowercase()).collect();
+    plan.moves.retain(|m| ok.contains(&m.from.to_lowercase()));
 }
 
 /// The newest log that hasn't been undone yet.
@@ -726,6 +735,32 @@ mod tests {
         assert!(forbidden(Path::new("C:\\ProgramData\\Something")));
         assert!(!forbidden(Path::new("C:\\Users\\sam\\Desktop")));
         assert!(!forbidden(Path::new("C:\\Users\\sam\\Downloads")));
+        // Whole names only: a user or folder that merely starts with one.
+        assert!(!forbidden(Path::new("C:\\Users\\windowsfan\\Desktop")));
+        assert!(!forbidden(Path::new("C:\\Users\\sam\\Downloads\\windows tips.pdf")));
+        assert!(forbidden(Path::new("C:\\Program Files (x86)\\Steam")));
+    }
+
+    #[test]
+    fn only_what_the_owner_saw_and_approved_moves() {
+        let mv = |from: &str| PlannedMove { from: from.into(), to: String::new(), category: MEDIA.into(), bytes: 1 };
+        let mut plan = Plan {
+            root: String::new(),
+            sources: vec![],
+            moves: vec![mv("C:\\Users\\sam\\Downloads\\a.png"), mv("C:\\Users\\sam\\Downloads\\new.png")],
+            skipped: vec![],
+            skipped_more: 0,
+            bytes: 2,
+            folders: vec![],
+        };
+        // "new.png" arrived after the preview; "x.png" was never in a fresh scan.
+        keep_approved(&mut plan, &["c:\\users\\sam\\downloads\\A.png".into(), "C:\\Windows\\x.png".into()]);
+        assert_eq!(plan.moves.len(), 1);
+        assert!(plan.moves[0].from.ends_with("a.png"));
+    }
+
+    #[test]
+    fn only_home_folders_are_sources() {
         assert!(check_source(Path::new("C:\\Windows")).is_err());
         // A plain folder in the user's home is fine; the temp folder is not,
         // because it sits under AppData.
