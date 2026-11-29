@@ -155,3 +155,8 @@ Install the 1.0.217 APK (Settings → Phone → App updates). Android control an
 - [ ] A plain "search for pizza near me" (no task) still opens Google in front of you.
 - [ ] A task that types into a search box: the log shows type + enter in the same round (no extra "press Enter" round).
 - [ ] Open Paint (or a game) and ask Izuki to draw a circle in the middle: the log says "drew a grid on the picture".
+
+## 1.0.227
+
+- [ ] Chat with ⚡ Auto on: "list my Downloads folder" runs straight away; "delete test.txt in Downloads" shows the Allow card first.
+- [ ] An Allow card shows only Allow and No (no "Always allow").
