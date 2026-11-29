@@ -296,6 +296,9 @@ fn is_orphan(name: &str, seen: Seen) -> bool {
         && !seen.app_open
         && seen.quiet_for.is_some_and(|d| d >= ORPHAN_AFTER)
         && safe_helper(name)
+        // Updaters never have a window and a slow one can run past ten
+        // minutes: closing it mid-install breaks the app. Crash reporters only.
+        && !name.to_lowercase().contains("update")
 }
 
 /// `chrome_crashpad_handler` and `chrome` are one app: the handler's name
@@ -1066,7 +1069,8 @@ mod tests {
             !is_orphan("GoogleUpdate", quiet(Some(9 * 60))),
             "nine minutes is still a start-up or an update"
         );
-        assert!(is_orphan("GoogleUpdate", quiet(Some(10 * 60))));
+        assert!(is_orphan("chrome_crashpad_handler", quiet(Some(10 * 60))));
+        assert!(!is_orphan("GoogleUpdate", quiet(Some(60 * 60))), "an updater may still be installing");
         assert!(
             !is_orphan("GoogleUpdate", Seen { window: true, ..quiet(Some(60 * 60)) }),
             "a window means somebody is using it"
