@@ -52,7 +52,7 @@ ffmpeg -i in.mp4 -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:v copy "in - loud.mp4"
 
 **Join clips** ("join all my clips into one"):
 1. Order: by file name, or by filming date (`ffprobe -show_entries format_tags=creation_time`) when names are camera names like `IMG_0412`. Say the order in one line before the encode.
-2. Probe every clip. **All the same** size, frame rate, codec and audio? Join without re-encoding (seconds, no quality loss). One line per clip in `list.txt`: `file 'C:/clips/a.mp4'` (forward slashes; a `'` in a name is written `'\''`):
+2. Probe every clip (add `time_base` to the ffprobe fields). **All the same** size, frame rate, time base, codec and audio? Join without re-encoding (seconds, no quality loss). One line per clip in `list.txt`: `file 'C:/clips/a.mp4'` (forward slashes; a `'` in a name is written `'\''`):
 ```
 ffmpeg -f concat -safe 0 -i list.txt -c copy "joined.mp4"
 ```

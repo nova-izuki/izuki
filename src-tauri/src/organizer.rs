@@ -44,6 +44,9 @@ pub const DOCUMENTS: &str = "Documents_and_Notes";
 pub const MEDIA: &str = "Media_and_Assets";
 pub const FOLDERS: [&str; 6] = [CODE, MUSIC, MODELS, INSTALLERS, DOCUMENTS, MEDIA];
 
+/// Organize and Undo never run at the same time (an Undo mid-Organize would retire a half-written log).
+static RUNNING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// A file written this recently may still be downloading or being saved.
 const SETTLED: Duration = Duration::from_secs(5 * 60);
 
@@ -294,10 +297,17 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
+    // Windows' rename and copy both replace an existing file: never over one.
+    if to.exists() {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists", to.display())));
+    }
     match fs::rename(from, to) {
         Ok(()) => Ok(()),
         Err(_) => match fs::copy(from, to) {
-            Ok(_) => fs::remove_file(from),
+            // The original couldn't go: drop the copy, so one file is never two.
+            Ok(_) => fs::remove_file(from).inspect_err(|_| {
+                let _ = fs::remove_file(to);
+            }),
             Err(e) => {
                 // A half copy is worse than no copy: the log must match the disk.
                 let _ = fs::remove_file(to);
@@ -539,6 +549,7 @@ pub fn apply(plan: &Plan, logs: &Path) -> Result<Done, String> {
 /// Only files that were in the approved preview AND still pass a fresh scan
 /// move: a file that arrived since, or that the screen never showed, stays.
 pub fn organize(approved: &[String]) -> Result<(Plan, Done), String> {
+    let _one_at_a_time = RUNNING.lock();
     let mut plan = preview()?;
     keep_approved(&mut plan, approved);
     let done = apply(&plan, &log_dir())?;
@@ -638,6 +649,7 @@ pub fn undo(logs: &Path) -> Result<Restored, String> {
 
 /// Undo the newest organization of the owner's Desktop and Downloads.
 pub fn undo_last() -> Result<Restored, String> {
+    let _one_at_a_time = RUNNING.lock();
     undo(&log_dir())
 }
 
@@ -739,6 +751,18 @@ mod tests {
         assert!(!forbidden(Path::new("C:\\Users\\windowsfan\\Desktop")));
         assert!(!forbidden(Path::new("C:\\Users\\sam\\Downloads\\windows tips.pdf")));
         assert!(forbidden(Path::new("C:\\Program Files (x86)\\Steam")));
+    }
+
+    #[test]
+    fn a_move_never_replaces_a_file_already_there() {
+        let dir = scratch("no-overwrite");
+        let (from, to) = (dir.join("a.txt"), dir.join("b.txt"));
+        fs::write(&from, b"mine").unwrap();
+        fs::write(&to, b"theirs").unwrap();
+        assert!(move_file(&from, &to).is_err());
+        assert_eq!(fs::read(&from).unwrap(), b"mine");
+        assert_eq!(fs::read(&to).unwrap(), b"theirs");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

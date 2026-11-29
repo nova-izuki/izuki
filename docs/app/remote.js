@@ -292,9 +292,10 @@
     shotTimer = setTimeout(poll, 1500);
   }
 
+  // A terminal command may rightly run for minutes (the PC sets no deadline): no limit for it.
   async function post(path, body) {
     try {
-      const r = await fetch(base + path, { signal: within(15000), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
+      const r = await fetch(base + path, { signal: path === "remote/term" ? undefined : within(15000), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
       const v = await r.json();
       if (r.status === 401 || v.error === "pair") explain("pair");
       return v;
@@ -586,7 +587,8 @@
       const nx = (e.clientX - box.left - (box.width - w) / 2) / w;
       const ny = (e.clientY - box.top - (box.height - h) / 2) / h;
       if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
-      void send({ op: "point", nx, ny }).then(() => send({ op: "click", button: "left" }));
+      // Click only where the pointer really went: never at its old spot after a failed move.
+      void send({ op: "point", nx, ny }).then((v) => v.ok && send({ op: "click", button: "left" }));
     });
 
     // The trackpad.

@@ -62,6 +62,7 @@ export function FileOrganizer() {
     setDone(null);
     setRestored(null);
     setShowAll(false);
+    setPlan(null); // a failed refresh must not leave an old plan to approve
     try {
       setPlan(await api.organizerPlan());
     } catch (e) {
@@ -78,10 +79,11 @@ export function FileOrganizer() {
       const result = await api.organizerRun(plan?.moves.map((m) => m.from) ?? []);
       setDone(result);
       setPlan(null);
-      setLast(await api.organizerLast());
     } catch (e) {
       setError(String(e));
     } finally {
+      // A failed run can still leave files to put back: Undo must show then too.
+      await api.organizerLast().then(setLast, () => {});
       setBusy("");
     }
   };
