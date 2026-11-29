@@ -773,15 +773,17 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                     return emit("I can only do that from the Chat tab on your PC.".into(), true, None);
                 }
                 // Voice or the orb's chat bar: no Allow card there, so ask out
-                // loud — "allow" (said or typed) runs it. Auto-run skips asking.
-                if !files && !crate::state::store().settings().chat_auto_run {
+                // loud — "allow" (said or typed) runs it. Auto-run skips asking,
+                // except for what can't be undone: that always gets a yes.
+                let auto = crate::state::store().settings().chat_auto_run && !tool.needs_yes_anyway();
+                if !files && !auto {
                     let action_id = rand::random::<u32>() as u64 + 1;
                     PENDING.lock().push((action_id, tool));
                     *VOICE_PENDING.lock() = Some(action_id);
                     let what = if ask.kind == "save" { "save this" } else { "run this" };
                     return emit(format!("I'd like to {what}: {} — say or type “allow” to go ahead, or “no”.", ask.detail), true, None);
                 }
-                if crate::state::store().settings().chat_auto_run {
+                if auto {
                     let head = if ask.kind == "save" { "📄 Saved" } else { "▶ Ran" };
                     if files {
                         status(&if ask.kind == "save" { "📄 Saving…".to_string() } else { format!("▶ {}…", in_plain_words(&ask.detail)) });
@@ -971,6 +973,17 @@ impl Tool {
         }
     }
 
+    /// Deleting, uninstalling, formatting, shutting down, killing apps, the
+    /// registry, or overwriting a file that exists: asked every time, even
+    /// with "Always allow" on (AGENTS.md: nothing deleted without a yes).
+    fn needs_yes_anyway(&self) -> bool {
+        match self {
+            Tool::Run(cmd) => final_command(cmd),
+            Tool::Write(path, _) => crate::files::resolve(path).exists(),
+            _ => false,
+        }
+    }
+
     fn needs_ok(&self) -> Option<ActionAsk> {
         match self {
             Tool::Write(path, content) => Some(ActionAsk {
@@ -989,6 +1002,22 @@ impl Tool {
             _ => None,
         }
     }
+}
+
+/// A command that can't be undone, read word by word ("Remove-Item", "rm",
+/// "winget uninstall", "reg delete"…), so "model" never reads as "del".
+fn final_command(cmd: &str) -> bool {
+    const FINAL: &[&str] = &[
+        "remove-item", "ri", "rm", "rmdir", "rd", "del", "delete", "erase", "format", "format-volume", "clear-disk",
+        "set-content", "out-file", "clear-item",
+        "clear-content", "clear-recyclebin", "uninstall", "uninstall-package", "remove-appxpackage", "msiexec",
+        "stop-computer", "restart-computer", "shutdown", "diskpart", "remove-itemproperty", "set-executionpolicy",
+        "takeown", "icacls", "cipher", "stop-process", "kill", "taskkill", "remove-localuser", "disable-localuser",
+    ];
+    let lower = cmd.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|w| !w.is_empty()).collect();
+    words.iter().any(|w| FINAL.contains(w))
+        || (words.contains(&"reg") && words.iter().any(|w| ["delete", "add", "import"].contains(w)))
 }
 
 /// A leading mood tag ("[curious] ") is skipped: the tool tag may follow it.
@@ -2149,6 +2178,18 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn what_cant_be_undone_always_asks_even_with_always_allow() {
+        for cmd in [r"Remove-Item -Recurse C:\Users\me\Documents", "rm -r ~/Videos", "del notes.txt", "winget uninstall Discord",
+                    r"reg delete HKCU\Software\X /f", "Stop-Process -Name chrome", "shutdown /s /t 0", "Format-Volume -DriveLetter D",
+                    r#"[IO.File]::Delete("C:\notes.txt")"#, "$f.Delete()", r#"Set-Content notes.txt """#, "'' | Out-File notes.txt"] {
+            assert!(Tool::Run(cmd.into()).needs_yes_anyway(), "{cmd}");
+        }
+        for cmd in ["Get-ChildItem ~/Downloads", "winget list", r"reg query HKCU\Software", "echo the model is ready", "Get-Process"] {
+            assert!(!Tool::Run(cmd.into()).needs_yes_anyway(), "{cmd}");
+        }
+    }
 
     /// The browser panel showed three dots for the whole answer; now it says
     /// what's happening, and the line goes when the answer does.
