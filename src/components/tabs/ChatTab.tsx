@@ -1813,12 +1813,6 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     action={m.action}
                     busy={busy}
                     onAnswer={(allow) => void answer(i, allow)}
-                    // Never asked again: the Allow card here, and the spoken
-                    // "allow" for the orb, both stop appearing from now on.
-                    onAlways={() => {
-                      patch({ chat_auto_run: true });
-                      void answer(i, true);
-                    }}
                     ran={m.ran}
                   />
                 )}
@@ -2368,14 +2362,11 @@ function ActionCard({
   action,
   busy,
   onAnswer,
-  onAlways,
   ran,
 }: {
   action: NonNullable<Msg["action"]>;
   busy: boolean;
   onAnswer: (allow: boolean) => void;
-  /** Allow this and stop asking — the same switch as the ⚡ Auto pill, set for good. */
-  onAlways?: () => void;
   ran?: string;
 }) {
   // Allowed and done: the same card as any other tool, with what it printed.
@@ -2437,17 +2428,6 @@ function ActionCard({
           >
             No
           </button>
-          {onAlways && (
-            <button
-              type="button"
-              onClick={onAlways}
-              disabled={busy}
-              title="Do this one and everything after it without asking again. You still see every command, and you can turn Ask first back on in Settings → Privacy."
-              className="izk-pill izk-no-drag ml-auto h-[26px] px-2.5 text-[11px] text-izk-muted disabled:opacity-50"
-            >
-              Always allow
-            </button>
-          )}
         </div>
       )}
     </div>
