@@ -23,6 +23,7 @@ interface Item {
 }
 
 const ITEMS: Item[] = [
+  { icon: "🛡️", title: "Always asks before deleting", how: "Even with Auto on, Izuki now asks before anything it cannot undo: deleting or overwriting files, uninstalling, formatting, shutting down or closing apps. Everything else still runs straight away. The “Always allow” button is gone; the Auto / Ask switch in the chat does that job." },
   { icon: "✨", title: "Start chatting without an AI key", how: "The free starter brain answers text questions on PC, phone and VR before you set up a provider. It may ask you to wait between replies; Izuki respects that pause. Add a compatible provider for screenshots or faster replies.", try: { label: "Open Chat", tab: "chat" } },
   { icon: "📚", title: "Quiz help follows your choice", how: "Practice quizzes, drills and self-tests can be filled in. On graded quizzes, exams or an unclear page, Izuki says the answer and why while you pick it. Submit, Turn in and Finish always stay yours; coaching requests still keep the answer back." },
   { icon: "🌌", title: "Light that follows the conversation", how: "The PC app and VR room now share a moving field of light for listening, thinking, speaking and work. It pauses while hidden and holds a still frame with reduced motion. Settings also names the local router option 9Router or OmniRoute." },
