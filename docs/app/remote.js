@@ -12,6 +12,8 @@
 // code pops up on the PC; the pass it gives is kept on this phone).
 (() => {
   "use strict";
+  // A request to the PC gives up after a while: on a weak signal one hung request would freeze the remote (moves go one at a time).
+  const within = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
   let root = null, base = "", live = true, shotTimer = 0, shotUrl = "", inFlight = false;
   let pass = "", savePass = () => {}, streamCtl = null, statusTimer = 0, quality = "balanced";
   let seen = { frames: 0, at: performance.now(), fps: 0 };
@@ -132,7 +134,7 @@
       p.innerHTML = `<span>On your PC, check the box shows</span><div class="code">${code}</div><span>then press <b>Yes</b>. (Someone needs to be at the PC for this, once.)</span>`;
       try {
         const name = /iphone|ipad/i.test(navigator.userAgent) ? "iPhone" : "Android phone";
-        const r = await fetch(base + "link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "phone", code }) });
+        const r = await fetch(base + "link", { signal: within(15000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "phone", code }) });
         const v = await r.json();
         if (!v.ok || !v.token) throw new Error(v.error || "The PC didn't allow it.");
         pass = v.token;
@@ -161,7 +163,7 @@
 
   async function send(body) {
     try {
-      const r = await fetch(base + "remote", { method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
+      const r = await fetch(base + "remote", { signal: within(10000), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
       const v = await r.json();
       if (!v.ok) explain(v.error);
       else if ($(".note").textContent.startsWith("Turn on") || $(".note").textContent.startsWith("Can't reach")) say("");
@@ -275,7 +277,7 @@
     if (!root || root.hidden || !live) return;
     try {
       const w = Math.min(1280, Math.round(innerWidth * (devicePixelRatio || 1)));
-      const r = await fetch(base + "remote/screen?w=" + w, { cache: "no-store", headers: auth() });
+      const r = await fetch(base + "remote/screen?w=" + w, { signal: within(10000), cache: "no-store", headers: auth() });
       if (r.ok) {
         const blob = await r.blob();
         const url = URL.createObjectURL(blob);
@@ -290,9 +292,10 @@
     shotTimer = setTimeout(poll, 1500);
   }
 
+  // A terminal command may rightly run for minutes (the PC sets no deadline): no limit for it.
   async function post(path, body) {
     try {
-      const r = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
+      const r = await fetch(base + path, { signal: path === "remote/term" ? undefined : within(15000), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
       const v = await r.json();
       if (r.status === 401 || v.error === "pair") explain("pair");
       return v;
@@ -342,7 +345,7 @@
     const box = $(".files");
     if (!path) {
       try {
-        const r = await fetch(base + "remote/files/roots", { headers: auth() });
+        const r = await fetch(base + "remote/files/roots", { signal: within(15000), headers: auth() });
         const v = await r.json();
         if (r.status === 401) return explain("pair");
         filePath = "";
@@ -355,7 +358,7 @@
       }
     } else {
       try {
-        const r = await fetch(base + "remote/files/list?p=" + encodeURIComponent(path), { headers: auth() });
+        const r = await fetch(base + "remote/files/list?p=" + encodeURIComponent(path), { signal: within(15000), headers: auth() });
         const v = await r.json();
         if (r.status === 401) return explain("pair");
         if (v.ok === false) return say(v.error === "locked" ? "Your PC is locked." : v.error);
@@ -409,7 +412,7 @@
     clearTimeout(statusTimer);
     if (!root || root.hidden || !pass) return;
     try {
-      const r = await fetch(base + "remote/status", { headers: auth(), cache: "no-store" });
+      const r = await fetch(base + "remote/status", { signal: within(10000), headers: auth(), cache: "no-store" });
       const v = await r.json();
       if (v.ok === false) {
         if (v.error === "pair") return explain("pair");
@@ -541,7 +544,7 @@
       askBox.value = "";
       say("Asked — watch it work…");
       try {
-        const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+        const r = await fetch(base + "talk", { signal: within(90000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
         const v = await r.json();
         say(v.text ? "Izuki: " + v.text : "");
       } catch {
@@ -584,7 +587,8 @@
       const nx = (e.clientX - box.left - (box.width - w) / 2) / w;
       const ny = (e.clientY - box.top - (box.height - h) / 2) / h;
       if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
-      void send({ op: "point", nx, ny }).then(() => send({ op: "click", button: "left" }));
+      // Click only where the pointer really went: never at its old spot after a failed move.
+      void send({ op: "point", nx, ny }).then((v) => v.ok && send({ op: "click", button: "left" }));
     });
 
     // The trackpad.

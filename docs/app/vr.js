@@ -1110,16 +1110,20 @@
     holoNow = null; holoAt = -1; holoGen++;
     vr.scene?.globeShow?.({ title: iss ? "The space station, live" : b.name, map: b.map, rings: !!b.rings, glow: !!b.glow });
     if (!iss) return b.say;
+    const gen = holoGen;
     const p = await issNow();
+    // Something else went up on the projector meanwhile: don't mark it or start a timer for it.
+    if (gen !== holoGen) return "";
     if (!p) return "Here's the Earth. I couldn't reach the space station's live position just now: ask me again in a moment.";
     vr.scene?.globeMark?.(p.latitude, p.longitude);
     // Keep the dot moving while it's up (it goes round the Earth every 90 minutes).
-    const gen = holoGen;
-    issTimer = g.setInterval?.(async () => {
-      if (gen !== holoGen || !vr.active) return stopIss();
+    const id = g.setInterval?.(async () => {
+      // Clear this timer only: a newer globe's timer is not ours to stop.
+      if (gen !== holoGen || !vr.active) { g.clearInterval?.(id); if (issTimer === id) issTimer = null; return; }
       const q = await issNow();
       if (q && gen === holoGen) vr.scene?.globeMark?.(q.latitude, q.longitude);
     }, 5000);
+    issTimer = id;
     return issWords(p);
   }
 

@@ -541,6 +541,7 @@
         </div>
         <div class="row" style="margin-top: 10px"><button class="btn" id="save-brain" type="button">Save and test</button><span id="brain-result"></span></div>
       </div>
+      <label class="swatch" style="margin-top:10px"><input type="checkbox" id="think-pc"> Think with my PC: when your PC is linked and on, its AI answers (the keys, OmniRoute or Ollama set up there). Pictures and voice clips still use this one.</label>
     </section>
 
     <section>
@@ -1033,6 +1034,7 @@
   /** Can Izuki turn a recording into words (Gemini hears it; Groq's Whisper does too)? */
   const canHear = () => !!key || !!brainKeys.groq;
   let pc = store.get("pc", "");
+  let thinkPc = store.get("thinkPc", false);
   let history = store.get("history", []);   // [{role:"user"|"model", text}]
   // Home is a real place, not merely an empty conversation. A user can
   // browse their day and return to a chat without losing it.
@@ -2277,7 +2279,47 @@
   const starterBusy = (secs) =>
     `I'm on my free starter brain, which can answer once every 45 seconds. Ask me again in ${secs} seconds — or add a free Gemini key in Settings (about a minute) and I'll answer instantly, every time.`;
 
+  /** Words only (no picture, no voice clip): what the PC's brains can take. */
+  const wordsOnly = (contents) => contents.every((c) => c.parts.every((p) => typeof p.text === "string" && Object.keys(p).length === 1));
+  const thinksOnPc = () => thinkPc && !!pc && Date.now() > pcAway;
+
+  /** "Think with my PC": the linked PC's brains answer, nothing happens on it. */
+  async function pcThink(contents, system) {
+    const base = pc.endsWith("/") ? pc : pc + "/";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    const outer = requestAbort;
+    const off = () => controller.abort();
+    outer?.signal.addEventListener("abort", off, { once: true });
+    try {
+      const messages = contents.map((c) => ({ role: c.role, text: c.parts.map((p) => p.text).join("\n") }));
+      const r = await fetch(base + "think", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ system, messages }), signal: controller.signal });
+      if (!r.ok) throw new Error("pc " + r.status); // an older PC has no /think yet
+      const v = await r.json();
+      const text = String(v?.text || "").trim();
+      if (!text) throw new Error(v?.error || "the PC sent no answer");
+      return text;
+    } catch (e) {
+      if (outer?.signal.aborted) throw new Error("stopped");
+      if (e instanceof TypeError || e?.name === "AbortError") pcAway = Date.now() + 3 * 60_000;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      outer?.signal.removeEventListener("abort", off);
+    }
+  }
+
   async function think(contents, onText, system) {
+    if (thinksOnPc() && wordsOnly(contents)) {
+      try {
+        const text = await pcThink(contents, system);
+        onText?.(text);
+        return text;
+      } catch (e) {
+        if (e.message === "stopped") throw e;
+        note("think with my PC: " + (e.message || e) + " (this phone answers instead)");
+      }
+    }
     if (!ownKey()) return starterBrain(contents, onText, system);
     if (usesGemini()) return gemini(contents, onText, undefined, undefined, system);
     try {
@@ -3014,7 +3056,7 @@
     answered();
     requestAbort = null;
   }
-  const brainName = () => (usesGemini() ? "Gemini" : BRAINS[brain]?.name || "your AI");
+  const brainName = () => (thinksOnPc() ? "your PC" : usesGemini() ? "Gemini" : BRAINS[brain]?.name || "your AI");
   /** The words for a request that ended without an answer. */
   const endedSay = (e) => requestEnd === "cancelled"
     ? "Stopped. I didn't finish that one."
@@ -3124,8 +3166,11 @@
       try { g = await surface.gate(said); } catch (e) { g = { done: true, say: String(e && e.message || e) }; }
       if (g === null) { if (talking) listen(); return; }
       if (g.done) {
-        history.push({ role: "user", text: g.said || said }, { role: "model", text: g.say }); saveAll();
-        bubble("me", g.said || said); bubble("izuki", g.say); liveSaid(g.say); await speak(g.say);
+        // An empty say is a request overtaken by a newer one (or closed): nothing to show or say.
+        if (g.say) {
+          history.push({ role: "user", text: g.said || said }, { role: "model", text: g.say }); saveAll();
+          bubble("me", g.said || said); bubble("izuki", g.say); liveSaid(g.say); await speak(g.say);
+        }
         if (talking) listen();
         return;
       }
@@ -6575,6 +6620,8 @@
   };
   const glowOn = (() => { try { return window.IzukiEdge?.enabled() ?? true; } catch { return true; } })();
   for (const s of glowSwitches) { s.checked = glowOn; s.onchange = () => setGlow(s.checked); }
+  $("think-pc").checked = thinkPc;
+  $("think-pc").onchange = () => { thinkPc = $("think-pc").checked; store.set("thinkPc", thinkPc); };
   window.IzukiNative?.setEdgeGlow?.(glowOn);
   $("orb-response").oninput = () => { const v=Number($("orb-response").value);window.IzukiOrb.response(v);$("orb-response-value").textContent=Math.round(v*100)+'%'; };
   $("orb-surface").onclick = () => { const light=$("orb-studio").classList.toggle('light');$("orb-surface").setAttribute('aria-pressed',String(light));$("orb-surface").textContent=light?'Dark surface':'Light surface'; };
