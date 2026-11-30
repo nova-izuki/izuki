@@ -6409,7 +6409,6 @@
     // This panel is the Settings screen's; the skin's sticky title bar and its
     // zero top padding belong to this screen and nothing else.
     panel.classList.add("settings");
-    let open = 0;
     for (const sec of panel.querySelectorAll(":scope > section")) {
       const head = sec.querySelector("h3");
       // A heading nested in its own header block (Phone readiness) is left
@@ -6435,8 +6434,74 @@
       head.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
       });
-      setOpen(open++ < 2);
+      const title = head.textContent.trim();
+      const look = SETTINGS_LOOK.find(([match]) => match.test(title));
+      if (look) {
+        head.prepend(el("span", "fold-icon", look[1]));
+        sec.classList.add("has-icon");
+        if (look[2]) sec.dataset.look = look[2];
+      }
+      head.insertBefore(el("span", "fold-status"), chev);
+      const group = SETTINGS_GROUPS.find(([match]) => match.test(title));
+      if (group) sec.before(el("div", "settings-group", group[1]));
+      // Open only what still needs doing; everything else is one calm row.
+      setOpen(look?.[2] === "key" && !key);
     }
+  }
+
+  // Each Settings row: an icon, and (by its status key) what it's set to now.
+  const SETTINGS_LOOK = [
+    [/^Who's your Izuki/, "🧑", "person"],
+    [/^Your free AI key/, "🔑", "key"],
+    [/^Other free AIs/, "✨", "brains"],
+    [/^Language/, "🌍", "language"],
+    [/^Your orb/, "🔮"],
+    [/^Alarms/, "⏰"],
+    [/^Put Izuki on your home screen/, "📲"],
+    [/^Your (Android|iPhone|phone) companion/, "📱"],
+    [/^App updates/, "⬆️"],
+    [/^Drive mode/, "🚗"],
+    [/hands-free controls/, "🖐️"],
+    [/wake word/, "🎙️", "wake"],
+    [/^What Izuki can see/, "👀"],
+    [/^Izuki's voice/, "🗣️"],
+    [/^Phone sound/, "🔊"],
+    [/^Cockpit/, "🧭"],
+    [/Hey Siri/, "🍏"],
+    [/^Your apps/, "🧩"],
+    [/^Link your PC/, "💻", "pc"],
+    [/^One setup for everything/, "🔗"],
+    [/^What Izuki remembers/, "🧠", "memories"],
+    [/^Something wrong/, "🛟"],
+  ];
+  // A small heading above the first row of each group (the rows keep their order).
+  const SETTINGS_GROUPS = [
+    [/^Who's your Izuki/, "Basics"],
+    [/^Alarms/, "Your phone"],
+    [/^Your apps/, "Connect"],
+    [/^What Izuki remembers/, "Privacy & help"],
+  ];
+
+  /** Fill each row's status from what is saved now (cheap; runs on every open). */
+  async function paintSettingsStatus() {
+    const set = (look, text, tone = "") => {
+      const s = document.querySelector(`#sheet section[data-look="${look}"] .fold-status`);
+      if (!s) return;
+      s.textContent = text;
+      s.dataset.tone = tone;
+    };
+    set("person", person().name);
+    set("key", key ? "✓ Connected" : "Add a key", key ? "good" : "todo");
+    const extra = Object.values(brainKeys || {}).filter(Boolean).length;
+    set("brains", thinkPc ? "Your PC" : extra ? `${extra} added` : "");
+    const lang = $("speech-language");
+    set("language", lang?.selectedOptions?.[0]?.textContent?.trim()?.slice(0, 22) || "");
+    set("pc", pc ? "✓ Linked" : "Not linked", pc ? "good" : "");
+    set("memories", memories.length ? `${memories.length} saved` : "None yet");
+    try {
+      const w = await window.IzukiNative?.wakeStatus?.();
+      if (w) set("wake", w.on ? "On" : "Off", w.on ? "good" : "");
+    } catch {}
   }
 
   function openSettings(focusId = "") {
@@ -6454,6 +6519,7 @@
     $("speech-language").value = HEARING[speechLanguage] ? speechLanguage : "auto";
     showBrain();
     $("pc").value = pc;
+    void paintSettingsStatus();
     const native = !!window.IzukiNative?.installed?.();
     const platform = window.IzukiNative?.platform?.();
     const siriUrl = platform === "ios" ? "izuki://ask?q=" : "https://izukinova.ai/app/?q=";
@@ -6468,7 +6534,9 @@
     const healthPanel = $("native-health");
     $("web-install").hidden = native;
     $("native-device").hidden = !native;
-    $("native-device-title").textContent = platform === "ios" ? "Your iPhone companion" : "Your Android companion";
+    // Only the words: the folded heading also holds its icon, status and arrow.
+    const deviceTitle = [...$("native-device-title").childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (deviceTitle) deviceTitle.textContent = platform === "ios" ? "Your iPhone companion" : "Your Android companion";
     $("native-ios-limits").hidden = platform !== "ios";
     const cockpitHelp = $("native-cockpit-help");
     if (cockpitHelp) cockpitHelp.hidden = !(native && platform === "android");

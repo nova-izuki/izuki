@@ -1233,3 +1233,58 @@ html.izos .depth button[aria-pressed="true"] {
   background: rgba(255, 255, 255, 0.10);
   border-color: color-mix(in srgb, currentColor 48%, transparent);
 }
+
+/* ------------------------------------------- settings at a glance (1.0.229)
+   Each row carries an icon and what it is set to now, rows sit under four
+   small group headings, and only a row that still needs doing starts open. */
+html.izos .settings-group {
+  margin: 20px 6px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--os-muted);
+}
+html.izos .settings-group:first-of-type {
+  margin-top: 6px;
+}
+html.izos .panel > section.has-icon > .fold-head::before {
+  display: none;
+}
+html.izos .panel > section > .fold-head .fold-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 12px;
+  border-radius: 11px;
+  font-size: 17px;
+  line-height: 1;
+  background: linear-gradient(150deg, rgba(139, 108, 255, 0.22), rgba(79, 227, 212, 0.12));
+  box-shadow: inset 0 0 0 1px rgba(188, 208, 255, 0.12);
+}
+html.izos .panel > section > .fold-head .fold-status {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 46%;
+  padding-left: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--os-muted);
+}
+html.izos .panel > section > .fold-head .fold-status:empty {
+  display: none;
+}
+html.izos .panel > section > .fold-head .fold-status:not(:empty) + .fold-chev {
+  margin-left: 10px;
+}
+html.izos .panel > section > .fold-head .fold-status[data-tone="good"] {
+  color: var(--os-cyan);
+}
+html.izos .panel > section > .fold-head .fold-status[data-tone="todo"] {
+  color: var(--os-amber);
+}
