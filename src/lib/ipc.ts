@@ -952,7 +952,6 @@ export const api = {
   /** What tidying the Desktop and Downloads would move (reads only). */
   organizerPlan: () =>
     call<OrganizerPlan>("organizer_plan", undefined, () => ({
-      root: "",
       sources: [],
       moves: [],
       skipped: [],

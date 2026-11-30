@@ -10,6 +10,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  ExternalLink,
   Gauge,
   Keyboard,
   Loader2,
@@ -39,7 +40,7 @@ import { AutonomousCard } from "../AutonomousCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
-import { brainReady } from "../../lib/setup";
+import { brainReady, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { JumpBar, jumpTo } from "../JumpBar";
@@ -331,7 +332,7 @@ export function SettingsTab() {
                       </div>
                     )}
 
-                    <div className="mt-0.5 flex items-center gap-2">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => void runProbe(p.id)}
@@ -345,6 +346,17 @@ export function SettingsTab() {
                         )}
                         Test connection
                       </button>
+                      {PROVIDER_PAGES[p.id] && (
+                        <button
+                          type="button"
+                          onClick={() => getProviderKey(p.id)}
+                          className="izk-pill izk-no-drag h-[30px] shrink-0 px-3 text-[11.5px]"
+                          title="Opens the page in your browser. Copy the key there and Izuki saves it by itself."
+                        >
+                          <ExternalLink size={12} strokeWidth={2.4} />
+                          {PROVIDER_PAGES[p.id]!.label}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={active}
