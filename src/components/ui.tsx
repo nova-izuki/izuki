@@ -130,7 +130,16 @@ export function Section({
  * than a hand-kept list, so a setting added later is findable with no extra
  * work — and nothing can fall out of the index by being forgotten.
  */
-export function SettingsSearch({ placeholder = "Search settings…" }: { placeholder?: string }) {
+export function SettingsSearch({
+  placeholder = "Search settings…",
+  suggest,
+  onPick,
+}: {
+  placeholder?: string;
+  /** Extra matches by keyword ("boost" → PC Care), shown as jump buttons. */
+  suggest?: (q: string) => { label: string; id: string }[];
+  onPick?: (id: string) => void;
+}) {
   const scope = useContext(SectionContext);
   const [localQuery, setLocalQuery] = useState("");
   const q = scope?.search ?? localQuery;
@@ -147,20 +156,41 @@ export function SettingsSearch({ placeholder = "Search settings…" }: { placeho
       for (const el of sections) el.style.display = "";
     };
   }, [q]);
+  const picks = q.trim() && suggest ? suggest(q) : [];
   return (
-    <div className="izk-card izk-grain flex items-center gap-2 px-3 py-2">
-      <span aria-hidden className="text-[12px] text-izk-muted">🔍</span>
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder={placeholder}
-        aria-label="Search settings"
-        className="izk-no-drag min-w-0 flex-1 bg-transparent text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted"
-      />
-      {q && (
-        <button type="button" onClick={() => setQ("")} data-izk-clear-search="" aria-label="Clear the search" className="izk-pill px-2 py-0.5 text-[11px]">
-          Clear
-        </button>
+    <div>
+      <div className="izk-card izk-grain flex items-center gap-2 px-3 py-2">
+        <span aria-hidden className="text-[12px] text-izk-muted">🔍</span>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={placeholder}
+          aria-label="Search settings"
+          className="izk-no-drag min-w-0 flex-1 bg-transparent text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted"
+        />
+        {q && (
+          <button type="button" onClick={() => setQ("")} data-izk-clear-search="" aria-label="Clear the search" className="izk-pill px-2 py-0.5 text-[11px]">
+            Clear
+          </button>
+        )}
+      </div>
+      {picks.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {picks.map(({ label, id }) => (
+            <button
+              key={`${id}:${label}`}
+              type="button"
+              className="izk-pill izk-no-drag px-2 py-1 text-[10.5px]"
+              onClick={() => {
+                // Clear first so the section is shown again, then go to it.
+                setQ("");
+                setTimeout(() => onPick?.(id), 0);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
