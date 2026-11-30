@@ -23,6 +23,8 @@ interface Item {
 }
 
 const ITEMS: Item[] = [
+  { icon: "🏝️", title: "A shorter, smarter Island", how: "The Island is a quarter shorter: one row of shortcuts with More for the rest, which now include Brief me, Summarize the page and Translate what's on screen. The camera sits in the note box." },
+  { icon: "💬", title: "Chat that follows you", how: "Send half a sentence, then the rest (“remind me to” … “call mum at 6”): Izuki reads it as one request in Chat, the Island chat and on the phone. A free AI that no longer exists is skipped for hours instead of slowing every answer.", try: { label: "Open Chat", tab: "chat" } },
   { icon: "🎙️", title: "“Hey Nova” waits for you", how: "On the phone, a pause before your question no longer gets lost: Izuki keeps listening for about 8 seconds instead of 2. With voice match on, a Samsung phone now says plainly why it can't check “Hey Nova”, and how to fix it." },
   { icon: "☀️", title: "Morning brief", how: "Say “Good morning” or “Brief me” on the phone: the weather, what's left of today and your Later list, at once, with no AI wait. Pick the app's colour in Settings → Your orb too." },
   { icon: "⚙️", title: "Settings at a glance", how: "Phone Settings show an icon and what each row is set to, under four headings. PC Settings has one search box that also jumps by keyword (“boost” finds PC Care).", try: { label: "Open Settings", tab: "settings" } },

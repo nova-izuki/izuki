@@ -195,13 +195,27 @@ fn first_sentence(text: &str) -> &str {
 pub fn notes_summary() -> String {
     let mut out: Vec<String> = Vec::new();
     let mut want_first_line = false;
+    // Notes written by tools/bump-version.mjs (1.0.228 on) are a flat list of
+    // "- " lines with no "## " sections: those lines are the news, or this
+    // block said only the version titles. A few per release, first sentence.
+    let mut headed = false;
+    let mut bullets = 0;
     for line in NOTES.lines() {
         let t = line.trim();
         if let Some(title) = t.strip_prefix("# ") {
             out.push(plain(title));
+            headed = false;
+            bullets = 0;
         } else if let Some(head) = t.strip_prefix("## ").or_else(|| t.strip_prefix("### ")) {
             out.push(format!("- {}", plain(head)));
             want_first_line = true;
+            headed = true;
+        } else if let Some(item) = line.strip_prefix("- ").filter(|_| !headed && bullets < 4) {
+            let sentence = first_sentence(&plain(item)).trim().chars().take(160).collect::<String>();
+            if !sentence.is_empty() {
+                out.push(format!("- {sentence}"));
+                bullets += 1;
+            }
         } else if want_first_line && !t.is_empty() && !t.starts_with('|') && !t.starts_with('>') && !t.starts_with("---") {
             let first = plain(t);
             let sentence = first_sentence(&first).trim();
