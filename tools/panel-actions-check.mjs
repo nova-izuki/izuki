@@ -47,6 +47,10 @@ test('a press that sends, buys or deletes belongs to the person', () => {
   assert.equal(riskyControl('Delete post'), true);
   assert.equal(riskyControl('Buy now'), true);
   assert.equal(riskyControl('Log out'), true);
+  // The quiz rule: Submit, Finish and Turn in always stay the person's.
+  assert.equal(riskyControl('Finish attempt'), true);
+  assert.equal(riskyControl('Turn in'), true);
+  assert.equal(riskyControl('End exam'), true);
   // Moving around a page is not a commitment.
   assert.equal(riskyControl('Grades'), false);
   assert.equal(riskyControl('Search courses'), false);
@@ -308,3 +312,16 @@ test('every injected function runs from its own text, with no module scope', () 
 });
 
 console.log('\npanel-actions: 15 checks passed');
+
+test('a graded quiz numbers nothing, so no answer can be picked for the person', () => {
+  globalThis.IzukiAssess = { kind: () => 'graded' };
+  try {
+    const snap = pageControls();
+    assert.equal(snap.graded, true);
+    assert.deepEqual(snap.items, []);
+    globalThis.IzukiAssess = { kind: () => 'practice' };
+    assert.ok(pageControls().items.length > 0, 'a practice page stays usable');
+  } finally {
+    delete globalThis.IzukiAssess;
+  }
+});

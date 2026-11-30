@@ -25,7 +25,7 @@ export const MAX_ITEMS = 120;
  * sending, buying, deleting. A page (or a model reading one) must never get
  * these pressed by itself — the person can do it, or ask for exactly that.
  */
-const RISKY = /\b(log ?out|sign ?out|delete|remove|unsubscribe|submit|send|post|publish|buy|pay|purchase|order|checkout|confirm|approve|reset|transfer|withdraw)\b/i;
+const RISKY = /\b(log ?out|sign ?out|delete|remove|unsubscribe|submit|send|post|publish|buy|pay|purchase|order|checkout|confirm|approve|reset|transfer|withdraw|finish|turn ?in|hand ?in|end (?:attempt|exam|test|quiz))\b/i;
 
 /** How far one task may go before it stops and hands back to the person. */
 export const MAX_STEPS = 12;
@@ -136,6 +136,11 @@ ${list}
 
 /** Every visible thing on the page that can be pressed or typed into, numbered. */
 export function pageControls() {
+  // A graded quiz is the person's own: Izuki says the answer, it never picks one
+  // (assess.js is injected first; practice pages stay usable).
+  const heading = document.querySelector?.("h1")?.innerText || "";
+  if (globalThis.IzukiAssess?.kind(`${document.title || ""} ${heading}`, location.href, document.body?.innerText || "") === "graded")
+    return { title: document.title || "", url: location.href, items: [], graded: true };
   const name = (el) =>
     String(el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("data-placeholder") || el.name || "")
       .replace(/\s+/g, " ")

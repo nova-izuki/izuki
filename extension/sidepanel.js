@@ -108,6 +108,7 @@ async function readTab(tabId) {
 /** The page's pressable things, numbered (page-actions.js). */
 async function readControls(tabId) {
   try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["assess.js"] });
     const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: pageControls });
     return r ? r.result : null;
   } catch {

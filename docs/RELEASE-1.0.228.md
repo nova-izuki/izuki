@@ -38,3 +38,4 @@ What changed in this release:
 - The microphone stops opening for short sounds: a click, a knock or a notification no longer starts a wake check, so the mic-on/mic-off sound stops looping in a quiet room.
 - After Izuki answers, the wake listener stays quiet for a few seconds instead of checking your last words and sounding the microphone once more.
 - Diagnostics shows the wake listener's live numbers: the room level, the bar a sound must beat to be checked, and the last time a sound was heard and skipped, with the reason.
+- The browser side panel keeps your quiz rule: on a graded quiz "Let Izuki use this page" numbers nothing, so it explains the answer instead of picking it, and Finish, Turn in and End exam join Submit as buttons Izuki never presses for you.
