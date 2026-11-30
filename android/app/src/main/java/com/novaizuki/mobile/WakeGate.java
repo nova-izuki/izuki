@@ -1,7 +1,10 @@
 package com.novaizuki.mobile;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -40,11 +43,18 @@ final class WakeGate {
 
   // ---- voice activity ----------------------------------------------------
 
-  /** Loud enough over the room, for long enough, to be someone talking. */
-  static final double OVER_FLOOR_DB = 10;
-  static final double ABSOLUTE_MIN_DB = -52;
-  static final int WINDOW = 8;      // frames of 20 ms
-  static final int NEEDED = 5;      // loud frames within the window
+  /**
+   * Loud enough over the room, for long enough, to be someone talking. Every
+   * session sounds Android's microphone start and stop, and this phone's speech
+   * service refuses to be fed our audio, so a sound that is not speech is a
+   * chime: typing clicks, a notification, a knock. Requiring 160 ms of sound
+   * (8 of 10 frames) and a real level (-45 dBFS) instead of 100 ms of anything
+   * over -52 is what keeps the room quiet from opening sessions.
+   */
+  static final double OVER_FLOOR_DB = 12;
+  static final double ABSOLUTE_MIN_DB = -45;
+  static final int WINDOW = 10;     // frames of 20 ms
+  static final int NEEDED = 8;      // loud frames within the window
 
   /** Quiet frames (300 ms) that end one stretch of speech, so it starts one session, not many. */
   static final int RELEASE = 15;
@@ -77,6 +87,13 @@ final class WakeGate {
   }
 
   double floorDb() { return floorDb; }
+
+  /**
+   * The level a frame has to beat to count as someone talking, in dBFS: louder
+   * of the room plus 12 dB and the absolute minimum. Shown in Diagnostics, so a
+   * person can see what their own room asks for before blaming the gate.
+   */
+  double barDb() { return Math.max(floorDb + OVER_FLOOR_DB, ABSOLUTE_MIN_DB); }
 
   /** One 20 ms frame. True when speech just started (the caller still asks {@link #mayHear}). */
   boolean frame(double db) {
@@ -114,7 +131,7 @@ final class WakeGate {
 
   // A short gap after a session (4 s missed a "Hey Nova" said right after
   // other talk), a bigger budget, and a shorter rest when it runs out.
-  static final long MIN_GAP_MS = 1_500;
+  static final long MIN_GAP_MS = 2_500;
   static final int BUDGET = 30;
   static final long BUDGET_WINDOW_MS = 10 * 60_000;
   static final long QUIET_MS = 60_000;
@@ -122,6 +139,16 @@ final class WakeGate {
   private final ArrayDeque<Long> sessions = new ArrayDeque<>();
   private long lastSessionEnd = -MIN_GAP_MS;
   private long quietUntil = 0;
+  /**
+   * No check until then, without calling it "resting": a turn just ended, and
+   * its own words are still in the room. Opening a session on them was one more
+   * microphone start and stop right after Izuki stopped talking.
+   */
+  private long settleUntil = 0;
+
+  void settle(long now, long ms) {
+    settleUntil = Math.max(settleUntil, now + Math.max(0, ms));
+  }
 
   /** True when a session may start now; false while resting or over budget. */
   boolean mayHear(long now) {
@@ -130,6 +157,7 @@ final class WakeGate {
 
   /** Why someone speaking now wouldn't be checked ("" = it would), for the diagnostics. */
   String whyNot(long now) {
+    if (now < settleUntil) return "the turn that just ended";
     if (now < quietUntil) return "resting after lots of talk nearby";
     if (now - lastSessionEnd < MIN_GAP_MS) return "just checked something else";
     while (!sessions.isEmpty() && now - sessions.peekFirst() > BUDGET_WINDOW_MS) sessions.pollFirst();
@@ -353,13 +381,49 @@ final class WakeGate {
   }
 
   /**
-   * A phrase the person may choose: 2–4 words, letters only, up to 32
-   * characters. "" when it isn't usable (too short to be safe, or odd).
+   * Words too common to be a wake phrase. "So now" or "hey there" as a phrase
+   * would make half of everything said a call, so a phrase made only of these
+   * is refused, exactly as the headset refuses an ordinary name.
    */
-  static String cleanPhrase(String raw) {
+  private static final Set<String> ORDINARY = new HashSet<>(Arrays.asList(
+      ("a an the and or but so if then than now okay ok hey hi hello yo yes yeah no not you your i me my we us they them "
+          + "this that these those what when where who why how is are was were be been do does did done can could will would "
+          + "should may might must just only also very really well good bad go come here there up down out over under again "
+          + "more most some any all one two three please thanks thank").split(" ")));
+
+  /** The phrase in the shape a wake phrase may take: 2–4 words, up to 32 letters. "" otherwise. */
+  private static String shape(String raw) {
     if (raw == null) return "";
-    String p = raw.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}' ]", " ").replaceAll("\\s+", " ").trim();
+    String lowered = raw.toLowerCase(Locale.ROOT);
+    StringBuilder b = new StringBuilder();
+    for (int i = 0; i < lowered.length(); i++) {
+      char c = lowered.charAt(i);
+      b.append(Character.isLetter(c) || c == 39 || c == 32 ? c : ' ');
+    }
+    String p = b.toString().replaceAll("  +", " ").trim();
     int words = p.isEmpty() ? 0 : p.split(" ").length;
     return words >= 2 && words <= 4 && p.length() <= 32 ? p : "";
+  }
+
+  /**
+   * A phrase the person may choose: 2–4 words, letters only, up to 32
+   * characters, and not every-day words only. "" when it isn't usable (too
+   * short to be safe, or ordinary), so a phrase that is all everyday words
+   * never wakes Izuki.
+   */
+  static String cleanPhrase(String raw) {
+    String p = shape(raw);
+    if (p.isEmpty()) return "";
+    for (String word : p.split(" ")) if (!ORDINARY.contains(word)) return p;
+    return "";
+  }
+
+  /** Why a phrase can't wake Izuki, as the sentence to show — "" when it can. */
+  static String phraseProblem(String raw) {
+    if (raw == null || raw.trim().isEmpty()) return "";
+    if (shape(raw).isEmpty()) return "Use 2 to 4 words, letters only — for example “hey jarvis”.";
+    return cleanPhrase(raw).isEmpty()
+        ? "Those are all everyday words, so Izuki would wake all the time. Pick a name — for example “hey jarvis”."
+        : "";
   }
 }

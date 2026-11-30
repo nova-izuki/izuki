@@ -29,8 +29,8 @@ public class WakeGateTest {
     short[] voice = tone(0.2, 320); // about -17 dBFS
     for (int i = 0; i < 200; i++) gate.frame(WakeGate.levelDb(room, room.length));
     int onsets = 0;
-    for (int i = 0; i < 6; i++) if (gate.frame(WakeGate.levelDb(voice, voice.length))) onsets++;
-    assertEquals("five loud frames out of eight are speech", 1, onsets);
+    for (int i = 0; i < 10; i++) if (gate.frame(WakeGate.levelDb(voice, voice.length))) onsets++;
+    assertEquals("eight loud frames out of ten are speech", 1, onsets);
   }
 
   @Test public void speechOverContinuingSoundIsCheckedAgain() {
@@ -42,6 +42,50 @@ public class WakeGateTest {
     for (int i = 0; i < 50 * 6; i++) if (gate.frame(WakeGate.levelDb(tv, tv.length))) onsets++;
     assertTrue("six seconds of continuing sound get more than one look, got " + onsets, onsets >= 2);
     assertTrue("but not a flood, got " + onsets, onsets <= 3);
+  }
+
+  @Test public void theBarItNeedsIsTheLouderOfTheRoomAndTheMinimum() {
+    WakeGate gate = new WakeGate();
+    // A fresh gate guesses a -60 dB room: -48 by the rule, but nothing under -45 counts.
+    assertEquals(-45, gate.barDb(), 0.01);
+    short[] fan = tone(0.02, 320); // about -37 dBFS, a steady hum
+    for (int i = 0; i < 50 * 60; i++) gate.frame(WakeGate.levelDb(fan, fan.length));
+    assertEquals("the bar follows the room up", Math.max(gate.floorDb() + WakeGate.OVER_FLOOR_DB, WakeGate.ABSOLUTE_MIN_DB), gate.barDb(), 0.01);
+    assertTrue("and the room raises it above the minimum", gate.barDb() > -45);
+  }
+
+  @Test public void aTurnThatJustEndedIsNotAWake() {
+    WakeGate gate = new WakeGate();
+    gate.settle(100_000, 4_000);
+    assertEquals("the turn that just ended", gate.whyNot(101_000));
+    assertEquals("the turn that just ended", gate.whyNot(103_900));
+    assertEquals("", gate.whyNot(104_100));
+    // Settling never lengthens an earlier, longer rest.
+    gate.rest(105_000);
+    gate.settle(105_000, 1_000);
+    assertEquals("resting after lots of talk nearby", gate.whyNot(106_500));
+  }
+
+  @Test public void aClickIsNotSomeoneTalking() {
+    WakeGate gate = new WakeGate();
+    short[] room = tone(0.002, 320);
+    short[] click = tone(0.12, 320); // a key press: loud, but 40 ms
+    for (int i = 0; i < 200; i++) gate.frame(WakeGate.levelDb(room, room.length));
+    int onsets = 0;
+    // Four clicks a second apart, the way typing sounds: never a session.
+    for (int i = 0; i < 4; i++) {
+      for (int f = 0; f < 2; f++) if (gate.frame(WakeGate.levelDb(click, click.length))) onsets++;
+      for (int f = 0; f < 48; f++) if (gate.frame(WakeGate.levelDb(room, room.length))) onsets++;
+    }
+    assertEquals("a click must not open a session: every one is a microphone sound", 0, onsets);
+  }
+
+  @Test public void aSoftKnockIsNotSomeoneTalking() {
+    WakeGate gate = new WakeGate();
+    short[] soft = tone(0.004, 320); // about -48 dBFS: quiet, and not even a level to check
+    int onsets = 0;
+    for (int i = 0; i < 50 * 20; i++) if (gate.frame(WakeGate.levelDb(soft, soft.length))) onsets++;
+    assertEquals("a quiet knock must not open a session", 0, onsets);
   }
 
   @Test public void whyASessionWasSkipped() {
@@ -172,6 +216,15 @@ public class WakeGateTest {
     assertEquals("too short to be safe", "", WakeGate.cleanPhrase("jarvis"));
     assertEquals("", WakeGate.cleanPhrase("one two three four five"));
     assertEquals("", WakeGate.cleanPhrase(null));
+    assertEquals("every-day words would wake Izuki all day", "", WakeGate.cleanPhrase("so now"));
+    assertEquals("", WakeGate.cleanPhrase("Hey there"));
+    assertEquals("", WakeGate.cleanPhrase("okay so then"));
+    assertEquals("a name among ordinary words is still a name", "hey there jarvis", WakeGate.cleanPhrase("hey there jarvis"));
+    assertTrue(WakeGate.isWake("hey there jarvis what is the time", false, "hey there jarvis"));
+    assertTrue(WakeGate.phraseProblem("so now").contains("everyday words"));
+    assertTrue(WakeGate.phraseProblem("jarvis").contains("2 to 4 words"));
+    assertEquals("", WakeGate.phraseProblem("hey jarvis"));
+    assertEquals("blank clears the phrase, so it is no problem", "", WakeGate.phraseProblem("  "));
     assertTrue(WakeGate.isWake("hey jarvis what's the time", false, "hey jarvis"));
     assertTrue("Hey Nova keeps working", WakeGate.isWake("hey nova", false, "hey jarvis"));
     assertFalse(WakeGate.isWake("jarvis what's the time", false, "hey jarvis"));

@@ -144,8 +144,41 @@ final class VoiceText {
    * talk, and a few times at most.
    */
   static boolean listenAgain(String errorWord, boolean spoke, long leftMs, int tries) {
-    if (spoke || tries >= 8 || leftMs < 1500) return false;
+    // One quiet try at most. Every try is a fresh recognizer and Android plays
+    // its microphone sound on each start and stop, so three tries after a
+    // greeting (with the page's own retry waiting behind them) was the chime
+    // loop on a “Hey Nova” that got no answer. The session already runs 20 s,
+    // so one extra try is what keeps the ear open while someone decides.
+    if (spoke || tries >= 1 || leftMs < 6000) return false;
     return "silence".equals(errorWord) || "busy".equals(errorWord) || "client".equals(errorWord) || "server".equals(errorWord);
+  }
+
+  /**
+   * Is this what the ear heard actually the greeting coming back through the
+   * microphone? True when its words are a stretch of the greeting, the last one
+   * allowed to be half-heard ("go ahe" for "go ahead") — so "Yes?" answering
+   * the greeting "Yes?" is not taken for the person's command. A longer
+   * sentence that merely contains the greeting is the person ("yes, open maps").
+   */
+  static boolean greetingEcho(String heard, String greeting) {
+    String[] have = words(heard), said = words(greeting);
+    if (have.length == 0 || said.length == 0 || have.length > said.length) return false;
+    for (int start = 0; start + have.length <= said.length; start++) {
+      boolean fits = true;
+      for (int i = 0; i < have.length && fits; i++) {
+        boolean last = i == have.length - 1;
+        fits = last ? said[start + i].startsWith(have[i]) : said[start + i].equals(have[i]);
+      }
+      if (fits) return true;
+    }
+    return false;
+  }
+
+  /** Spoken words, lower case and letters only: "I'm here." → ["i", "m", "here"]. */
+  static String[] words(String text) {
+    if (text == null) return new String[0];
+    String clean = text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+    return clean.isEmpty() ? new String[0] : clean.split(" ");
   }
 
   /** What the orb says when listening ended without words. */
@@ -163,6 +196,25 @@ final class VoiceText {
   }
 
   /** A greeting for "Hey Nova" on its own: short, like a person turning round. */
+  /**
+   * The greeting answered: "yes", "yeah", "ok", "mm-hm" — a person saying they
+   * are here, not a question for the AI. Only a short reply counts, so "yes,
+   * open Chrome" is still the command it is.
+   */
+  static boolean readyWord(String text) {
+    String t = text == null ? "" : text.toLowerCase(java.util.Locale.ROOT)
+        .replaceAll("[^a-z0-9' ]+", " ").replaceAll("\s+", " ").trim();
+    if (t.isEmpty() || t.length() > 12) return false;
+    switch (t) {
+      case "yes": case "yeah": case "yep": case "yup": case "ya": case "yes please":
+      case "ok": case "okay": case "sure": case "right": case "go": case "go on":
+      case "hmm": case "hm": case "mm": case "mhm": case "uh huh": case "mm hm":
+      case "i'm here": case "im here": case "here": case "hello": case "hi": case "hey":
+        return true;
+      default: return false;
+    }
+  }
+
   static String greeting(long seed) {
     String[] lines = { "Yes?", "Mm-hm?", "I'm here.", "Yes?" };
     return lines[(int) Math.floorMod(seed, (long) lines.length)];

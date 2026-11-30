@@ -23,6 +23,8 @@ interface Item {
 }
 
 const ITEMS: Item[] = [
+  { icon: "📱", title: "The phone listens properly", how: "“Hey Nova” stays off when you turn it off, the microphone stops chiming open and shut on clicks and knocks, “yes” after “I’m here.” means go on, and Diagnostics says plainly when Android switched Izuki’s control off after an update." },
+  { icon: "🗂️", title: "Smart File Organizer", how: "Files tab: sorts the loose files on your Desktop and in Downloads into one Izuki_Organized folder. It shows every move first, only moves what you approved, never overwrites, and Undo puts everything back.", try: { label: "Open Files", tab: "files" } },
   { icon: "🛡️", title: "Always asks before deleting", how: "Even with Auto on, Izuki now asks before anything it cannot undo: deleting or overwriting files, uninstalling, formatting, shutting down or closing apps. Everything else still runs straight away. The “Always allow” button is gone; the Auto / Ask switch in the chat does that job." },
   { icon: "✨", title: "Start chatting without an AI key", how: "The free starter brain answers text questions on PC, phone and VR before you set up a provider. It may ask you to wait between replies; Izuki respects that pause. Add a compatible provider for screenshots or faster replies.", try: { label: "Open Chat", tab: "chat" } },
   { icon: "📚", title: "Quiz help follows your choice", how: "Practice quizzes, drills and self-tests can be filled in. On graded quizzes, exams or an unclear page, Izuki says the answer and why while you pick it. Submit, Turn in and Finish always stay yours; coaching requests still keep the answer back." },

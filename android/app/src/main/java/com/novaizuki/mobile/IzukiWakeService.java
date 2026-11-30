@@ -91,6 +91,16 @@ public class IzukiWakeService extends Service implements RecognitionListener {
   static final int HOLD_PAGE = 1, HOLD_TURN = 2, HOLD_SPEECH = 4, HOLD_EARS = 8, HOLD_CLIP = 16;
   private static int holds = 0;
 
+  /**
+   * A turn just ended: stay quiet for a moment, so the words it was answering
+   * are not mistaken for a new "Hey Nova" (each check is a microphone sound).
+   */
+  static void settle(long ms) {
+    IzukiWakeService s = self;
+    if (s == null) return;
+    synchronized (IzukiWakeService.class) { s.gate.settle(SystemClock.elapsedRealtime(), ms); }
+  }
+
   static void hold(int bit, boolean on) {
     IzukiWakeService s;
     synchronized (IzukiWakeService.class) {
@@ -148,6 +158,9 @@ public class IzukiWakeService extends Service implements RecognitionListener {
   private String partialWake = "";
   /** When the diagnostics last said why speech wasn't checked. */
   private long lastSkipNote = -60_000;
+  /** The last time someone sounded like they were talking and no check ran, and why. */
+  private String skipWhy = "";
+  private long skipAt = 0;
   private String noteText = "";
   private SpeechRecognizer recognizer;
 
@@ -199,6 +212,12 @@ public class IzukiWakeService extends Service implements RecognitionListener {
   }
 
   static void start(Context context) {
+    // An explicit start is the person asking (the page's switch, the tile, the
+    // notification, or opening Izuki with the switch already on). This is the
+    // only place the saved switch is written on: an internal restart must never
+    // turn it back on after it was switched off.
+    context.getApplicationContext().getSharedPreferences(PREFS, MODE_PRIVATE)
+        .edit().putBoolean(KEY_WAKE, true).apply();
     IzukiWakeService s = self;
     if (s != null && !s.stopping) {
       Context app = context.getApplicationContext();
@@ -277,6 +296,9 @@ public class IzukiWakeService extends Service implements RecognitionListener {
         out.put("mode", s.state == WakeGate.State.HEARING ? (s.piped ? "audio-source" : "microphone") : "");
         out.put("level", Math.round(s.level));
         out.put("floor", Math.round(s.gate.floorDb()));
+        out.put("bar", Math.round(s.gate.barDb()));
+        out.put("skipWhy", s.skipWhy);
+        out.put("skipAt", s.skipAt);
         out.put("sessions", s.sessionCount);
         out.put("failures", s.gate.failures());
         out.put("retryIn", s.retryAt > now ? s.retryAt - now : 0);
@@ -317,6 +339,15 @@ public class IzukiWakeService extends Service implements RecognitionListener {
   }
 
   @Override public int onStartCommand(Intent intent, int flags, int startId) {
+    // Android restarting a killed service hands over an intent with no action
+    // (or none at all). That is not the person switching “Hey Nova” on:
+    // startAgain() writes the switch back to true, so the listener came back
+    // after being turned off and its microphone chimed open and shut again.
+    // Every real start names ACTION_START, so a nameless one honours the switch.
+    if ((intent == null || intent.getAction() == null) && !wanted(this)) {
+      stopSelf();
+      return START_NOT_STICKY;
+    }
     String action = intent == null || intent.getAction() == null ? ACTION_START : intent.getAction();
     if (ACTION_STOP.equals(action)) {
       shutDown(true);
@@ -350,7 +381,8 @@ public class IzukiWakeService extends Service implements RecognitionListener {
 
   /** On (again): idempotent, so a second Start never opens a second microphone. */
   private void startAgain() {
-    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WAKE, true).apply();
+    // No switch write here: start() does that for a real start, so a restart
+    // after a kill cannot resurrect a listener the person turned off.
     enabled = true;
     stopping = false;
     if (terminal) { terminal = false; retryAt = 0; gate.reset(); }
@@ -634,7 +666,10 @@ public class IzukiWakeService extends Service implements RecognitionListener {
     synchronized (gate) {
       String why = gate.whyNot(now);
       if (!why.isEmpty()) {
-        // Someone spoke and it wasn't checked: say why in the diagnostics (at most every 20 s).
+        // Someone spoke and it wasn't checked: keep it for the diagnostics, and
+        // say it in the event list at most every 20 s.
+        skipWhy = why;
+        skipAt = System.currentTimeMillis();
         if (now - lastSkipNote > 20_000) { lastSkipNote = now; log("heard someone but didn't check: " + why); }
         return;
       }
