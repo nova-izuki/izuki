@@ -109,10 +109,21 @@ public class VoiceTextTest {
     assertFalse(VoiceText.listenAgain("silence", true, 8_000, 0));
     // Out of time or tries, or an error a restart can't fix.
     assertFalse(VoiceText.listenAgain("silence", false, 1_000, 0));
-    assertFalse("one quiet retry is the cap: every try is a microphone sound", VoiceText.listenAgain("silence", false, 8_000, 1));
-    assertFalse("a retry with no time left to hear anyone is not worth a chime", VoiceText.listenAgain("silence", false, 5_000, 0));
+    // A pause before the question: the ear keeps reopening for about 8 s of quiet.
+    assertTrue("a second and third quiet try", VoiceText.listenAgain("silence", false, 14_000, 2));
+    assertFalse("three quiet retries is the cap: every try is a microphone sound", VoiceText.listenAgain("silence", false, 14_000, 3));
+    assertFalse("a retry with no time left to hear anyone is not worth a chime", VoiceText.listenAgain("silence", false, 2_000, 0));
     assertFalse(VoiceText.listenAgain("permission", false, 8_000, 0));
     assertFalse(VoiceText.listenAgain("network", false, 8_000, 0));
+  }
+
+  @Test public void theMicrophoneIsShutOnlyAMomentBetweenTries() {
+    // Words said while it is shut are lost: 2.2 s here was a deaf gap after "Hey Nova".
+    assertTrue(VoiceText.againDelayMs("silence") <= 300);
+    assertTrue(VoiceText.againDelayMs("client") <= 300);
+    // A busy service still needs a moment to let go of the microphone.
+    assertTrue(VoiceText.againDelayMs("busy") > VoiceText.againDelayMs("silence"));
+    assertTrue(VoiceText.againDelayMs("busy") < 1500);
   }
 
   @Test public void theGreetingAnsweredIsNotAQuestion() {

@@ -144,13 +144,20 @@ final class VoiceText {
    * talk, and a few times at most.
    */
   static boolean listenAgain(String errorWord, boolean spoke, long leftMs, int tries) {
-    // One quiet try at most. Every try is a fresh recognizer and Android plays
-    // its microphone sound on each start and stop, so three tries after a
-    // greeting (with the page's own retry waiting behind them) was the chime
-    // loop on a “Hey Nova” that got no answer. The session already runs 20 s,
-    // so one extra try is what keeps the ear open while someone decides.
-    if (spoke || tries >= 1 || leftMs < 6000) return false;
+    // Measured on a Galaxy A15 (2026-11-30): Android's recogniser closes the
+    // microphone about 2 s into a quiet session whatever the extras ask, so
+    // "one retry, 2.2 s later" was 2 s open, 2.2 s deaf, 2 s open — a pause
+    // before the question fell into the gap and the turn ended "couldn't hear
+    // you". Three quick retries keep the ear open for about 8 s of quiet; each
+    // costs a microphone sound only while nobody is talking.
+    if (spoke || tries >= 3 || leftMs < 2500) return false;
     return "silence".equals(errorWord) || "busy".equals(errorWord) || "client".equals(errorWord) || "server".equals(errorWord);
+  }
+
+  /** How long the microphone stays shut between two quiet sessions: as short as Android allows. */
+  static long againDelayMs(String errorWord) {
+    // A busy service is still letting go of the microphone; anything else can start at once.
+    return "busy".equals(errorWord) ? 900 : 250;
   }
 
   /**

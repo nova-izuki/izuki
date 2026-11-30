@@ -19,7 +19,10 @@ import android.os.Build;
  */
 public class IzukiWakeBootReceiver extends BroadcastReceiver {
   @Override public void onReceive(Context context, Intent intent) {
-    if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+    // An app update stops the listener just like a restart does: say so too.
+    if (intent == null) return;
+    String action = intent.getAction();
+    if (!Intent.ACTION_BOOT_COMPLETED.equals(action) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
     if (!IzukiWakeService.wanted(context)) return;
     // From Android 11, a foreground service started in the background gets
     // no microphone, even when it starts: only older phones restart here.
@@ -27,6 +30,12 @@ public class IzukiWakeBootReceiver extends BroadcastReceiver {
       try { IzukiWakeService.start(context); return; } catch (Exception ignored) { }
     }
     tellToOpen(context);
+  }
+
+  /** The "paused after a restart or an update" notice is out of date once the switch is used. */
+  static void clearNotice(Context context) {
+    NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+    if (nm != null) try { nm.cancel(7312); } catch (Exception ignored) { }
   }
 
   private static void tellToOpen(Context context) {
@@ -41,7 +50,7 @@ public class IzukiWakeBootReceiver extends BroadcastReceiver {
     PendingIntent content = PendingIntent.getActivity(context, 3, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, "izuki_wake") : new Notification.Builder(context);
     b.setContentTitle("Izuki")
-        .setContentText("“Hey Nova” is paused after the restart. Open Izuki once to turn it back on.")
+        .setContentText("“Hey Nova” is paused after a restart or an update. Open Izuki once to turn it back on.")
         .setSmallIcon(android.R.drawable.ic_btn_speak_now)
         .setContentIntent(content)
         .setAutoCancel(true);

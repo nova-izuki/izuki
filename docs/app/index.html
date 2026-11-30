@@ -42,6 +42,20 @@
     if (h.classList.contains("tv")) return;
     // Izuki OS: the phone app's own skin (izuki-os.css). A TV is exempt.
     h.classList.add("izos");
+    // The app colour picked in Settings, before anything is drawn (no flash).
+    const ACCENTS = {
+      nova: ["#8b6cff", "#4fe3d4"], sunset: ["#ff77b7", "#ffc46b"], ocean: ["#4f8bff", "#4fe3d4"],
+      forest: ["#3ddc97", "#c6f36b"], ember: ["#ff6b6b", "#ffb36b"],
+    };
+    window.IZUKI_ACCENTS = ACCENTS;
+    window.IzukiAccent = (name) => {
+      const [a, b] = ACCENTS[name] || ACCENTS.nova;
+      h.style.setProperty("--os-violet", a);
+      h.style.setProperty("--os-cyan", b);
+      h.style.setProperty("--os-grad", `linear-gradient(135deg, ${a} 0%, ${b} 100%)`);
+      h.dataset.accent = ACCENTS[name] ? name : "nova";
+    };
+    try { window.IzukiAccent(JSON.parse(localStorage.getItem("izuki.accent") || '""')); } catch {}
     const ua = navigator.userAgent;
     const os = askedOS === "ios" || askedOS === "android" ? askedOS
       : /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios"
@@ -569,6 +583,15 @@
 
     <section>
       <h3>Your orb</h3>
+      <div class="field"><label>App colour</label>
+        <div class="row accents" id="accents" role="radiogroup" aria-label="App colour" style="gap:10px;margin:6px 0 14px">
+          <button type="button" class="accent" data-accent="nova" role="radio" aria-label="Nova"></button>
+          <button type="button" class="accent" data-accent="sunset" role="radio" aria-label="Sunset"></button>
+          <button type="button" class="accent" data-accent="ocean" role="radio" aria-label="Ocean"></button>
+          <button type="button" class="accent" data-accent="forest" role="radio" aria-label="Forest"></button>
+          <button type="button" class="accent" data-accent="ember" role="radio" aria-label="Ember"></button>
+        </div>
+      </div>
       <div class="field"><label for="orb-style">Voice companion style</label><select id="orb-style"><optgroup label="Orbs"><option value="liquid">Liquid glass</option><option value="ferrofluid">Clear water</option><option value="dew">Pure water</option><option value="ripple">Tidal pearl</option><option value="constellation">Star crystal</option><option value="particles">Stardust</option><option value="face">Hologram face</option><option value="ferro">Ferrofluid</option></optgroup><optgroup label="2D characters"><option value="toon">My character (follows the voice)</option></optgroup><optgroup label="3D faces" id="orb-faces"><option value="model:holo-female">Hologram woman</option><option value="model:holo-male">Hologram man</option><option value="model:lightskin-female">Woman</option><option value="model:black-male">Man</option></optgroup></select></div>
       <div class="row" style="align-items:center;gap:10px;margin:8px 0">
         <label class="swatch" title="One colour for the orb around Izuki and the orb that floats over your other apps">Orb colour <input type="color" id="orb-tint" value="#5ee7ff"></label>
@@ -1770,6 +1793,42 @@
    * next reminder - the way a phone suggests what you'll
    * want next. All worked out on this phone; nothing is sent anywhere.
    */
+  // ---- the morning brief (tested by tools/phone-check/brief.test.cjs) ----
+  /** "Good morning", "brief me", "how does my day look": the brief, not a chat. */
+  const wantsBrief = (said) =>
+    /^(?:hey\s+\w+[,!]?\s+)?(?:good\s+morning(?:\s+\w+)?|brief\s+me|(?:my|the|a)\s+(?:morning\s+|daily\s+)?brief(?:ing)?|morning\s+brief(?:ing)?|what'?s\s+(?:on\s+)?(?:for\s+)?(?:my\s+)?day(?:\s+look\s+like)?(?:\s+today)?|how(?:\s+does|\s+is|'s)\s+my\s+day(?:\s+look(?:ing)?)?(?:\s+today)?)[\s.!?]*$/i.test(String(said || "").trim());
+  /**
+   * The day in a few spoken lines: the weather, what's set for the rest of
+   * today (reminders and alarms) and the Later list. `now`, `weather` and the
+   * lists are passed in so the test can pin it.
+   */
+  function briefText({ now = new Date(), weather = null, items = reminders, laterList = later, name = userName() } = {}) {
+    const h = now.getHours();
+    const hello = (h < 5 ? "You're up late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening") + (name ? `, ${name}` : "") + ".";
+    const lines = [hello];
+    if (weather) lines.push(`It's ${weather.temp} degrees in ${weather.place}.`);
+    const end = new Date(now); end.setHours(23, 59, 59, 999);
+    const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const today = items.filter((r) => !r.done && r.at > now.getTime() && r.at <= end.getTime()).sort((a, b) => a.at - b.at);
+    if (today.length) {
+      const say = today.slice(0, 4).map((r) => {
+        const alarm = /^⏰\s*/.test(r.text);
+        const what = r.text.replace(/^⏰\s*/, "").trim();
+        return alarm ? `an alarm at ${clock(r.at)}${what && what.toLowerCase() !== "alarm" ? ` (${what})` : ""}` : `${what} at ${clock(r.at)}`;
+      });
+      lines.push(`Still to come today: ${say.join("; ")}${today.length > 4 ? `, and ${today.length - 4} more` : ""}.`);
+    } else lines.push("Nothing else is set for today.");
+    const open = laterList.filter((l) => !l.done);
+    if (open.length) lines.push(`On your Later list: ${open.slice(0, 3).map((l) => l.text).join(", ")}${open.length > 3 ? ", and more" : ""}.`);
+    return lines.join(" ");
+  }
+  async function morningBrief() {
+    let weather = null;
+    try { weather = await Promise.race([window.IzukiWeather?.now?.() ?? null, new Promise((r) => setTimeout(() => r(null), 4000))]); } catch {}
+    return briefText({ weather });
+  }
+  // ---- end the morning brief ----
+
   function smartIdeas() {
     const now = new Date(), h = now.getHours(), day = now.getDay();
     const short = (t, n) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
@@ -1780,7 +1839,8 @@
     const open = later.filter((l) => !l.done);
     if (open.length) out.push(["🗒️", "Your Later list", short(open.map((l) => l.text).join(", "), 26), () => ask("What's on my Later list?")]);
     if (h >= 5 && h < 11) {
-      out.push(["☀️", "Plan my day", "What matters today", () => ask("Help me plan my day — ask me what I've got on if you need to.")]);
+      out.push(["☀️", "Brief me", "Weather, alarms and your list", () => ask("Brief me")]);
+      out.push(["🗓️", "Plan my day", "What matters today", () => ask("Help me plan my day — ask me what I've got on if you need to.")]);
       out.push(["🌤️", "What should I wear?", "Today's weather", () => ask("What's the weather like today, and what should I wear?")]);
     } else if (h >= 11 && h < 14) {
       out.push(["🥗", "Lunch idea", "Quick and easy", () => ask("Give me a quick, easy lunch idea.")]);
@@ -3348,6 +3408,14 @@
         if (talking) listen();
         return;
       }
+    }
+    // "Good morning" / "brief me": the day from what's on this phone — no AI, no wait.
+    if (!audio && !files.length && wantsBrief(said)) {
+      const brief = await morningBrief();
+      history.push({ role: "user", text: said }, { role: "model", text: brief }); saveAll();
+      bubble("me", said); bubble("izuki", brief); await speak(brief);
+      if (talking) listen();
+      return;
     }
     // Voice match: a wake that couldn't be checked checks the first command.
     if (audio && wakeTurn) {
@@ -5774,6 +5842,7 @@
     }
   }
 
+  let vmStatusSeq = 0;
   /** Voice match: what it is now, and teach / off / forget. */
   function paintVoiceMatch(note = "") {
     const box = $("voicematch"), status = $("vm-status"), teach = $("vm-teach"), toggle = $("vm-toggle"), forget = $("vm-forget");
@@ -5787,6 +5856,14 @@
     toggle.hidden = !me;
     toggle.textContent = vm.enabled ? "Turn off" : "Turn on";
     forget.hidden = !me;
+    // This phone keeps the wake word's sound to Android: say so before it blocks every "Hey Nova".
+    const paint = ++vmStatusSeq;
+    if (!note && me && vm.enabled) {
+      void window.IzukiNative?.wakeStatus?.().then((w) => {
+        if (paint !== vmStatusSeq || !window.IzukiVoiceMatch.read().enabled) return;
+        if (w?.audioShared === false) status.textContent += " This phone doesn't share the sound of “Hey Nova” with Izuki, so it can't check it: with voice match on, ask by tapping the orb, or turn it off to use “Hey Nova”.";
+      }).catch(() => {});
+    }
     toggle.onclick = () => { window.IzukiVoiceMatch.setEnabled(!vm.enabled); paintVoiceMatch(); };
     forget.onclick = () => { window.IzukiVoiceMatch.forget(me.id); paintVoiceMatch("Forgotten. Voice match is off."); };
     teach.onclick = () => void teachVoice();
@@ -6466,7 +6543,7 @@
     [/^Your free AI key/, "🔑", "key"],
     [/^Other free AIs/, "✨", "brains"],
     [/^Language/, "🌍", "language"],
-    [/^Your orb/, "🔮"],
+    [/^Your orb/, "🔮", "orb"],
     [/^Alarms/, "⏰"],
     [/^Put Izuki on your home screen/, "📲"],
     [/^Your (Android|iPhone|phone) companion/, "📱"],
@@ -6493,6 +6570,22 @@
     [/^What Izuki remembers/, "Privacy & help"],
   ];
 
+  /** The app colour swatches: each shows its own colours; a tap applies and keeps it. */
+  function paintAccents() {
+    const now = document.documentElement.dataset.accent || "nova";
+    for (const b of document.querySelectorAll("#accents .accent")) {
+      const [a, c] = window.IZUKI_ACCENTS?.[b.dataset.accent] || [];
+      if (a) b.style.background = `linear-gradient(135deg, ${a}, ${c})`;
+      b.setAttribute("aria-checked", String(b.dataset.accent === now));
+      b.onclick = () => {
+        window.IzukiAccent?.(b.dataset.accent);
+        store.set("accent", b.dataset.accent);
+        paintAccents();
+        void paintSettingsStatus();
+      };
+    }
+  }
+
   /** Fill each row's status from what is saved now (cheap; runs on every open). */
   async function paintSettingsStatus() {
     const set = (look, text, tone = "") => {
@@ -6502,6 +6595,8 @@
       s.dataset.tone = tone;
     };
     set("person", person().name);
+    const accent = document.documentElement.dataset.accent || "nova";
+    set("orb", accent[0].toUpperCase() + accent.slice(1));
     set("key", key ? "✓ Connected" : "Add a key", key ? "good" : "todo");
     const extra = Object.values(brainKeys || {}).filter(Boolean).length;
     set("brains", thinkPc ? "Your PC" : extra ? `${extra} added` : "");
@@ -6530,6 +6625,7 @@
     $("speech-language").value = HEARING[speechLanguage] ? speechLanguage : "auto";
     showBrain();
     $("pc").value = pc;
+    paintAccents();
     void paintSettingsStatus();
     const native = !!window.IzukiNative?.installed?.();
     const platform = window.IzukiNative?.platform?.();
@@ -7365,9 +7461,15 @@
           const heard = extra.audio ? await window.IzukiVoiceMatch.check({ type: "audio/wav", b64: extra.audio }) : { ok: false, why: "no-audio" };
           if (stopped()) return;
           if (!heard.ok) {
+            // "no-audio" on a phone that gives the wake word's sound to Android alone
+            // (it refuses Izuki's audio) happens every time: say that, and the way
+            // out. Elsewhere a missing capture is only this attempt's.
+            const shared = heard.why === "no-audio" ? (await window.IzukiNative.wakeStatus?.()?.catch?.(() => null))?.audioShared : undefined;
             await say(heard.why === "not-you"
               ? "That didn't sound like you, so I won't do it. If it's you, tap the orb and ask."
-              : "I couldn't hear “Hey Nova” clearly enough to check it's you. Tap the orb and ask instead.");
+              : heard.why === "no-audio" && shared === false
+                ? "Voice match can't check “Hey Nova” on this phone, so I didn't act. Tap the orb and ask, or turn voice match off in Settings, Phone."
+                : "I couldn't hear “Hey Nova” clearly enough to check it's you. Tap the orb and ask instead.");
             lastSpoken = "";
             return;
           }

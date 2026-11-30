@@ -1288,3 +1288,21 @@ html.izos .panel > section > .fold-head .fold-status[data-tone="good"] {
 html.izos .panel > section > .fold-head .fold-status[data-tone="todo"] {
   color: var(--os-amber);
 }
+
+/* App colour swatches (Settings → Your orb). */
+html.izos .accent {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  transition: transform 0.15s var(--os-ease), border-color 0.15s var(--os-ease);
+}
+html.izos .accent:active {
+  transform: scale(0.92);
+}
+html.izos .accent[aria-checked="true"] {
+  border-color: var(--os-ink);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
