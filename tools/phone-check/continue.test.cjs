@@ -32,3 +32,7 @@ test("two finished requests stay two, and an old one never joins", () => {
 });
 
 console.log(`continue: ${passed} tests passed`);
+// (appended) finished-looking endings and retries stay apart
+for (const done of ["explain this", "turn it on", "where are you from", "please call her"]) assert.equal(continuesPrevious(done, "what is 2+2?", 5000), false, done);
+assert.equal(continuesPrevious("remind me to", "remind me to call mum", 5000), false);
+console.log("continue: finished-looking endings and retries stay apart");

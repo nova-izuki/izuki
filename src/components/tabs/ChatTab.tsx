@@ -907,7 +907,7 @@ export function ChatTab() {
       // The rest of a sentence sent a moment ago ("remind me to" … "call mum
       // at 6") is one request: every quick lane below reads only this message,
       // so without this the second half was judged on its own as a new chat.
-      if (!note && !here) {
+      if (!note && !here && originalPrompt) {
         const prev = [...msgs].reverse().find((m) => m.role === "user" && !m.note);
         if (prev && continuesPrevious(prev.content, t, Date.now() - lastUserAt.current)) t = joinContinued(prev.content, t);
         lastUserAt.current = Date.now();
@@ -1312,6 +1312,8 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
       // The chat being left is saved first (as stopped, if it was mid-reply).
       saveCurrent();
       setChatSessionId(chat.id);
+      // Another chat's last line is never the start of the next message here.
+      lastUserAt.current = 0;
       // Tidied like a chat reopened after a restart: a reply cut short says
       // so (with Try again) instead of an empty bubble or a "working" card.
       setMsgs(tidy(chat.messages));

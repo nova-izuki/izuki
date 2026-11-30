@@ -3323,12 +3323,13 @@
   // "call mum at 6" is one request. Every quick lane in ask() reads only the
   // newest message, so the second half used to be judged alone.
   const CONTINUE_WINDOW_MS = 120000;
-  const DANGLING = /(?:^|\s)(?:to|the|a|an|my|your|our|their|his|her|its|and|or|but|so|of|for|with|about|at|in|on|into|from|by|that|this|these|those|than|then|because|if|when|while|like|is|are|was|were|be|can|could|should|would|will|please|also|plus)$/i;
+  const DANGLING = /(?:^|\s)(?:to|the|a|an|my|your|our|their|its|and|or|but|of|for|with|about|at|into|by|than|because|if|when|while)$/i;
   const CARRIES_ON = /^(?:and|or|but|so|also|plus|then|to|for|with|about|at|in|on|of|from|by|because|which|that|than|instead)\b/i;
   function continuesPrevious(prev, next, gapMs) {
     const before = String(prev || "").trim(), after = String(next || "").trim();
     if (!before || !after || gapMs < 0 || gapMs > CONTINUE_WINDOW_MS) return false;
     if (/[.!?)"”]$/.test(before) && !/(?:\.\.\.|…)$/.test(before)) return false;
+    if (after.toLowerCase().startsWith(before.toLowerCase())) return false; // a retry, already joined
     return /(?:,|…|\.\.\.|-|–|—|:)$/.test(before) || DANGLING.test(before) || CARRIES_ON.test(after);
   }
   const joinContinued = (prev, next) => `${String(prev).trim().replace(/(?:…|\.\.\.|[-–—])$/, "").trimEnd()} ${String(next).trim()}`;

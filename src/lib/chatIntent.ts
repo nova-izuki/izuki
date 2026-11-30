@@ -111,8 +111,10 @@ export function providerRefusal(text: string): boolean {
 
 /** How long after a half-finished message the next one still finishes it. */
 export const CONTINUE_WINDOW_MS = 120_000;
-// The words a sentence can't end on ("remind me to", "open my", "and").
-const DANGLING = /(?:^|\s)(?:to|the|a|an|my|your|our|their|his|her|its|and|or|but|so|of|for|with|about|at|in|on|into|from|by|that|this|these|those|than|then|because|if|when|while|like|is|are|was|were|be|can|could|should|would|will|please|also|plus)$/i;
+// The words a sentence can't end on ("remind me to", "open my", "and"). Not
+// "this", "on", "please", "is", "can", "from": "explain this", "turn it on",
+// "where are you from" are finished requests.
+const DANGLING = /(?:^|\s)(?:to|the|a|an|my|your|our|their|its|and|or|but|of|for|with|about|at|into|by|than|because|if|when|while)$/i;
 // A message that opens like the rest of a sentence ("and add milk", "to my mum").
 const CARRIES_ON = /^(?:and|or|but|so|also|plus|then|to|for|with|about|at|in|on|of|from|by|because|which|that|than|instead)\b/i;
 
@@ -129,6 +131,8 @@ export function continuesPrevious(prev: string, next: string, gapMs: number): bo
   if (!before || !after || gapMs < 0 || gapMs > CONTINUE_WINDOW_MS) return false;
   // A finished sentence (or a question) is never left open; "..." is.
   if (/[.!?)"”]$/.test(before) && !/(?:\.\.\.|…)$/.test(before)) return false;
+  // Already joined (a retry of the joined request): never twice.
+  if (after.toLowerCase().startsWith(before.toLowerCase())) return false;
   const open = /(?:,|…|\.\.\.|-|–|—|:)$/.test(before) || DANGLING.test(before);
   return open || CARRIES_ON.test(after);
 }

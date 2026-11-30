@@ -89,3 +89,13 @@ console.log('chat intent: ok (bare prompts ask once, follow-ups pass, failures a
   assert.equal(joinContinued('look up flights...', 'to Lagos'), 'look up flights to Lagos');
 }
 console.log('chat intent: a split sentence is joined, two requests stay two');
+
+// Finished requests that only look open stay apart; a retry never joins twice.
+{
+  const { continuesPrevious } = mod.exports;
+  for (const done of ['explain gravity please', 'explain this', 'turn it on', 'where are you from', 'call her', 'I think so', 'what time is it now']) {
+    assert.equal(continuesPrevious(done, 'what is 2+2?', 5000), false, done);
+  }
+  assert.equal(continuesPrevious('remind me to', 'remind me to call mum at 6', 5000), false, 'a retry of the joined request');
+}
+console.log('chat intent: finished-looking endings and retries stay apart');
