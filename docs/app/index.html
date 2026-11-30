@@ -1010,11 +1010,16 @@
   const fact = (name, value) => { try { window.izukiBugs?.fact(name, value); } catch {} };
 
   // ------------------------------------------------------------ storage
+  const STATUS_KEYS = new Set(["key", "pc", "thinkPc", "person", "memories", "brainKeys", "speechLanguage"]);
   const store = {
     get(k, fallback) {
       try { const v = localStorage.getItem("izuki." + k); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
     },
-    set(k, v) { try { localStorage.setItem("izuki." + k, JSON.stringify(v)); } catch {} },
+    set(k, v) {
+      try { localStorage.setItem("izuki." + k, JSON.stringify(v)); } catch {}
+      // Settings rows show these values: keep an open Settings screen current.
+      if (STATUS_KEYS.has(k) && !document.getElementById("sheet")?.hidden) setTimeout(() => void paintSettingsStatus(), 0);
+    },
   };
   // How much detail they want: Quick (just the answer), Normal, Deep (worked
   // through). It changes the instructions, not the model, so it costs no time.
@@ -6409,6 +6414,12 @@
     // This panel is the Settings screen's; the skin's sticky title bar and its
     // zero top padding belong to this screen and nothing else.
     panel.classList.add("settings");
+    // A row's status follows a change made while Settings stays open (a key
+    // saved, a PC linked, a memory removed): read it again a moment later.
+    let repaint = 0;
+    const later = () => { clearTimeout(repaint); repaint = setTimeout(() => void paintSettingsStatus(), 900); };
+    panel.addEventListener("change", later);
+    panel.addEventListener("click", later); // the "Hey Nova" switch is a button
     for (const sec of panel.querySelectorAll(":scope > section")) {
       const head = sec.querySelector("h3");
       // A heading nested in its own header block (Phone readiness) is left
