@@ -32,6 +32,12 @@ public class IzukiWakeBootReceiver extends BroadcastReceiver {
     tellToOpen(context);
   }
 
+  /** The "paused after a restart or an update" notice is out of date once the switch is used. */
+  static void clearNotice(Context context) {
+    NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+    if (nm != null) try { nm.cancel(7312); } catch (Exception ignored) { }
+  }
+
   private static void tellToOpen(Context context) {
     NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
     if (nm == null) return;

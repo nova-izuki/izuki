@@ -137,6 +137,8 @@ public class IzukiWakeService extends Service implements RecognitionListener {
   private int sessionCount;
   private boolean clipped;
   private boolean piped;
+  /** Did the last session hear through Izuki's own stream? (true until one has run) */
+  private boolean lastPiped = true;
   private boolean budgetSpent;
   private boolean sourceRefused;
   private boolean onDeviceRefused;
@@ -218,6 +220,7 @@ public class IzukiWakeService extends Service implements RecognitionListener {
     // turn it back on after it was switched off.
     context.getApplicationContext().getSharedPreferences(PREFS, MODE_PRIVATE)
         .edit().putBoolean(KEY_WAKE, true).apply();
+    IzukiWakeBootReceiver.clearNotice(context);
     IzukiWakeService s = self;
     if (s != null && !s.stopping) {
       Context app = context.getApplicationContext();
@@ -242,6 +245,7 @@ public class IzukiWakeService extends Service implements RecognitionListener {
   }
 
   static void stop(Context context) {
+    IzukiWakeBootReceiver.clearNotice(context);
     IzukiWakeService s = self;
     if (s != null) { s.main.post(() -> s.shutDown(true)); return; }
     context.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WAKE, false).apply();
@@ -296,7 +300,7 @@ public class IzukiWakeService extends Service implements RecognitionListener {
         out.put("mode", s.state == WakeGate.State.HEARING ? (s.piped ? "audio-source" : "microphone") : "");
         // False once Android refused Izuki's audio: the wake phrase's sound is then
         // never kept, so voice match has nothing to check after "Hey Nova".
-        out.put("audioShared", !s.sourceRefused && Build.VERSION.SDK_INT >= 33);
+        out.put("audioShared", s.lastPiped && !s.sourceRefused && Build.VERSION.SDK_INT >= 33);
         out.put("level", Math.round(s.level));
         out.put("floor", Math.round(s.gate.floorDb()));
         out.put("bar", Math.round(s.gate.barDb()));
@@ -693,6 +697,7 @@ public class IzukiWakeService extends Service implements RecognitionListener {
         .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600);
     piped = Build.VERSION.SDK_INT >= 33 && !sourceRefused && attachFeed(intent);
     if (!piped) closeMic(); // the recognizer opens the microphone itself
+    lastPiped = piped;
     clipped = !piped;
     try {
       ensureRecognizer(piped);

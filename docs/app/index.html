@@ -5842,6 +5842,7 @@
     }
   }
 
+  let vmStatusSeq = 0;
   /** Voice match: what it is now, and teach / off / forget. */
   function paintVoiceMatch(note = "") {
     const box = $("voicematch"), status = $("vm-status"), teach = $("vm-teach"), toggle = $("vm-toggle"), forget = $("vm-forget");
@@ -5856,8 +5857,10 @@
     toggle.textContent = vm.enabled ? "Turn off" : "Turn on";
     forget.hidden = !me;
     // This phone keeps the wake word's sound to Android: say so before it blocks every "Hey Nova".
+    const paint = ++vmStatusSeq;
     if (!note && me && vm.enabled) {
       void window.IzukiNative?.wakeStatus?.().then((w) => {
+        if (paint !== vmStatusSeq || !window.IzukiVoiceMatch.read().enabled) return;
         if (w?.audioShared === false) status.textContent += " This phone doesn't share the sound of “Hey Nova” with Izuki, so it can't check it: with voice match on, ask by tapping the orb, or turn it off to use “Hey Nova”.";
       }).catch(() => {});
     }
@@ -7458,12 +7461,13 @@
           const heard = extra.audio ? await window.IzukiVoiceMatch.check({ type: "audio/wav", b64: extra.audio }) : { ok: false, why: "no-audio" };
           if (stopped()) return;
           if (!heard.ok) {
-            // "no-audio": this phone gives the wake word's sound to Android alone
-            // (it refuses Izuki's audio), so voice match has nothing to check —
-            // every time, not just this once. Say that, and the way out.
+            // "no-audio" on a phone that gives the wake word's sound to Android alone
+            // (it refuses Izuki's audio) happens every time: say that, and the way
+            // out. Elsewhere a missing capture is only this attempt's.
+            const shared = heard.why === "no-audio" ? (await window.IzukiNative.wakeStatus?.()?.catch?.(() => null))?.audioShared : undefined;
             await say(heard.why === "not-you"
               ? "That didn't sound like you, so I won't do it. If it's you, tap the orb and ask."
-              : heard.why === "no-audio"
+              : heard.why === "no-audio" && shared === false
                 ? "Voice match can't check “Hey Nova” on this phone, so I didn't act. Tap the orb and ask, or turn voice match off in Settings, Phone."
                 : "I couldn't hear “Hey Nova” clearly enough to check it's you. Tap the orb and ask instead.");
             lastSpoken = "";
