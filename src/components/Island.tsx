@@ -1349,7 +1349,7 @@ function NeedsYou({ live, onClearError, onSeenSite }: { live: Live; onClearError
 }
 
 /** Jot a thought down without leaving what you're doing: saved to Notes. */
-function JotBox({ onHold }: { onHold?: (on: boolean, who?: string) => void }) {
+function JotBox({ onHold, onCamera }: { onHold?: (on: boolean, who?: string) => void; onCamera?: () => void }) {
   const [text, setText] = useState("");
   // Held open while a note is half-typed: the mouse wandering off mustn't lose it.
   const typing = text.trim().length > 0;
@@ -1404,6 +1404,17 @@ function JotBox({ onHold }: { onHold?: (on: boolean, who?: string) => void }) {
       {text.trim().length >= 3 && (
         <button type="button" disabled={saving} onClick={save} className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11.5px] font-semibold hover:bg-white/20 disabled:opacity-50">
           Save
+        </button>
+      )}
+      {onCamera && !typing && (
+        <button
+          type="button"
+          onClick={onCamera}
+          aria-label="Show Izuki with your camera"
+          title="Show Izuki with your camera"
+          className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/60 transition hover:bg-white/12 hover:text-white"
+        >
+          <Camera size={14} />
         </button>
       )}
     </div>
@@ -1577,7 +1588,7 @@ function Expanded({
       {tab === "apps" && <AppsTab onDone={onDone} />}
       {tab === "now" && (
         <>
-      {!busy && <JotBox onHold={onHold} />}
+      {!busy && !cameraOn && <JotBox onHold={onHold} onCamera={() => setCameraOn(true)} />}
       {due && (
         <button
           type="button"
@@ -1657,17 +1668,7 @@ function Expanded({
 
       {/* On a web page it asks about the page; anywhere else, about the screen. */}
 
-      {cameraOn ? (
-        <CameraView onClose={() => setCameraOn(false)} onAsked={onDone} />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setCameraOn(true)}
-          className="flex items-center gap-2 self-start rounded-full bg-white/[0.07] px-3 py-1.5 text-[12.5px] text-white/80 transition hover:bg-white/[0.12]"
-        >
-          <Camera size={14} /> Show Izuki with your camera
-        </button>
-      )}
+      {cameraOn && <CameraView onClose={() => setCameraOn(false)} onAsked={onDone} />}
 
       {(coming.length ? coming.slice(0, 3) : next ? [next] : []).map((r) => (
         <div key={r.id} className="group flex items-center gap-3 rounded-2xl bg-white/[0.07] py-2.5 pl-3 pr-1.5">
@@ -1789,7 +1790,7 @@ function Expanded({
             void emit(EV.pushToTalk);
           }}
         >
-          <Mic size={20} />
+          <Mic size={16} />
         </BigAction>
         <BigAction
           label="Draw"
@@ -1798,7 +1799,7 @@ function Expanded({
             void api.openOverlay();
           }}
         >
-          <Pencil size={19} />
+          <Pencil size={15} />
         </BigAction>
         <BigAction
           label="Open Izuki"
@@ -1807,7 +1808,7 @@ function Expanded({
             void api.showConfig();
           }}
         >
-          <Settings2 size={19} />
+          <Settings2 size={15} />
         </BigAction>
       </div>
     </div>
@@ -1953,15 +1954,21 @@ function AppsTab({ onDone }: { onDone: () => void }) {
 /** One tap, done: the things people reach for most. Instant ones answer
  *  out loud without opening anything; the rest go to Izuki as a request. */
 const QUICK: { icon: string; label: string; instant?: string; ask?: string }[] = [
+  // The first three show; the rest open under More (the Island stays short).
+  { icon: "🔍", label: "Explain", ask: "Look at my screen and explain what I'm looking at in plain words — point at the important parts." },
+  { icon: "🔊", label: "Read this", instant: "read this to me" },
   { icon: "⏱️", label: "5 min", instant: "set a timer for 5 minutes" },
   { icon: "🎯", label: "Focus", instant: "focus for 25 minutes" },
-  { icon: "🔊", label: "Read this", instant: "read this to me" },
-  { icon: "🔍", label: "Explain", ask: "Look at my screen and explain what I'm looking at in plain words — point at the important parts." },
+  { icon: "☀️", label: "Brief me", ask: "Brief me for today in a few short lines: the weather where I am, my reminders and alarms still to come today, and my Later list." },
+  { icon: "📄", label: "Summarize", ask: "Summarize the page or document on my screen in 5 short bullet points." },
+  { icon: "🌐", label: "Translate", ask: "Translate the main text on my screen into English, and say which language it was." },
   { icon: "📝", label: "Later", instant: "what's on my later list" },
   { icon: "📬", label: "Email", instant: "What's important in my email?" },
   { icon: "📸", label: "Screenshot", instant: "take a screenshot" },
   { icon: "⚡", label: "Boost", instant: "make my PC fast" },
 ];
+
+const QUICK_MORE_KEY = "izk.island.quickMore";
 
 function QuickGrid({ onDone }: { onDone: () => void }) {
   /** The button whose job is running now — lit until it finishes. */
@@ -1974,10 +1981,20 @@ function QuickGrid({ onDone }: { onDone: () => void }) {
     return () => clearTimeout(t);
   }, [said]);
   const busyWord = (label: string) => (label === "Read this" ? "Reading…" : label === "Screenshot" ? "Snapping…" : label === "Boost" ? "Boosting…" : "Working…");
+  const [more, setMore] = useState(() => {
+    try { return localStorage.getItem(QUICK_MORE_KEY) === "1"; } catch { return false; }
+  });
+  const toggleMore = () => {
+    setMore((v) => {
+      try { localStorage.setItem(QUICK_MORE_KEY, v ? "0" : "1"); } catch { /* optional */ }
+      return !v;
+    });
+  };
+  const tile = "flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10.5px] font-medium transition active:scale-[0.94] disabled:opacity-40 ";
   return (
     <div className="flex flex-col gap-1.5">
       <div className="grid grid-cols-4 gap-1.5">
-        {QUICK.map((q) => {
+        {(more ? QUICK : QUICK.slice(0, 3)).map((q) => {
           const running = working === q.label;
           const done = said?.label === q.label;
           return (
@@ -2011,7 +2028,7 @@ function QuickGrid({ onDone }: { onDone: () => void }) {
                   .finally(() => setWorking(null));
               }}
               className={
-                "flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10.5px] font-medium transition active:scale-[0.94] disabled:opacity-40 " +
+                tile +
                 (running
                   ? "animate-pulse bg-cyan-400/25 text-white ring-1 ring-cyan-300/70"
                   : done
@@ -2024,6 +2041,10 @@ function QuickGrid({ onDone }: { onDone: () => void }) {
             </button>
           );
         })}
+        <button type="button" onClick={toggleMore} aria-expanded={more} className={tile + "bg-white/[0.06] text-white/60 hover:bg-white/[0.12]"}>
+          <span className="text-[16px] leading-none">{more ? "▴" : "⋯"}</span>
+          {more ? "Less" : "More"}
+        </button>
       </div>
       {said && (
         <div role="status" className="line-clamp-2 rounded-xl bg-white/[0.06] px-3 py-1.5 text-[12px] leading-snug text-white/80">
@@ -2057,7 +2078,7 @@ function BigAction({ children, label, onClick }: { children: React.ReactNode; la
     <button
       type="button"
       onClick={onClick}
-      className="flex h-[62px] flex-col items-center justify-center gap-1 rounded-2xl bg-white/[0.08] text-[12.5px] font-medium text-white/90 transition hover:bg-white/[0.14] active:scale-[0.96]"
+      className="flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-white/[0.08] text-[12.5px] font-medium text-white/90 transition hover:bg-white/[0.14] active:scale-[0.96]"
     >
       {children}
       {label}

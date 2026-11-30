@@ -5,6 +5,7 @@ import { markHit } from "../lib/hitTest";
 import { AirToggle } from "./AirToggle";
 import { ChatText } from "./ChatText";
 import { CHAT_FILE_TYPES, readChatFile, type ChatAttachment } from "../lib/attachments";
+import { continuesPrevious, joinContinued } from "../lib/chatIntent";
 
 type PageTurn = { role: "user" | "assistant"; content: string };
 type PagePiece = { id: number; text: string; done: boolean; error?: string | null; page?: string | null };
@@ -113,6 +114,8 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
   const chatId = useRef<number | null>(null);
   const current = useRef(0);
   const asking = useRef("");
+  /** When the last question went out: the rest of a split sentence joins it. */
+  const askedAt = useRef(0);
   const answer = useRef("");
   const picker = useRef<HTMLInputElement>(null);
   const sessionFiles = useRef<AskFile[]>([]);
@@ -192,8 +195,11 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
   }, [page]);
 
   const send = (text?: string) => {
-    const q = (text ?? draft).trim() || (files.length ? "Explain these files." : "");
+    let q = (text ?? draft).trim() || (files.length ? "Explain these files." : "");
     if (!q || working || current.current || readingNow.current) return;
+    // "summarise this for" … "my boss": one question, as in the main Chat.
+    if (asking.current && continuesPrevious(asking.current, q, Date.now() - askedAt.current)) q = joinContinued(asking.current, q);
+    askedAt.current = Date.now();
     const id = Date.now();
     current.current = id;
     asking.current = q;

@@ -19,7 +19,7 @@ import { brainReady } from "../../lib/setup";
 import { attachmentContext, CHAT_FILE_TYPES, keepDocumentText, readChatFile, type ChatAttachment } from "../../lib/attachments";
 import { rememberPrompt } from "../../lib/recentPrompts";
 import { chatTitle, orderSessions, pinSession, rememberSession, removeSession, renameSession, searchSessions, startingMessages, timeAgo, type ChatSession, type LiveCopy } from "../../lib/chatHistory";
-import { clarificationFor, friendlyProviderError, providerRefusal, PROVIDER_REFUSAL_NOTE } from "../../lib/chatIntent";
+import { clarificationFor, continuesPrevious, friendlyProviderError, joinContinued, providerRefusal, PROVIDER_REFUSAL_NOTE } from "../../lib/chatIntent";
 import { isNoteStudyPrompt } from "../../lib/notes";
 import { answerOnScreenPrompt, answersOnScreenQuestion, forgetHistory, looksLikeDirections, MISSION_ADD, needsApps, opensAnApp, recentHistory, shareHistory, wantsDirectAnswer } from "../../lib/conversation";
 import { parseInstant } from "../../lib/instant";
@@ -712,6 +712,8 @@ export function ChatTab() {
   const [readingFiles, setReadingFiles] = useState(false);
   const fileGeneration = useRef(0);
   const readingNow = useRef(false);
+  /** When the person last sent a message (a split sentence is joined within a while). */
+  const lastUserAt = useRef(0);
   useEffect(() => () => { fileGeneration.current++; }, []);
   const clearAttachments = () => { fileGeneration.current++; readingNow.current = false; setReadingFiles(false); setPics([]); setDocuments([]); setFileError(""); };
   const picker = useRef<HTMLInputElement>(null);
@@ -901,6 +903,14 @@ export function ChatTab() {
         // Spelled out, so it goes where that request belongs and the
         // conversation still carries on from where it was.
         if (before) t = `Continue with my last request: ${before.content.trim()}`;
+      }
+      // The rest of a sentence sent a moment ago ("remind me to" … "call mum
+      // at 6") is one request: every quick lane below reads only this message,
+      // so without this the second half was judged on its own as a new chat.
+      if (!note && !here && originalPrompt) {
+        const prev = [...msgs].reverse().find((m) => m.role === "user" && !m.note);
+        if (prev && continuesPrevious(prev.content, t, Date.now() - lastUserAt.current)) t = joinContinued(prev.content, t);
+        lastUserAt.current = Date.now();
       }
       // "clear chat" / "start over" — just wipe it, don't ask the AI.
       if (!note && /^(clear|reset|wipe|empty|start over|new)( (the|this|our|my))? ?(chat|conversation|messages|history|it|over)?$/i.test(t)) {
@@ -1302,6 +1312,8 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
       // The chat being left is saved first (as stopped, if it was mid-reply).
       saveCurrent();
       setChatSessionId(chat.id);
+      // Another chat's last line is never the start of the next message here.
+      lastUserAt.current = 0;
       // Tidied like a chat reopened after a restart: a reply cut short says
       // so (with Try again) instead of an empty bubble or a "working" card.
       setMsgs(tidy(chat.messages));

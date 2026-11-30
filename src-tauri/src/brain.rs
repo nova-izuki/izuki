@@ -1745,11 +1745,17 @@ fn escalate(id: crate::settings::ProviderId, base: std::time::Duration) -> std::
 fn note_failure(id: crate::settings::ProviderId, err: &str) {
     if is_hopeless(err) {
         let e = err.to_ascii_lowercase();
-        if ["no credits", "insufficient_quota", "billing", "rejected the key", "unauthorized"].iter().any(|w| e.contains(w)) || has_status(&e, "401") || has_status(&e, "402") {
+        // A model that no longer exists (or is no longer free) answers 404/410
+        // on every request: the owner's log had "Meta Llama … 404: This model
+        // is unavailable for free" asked first again after every 10-minute
+        // bench, all day. Like a dead key, it won't come back by itself.
+        let gone = has_status(&e, "404") || has_status(&e, "410");
+        if gone || ["no credits", "insufficient_quota", "billing", "rejected the key", "unauthorized"].iter().any(|w| e.contains(w)) || has_status(&e, "401") || has_status(&e, "402") {
             let mut o = OUT_OF_CREDIT.lock();
             if !o.contains(&id) {
                 o.push(id);
-                eprintln!("[brain] {id:?} can't answer (no credits or a bad key) — leaving it out for 6 hours");
+                let why = if gone { "its model isn't there any more" } else { "no credits or a bad key" };
+                eprintln!("[brain] {id:?} can't answer ({why}) — leaving it out for 6 hours");
             }
         }
         mark_broken(id);
@@ -7606,6 +7612,16 @@ mod honesty_tests {
         }
         crate::freebrains::unrest(cfg.id, &cfg.model);
         assert!(!crate::freebrains::resting(cfg.id, &cfg.model));
+    }
+
+    #[test]
+    fn a_model_that_is_gone_is_left_out_for_hours_not_minutes() {
+        let id = crate::settings::ProviderId::Meta;
+        super::OUT_OF_CREDIT.lock().retain(|p| *p != id);
+        super::note_failure(id, "HTTP 404 Not Found: {\"error\":{\"message\":\"This model is unavailable for free.\",\"code\":404}}");
+        assert_eq!(super::broken_for(id), std::time::Duration::from_secs(6 * 3600));
+        super::OUT_OF_CREDIT.lock().retain(|p| *p != id);
+        super::BROKEN.lock().retain(|(p, _)| *p != id);
     }
 
     #[test]

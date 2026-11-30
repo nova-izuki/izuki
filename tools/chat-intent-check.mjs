@@ -70,3 +70,32 @@ assert.ok(!friendly.includes("{"), friendly);
 assert.match(friendlyProviderError("error sending request for url (https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)"), /couldn't reach/i);
 
 console.log('chat intent: ok (bare prompts ask once, follow-ups pass, failures are concise)');
+
+// A sentence split over two messages is one request.
+{
+  const { continuesPrevious, joinContinued } = mod.exports;
+  assert.equal(continuesPrevious('remind me to', 'call mum at 6', 5000), true);
+  assert.equal(continuesPrevious('open my', 'downloads folder', 5000), true);
+  assert.equal(continuesPrevious('send an email to John', 'and tell him the meeting moved', 8000), true);
+  assert.equal(continuesPrevious('write a poem about the sea,', 'make it short', 8000), true);
+  assert.equal(continuesPrevious('look up flights...', 'to Lagos on Friday', 8000), true);
+  // Two finished requests stay two.
+  assert.equal(continuesPrevious("what's the weather?", 'set a timer for 5 minutes', 5000), false);
+  assert.equal(continuesPrevious('open chrome', 'open spotify', 5000), false);
+  assert.equal(continuesPrevious('Thanks.', 'and one more thing', 5000), false);
+  // Too long ago to be the same sentence.
+  assert.equal(continuesPrevious('remind me to', 'call mum at 6', 10 * 60_000), false);
+  assert.equal(joinContinued('remind me to', 'call mum at 6'), 'remind me to call mum at 6');
+  assert.equal(joinContinued('look up flights...', 'to Lagos'), 'look up flights to Lagos');
+}
+console.log('chat intent: a split sentence is joined, two requests stay two');
+
+// Finished requests that only look open stay apart; a retry never joins twice.
+{
+  const { continuesPrevious } = mod.exports;
+  for (const done of ['explain gravity please', 'explain this', 'turn it on', 'where are you from', 'call her', 'I think so', 'what time is it now']) {
+    assert.equal(continuesPrevious(done, 'what is 2+2?', 5000), false, done);
+  }
+  assert.equal(continuesPrevious('remind me to', 'remind me to call mum at 6', 5000), false, 'a retry of the joined request');
+}
+console.log('chat intent: finished-looking endings and retries stay apart');

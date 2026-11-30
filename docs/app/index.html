@@ -3318,6 +3318,24 @@
   }
   // ---- end what answered ----
 
+  // ---- a sentence in two parts (tested by tools/phone-check/continue.test.cjs) ----
+  // The same rule as the PC's chat (src/lib/chatIntent.ts): "remind me to" then
+  // "call mum at 6" is one request. Every quick lane in ask() reads only the
+  // newest message, so the second half used to be judged alone.
+  const CONTINUE_WINDOW_MS = 120000;
+  const DANGLING = /(?:^|\s)(?:to|the|a|an|my|your|our|their|its|and|or|but|of|for|with|about|at|into|by|than|because|if|when|while)$/i;
+  const CARRIES_ON = /^(?:and|or|but|so|also|plus|then|to|for|with|about|at|in|on|of|from|by|because|which|that|than|instead)\b/i;
+  function continuesPrevious(prev, next, gapMs) {
+    const before = String(prev || "").trim(), after = String(next || "").trim();
+    if (!before || !after || gapMs < 0 || gapMs > CONTINUE_WINDOW_MS) return false;
+    if (/[.!?)"”]$/.test(before) && !/(?:\.\.\.|…)$/.test(before)) return false;
+    if (after.toLowerCase().startsWith(before.toLowerCase())) return false; // a retry, already joined
+    return /(?:,|…|\.\.\.|-|–|—|:)$/.test(before) || DANGLING.test(before) || CARRIES_ON.test(after);
+  }
+  const joinContinued = (prev, next) => `${String(prev).trim().replace(/(?:…|\.\.\.|[-–—])$/, "").trimEnd()} ${String(next).trim()}`;
+  // ---- end a sentence in two parts ----
+  let lastAskAt = 0, lastAsked = "";
+
   async function ask(said, audio) {
     said = (said || "").trim();
     const files = attached;
@@ -3325,6 +3343,11 @@
     if (!turnOpen()) turnStart(turnSource);
     if (said && !audio) turnMark("words");
     if (busy || (!said && !audio && !files.length)) return;
+    if (said && !audio) {
+      if (lastAsked && continuesPrevious(lastAsked, said, Date.now() - lastAskAt)) said = joinContinued(lastAsked, said);
+      lastAsked = said;
+      lastAskAt = Date.now();
+    }
     // A voice turn on the lock screen: general questions only.
     if (turnCtx?.locked && said && !audio) return askLocked(said);
     // On a TV: "Hey Nova" mode only answers when called, and TV requests
