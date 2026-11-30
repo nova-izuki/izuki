@@ -23,6 +23,9 @@ interface Item {
 }
 
 const ITEMS: Item[] = [
+  { icon: "🎙️", title: "“Hey Nova” waits for you", how: "On the phone, a pause before your question no longer gets lost: Izuki keeps listening for about 8 seconds instead of 2. With voice match on, a Samsung phone now says plainly why it can't check “Hey Nova”, and how to fix it." },
+  { icon: "☀️", title: "Morning brief", how: "Say “Good morning” or “Brief me” on the phone: the weather, what's left of today and your Later list, at once, with no AI wait. Pick the app's colour in Settings → Your orb too." },
+  { icon: "⚙️", title: "Settings at a glance", how: "Phone Settings show an icon and what each row is set to, under four headings. PC Settings has one search box that also jumps by keyword (“boost” finds PC Care).", try: { label: "Open Settings", tab: "settings" } },
   { icon: "📱", title: "The phone listens properly", how: "“Hey Nova” stays off when you turn it off, the microphone stops chiming open and shut on clicks and knocks, “yes” after “I’m here.” means go on, and Diagnostics says plainly when Android switched Izuki’s control off after an update." },
   { icon: "🗂️", title: "Smart File Organizer", how: "Files tab: sorts the loose files on your Desktop and in Downloads into one Izuki_Organized folder. It shows every move first, only moves what you approved, never overwrites, and Undo puts everything back.", try: { label: "Open Files", tab: "files" } },
   { icon: "🛡️", title: "Always asks before deleting", how: "Even with Auto on, Izuki now asks before anything it cannot undo: deleting or overwriting files, uninstalling, formatting, shutting down or closing apps. Everything else still runs straight away. The “Always allow” button is gone; the Auto / Ask switch in the chat does that job." },
