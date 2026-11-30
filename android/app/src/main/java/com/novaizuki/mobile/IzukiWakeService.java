@@ -294,6 +294,9 @@ public class IzukiWakeService extends Service implements RecognitionListener {
       if (s != null) {
         long now = SystemClock.elapsedRealtime();
         out.put("mode", s.state == WakeGate.State.HEARING ? (s.piped ? "audio-source" : "microphone") : "");
+        // False once Android refused Izuki's audio: the wake phrase's sound is then
+        // never kept, so voice match has nothing to check after "Hey Nova".
+        out.put("audioShared", !s.sourceRefused && Build.VERSION.SDK_INT >= 33);
         out.put("level", Math.round(s.level));
         out.put("floor", Math.round(s.gate.floorDb()));
         out.put("bar", Math.round(s.gate.barDb()));

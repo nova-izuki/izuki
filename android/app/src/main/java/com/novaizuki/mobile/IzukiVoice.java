@@ -493,7 +493,10 @@ final class IzukiVoice {
         // took the 1.0 s at face value and closed the microphone 0.9 s in, so
         // the turn's 20 s window was really two one-second tries.
         .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000)
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 8000);
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 8000)
+        // Asks for a longer session before it may end; recognisers that ignore it
+        // are covered by the quick retries in again().
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6000);
     String want = lang == null ? "" : lang;
     earsIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, want.isEmpty() ? Locale.getDefault().toLanguageTag() : want);
     earsOn = true;
@@ -589,10 +592,9 @@ final class IzukiVoice {
       try { r.cancel(); } catch (Exception ignored) { }
       try { r.destroy(); } catch (Exception ignored) { }
     }
-    // A busy service needs a moment to let go of the microphone, and a quiet
-    // room must not get a new microphone sound every fifth of a second: the one
-    // retry waits long enough to read as “still listening”, not as a stutter.
-    ui.postDelayed(earsAgain, "busy".equals(word) ? 2800 : 2200);
+    // The microphone is shut until the next session starts: keep that gap short,
+    // or words said in it are lost (VoiceText.listenAgain has the measurement).
+    ui.postDelayed(earsAgain, VoiceText.againDelayMs(word));
     return true;
   }
 

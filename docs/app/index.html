@@ -5787,6 +5787,12 @@
     toggle.hidden = !me;
     toggle.textContent = vm.enabled ? "Turn off" : "Turn on";
     forget.hidden = !me;
+    // This phone keeps the wake word's sound to Android: say so before it blocks every "Hey Nova".
+    if (!note && me && vm.enabled) {
+      void window.IzukiNative?.wakeStatus?.().then((w) => {
+        if (w?.audioShared === false) status.textContent += " This phone doesn't share the sound of “Hey Nova” with Izuki, so it can't check it: with voice match on, ask by tapping the orb, or turn it off to use “Hey Nova”.";
+      }).catch(() => {});
+    }
     toggle.onclick = () => { window.IzukiVoiceMatch.setEnabled(!vm.enabled); paintVoiceMatch(); };
     forget.onclick = () => { window.IzukiVoiceMatch.forget(me.id); paintVoiceMatch("Forgotten. Voice match is off."); };
     teach.onclick = () => void teachVoice();
@@ -7365,9 +7371,14 @@
           const heard = extra.audio ? await window.IzukiVoiceMatch.check({ type: "audio/wav", b64: extra.audio }) : { ok: false, why: "no-audio" };
           if (stopped()) return;
           if (!heard.ok) {
+            // "no-audio": this phone gives the wake word's sound to Android alone
+            // (it refuses Izuki's audio), so voice match has nothing to check —
+            // every time, not just this once. Say that, and the way out.
             await say(heard.why === "not-you"
               ? "That didn't sound like you, so I won't do it. If it's you, tap the orb and ask."
-              : "I couldn't hear “Hey Nova” clearly enough to check it's you. Tap the orb and ask instead.");
+              : heard.why === "no-audio"
+                ? "Voice match can't check “Hey Nova” on this phone, so I didn't act. Tap the orb and ask, or turn voice match off in Settings, Phone."
+                : "I couldn't hear “Hey Nova” clearly enough to check it's you. Tap the orb and ask instead.");
             lastSpoken = "";
             return;
           }
