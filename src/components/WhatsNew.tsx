@@ -524,6 +524,11 @@ export function useWhatsNew(blocked: boolean) {
 
 export function WhatsNew({ onClose }: { onClose: () => void }) {
   const setTab = useIzuki((s) => s.setTab);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <motion.div
       initial={{ opacity: 0 }}

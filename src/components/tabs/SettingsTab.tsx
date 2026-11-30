@@ -1,5 +1,5 @@
 import type { TabId } from "../../lib/store";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Brain,
   Check,
@@ -15,7 +15,6 @@ import {
   Loader2,
   Power,
   ScanText,
-  Search,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -92,7 +91,6 @@ export function SettingsTab() {
   const [probing, setProbing] = useState<ProviderId | null>(null);
   const [probe, setProbe] = useState<Record<string, string>>({});
   const [reveal, setReveal] = useState<Record<string, boolean>>({});
-  const [settingsSearch, setSettingsSearch] = useState("");
   const hotkeys = {
     draw: settings.hotkey_draw,
     quickdraw: settings.hotkey_quickdraw,
@@ -102,8 +100,8 @@ export function SettingsTab() {
     replay: settings.hotkey_replay,
     panic: settings.hotkey_panic,
   };
-  const searchMatches = useMemo(() => {
-    const q = settingsSearch.trim().toLowerCase();
+  const findSettings = (typed: string) => {
+    const q = typed.trim().toLowerCase();
     if (!q) return [];
     const all = [
       { label: "Brain & AI keys", id: "settings-brain", keywords: "model gemini groq ollama provider api" },
@@ -128,7 +126,7 @@ export function SettingsTab() {
       { label: "Hold to dictate", id: "settings-shortcuts", keywords: "dictate dictation wispr flow talk to type voice typing type what I say speech to text hold a key tidy filler words um" },
     ];
     return rank(all, q, (s) => `${s.label} ${s.keywords}`, 4, true);
-  }, [settingsSearch]);
+  };
 
   function setProvider(id: ProviderId, fields: Partial<(typeof settings.providers)[number]>) {
     patch({
@@ -161,11 +159,6 @@ export function SettingsTab() {
   return (
     <CollapsibleSections>
       <JumpBar jumps={JUMPS} topId="settings-top" />
-      <div className="relative">
-        <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-izk-muted" size={15} />
-        <input aria-label="Find a setting" value={settingsSearch} onChange={(e) => setSettingsSearch(e.target.value)} placeholder="Find a setting — orb, Android, reminders…" className="izk-field izk-field-icon izk-no-drag w-full py-2 text-[12px]" />
-        {searchMatches.length > 0 && <div className="mt-1 flex flex-wrap gap-1.5">{searchMatches.map(({ label, id }) => <button key={id} type="button" className="izk-pill izk-no-drag px-2 py-1 text-[10.5px]" onClick={() => { jumpTo(id); setSettingsSearch(""); }}>{label}</button>)}</div>}
-      </div>
       <button
         type="button"
         onClick={() => setSetupOpen(true)}
@@ -181,7 +174,7 @@ export function SettingsTab() {
       </button>
 
       {/* Settings has grown past what anyone can scan: find any one by name. */}
-      <SettingsSearch />
+      <SettingsSearch placeholder="Find a setting — orb, Android, reminders…" suggest={findSettings} onPick={jumpTo} />
       <SectionControls />
 
       {/* ------------------------------------------------ brain */}
