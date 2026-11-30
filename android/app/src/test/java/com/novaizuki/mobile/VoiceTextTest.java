@@ -104,13 +104,45 @@ public class VoiceTextTest {
   @Test public void listensAgainOnlyBeforeAnyoneSpoke() {
     // Samsung-style "no match" a second after the orb opened: listen again.
     assertTrue(VoiceText.listenAgain("silence", false, 8_000, 0));
-    assertTrue(VoiceText.listenAgain("busy", false, 8_000, 2));
+    assertTrue(VoiceText.listenAgain("busy", false, 8_000, 0));
     // Someone spoke: their "no match" is the answer.
     assertFalse(VoiceText.listenAgain("silence", true, 8_000, 0));
     // Out of time or tries, or an error a restart can't fix.
     assertFalse(VoiceText.listenAgain("silence", false, 1_000, 0));
-    assertFalse(VoiceText.listenAgain("silence", false, 8_000, 8));
+    assertFalse("one quiet retry is the cap: every try is a microphone sound", VoiceText.listenAgain("silence", false, 8_000, 1));
+    assertFalse("a retry with no time left to hear anyone is not worth a chime", VoiceText.listenAgain("silence", false, 5_000, 0));
     assertFalse(VoiceText.listenAgain("permission", false, 8_000, 0));
     assertFalse(VoiceText.listenAgain("network", false, 8_000, 0));
+  }
+
+  @Test public void theGreetingAnsweredIsNotAQuestion() {
+    for (String ack : new String[] { "yes", "Yes", "yeah", "yep", "okay", "mm-hm", "uh huh", "I'm here.", "Hello" })
+      assertTrue(ack, VoiceText.readyWord(ack));
+    // A command that starts with "yes" is still the command.
+    for (String real : new String[] { "yes open chrome", "yes please order pizza", "open chrome and search for food near me", "", "yessir" })
+      assertFalse(real, VoiceText.readyWord(real));
+    assertFalse(VoiceText.readyWord(null));
+  }
+
+  @Test public void theGreetingComingBackIsNotThePerson() {
+    assertTrue(VoiceText.greetingEcho("Yes?", "Yes?"));
+    assertTrue(VoiceText.greetingEcho("yes", "Yes?"));
+    assertTrue(VoiceText.greetingEcho("Mm", "Mm-hm?"));
+    assertTrue("a half-heard word still fits", VoiceText.greetingEcho("I'm", "I'm here."));
+    assertTrue("a middle word fits", VoiceText.greetingEcho("here", "I'm here."));
+    assertTrue("punctuation and case do not matter", VoiceText.greetingEcho("  YES!  ", "Yes?"));
+    assertFalse("a real request is not the greeting", VoiceText.greetingEcho("open maps", "Yes?"));
+    assertFalse("a longer sentence is the person", VoiceText.greetingEcho("yes, open maps", "Yes?"));
+    assertFalse(VoiceText.greetingEcho("what's the battery", "I'm here."));
+    assertFalse(VoiceText.greetingEcho("", "Yes?"));
+    assertFalse(VoiceText.greetingEcho(null, "Yes?"));
+    assertFalse("no greeting was said, nothing to filter", VoiceText.greetingEcho("Yes?", ""));
+    assertFalse(VoiceText.greetingEcho("hi", "No."));
+  }
+
+  @Test public void everyGreetingIsCaughtAsItsOwnEcho() {
+    for (String hi : new String[] { "Yes?", "Mm-hm?", "I'm here." }) {
+      assertTrue("its own words: " + hi, VoiceText.greetingEcho(hi, hi));
+    }
   }
 }

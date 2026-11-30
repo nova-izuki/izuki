@@ -14,7 +14,7 @@
     "icons": "node tools/brand-icons.cjs",
     "extension": "node scripts/pack-extension.mjs",
     "test:site": "node tools/site-check.cjs && node tools/quest-check.cjs",
-    "test:phone": "node tools/phone-check/routing.test.cjs && node tools/phone-check/apps.test.cjs && node tools/phone-check/native.test.cjs && node tools/phone-check/audio.test.cjs && node tools/phone-check/drive.test.cjs && node tools/phone-check/notes.test.cjs && node tools/phone-check/autopilot.test.cjs && node tools/phone-check/pilot.test.cjs && node tools/phone-check/readiness.test.cjs && node tools/phone-check/voicematch.test.cjs && node tools/phone-check/agent.test.cjs && node tools/phone-check/orb.test.cjs && node tools/phone-check/voicefail.test.cjs && node tools/phone-check/speechseg.test.cjs && node tools/phone-check/status.test.cjs && node tools/phone-check/screen.test.cjs && node tools/phone-check/pcscreen.test.cjs && node tools/phone-check/orbtint.test.cjs && node tools/phone-check/vr.test.cjs && node tools/phone-check/groqvoice.test.cjs && node tools/phone-check/listen.test.cjs && node tools/phone-check/swupdate.test.cjs",
+    "test:phone": "node tools/phone-check/routing.test.cjs && node tools/phone-check/apps.test.cjs && node tools/phone-check/native.test.cjs && node tools/phone-check/audio.test.cjs && node tools/phone-check/drive.test.cjs && node tools/phone-check/notes.test.cjs && node tools/phone-check/autopilot.test.cjs && node tools/phone-check/pilot.test.cjs && node tools/phone-check/readiness.test.cjs && node tools/phone-check/voicematch.test.cjs && node tools/phone-check/agent.test.cjs && node tools/phone-check/orb.test.cjs && node tools/phone-check/voicefail.test.cjs && node tools/phone-check/speechseg.test.cjs && node tools/phone-check/status.test.cjs && node tools/phone-check/screen.test.cjs && node tools/phone-check/pcscreen.test.cjs && node tools/phone-check/orbtint.test.cjs && node tools/phone-check/vr.test.cjs && node tools/phone-check/groqvoice.test.cjs && node tools/phone-check/listen.test.cjs && node tools/phone-check/ears.test.cjs && node tools/phone-check/sendstop.test.cjs && node tools/phone-check/callquiet.test.cjs && node tools/phone-check/turntime.test.cjs && node tools/phone-check/swupdate.test.cjs",
     "test:conversation": "node tools/conversation-check.cjs",
     "test:speakers": "node tools/speaker-match-check.cjs",
     "test:air": "node tools/air-voice-check.cjs && node tools/air-scroll-check.cjs && node tools/air-pinch-check.cjs",
@@ -24,11 +24,12 @@
     "test:island": "node tools/island-chat-check.cjs",
     "test:companion": "node tools/companion-check.mjs",
     "test:finder": "node tools/finder-check.mjs",
-    "test:panel": "node tools/panel-check.mjs",
+    "test:panel": "node tools/panel-check.mjs && node tools/panel-actions-check.mjs && node tools/panel-loop-check.mjs",
     "test:panel-browser": "node tools/panel-browser-check.cjs",
     "test:question-page": "node tools/question-page-browser-check.cjs",
     "test:assets": "node tools/asset-check.mjs",
     "test:versions": "node tools/check-versions-check.mjs",
+    "test:bump": "node tools/bump-version-check.mjs",
     "test:bridge": "node tools/bridge-auth-check.mjs",
     "test:workspace": "node tools/workspace-check.mjs && node tools/workspace-worker-check.mjs && node tools/relay-check.mjs",
     "test:chat-text": "node tools/chat-text-check.mjs",
@@ -49,6 +50,8 @@
   },
   "overrides": {
     "sharp": "$sharp",
+    "rimraf": "^6.1.4",
+    "source-map-js": "^1.2.2",
     "xcode": {
       "uuid": "11.1.1"
     }
@@ -82,10 +85,10 @@
     "@vitejs/plugin-react": "6.1.1",
     "esbuild": "^0.28.2",
     "jsqr": "^1.4.0",
-    "sharp": "0.35.4",
+    "sharp": "0.35.5",
     "tailwindcss": "4.3.3",
     "three": "^0.186.1",
     "typescript": "5.9.3",
-    "vite": "8.3.0"
+    "vite": "8.4.0"
   }
 }

@@ -6,6 +6,7 @@ import android.app.AppOpsManager;
 import android.app.KeyguardManager;
 import android.app.NotificationManager;
 import android.app.UiModeManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -127,6 +128,14 @@ public class IzukiControlPlugin extends Plugin {
    * listening for turns (the caller opens Izuki with the words instead).
    */
   static boolean sendTurn(String id, String text, boolean locked, String source, boolean followUp) {
+    return sendTurn(id, text, locked, source, followUp, null);
+  }
+
+  /**
+   * `prelude` is the phone's own part of a wake turn, in ms from its start:
+   * {age, greeting, first voice, first words, greeting cut, echoes ignored}.
+   */
+  static boolean sendTurn(String id, String text, boolean locked, String source, boolean followUp, long[] prelude) {
     IzukiControlPlugin p = instance;
     if (p == null || !p.hasListeners("turn")) return false;
     JSObject data = new JSObject();
@@ -136,6 +145,16 @@ public class IzukiControlPlugin extends Plugin {
     data.put("source", source);
     data.put("wake", "wake".equals(source) && !followUp);
     data.put("followUp", followUp);
+    if (prelude != null && prelude.length >= 6) {
+      JSObject phone = new JSObject();
+      phone.put("age", prelude[0]);
+      phone.put("greet", prelude[1]);
+      phone.put("voice", prelude[2]);
+      phone.put("heard", prelude[3]);
+      phone.put("cut", prelude[4]);
+      phone.put("echo", prelude[5]);
+      data.put("prelude", phone);
+    }
     p.notifyListeners("turn", data, false);
     return true;
   }
@@ -605,11 +624,12 @@ public class IzukiControlPlugin extends Plugin {
   @PluginMethod
   public void setWakePhrase(PluginCall call) {
     String raw = call.getString("phrase", "");
-    String clean = WakeGate.cleanPhrase(raw);
-    if (raw != null && !raw.trim().isEmpty() && clean.isEmpty()) {
-      call.reject("Use 2 to 4 words, letters only — for example “hey jarvis”.");
+    String problem = WakeGate.phraseProblem(raw);
+    if (!problem.isEmpty()) {
+      call.reject(problem);
       return;
     }
+    String clean = WakeGate.cleanPhrase(raw);
     getContext().getSharedPreferences("izuki_native", Context.MODE_PRIVATE).edit()
         .putString(IzukiWakeService.KEY_PHRASE, clean).apply();
     call.resolve(wakeInfo());
@@ -890,8 +910,27 @@ public class IzukiControlPlugin extends Plugin {
 
   @PluginMethod
   public void openAccessibilitySettings(PluginCall call) {
-    getActivity().startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-    call.resolve();
+    Context c = getContext();
+    // Straight to Izuki's own switch where Android has that page, not the top
+    // of a list the person then has to search. Falls back to the list itself.
+    if (Build.VERSION.SDK_INT >= 26) {
+      try {
+        // The constant for this action was never exposed in Settings, only its name.
+        Intent details = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS");
+        details.putExtra(Intent.EXTRA_COMPONENT_NAME,
+            new ComponentName(c, IzukiAccessibilityService.class));
+        details.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(details);
+        call.resolve();
+        return;
+      } catch (Exception ignored) { }
+    }
+    try {
+      c.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      call.resolve();
+    } catch (Exception e) {
+      call.reject("Android didn't open its accessibility screen: " + e.getMessage());
+    }
   }
 
   /** Send the person to Izuki's own Android settings for mic/notification fixes. */
@@ -959,6 +998,23 @@ public class IzukiControlPlugin extends Plugin {
     result.put("controlState", ControlState.control(enabled, connected, restriction));
     result.put("restricted", restriction);
     result.put("connectedAt", IzukiAccessibilityService.connectedAt());
+    // Android clears an accessibility service when a sideloaded app is
+    // replaced. Remember which build had it on, so "off" right after an update
+    // reads as what it is (Android's doing) and not as the person's choice.
+    long appCode = 0;
+    try {
+      PackageInfo self = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+      appCode = Build.VERSION.SDK_INT >= 28 ? self.getLongVersionCode() : self.versionCode;
+    } catch (Exception ignored) { }
+    int controlOnVersion = c.getSharedPreferences("izuki_native", Context.MODE_PRIVATE)
+        .getInt(IzukiAccessibilityService.KEY_CONTROL_ON_VERSION, 0);
+    result.put("appVersionCode", appCode);
+    result.put("controlOnVersion", controlOnVersion);
+    // On under some version, off now: Android replaced the app (it clears this
+    // for apps installed from a file — an update *or* a reinstall with the same
+    // version, which is how it silently came off on the A15). Every phone
+    // action is dead until it is back on, so say so instead of "Off".
+    result.put("controlOffAfterUpdate", !enabled && controlOnVersion > 0);
     result.put("overlay", connected);
     result.put("overlayMechanism", "accessibility");
     result.put("appOverlayAllowed", Settings.canDrawOverlays(c));
@@ -971,6 +1027,18 @@ public class IzukiControlPlugin extends Plugin {
     ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
     result.put("backgroundRestricted", Build.VERSION.SDK_INT >= 28 && am != null && am.isBackgroundRestricted());
     result.put("speech", SpeechRecognizer.isRecognitionAvailable(c));
+    // Why "Hey Nova" answers on the spot or falls back to "I'm here — open
+    // Izuki to talk": each of the four things that turn needs, named, so the
+    // Diagnostics line says which one was missing instead of just being slow.
+    boolean turnControl = IzukiAccessibilityService.running();
+    boolean turnPage = alive();
+    boolean turnMic = c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    boolean turnSpeech = SpeechRecognizer.isRecognitionAvailable(c);
+    result.put("turnOn", turnControl && turnPage && turnMic && turnSpeech);
+    result.put("turnControl", turnControl);
+    result.put("turnPage", turnPage);
+    result.put("turnMic", turnMic);
+    result.put("turnSpeech", turnSpeech);
     result.put("wakeOn", IzukiWakeService.wanted(c));
     result.put("wakeRunning", IzukiWakeService.isRunning());
     result.put("sdk", Build.VERSION.SDK_INT);
