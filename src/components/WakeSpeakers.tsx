@@ -11,6 +11,9 @@ export function WakeSpeakers({ handsFree = true }: { handsFree?: boolean }) {
   const [takes, setTakes] = useState<number[][]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  // Takes in a row that didn't match: the second time, start the three over
+  // (the earlier take may be the noisy one).
+  const misses = useRef(0);
   const generation = useRef(0);
   const cancelRecording = useRef<() => void>(() => {});
   useEffect(() => {
@@ -45,9 +48,16 @@ export function WakeSpeakers({ handsFree = true }: { handsFree?: boolean }) {
           for (const c of chunks) { output.set(c, at); at += c.length; }
           resolve(output);
         };
+        // Listen until the phrase is finished: 0.7 s of quiet after speech,
+        // at most 8 s. A fixed 4 s from the click cut a late start short, so
+        // takes held different parts of the phrase and never matched.
+        let spoke = 0, quiet = 0;
         stop = streamMic((chunk) => {
           chunks.push(chunk); length += chunk.length;
-          if (length >= 64_000) finish();
+          let sum = 0;
+          for (const n of chunk) sum += n * n;
+          if (Math.sqrt(sum / chunk.length) > 0.008) { spoke += chunk.length; quiet = 0; } else if (spoke) quiet += chunk.length;
+          if ((spoke >= 8_000 && quiet >= 11_200) || length >= 128_000) finish();
         }, () => { if (!finished) finish(new Error("The microphone stopped. Try again.")); });
         cancelRecording.current = () => finish(new Error("Recording cancelled."));
       });
@@ -55,7 +65,16 @@ export function WakeSpeakers({ handsFree = true }: { handsFree?: boolean }) {
       setBusy("Checking this take...");
       const vector = await speakerEmbedding(audio);
       if (generation.current !== mine) return;
-      if (takes.length && takes.every((v) => similarity(v, vector) < 0.8)) throw new Error("These takes sound different. Use the same microphone in a quiet room and try this take again.");
+      if (takes.length && takes.every((v) => similarity(v, vector) < 0.8)) {
+        misses.current++;
+        if (misses.current >= 2) {
+          misses.current = 0;
+          setTakes([]);
+          throw new Error("Those takes still sound different, so let's start over from take 1. Speak at your normal volume, the same distance from the mic each time.");
+        }
+        throw new Error("This take sounds different from the last one. Say the same phrase the same way and record it again.");
+      }
+      misses.current = 0;
       const next = [...takes, vector];
       if (next.length === 3) {
         save({ ...preferences, profiles: [...preferences.profiles, { id: crypto.randomUUID(), name: person, samples: next }] });
@@ -84,7 +103,7 @@ export function WakeSpeakers({ handsFree = true }: { handsFree?: boolean }) {
       <input aria-label="Person's name" maxLength={60} disabled={!!busy || takes.length > 0} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name or another person" className="izk-field min-w-0 flex-1 px-2 py-1.5 text-[12px]" />
       <button type="button" disabled={!!busy || !name.trim()} onClick={() => void record()} className="izk-pill flex items-center gap-1 px-2 py-1.5 text-[12px] disabled:opacity-40">{busy ? <Loader2 size={13} className="animate-spin" /> : <Mic size={13} />} Record {takes.length + 1}/3</button>
     </div>}
-    {(busy || takes.length > 0) && <div className="mt-2 flex items-center gap-2 text-[11px]"><span className="flex-1" role="status">{busy || `${takes.length} of 3 takes recorded. Repeat the same phrase.`}</span><button type="button" className="izk-pill px-2 py-1" onClick={() => { generation.current++; cancelRecording.current(); setSpeakerEnrollment(false); setBusy(""); setTakes([]); }}>Cancel</button></div>}
+    {(busy || takes.length > 0) && <div className="mt-2 flex items-center gap-2 text-[11px]"><span className="flex-1" role="status">{busy || `${takes.length} of 3 takes recorded. Repeat the same phrase.`}</span><button type="button" className="izk-pill px-2 py-1" onClick={() => { generation.current++; cancelRecording.current(); setSpeakerEnrollment(false); setBusy(""); setTakes([]); misses.current = 0; }}>Cancel</button></div>}
     {error && <p role="alert" className="mt-2 text-[12px] text-izk-danger">{error}</p>}
     <p className="mt-2 text-[10.5px] text-izk-muted">First use downloads a local voice model. Three takes per person help with matching; use the same mic you use for hands-free.</p>
   </div>;
