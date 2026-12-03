@@ -108,6 +108,8 @@ pub mod awake;
 pub mod approvals;
 #[cfg(test)]
 mod approval_qa;
+#[cfg(test)]
+mod fix_qa;
 pub mod touch;
 pub mod vitals;
 pub mod dawctl;
