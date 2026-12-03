@@ -16,14 +16,17 @@ evidence), **Working**, **Next**, **Freebuff** (proposed for Freebuff) or
 
 ## Bugs the owner reported on 2026-12-03
 
-- [ ] The task card keeps showing Pause/Resume after a task is finished. **Next** (task card treats only success/error/"stopped" as an end; finding the status line a finished task leaves behind).
-- [ ] "Hey Nova" stays listening after it answers (default keeps a conversation open 30 minutes). Add a plain on/off: off = the character goes away after answering, so other mic use isn't taken as talking to Izuki. **Next.**
-- [ ] The character's ✕ doesn't close it. The ✕ code closes everything, so the click is likely not reaching the button (click-through overlay). **Next** (needs the live app).
+- [x] The task card keeps showing Pause/Resume after a task is finished. **Done** on `claude/voice-close-fixes` (94821208): every task now ends with a "Done." / "Stopped." / "Ended: …" line and the card closes. Not yet checked in the live app.
+- [x] "Hey Nova" stays listening after it answers. **Done** (94821208): new switch "Keep listening after Izuki answers", off by default; off = it closes after answering unless Izuki asked a question. Not yet checked in the live app.
+- [x] The character's ✕ doesn't close it. **Done** (94821208): a resize corner sat on top of the ✕, and clicks were blocked while a task ran. Not yet checked in the live app.
+- [x] Chat answered "what are Meta, Claude Code and ChatGPT doing?" with small talk after two searches. **Done** (30256353): after a search it must answer with what the results say, and misheard names ("cloud code", "chgbt") are searched as Claude Code and ChatGPT. Not yet checked with a live AI.
 
 ## Meta Quest store review
 
 - [x] Read the review in the owner's signed-in dashboard. Failed: **VRC.Quest.Functional.3**, "Users become stuck unable to interact with the AI companion using the provided key". **Done.**
 - [x] A key that stops working no longer leaves anyone stuck: when no AI with a key answers, the free built-in AI answers (web, phone, Quest). Live check: a rejected Gemini key, the answer still came. **Done** (PR #231, a3cc32b4).
+- [x] Hearing with no key or a dead key on the Quest: speech is turned into words on the headset itself (Moonshine in the browser). **Done** (PR #231, ec9107a8); checked in Chromium, not yet on a real headset.
+- [ ] The reviewer notes should say no key is needed, and the Gemini key given to Meta should be replaced (it was shared outside). **Waiting on the owner.**
 - [ ] Read the Submission tab's test notes (which key the reviewer got) and any other failed check. **Waiting on the owner** to open that tab.
 - [ ] Ship the fix to the live site (the Quest app loads it), prepare evidence, then ask the owner before resubmitting. **Next** (never resubmit without approval).
 
