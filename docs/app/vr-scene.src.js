@@ -5,8 +5,8 @@
 //   said, line, level, showLook, pin, comeHere, pcOpen, pcClose, pcShown, stop)
 //
 // What's in it:
-//   - The orb: liquid glass in the IZUKI NOVA colours (or the person's own
-//     orb colour), breathing at rest, rippling with their voice while it
+//   - The companion: a solid, rounded body with a responsive status strip,
+//     lit in the room palette (or the person's own accent) while it
 //     listens, swirling while it thinks, pulsing while Izuki talks.
 //   - Under it, the words (what you said, what Izuki says) and a row of big
 //     buttons: Talk, End call, Look, My PC, Pin, Leave.
@@ -25,7 +25,6 @@ import {
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Quaternion, Raycaster, RingGeometry, Scene, ShaderMaterial,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
 } from "three";
-import { LIVE_FIELD_FRAG, LIVE_SCENE_VERT, LIVE_STATE } from "./live-field.js";
 
 // The room's type: IZUKI NOVA's own faces (the site's self-hosted Sora for
 // labels, Manrope for words), loaded before the first card is drawn.
@@ -49,53 +48,99 @@ async function loadFonts() {
   await Promise.race([load, new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
 }
 
-const NOISE = `
-float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float noise3(vec3 x) {
-  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(hash3(i), hash3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash3(i + vec3(0.0, 1.0, 0.0)), hash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-             mix(mix(hash3(i + vec3(0.0, 0.0, 1.0)), hash3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash3(i + vec3(0.0, 1.0, 1.0)), hash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
-}`;
-
-const ORB_VERT = `
-uniform float uTime; uniform float uEnergy;
-varying vec3 vN; varying vec3 vV; varying vec3 vP;
-${NOISE}
+// A chamfered, opaque body with a flush display. Fixed studio highlights keep
+// it readable in both passthrough and VR without relying on room lighting.
+const NOVA_BODY_VERT = `
+varying vec3 vNormal; varying vec3 vEye; varying vec3 vLocal;
 void main() {
-  vec3 p = position;
-  float d = noise3(p * 22.0 + vec3(0.0, uTime * 0.9, uTime * 0.6));
-  p += normal * (d - 0.5) * (0.004 + uEnergy * 0.016);
-  vP = p * 11.0;
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  vN = normalize(normalMatrix * normal);
-  vV = normalize(-mv.xyz);
+  vLocal = position;
+  vNormal = normalMatrix * normal;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vEye = -mv.xyz;
   gl_Position = projectionMatrix * mv;
 }`;
 
-const ORB_FRAG = `
-uniform float uTime; uniform float uEnergy; uniform float uThink;
-uniform vec3 uA; uniform vec3 uB; uniform vec3 uC; uniform vec3 uGlow;
-varying vec3 vN; varying vec3 vV; varying vec3 vP;
-${NOISE}
+const NOVA_BODY_FRAG = `
+uniform vec3 uAccent;
+uniform float uEnergy; uniform float uTime; uniform float uState;
+varying vec3 vNormal; varying vec3 vEye; varying vec3 vLocal;
+float roundedPanel(vec2 p, vec2 halfSize, float r) {
+  vec2 q = abs(p) - halfSize + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+float fillShape(float d) {
+  float aa = max(fwidth(d), 0.00018);
+  return 1.0 - smoothstep(-aa, aa, d);
+}
 void main() {
-  vec3 n = normalize(vN); vec3 v = normalize(vV);
-  float facing = max(dot(n, v), 0.0);
-  float fres = pow(1.0 - facing, 2.4);
-  float t = uTime * (0.22 + uThink * 0.9 + uEnergy * 0.4);
-  vec3 q = vP * 0.9 + vec3(0.0, t, -t * 0.6);
-  float w = noise3(q * 1.6 + vec3(t));
-  float f1 = noise3(q + w * 1.8);
-  float f2 = noise3(q * 1.4 - vec3(t * 0.7, -t * 0.4, 0.0) + w);
-  vec3 col = mix(uA, uB, smoothstep(0.3, 0.7, f1));
-  col = mix(col, uC, smoothstep(0.45, 0.85, f2) * 0.8);
-  float core = pow(facing, 3.5);
-  col *= 0.55 + 0.6 * core;
-  col += uGlow * core * (0.16 + uEnergy * 0.8);
-  col += fres * vec3(0.78, 0.92, 1.0) * (0.85 + uEnergy * 0.8);
-  vec3 l = normalize(vec3(-0.4, 0.7, 0.6));
-  col += pow(max(dot(reflect(-l, n), v), 0.0), 40.0) * 0.55;
-  gl_FragColor = vec4(col, 0.9 + fres * 0.1);
+  vec3 n = normalize(vNormal);
+  vec3 v = normalize(vEye);
+  vec3 lamp = normalize(vec3(-0.48, 0.58, 0.72));
+  float key = max(dot(n, lamp), 0.0);
+  float edge = pow(1.0 - max(dot(n, v), 0.0), 2.4);
+  vec3 h = normalize(lamp + v);
+  float sheen = pow(max(dot(n, h), 0.0), 19.0);
+  float flank = max(dot(n, normalize(vec3(0.55, -0.3, 0.4))), 0.0);
+  vec3 shell = vec3(0.15, 0.17, 0.20) * (0.22 + 0.79 * key + 0.14 * flank);
+  shell += vec3(0.16, 0.18, 0.21) * (0.42 * sheen + 0.26 * edge);
+  float seam = fillShape(abs(vLocal.z + 0.014) - 0.0013);
+  shell *= 1.0 - 0.48 * seam;
+  float front = smoothstep(0.029, 0.037, vLocal.z);
+  vec2 panelAt = vLocal.xy - vec2(0.0, 0.002);
+  float panel = front * fillShape(roundedPanel(panelAt, vec2(0.076, 0.034), 0.011));
+  float liner = front * fillShape(roundedPanel(panelAt, vec2(0.079, 0.037), 0.013));
+  vec3 glass = vec3(0.009, 0.014, 0.020) + sheen * vec3(0.024, 0.036, 0.048);
+  glass += exp(-pow((vLocal.y + 0.21 * vLocal.x - 0.021) * 106.0, 2.0)) * 0.023;
+  vec3 shade = mix(shell, vec3(0.047, 0.056, 0.066) * (0.45 + 0.8 * key), liner);
+  shade = mix(shade, glass, panel);
+  // Nine tiny light pipes sit under the glass. No emissive cloud around the body.
+  float slot = floor(vLocal.x / 0.012 + 0.5);
+  float bx = vLocal.x - slot * 0.012;
+  float center = exp(-abs(slot) * 0.24);
+  float pulse = 0.55 + 0.45 * sin(uTime * 6.0 - slot * 0.74);
+  float stateOn = step(0.5, uState);
+  float size = 0.0022 + stateOn * center * (0.002 + 0.014 * uEnergy * pulse);
+  float bar = step(abs(slot), 4.0) * fillShape(roundedPanel(vec2(bx, vLocal.y), vec2(0.0018, size), 0.0015));
+  float sweep = 0.28 + 0.72 * exp(-1.4 * abs(slot - sin(uTime * 1.55) * 4.0));
+  float brightness = mix(0.22 + 0.5 * center, 0.48 + 0.44 * uEnergy, stateOn);
+  if (uState > 1.5 && uState < 2.5) brightness = sweep;
+  shade += panel * bar * uAccent * brightness;
+  gl_FragColor = vec4(shade, 1.0);
+  #include <colorspace_fragment>
 }`;
+
+// Round the box in place so the mesh used for the controller ray and grab
+// bounds stays exactly the same mesh that the wearer can see.
+function novaBodyGeometry() {
+  const half = new Vector3(0.105, 0.063, 0.044);
+  const r = 0.016;
+  const core = half.clone().addScalar(-r), min = core.clone().negate();
+  const g = new BoxGeometry(half.x * 2, half.y * 2, half.z * 2, 22, 16, 12);
+  const p = g.getAttribute("position"), n = g.getAttribute("normal");
+  const point = new Vector3(), inset = new Vector3(), normal = new Vector3();
+  for (let i = 0; i < p.count; i++) {
+    point.fromBufferAttribute(p, i);
+    inset.copy(point).clamp(min, core);
+    normal.subVectors(point, inset).normalize();
+    point.copy(inset).addScaledVector(normal, r);
+    p.setXYZ(i, point.x, point.y, point.z);
+    n.setXYZ(i, normal.x, normal.y, normal.z);
+  }
+  return g;
+}
+// Shared by the room and the Meta store art, so the silhouette cannot drift.
+export function makeNovaCompanion(accent = 0x7dd3fc) {
+  const material = new ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 }, uEnergy: { value: 0 }, uState: { value: 0 },
+      uAccent: { value: new Color(accent) },
+    },
+    vertexShader: NOVA_BODY_VERT, fragmentShader: NOVA_BODY_FRAG,
+  });
+  const orb = new Mesh(novaBodyGeometry(), material);
+  orb.rotation.set(0.10, -0.18, 0);
+  return orb;
+}
 
 // ---------------------------------------------------------------------------
 // Cards: a canvas drawn in 2D, shown on a flat panel in the room.
@@ -262,10 +307,9 @@ export async function start({ mode, session, api, tint }) {
 
   const disposables = [];
   const track = (o) => { disposables.push(o); return o; };
-  /** What fades in after the orb blooms (the words, the buttons, the suggestions). */
+  /** Room controls fade in after the companion arrives. */
   const fadeIn = [];
-  // The one authored moment: the orb blooms into being with a single ring of
-  // light, then its words and buttons fade in. Reduced motion: no bloom.
+  // The companion settles into view before its words and buttons. Reduced motion skips the entrance.
   let born = 0;
   const calm = (() => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } })();
   const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 4);
@@ -273,29 +317,15 @@ export async function start({ mode, session, api, tint }) {
 
   // ---- the palette: the room's look (THEMES); the first, IZUKI NOVA's own,
   // leans to the person's orb colour when they picked one ----------------------
-  const base = { a: new Color(), b: new Color(), c: new Color() };
-  /** The live field's material, once the orb exists (made below). */
-  let liveMat = null;
-  let themeAt = 0, haloIdle = 0x7dd3fc;
+  const accent = new Color();
+  let themeAt = 0;
   /** A light sky behind the buttons (Pearl, without passthrough): their labels go dark. */
   let lightRoom = false;
   try { themeAt = Math.max(0, THEMES.findIndex((t) => t.name === localStorage.getItem("izuki.vr.theme"))); } catch {}
   function applyTheme(i) {
     const t = THEMES[i];
-    base.a.setRGB(...t.orb[0]); base.b.setRGB(...t.orb[1]); base.c.setRGB(...t.orb[2]);
-    if (i === 0 && tint) {
-      const h = parseInt(tint.slice(1), 16);
-      const c = new Color(((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255);
-      base.a.lerp(c, 0.6); base.b.lerp(c, 0.35); base.c.lerp(c, 0.45);
-    }
-    haloIdle = t.halo;
-    // The live field carries the room's own colours, so changing the look
-    // changes it too.
-    if (liveMat) {
-      liveMat.uniforms.uA.value.copy(base.a);
-      liveMat.uniforms.uB.value.copy(base.b);
-      liveMat.uniforms.uC.value.copy(base.c);
-    }
+    accent.setHex(t.halo);
+    if (i === 0 && /^#[0-9a-f]{6}$/i.test(tint || "")) accent.lerp(new Color(tint), 0.68);
     space?.set(t);
     const light = !!t.light && !!space;
     if (light !== lightRoom) { lightRoom = light; for (const b of buttons) b.draw(); }
@@ -312,45 +342,10 @@ export async function start({ mode, session, api, tint }) {
   rig.visible = false;
   scene.add(rig);
 
-  const orbMat = track(new ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 }, uEnergy: { value: 0 }, uThink: { value: 0 },
-      uA: { value: base.a }, uB: { value: base.b }, uC: { value: base.c }, uGlow: { value: new Color(0.82, 0.95, 1.0) },
-    },
-    vertexShader: ORB_VERT, fragmentShader: ORB_FRAG, transparent: true,
-  }));
-  const orb = new Mesh(track(new SphereGeometry(0.085, 64, 48)), orbMat);
-  orb.renderOrder = 2;
-  const haloMat = track(new SpriteMaterial({ map: track(glowTexture()), color: 0x5eead4, transparent: true, blending: AdditiveBlending, depthWrite: false, opacity: 0.3 }));
-  const halo = new Sprite(haloMat);
-  halo.scale.setScalar(0.42);
-  halo.renderOrder = 1;
-  const ringMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
-  const ring = new Mesh(track(new TorusGeometry(0.118, 0.003, 8, 120, Math.PI * 1.4)), ringMat);
-  // The entrance's own ring: whole and hairline thin, it opens once and is gone.
-  const bloomMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
-  const bloom = new Mesh(track(new TorusGeometry(0.1, 0.0016, 8, 160)), bloomMat);
-  bloom.visible = false;
-  rig.add(halo, orb, ring, bloom);
-
-  // ---- the live field: real-time light behind the orb -------------------------------
-  // The same fragment shader the PC panel draws (live-field.js): it drifts at
-  // rest, breathes with your voice, swirls with a scan line while Izuki thinks
-  // and ripples when it speaks. A plane behind the orb, not a flat overlay, so
-  // it sits in the room's depth like everything else.
-  liveMat = track(new ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 }, uEnergy: { value: 0 }, uPulse: { value: 0 }, uState: { value: 0 },
-      uAspect: { value: 1.6 }, uOpacity: { value: 0.55 },
-      uA: { value: base.a.clone() }, uB: { value: base.b.clone() }, uC: { value: base.c.clone() },
-    },
-    vertexShader: LIVE_SCENE_VERT, fragmentShader: LIVE_FIELD_FRAG,
-    transparent: true, depthWrite: false, blending: AdditiveBlending,
-  }));
-  const live = new Mesh(track(new PlaneGeometry(0.86, 0.54)), liveMat);
-  live.position.set(0, 0.01, -0.14);
-  live.renderOrder = 0;
-  rig.add(live);
+  const orb = makeNovaCompanion();
+  const orbMat = track(orb.material);
+  track(orb.geometry);
+  rig.add(orb);
 
   const caption = card(0.56, 0.19);
   caption.mesh.position.set(0, -0.2, 0.01);
@@ -359,8 +354,8 @@ export async function start({ mode, session, api, tint }) {
   fadeIn.push(caption.mesh.material);
 
   const view = {
-    state: "", you: "", reply: "", stage: "", mic: 0, energy: 0, think: 0, hovered: false,
-    hint: flat ? "Click the orb to talk. Drag to look around." : "Point at the orb and pull the trigger (or pinch) to talk.",
+    state: "", you: "", reply: "", stage: "", mic: 0, energy: 0, hovered: false,
+    hint: flat ? "Click Nova to talk. Drag to look around." : "Point at Nova and pull the trigger (or pinch) to talk.",
   };
 
   function drawCaption() {
@@ -2940,12 +2935,8 @@ export async function start({ mode, session, api, tint }) {
     const e = calm ? 1 : easeOut((now - born) / 1100);
     const panels = calm ? 1 : easeOut((now - born - 350) / 600);
     orb.scale.multiplyScalar(0.3 + 0.7 * e);
-    haloMat.opacity += (1 - e) * 0.45;
-    const r = calm ? 1 : Math.min(1, (now - born) / 1500);
-    bloom.visible = r < 1;
-    if (r < 1) { bloomMat.opacity = 0.8 * (1 - r) * (1 - r); bloom.scale.setScalar(0.9 + easeOut(r) * 1.6); }
     for (const m of fadeIn) m.opacity = panels;
-    if (e >= 1 && panels >= 1 && r >= 1) faded = true;
+    if (e >= 1 && panels >= 1) faded = true;
   }
   let goal = null;
   function follow(dt) {
@@ -2967,34 +2958,22 @@ export async function start({ mode, session, api, tint }) {
   function comeHere() { rig.userData.placed = false; goal = { x: headPos.x - Math.sin(headYaw) * 0.75, y: headPos.y - 0.1, z: headPos.z - Math.cos(headYaw) * 0.75 }; }
 
   // ---- the orb, alive ---------------------------------------------------------------
-  const HALO = { listening: 0x5eead4, thinking: 0xa78bfa, speaking: 0xf472b6 };
+  const INDICATOR = { listening: [1, 0x5eead4], thinking: [2, 0xaf9bfa], speaking: [3, 0xf7c58f] };
   function orbTick(dt, t) {
     let target = 0.06 + Math.sin(t * 1.4) * 0.02;
     if (view.state === "listening") target = Math.max(0.12, view.mic);
     else if (view.state === "thinking") target = 0.28;
     else if (view.state === "speaking") target = 0.34 + 0.36 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1));
     view.energy += (target - view.energy) * Math.min(1, dt * 8);
-    view.think += ((view.state === "thinking" ? 1 : 0) - view.think) * Math.min(1, dt * 3);
-    orbMat.uniforms.uTime.value = t;
-    orbMat.uniforms.uEnergy.value = view.energy;
-    orbMat.uniforms.uThink.value = view.think;
-    // The field follows the same state the orb does. Reduced motion: it holds
-    // one frame instead of moving.
-    liveMat.uniforms.uTime.value = calm ? 0.6 : t;
-    liveMat.uniforms.uEnergy.value = view.energy;
-    liveMat.uniforms.uState.value = LIVE_STATE[view.state] ?? 0;
-    liveMat.uniforms.uPulse.value = view.state === "thinking" ? 0.22 + view.energy * 0.3 : 0;
-    const s = (1 + Math.sin(t * 1.7) * 0.012 + view.energy * 0.1) * (view.hovered ? 1.06 : 1) * (1 + breath.grow * 0.45);
+    const state = INDICATOR[view.state];
+    orbMat.uniforms.uTime.value = calm ? 0 : t;
+    orbMat.uniforms.uEnergy.value = calm ? 0.35 : view.energy;
+    orbMat.uniforms.uState.value = state ? state[0] : 0;
+    if (state) orbMat.uniforms.uAccent.value.setHex(state[1]);
+    else orbMat.uniforms.uAccent.value.copy(accent);
+    // Keep the body solid; the light pipes, not a pulsing GPU cloud, carry state.
+    const s = (view.hovered ? 1.035 : 1) * (1 + breath.grow * 0.45);
     orb.scale.setScalar(s);
-    // The orb's own light: quiet at rest, rising with a voice.
-    haloMat.opacity = 0.1 + view.energy * 0.36;
-    haloMat.color.setHex(HALO[view.state] || haloIdle);
-    halo.scale.setScalar(0.4 + view.energy * 0.12);
-    const ringOn = view.state === "listening" || view.state === "thinking";
-    ringMat.opacity += ((ringOn ? 0.6 : 0) - ringMat.opacity) * Math.min(1, dt * 6);
-    ringMat.color.setHex(HALO[view.state] || 0x5eead4);
-    ring.rotation.z -= dt * (view.state === "thinking" ? 4 : 0.8);
-    ring.scale.setScalar(1 + (view.state === "listening" ? view.mic * 0.25 : 0));
     voiceBarsTick(dt, t);
   }
 
@@ -3141,7 +3120,7 @@ export async function start({ mode, session, api, tint }) {
     // One row when it fits; on a narrow screen the buttons wrap under the words.
     Object.assign(overlay.style, { position: "fixed", top: "max(12px, env(safe-area-inset-top))", left: "50%", transform: "translateX(-50%)", zIndex: "2147483001", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "8px 10px", alignItems: "center", padding: "8px 8px 8px 16px", borderRadius: "24px", background: "rgba(18,20,27,.9)", color: INK, font: `500 14px ${FONT}`, border: "1px solid rgba(255,255,255,.14)", width: "max-content", maxWidth: "calc(100vw - 32px)", boxSizing: "border-box" });
     const words = document.createElement("span");
-    words.textContent = "3D preview · click the orb to talk, drag to look";
+    words.textContent = "3D preview · click Nova to talk, drag to look";
     Object.assign(words.style, { color: INK2, textAlign: "center", flex: "1 1 auto" });
     // The same actions as the 3D buttons, reachable with the keyboard too.
     overlay.append(words, flatButton("Talk", () => api.tapOrb()), flatButton("Photos", togglePhotos), flatButton("My PC", togglePc), flatButton("Pin", pinLast), flatButton("Style", restyle), flatButton("Leave", () => stop()));
@@ -3316,19 +3295,19 @@ function addSpace(scene, floorY) {
   };
 }
 
-// Looks for the room, in order: the orb's three colours and, where you see a
+// Looks for the room, in order: the companion accent and, where you see a
 // space rather than your room, its sky (low/mid/top), the horizon glow, stars
 // and the floor's tint. Calm, dark and low in saturation: the orb carries the
 // colour. Picked with the Style button or "change your look".
-const THEMES = [
-  { name: "Nova", orb: [[0.18, 0.83, 0.75], [0.55, 0.36, 0.96], [0.96, 0.45, 0.71]], halo: 0x7dd3fc,
+export const THEMES = [
+  { name: "Nova", halo: 0x7dd3fc,
     low: [0.008, 0.01, 0.014], mid: [0.03, 0.036, 0.05], top: [0.012, 0.014, 0.022], band: [0.08, 0.2, 0.2], bandAmt: 0.55, stars: 0.5, floor: [0.6, 1, 0.95] },
-  { name: "Midnight", orb: [[0.25, 0.5, 1.0], [0.4, 0.75, 1.0], [0.75, 0.85, 1.0]], halo: 0x93c5fd,
+  { name: "Midnight", halo: 0x93c5fd,
     low: [0.006, 0.01, 0.02], mid: [0.02, 0.04, 0.08], top: [0.008, 0.014, 0.03], band: [0.1, 0.16, 0.32], bandAmt: 0.6, stars: 0.6, floor: [0.7, 0.82, 1] },
-  { name: "Aurora", orb: [[0.25, 0.92, 0.6], [0.2, 0.75, 0.9], [0.55, 0.45, 0.95]], halo: 0x6ee7b7,
+  { name: "Aurora", halo: 0x6ee7b7,
     low: [0.006, 0.012, 0.012], mid: [0.02, 0.045, 0.045], top: [0.01, 0.018, 0.022], band: [0.08, 0.3, 0.18], bandAmt: 0.7, stars: 0.5, floor: [0.6, 1, 0.8] },
-  { name: "Dawn", orb: [[1.0, 0.7, 0.52], [0.92, 0.55, 0.62], [1.0, 0.86, 0.66]], halo: 0xfed7aa,
+  { name: "Dawn", halo: 0xfed7aa,
     low: [0.012, 0.009, 0.01], mid: [0.06, 0.04, 0.045], top: [0.02, 0.016, 0.026], band: [0.32, 0.16, 0.1], bandAmt: 0.55, stars: 0.2, floor: [1, 0.85, 0.75] },
-  { name: "Pearl", light: true, orb: [[0.86, 0.88, 0.96], [0.7, 0.76, 0.92], [0.94, 0.88, 0.92]], halo: 0xe2e8f0,
+  { name: "Pearl", light: true, halo: 0xe2e8f0,
     low: [0.42, 0.44, 0.48], mid: [0.66, 0.68, 0.73], top: [0.8, 0.81, 0.85], band: [0.06, 0.06, 0.07], bandAmt: 0.4, stars: 0, floor: [0.2, 0.22, 0.28] },
 ];
