@@ -246,6 +246,8 @@ export interface ProviderConfig {
 export type BackdropMode = "acrylic" | "mica" | "tabbed" | "none";
 
 export type BrainMode = "auto" | "backup" | "one";
+/** Which AIs may answer at all (settings.rs BrainScope). */
+export type BrainScope = "any" | "free" | "local";
 
 export interface Settings {
   /** Provider consulted first. */
@@ -254,6 +256,7 @@ export interface Settings {
   fallback_provider: ProviderId | null;
   /** How Izuki uses the brains: "auto" (fastest, switches freely), "backup" (the fallback only when the chosen one can't answer), "one" (only the chosen brain). */
   brain_mode: BrainMode;
+  brain_scope?: BrainScope;
   providers: ProviderConfig[];
 
   hotkey_draw: string;
@@ -725,6 +728,22 @@ export interface FoundKey {
   kind: "gemini" | "groq" | "openrouter" | "xai" | "nvidia" | "anthropic" | "openai" | "composio" | "telegram";
   label: string;
   key: string;
+}
+
+/** A whole pasted setup, read by keys.rs (Smart Connect). */
+export interface Setup {
+  /** A brain id, or "custom" for any other OpenAI-style service. */
+  provider: ProviderId | null;
+  base_url: string | null;
+  model: string | null;
+  key: string | null;
+  /** The key with its middle hidden. */
+  key_shown: string | null;
+  /** Where the key would be sent. */
+  sends_to: string | null;
+  missing: string[];
+  problems: string[];
+  notes: string[];
 }
 
 export interface N8nImport {

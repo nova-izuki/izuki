@@ -1571,7 +1571,7 @@ fn ask_model(
         return Err(anyhow!(issue));
     }
     if chain.is_empty() {
-        return Err(anyhow!("{}", if online() { NO_BRAIN } else { OFFLINE }));
+        return Err(anyhow!("{}", if online() { no_brain() } else { OFFLINE }));
     }
     // The smartest brain to hand goes first. Small models are quick, but they
     // got quiz answers wrong — and on tasks they mostly described the job
@@ -1700,7 +1700,8 @@ fn provider_ready(cfg: &crate::settings::ProviderConfig) -> bool {
 }
 
 fn starter_allowed(chain: &[crate::settings::ProviderConfig], mode: crate::settings::BrainMode) -> bool {
-    mode != crate::settings::BrainMode::One && !chain.iter().any(provider_ready)
+    // The starter brain is online: never under Local Only.
+    mode != crate::settings::BrainMode::One && brain_scope() != crate::settings::BrainScope::Local && !chain.iter().any(provider_ready)
 }
 
 /// Chat needs a text model. Ollama happily returns `moondream`, a
@@ -1921,6 +1922,21 @@ pub fn brain_mode() -> crate::settings::BrainMode {
     crate::state::try_store().map_or(crate::settings::BrainMode::Auto, |s| s.settings().brain_mode)
 }
 
+/// Any AI, Free Only or Local Only.
+pub fn brain_scope() -> crate::settings::BrainScope {
+    crate::state::try_store().map_or(crate::settings::BrainScope::Any, |s| s.settings().brain_scope)
+}
+
+/// Why nothing can answer, in the person's terms: Free Only and Local Only
+/// say what they left out instead of "add a key".
+pub fn no_brain() -> &'static str {
+    match brain_scope() {
+        crate::settings::BrainScope::Any => NO_BRAIN,
+        crate::settings::BrainScope::Free => "Free Only is on, and none of your free AIs can answer right now. Add a free key (Gemini or Groq) in Settings → Izuki's brain, or switch to Automatic.",
+        crate::settings::BrainScope::Local => "Local Only is on, and no AI is running on this PC. Start Ollama (or your local AI app), or switch to Automatic.",
+    }
+}
+
 /// Izuki may pick among the brains, reorder them and ask several at once.
 pub fn switches_freely() -> bool {
     brain_mode() == crate::settings::BrainMode::Auto
@@ -1938,12 +1954,21 @@ fn configured_chain() -> Vec<crate::settings::ProviderConfig> {
 /// other brain with a key.
 fn chain_for(settings: &crate::settings::Settings) -> Vec<crate::settings::ProviderConfig> {
     use crate::settings::BrainMode;
-    let mut chain: Vec<_> = settings.provider(settings.active_provider).filter(|p| provider_ready(p)).cloned().into_iter().collect();
+    let scope = settings.brain_scope;
+    let mut chain: Vec<_> = settings.provider(settings.active_provider).filter(|p| provider_ready(p) && p.allowed(scope)).cloned().into_iter().collect();
     if settings.brain_mode == BrainMode::One {
         return chain;
     }
+    // Local Only: every AI on this PC may stand in, not just the chosen one.
+    if scope == crate::settings::BrainScope::Local {
+        for p in &settings.providers {
+            if provider_ready(p) && p.allowed(scope) && !chain.iter().any(|c| c.id == p.id) {
+                chain.push(p.clone());
+            }
+        }
+    }
     if let Some(f) = settings.fallback_provider.and_then(|id| settings.provider(id).cloned()) {
-        if !chain.iter().any(|c| c.id == f.id) && provider_ready(&f) {
+        if !chain.iter().any(|c| c.id == f.id) && provider_ready(&f) && f.allowed(scope) {
             chain.push(f);
         }
     }
@@ -1951,7 +1976,7 @@ fn chain_for(settings: &crate::settings::Settings) -> Vec<crate::settings::Provi
         return chain;
     }
     for p in &settings.providers {
-        if provider_ready(p) && !p.on_this_pc() && !chain.iter().any(|c| c.id == p.id) {
+        if provider_ready(p) && p.allowed(scope) && !p.on_this_pc() && !chain.iter().any(|c| c.id == p.id) {
             chain.push(p.clone());
         }
     }
@@ -8344,6 +8369,45 @@ mod honesty_tests {
         let mut v = serde_json::to_value(Settings::default()).unwrap();
         v.as_object_mut().unwrap().remove("brain_mode");
         assert_eq!(serde_json::from_value::<Settings>(v).unwrap().brain_mode, BrainMode::Auto);
+    }
+
+    /// Free Only never reaches a service that charges; Local Only never
+    /// leaves this PC; Automatic is unchanged.
+    #[test]
+    fn free_only_and_local_only_decide_which_brains_may_answer() {
+        use crate::settings::{BrainMode, BrainScope, ProviderId, Settings};
+        let mut s = Settings::default();
+        s.active_provider = ProviderId::Openai;
+        s.fallback_provider = Some(ProviderId::Anthropic);
+        s.brain_mode = BrainMode::Auto;
+        for p in s.providers.iter_mut() {
+            if matches!(p.id, ProviderId::Openai | ProviderId::Anthropic | ProviderId::Gemini | ProviderId::Groq | ProviderId::Openrouter | ProviderId::Ollama) {
+                p.api_key = "test-key".into();
+                p.enabled = true;
+            }
+            if p.id == ProviderId::Openrouter {
+                p.model = "anthropic/claude-sonnet-4".into();
+            }
+        }
+        let ids = |s: &Settings| super::chain_for(s).iter().map(|c| c.id).collect::<Vec<_>>();
+        let any = ids(&s);
+        assert_eq!(&any[..2], &[ProviderId::Openai, ProviderId::Anthropic], "Automatic: as before");
+        s.brain_scope = BrainScope::Free;
+        let free = ids(&s);
+        assert!(free.contains(&ProviderId::Gemini) && free.contains(&ProviderId::Groq), "{free:?}");
+        for paid in [ProviderId::Openai, ProviderId::Anthropic, ProviderId::Openrouter] {
+            assert!(!free.contains(&paid), "Free Only must never reach {paid:?}: {free:?}");
+        }
+        s.providers.iter_mut().find(|p| p.id == ProviderId::Openrouter).unwrap().model = "meta-llama/llama-3.3-70b-instruct:free".into();
+        assert!(ids(&s).contains(&ProviderId::Openrouter), "an OpenRouter free model is free");
+        s.brain_scope = BrainScope::Local;
+        assert_eq!(ids(&s), vec![ProviderId::Ollama], "Local Only: this PC's AI stands in for the online one");
+        s.brain_mode = BrainMode::One;
+        assert!(ids(&s).is_empty(), "only my (online) brain under Local Only: nothing, and Izuki says why");
+        // Old settings files have no brain_scope: anything goes, as before.
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        v.as_object_mut().unwrap().remove("brain_scope");
+        assert_eq!(serde_json::from_value::<Settings>(v).unwrap().brain_scope, BrainScope::Any);
     }
 
     #[test]

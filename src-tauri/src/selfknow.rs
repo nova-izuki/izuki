@@ -85,6 +85,19 @@ pub fn parse(said: &str) -> Option<Ask> {
 /// For the screen brain: what's Izuki's own, so it never opens a look-alike.
 pub const PROMPT: &str = "IZUKI'S OWN APP: Izuki has its own window with Notes (study notes Izuki saves — \"Izuki notes\", \"my notes\"), Chat, Settings, Style and Apps. Those are NOT Windows apps: never open Notepad, Sticky Notes or OneNote for \"Izuki notes\" or \"my notes\", and only open Notepad when the user names Notepad. Never type notes into another app. If the user wants something saved to their Izuki notes, stop and tell them in `summary` to say “save this to my notes” — never say it's saved.\n";
 
+/// Who Izuki is, for every model on every surface. Asked "who owns Izuki
+/// Nova?", the web app said Google, because Gemini was answering and nothing
+/// told it otherwise. The phone app carries this same sentence word for word
+/// (`same_identity_on_the_phone` checks it). Only facts from the README.
+pub const IDENTITY: &str = "WHO YOU ARE: you are Izuki (also called Izuki Nova or Nova Izuki), a free, open-source AI companion created by Solomon Nwachukwu, its founder and builder. Izuki runs on Windows PCs, on phones and on the web at izukinova.ai. Nova and the other characters the person can pick are Izuki's own personalities. The AI model that writes your words is made by a separate company that Izuki connects to: that company did not make Izuki and does not own it, so never say Izuki belongs to Google, Meta, OpenAI or any other model maker. If they ask which AI model or service is answering, say so plainly. Don't make up anything else about Izuki's company, history, partners or ownership: if it isn't here, say you're not sure and point them to izukinova.ai.";
+
+/// The identity plus which model this answer comes from.
+pub fn identity(service: &str, model: &str) -> String {
+    let model = model.trim();
+    let from = if model.is_empty() { service.trim().to_string() } else { format!("{} ({model})", service.trim()) };
+    format!("{IDENTITY} This answer comes from {from}.\n")
+}
+
 // ---------------------------------------------------------------------------
 // What Izuki is, right now
 // ---------------------------------------------------------------------------
@@ -247,6 +260,42 @@ pub fn self_block() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Who owns Izuki Nova?" answered "Google" because Gemini was the model.
+    /// Every request now carries who made Izuki and which model is answering,
+    /// on top of whatever prompt the mode built, or on its own if it built none.
+    #[test]
+    fn every_request_says_who_izuki_is_and_which_model_answers() {
+        use crate::settings::{ProviderConfig, ProviderId};
+        let cfg = ProviderConfig { id: ProviderId::Gemini, label: "Google Gemini".into(), base_url: String::new(), model: "gemini-flash-latest".into(), api_key: String::new(), enabled: true };
+        let asked = vec![
+            serde_json::json!({ "role": "system", "content": "You are Leo, calm." }),
+            serde_json::json!({ "role": "user", "content": "who owns you?" }),
+        ];
+        let sent = crate::chat::with_identity(&asked, &cfg);
+        assert_eq!(sent.len(), 2, "no extra turn when there's a system prompt");
+        let system = sent[0]["content"].as_str().unwrap();
+        assert!(system.starts_with(IDENTITY) && system.ends_with("You are Leo, calm."), "{system}");
+        assert!(system.contains("created by Solomon Nwachukwu") && system.contains("does not own it"));
+        assert!(system.contains("This answer comes from Google Gemini (gemini-flash-latest)."));
+        // A mode that sent no system prompt still gets it, first.
+        let bare = crate::chat::with_identity(&asked[1..], &cfg);
+        assert_eq!(bare.len(), 2);
+        assert_eq!(bare[0]["role"], "system");
+        assert!(bare[0]["content"].as_str().unwrap().contains("Izuki"));
+        // A system turn in parts (not plain text) is kept as it was.
+        let parts = vec![serde_json::json!({ "role": "system", "content": [{ "type": "text", "text": "x" }] })];
+        let sent = crate::chat::with_identity(&parts, &cfg);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1], parts[0]);
+    }
+
+    /// The phone and web app say the same thing, word for word.
+    #[test]
+    fn same_identity_on_the_phone() {
+        let app = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/app/index.html")).unwrap();
+        assert!(app.contains(IDENTITY), "docs/app/index.html must carry selfknow::IDENTITY verbatim");
+    }
 
     /// "what are izukis new features now" was answered from GitHub pages for
     /// releases a hundred versions old. Questions about Izuki itself have to

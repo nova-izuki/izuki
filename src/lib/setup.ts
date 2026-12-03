@@ -5,7 +5,7 @@
  */
 import { api, IS_TAURI } from "./ipc";
 import { useIzuki } from "./store";
-import type { FoundKey, ProviderId, Settings } from "./types";
+import type { FoundKey, ProviderId, Settings, Setup } from "./types";
 
 const LOCAL: ProviderId[] = ["ollama", "custom", "9router"];
 
@@ -69,7 +69,6 @@ export const PROVIDER_PAGES: Partial<Record<ProviderId, { url: string; label: st
   nvidia: { url: KEY_PAGES.nvidia, label: "Get a free key" },
   openrouter: { url: "https://openrouter.ai/settings/keys", label: "Get a free key" },
   mistral: { url: "https://console.mistral.ai/api-keys", label: "Get a free key" },
-  meta: { url: "https://llama.developer.meta.com/", label: "Get a free key" },
   xai: { url: "https://console.x.ai/", label: "Get a key" },
   openai: { url: "https://platform.openai.com/api-keys", label: "Get a key" },
   anthropic: { url: "https://console.anthropic.com/settings/keys", label: "Get a key" },
@@ -93,6 +92,48 @@ export function getProviderKey(id: ProviderId) {
 export function getKey(kind: "gemini" | "composio" | "groq" | "nvidia") {
   expectKey(kind);
   void openLink(KEY_PAGES[kind]);
+}
+
+/**
+ * Smart Connect: put a pasted setup (keys.rs read it) in its brain's place
+ * and test it for real. Called only after the person saw what was found and
+ * said yes. If the test fails, what was there before is put back.
+ */
+export async function applySetup(found: Setup): Promise<{ ok: boolean; text: string }> {
+  const id = found.provider;
+  const st = useIzuki.getState();
+  const s = st.settings;
+  const before = s.providers.find((p) => p.id === id);
+  if (!id || !before || found.problems.length || found.missing.length) return { ok: false, text: "Nothing was saved." };
+  const becomeBrain = !brainReady(s) || s.active_provider === id;
+  st.patchSettings({
+    providers: s.providers.map((p) =>
+      p.id === id
+        ? {
+            ...p,
+            enabled: true,
+            ...(found.key ? { api_key: found.key } : {}),
+            ...(found.model ? { model: found.model } : {}),
+            ...(id === "custom" && found.base_url ? { base_url: found.base_url } : {}),
+          }
+        : p,
+    ),
+    ...(becomeBrain ? { active_provider: id } : {}),
+  });
+  await st.flushSettings();
+  const r = await api.probeProvider(id).catch((e) => String(e));
+  if (r.toLowerCase().startsWith("ok")) {
+    window.dispatchEvent(new CustomEvent("izuki:key", { detail: id }));
+    return { ok: true, text: becomeBrain ? `${before.label} works — Izuki thinks with it now.` : `${before.label} works — added as another brain.` };
+  }
+  // A paste that doesn't work never replaces one that did.
+  const now = useIzuki.getState().settings;
+  st.patchSettings({
+    providers: now.providers.map((p) => (p.id === id ? before : p)),
+    active_provider: s.active_provider,
+  });
+  await st.flushSettings();
+  return { ok: false, text: `Testing it said: ${r} Nothing was changed.` };
 }
 
 /**

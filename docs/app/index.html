@@ -69,6 +69,8 @@
 <script src="../shared/bugs.js" data-app="phone" data-version="2.1"></script>
 <script src="native.js"></script>
 <script src="readiness.js"></script>
+<script src="connect.js"></script>
+<script src="ears.js"></script>
 <script src="voicematch.js"></script>
 <script src="pairing.js"></script>
 <script src="orb.js"></script>
@@ -543,7 +545,7 @@
           <option value="groq">Groq — free, fastest</option>
           <option value="openrouter">OpenRouter — free models</option>
           <option value="mistral">Mistral — free plan</option>
-          <option value="meta">Meta Llama — free preview (US)</option>
+          <option value="custom" hidden>Your pasted AI</option>
         </select>
         <p class="note" id="brain-key-links" style="margin-top:6px"></p>
       </div>
@@ -555,6 +557,12 @@
         </div>
         <div class="row" style="margin-top: 10px"><button class="btn" id="save-brain" type="button">Save and test</button><span id="brain-result"></span></div>
       </div>
+      <div class="field" style="margin-top: 14px">
+        <label for="setup-paste">Or paste a setup</label>
+        <textarea id="setup-paste" rows="3" placeholder="A key, or a whole example from an AI's website (cURL, Python, .env…)" autocomplete="off" autocapitalize="off" spellcheck="false" style="-webkit-text-security: disc"></textarea>
+      </div>
+      <div class="row" style="margin-top: 8px"><button class="btn ghost" id="setup-read" type="button">Read it</button></div>
+      <div id="setup-found" class="note" role="status" style="margin-top: 8px" hidden></div>
       <label class="swatch" style="margin-top:10px"><input type="checkbox" id="think-pc"> Think with my PC: when your PC is linked and on, its AI answers (the keys, OmniRoute or Ollama set up there). Pictures and voice clips still use this one.</label>
     </section>
 
@@ -1104,9 +1112,18 @@
     // so it can't go stale the way a fixed ":free" name does.
     openrouter: { name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", model: "openrouter/free", get: "https://openrouter.ai/keys", hint: "sk-or-v1-…" },
     mistral: { name: "Mistral", url: "https://api.mistral.ai/v1/chat/completions", model: "mistral-small-latest", get: "https://console.mistral.ai/api-keys", hint: "your Mistral key (free Experiment plan)" },
-    meta: { name: "Meta Llama", url: "https://api.llama.com/compat/v1/chat/completions", model: "Llama-4-Maverick-17B-128E-Instruct-FP8", get: "https://llama.developer.meta.com/", hint: "LLM|… (free, US)" },
   };
+  // Meta closed its Llama API preview on 2026-07-06 (its page now leads to a
+  // paid dashboard), so it's gone from this list; a saved "meta" falls back.
+  // Any other OpenAI-style AI, connected by pasting its setup (Smart Connect).
+  const customBrain = store.get("customBrain", null);
+  if (customBrain && /^https:\/\//.test(customBrain.url || "")) BRAINS.custom = { ...customBrain, get: "", hint: "its key" };
   let brain = store.get("brain", "gemini");
+  if (brain !== "gemini" && !BRAINS[brain]) brain = "gemini";
+  // Who Izuki is, for every model it talks to: the same sentence as
+  // selfknow::IDENTITY on the PC (a Rust test checks they match).
+  const IDENTITY = "WHO YOU ARE: you are Izuki (also called Izuki Nova or Nova Izuki), a free, open-source AI companion created by Solomon Nwachukwu, its founder and builder. Izuki runs on Windows PCs, on phones and on the web at izukinova.ai. Nova and the other characters the person can pick are Izuki's own personalities. The AI model that writes your words is made by a separate company that Izuki connects to: that company did not make Izuki and does not own it, so never say Izuki belongs to Google, Meta, OpenAI or any other model maker. If they ask which AI model or service is answering, say so plainly. Don't make up anything else about Izuki's company, history, partners or ownership: if it isn't here, say you're not sure and point them to izukinova.ai.";
+  const who = (service, model) => `${IDENTITY} This answer comes from ${service}${model ? ` (${model})` : ""}.\n`;
   // Characters: a personality and a Gemini voice each, like on the PC.
   const PEOPLE = [
     { id: "nova", name: "Nova", voice: "Sulafat", style: "warm, quick, a little playful" },
@@ -1142,7 +1159,10 @@
   // (starterBrain), so nobody has to set anything up to start talking.
   const ready = () => true;
   /** Can Izuki turn a recording into words (Gemini hears it; Groq's Whisper does too)? */
-  const canHear = () => !!key || !!brainKeys.groq;
+  const canHear = () => !!key || !!brainKeys.groq || earsHere();
+  /** Hearing on this device with no key (ears.js), where the browser can't
+   *  hear by itself: a headset (?vr), or a browser with no recognizer. */
+  const earsHere = () => !!window.IzukiEars && (/[?&]vr\b/.test(location.search) || !(window.SpeechRecognition || window.webkitSpeechRecognition));
   let pc = store.get("pc", "");
   let thinkPc = store.get("thinkPc", false);
   let history = store.get("history", []);   // [{role:"user"|"model", text}]
@@ -2072,7 +2092,7 @@
           signal: guard.signal,
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
           body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system || systemPrompt() }] },
+            systemInstruction: { parts: [{ text: who("Google Gemini", model) + (system || systemPrompt()) }] },
             contents,
             ...(tools ? { tools: WEB_TOOLS } : {}),
             generationConfig: {
@@ -2136,7 +2156,9 @@
         try { why = (await res.json()).error?.message || ""; } catch {}
         if (res.status === 400 && /API key/i.test(why)) throw new Error("That Gemini key doesn't work — check it in Settings.");
         if (res.status >= 500) bug(`gemini answered ${res.status}`, { model, why: why.slice(0, 200) });
-        throw new Error(why || `Gemini answered ${res.status}`);
+        // Google's own words go to the log, not the chat.
+        note(`gemini ${res.status}: ${why.slice(0, 200)}`);
+        throw new Error(plainFailure("Gemini", res.status));
       }
       const reader = res.body.getReader();
       const dec = new TextDecoder();
@@ -2204,7 +2226,7 @@
       turnMeta.search.offered = false;
       turnMeta.search.why = "Web search: " + b.name + " can't search from Izuki — only Gemini can.";
     }
-    const messages = [{ role: "system", content: system || systemPrompt() }].concat(
+    const messages = [{ role: "system", content: who(b.name, b.model) + (system || systemPrompt()) }].concat(
       contents.map((c) => {
         const role = c.role === "model" ? "assistant" : "user";
         const pics = c.parts.filter((p) => p.inline_data && /^image\//.test(p.inline_data.mime_type));
@@ -2224,15 +2246,14 @@
         guard.alive(30000);
       } catch (e) {
         if (e.name === "AbortError") { bug(`${b.name}: no answer in time`); throw new Error(TOO_SLOW); }
-        if (b === BRAINS.meta) throw new Error("I can't reach Meta Llama from this phone — pick Groq or Gemini here (Meta works on the PC).");
         throw new Error("I can't reach my AI brain — are you online?");
       }
       if (!res.ok) {
         let why = "";
         try { why = (await res.json()).error?.message || ""; } catch {}
         if (res.status === 401 || res.status === 403) throw new Error(`That ${b.name} key doesn't work — check it in Settings.`);
-        if (res.status === 429) throw new Error(`${b.name} is busy right now — try again in a minute.`);
-        throw new Error(why || `${b.name} answered ${res.status}`);
+        note(`${b.name} ${res.status}: ${why.slice(0, 200)}`);
+        throw new Error(plainFailure(b.name, res.status));
       }
       const reader = res.body.getReader();
       const dec = new TextDecoder();
@@ -2390,7 +2411,7 @@
     }
     const wait = Math.ceil((starterNext - Date.now()) / 1000);
     if (wait > 0) throw new Error(starterBusy(wait));
-    const messages = [{ role: "system", content: system || systemPrompt() }].concat(
+    const messages = [{ role: "system", content: who("Pollinations, a free open model Izuki uses when no key is set") + (system || systemPrompt()) }].concat(
       contents.map((c) => ({
         role: c.role === "model" ? "assistant" : "user",
         // Words only: the starter brain can't see pictures.
@@ -2468,16 +2489,48 @@
       }
     }
     if (!ownKey()) return starterBrain(contents, onText, system);
-    if (usesGemini()) return gemini(contents, onText, undefined, undefined, system);
-    try {
-      return await otherBrain(contents, onText, undefined, system);
-    } catch (e) {
-      if (key) {
+    // The chosen AI first, then the others this person added a key for, and
+    // only those: a busy Gemini no longer ends in Google's raw error. When
+    // every one of them fails, Izuki's own free brain (the one everybody
+    // starts on) answers and says so: a dead or used-up key must never leave
+    // someone stuck (Meta's Quest review, VRC.Quest.Functional.3).
+    const order = [usesGemini() ? "gemini" : brain, key && "gemini", ...Object.keys(BRAINS).filter((id) => brainKeys[id])]
+      .filter((id, i, all) => id && all.indexOf(id) === i);
+    let first;
+    for (const [i, id] of order.entries()) {
+      if (i) {
         if (turnMeta) turnMeta.fallback = true;
-        return gemini(contents, onText, undefined, undefined, system);
+        stage(`Trying ${id === "gemini" ? "Gemini" : BRAINS[id].name} instead…`);
       }
-      throw e;
+      try {
+        return id === "gemini" ? await gemini(contents, onText, undefined, undefined, system) : await otherBrain(contents, onText, id, system);
+      } catch (e) {
+        // Stop (or the request's deadline) ends it: no other AI starts.
+        if (requestEnd || e.message === "stopped") throw e;
+        first = first || e;
+        note(`think: ${id} failed (${e.message})${i + 1 < order.length ? ", trying the next one" : ""}`);
+      }
     }
+    note("think: no AI with a key answered, so Izuki's free starter brain answers this one");
+    stage(`${first.message} Izuki's free built-in AI is answering instead…`);
+    if (turnMeta) turnMeta.fallback = true;
+    try {
+      return await starterBrain(contents, onText, system);
+    } catch (e) {
+      if (requestEnd || e.message === "stopped") throw e;
+      note(`think: the starter brain failed too (${e.message})`);
+    }
+    throw new Error(order.length > 1
+      ? `${first.message} Your other AIs couldn't answer either just now. Try again in a minute.`
+      : `${first.message} Add another free AI in Settings, and I'll switch to it when this one is busy.`);
+  }
+  /** A provider's refusal, in words a person can act on (its own text goes to the log). */
+  function plainFailure(name, status) {
+    if (status === 429) return `${name}'s free allowance is used up for now.`;
+    if (status === 401 || status === 403) return `That ${name} key doesn't work — check it in Settings.`;
+    if (status === 404) return `${name} doesn't offer the model Izuki asked for any more.`;
+    if (status >= 500) return `${name} is very busy right now.`;
+    return `${name} couldn't answer that one.`;
   }
 
   /** OpenAI-style messages (what the apps lane speaks) into the shape this
@@ -5308,9 +5361,27 @@
 
   /** Hear a recorded clip: its words (Groq's Whisper, else Gemini). */
   async function hearClip(audio) {
-    if (brainKeys.groq) return groqHear(audio);
-    return gemini([{ role: "user", parts: [{ inline_data: { mime_type: audio.type, data: audio.b64 } }] }], null, LITE, true,
-      "Transcribe only the words spoken to the assistant. The speaker uses " + hearing().words + ". Return just the transcript, or nothing if nobody speaks.");
+    // A key's hearing first; when it fails (wrong, deleted or used up), the
+    // next way, ending with hearing on this device, so a dead key never
+    // leaves a headset deaf (Meta's Quest review).
+    let first;
+    if (brainKeys.groq) {
+      try { return await groqHear(audio); } catch (e) { first = e; note(`hearing: groq failed (${e.message})`); }
+    }
+    if (key) {
+      try {
+        return await gemini([{ role: "user", parts: [{ inline_data: { mime_type: audio.type, data: audio.b64 } }] }], null, LITE, true,
+          "Transcribe only the words spoken to the assistant. The speaker uses " + hearing().words + ". Return just the transcript, or nothing if nobody speaks.");
+      } catch (e) {
+        if (e.message === "stopped") throw e;
+        first = first || e;
+        note(`hearing: gemini failed (${e.message})`);
+      }
+    }
+    if (!earsHere()) throw first || new Error("To talk out loud here, add a free Gemini or Groq key in Settings — or type instead.");
+    if (first) note("hearing: on this device instead");
+    if (!window.IzukiEars.ready()) stage("Getting my ears ready on this device (first time only)…");
+    return window.IzukiEars.hear(audio);
   }
 
   /**
@@ -5425,6 +5496,9 @@
     busy: () => busy,
     ready: () => ready(),
     canHear: () => canHear(),
+    /** With no key that hears, fetch the on-device hearing now (ears.js),
+     *  so the first words in the headset aren't a long wait. */
+    warmEars: () => { if (!key && !brainKeys.groq && earsHere()) void window.IzukiEars.warm(); },
     applySetup,
     name: () => person().name,
     setReadAloud: (on) => { readAloud = !!on; store.set("readAloud", readAloud); },
@@ -5596,7 +5670,7 @@
   (function fillKeyLinks() {
     const box = $("brain-key-links");
     if (!box) return;
-    const all = [["gemini", { name: "Gemini", get: "https://aistudio.google.com/apikey" }]].concat(Object.entries(BRAINS));
+    const all = [["gemini", { name: "Gemini", get: "https://aistudio.google.com/apikey" }]].concat(Object.entries(BRAINS).filter(([, b]) => b.get));
     box.textContent = "Get a key: ";
     all.forEach(([, b], i) => {
       if (i) box.append(" · ");
@@ -5613,7 +5687,8 @@
     const b = BRAINS[$("brain").value];
     $("brain-extra").hidden = !b;
     if (!b) return;
-    $("brain-get").href = b.get;
+    $("brain-get").hidden = !b.get;
+    $("brain-get").href = b.get || "#";
     $("brain-get").textContent = `Get a free ${b.name} key ↗`;
     $("brain-key-label").textContent = `${b.name} key`;
     $("brain-key").placeholder = b.hint;
@@ -5626,6 +5701,108 @@
     if (v === "gemini" || brainKeys[v]) { brain = v; store.set("brain", brain); }
     showBrain();
   };
+  // ---- Smart Connect: paste a whole setup (connect.js reads it) -------------
+  // Shown first, saved only on "Connect and test", and only once a real
+  // answer came back. Nothing pasted is ever run.
+  const WEB_BRAINS = ["groq", "openrouter", "mistral"];
+  // Services this app can't list by name: reached as an OpenAI-style AI at their own address.
+  const OWN_BASE = { nvidia: "https://integrate.api.nvidia.com/v1", openai: "https://api.openai.com/v1", xai: "https://api.x.ai/v1" };
+  const PAID = ["openai", "anthropic", "xai"];
+  let setupFound = null;
+  function showFound() {
+    const box = $("setup-found"), f = setupFound;
+    box.hidden = !f;
+    if (!f) return;
+    box.textContent = "";
+    const line = (t, cls) => { const p = el("p", cls || "", t); box.append(p); return p; };
+    line(f.problems.length ? "Izuki can't use this" : f.missing.length ? "Almost there" : "Here's what I found").style.fontWeight = "700";
+    const names = { gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", mistral: "Mistral", nvidia: "NVIDIA", openai: "OpenAI", anthropic: "Anthropic", xai: "Grok (xAI)", ollama: "Ollama", custom: "an OpenAI-style service", meta: "Meta Llama" };
+    if (f.provider) line("AI service: " + (names[f.provider] || f.provider));
+    if (f.base_url) line("Address: " + f.base_url);
+    if (f.model) line("Model: " + f.model);
+    if (f.key_shown) line("Key: " + f.key_shown + (f.sends_to ? ", sent only to " + f.sends_to : ""));
+    if (f.provider && !f.problems.length) line("Cost: " + (PAID.includes(f.provider) ? "this service charges for each use." : f.provider === "custom" ? "check the service's prices; some charge for each use." : "it has a free plan."));
+    f.problems.forEach((t) => line(t, "bad"));
+    if (f.missing.length && !f.problems.length) line("Still needed: " + f.missing.join("; ") + ".");
+    f.notes.forEach((t) => line(t));
+    const row = el("div", "row");
+    row.style.marginTop = "8px";
+    if (!f.problems.length && !f.missing.length) {
+      const go = el("button", "btn", "Connect and test");
+      go.type = "button";
+      go.onclick = () => connectFound(f, go);
+      row.append(go);
+    }
+    const no = el("button", "btn ghost", f.problems.length || f.missing.length ? "OK" : "Cancel");
+    no.type = "button";
+    no.onclick = () => { setupFound = null; showFound(); };
+    row.append(no);
+    box.append(row);
+  }
+  $("setup-read").onclick = () => {
+    const text = $("setup-paste").value.trim();
+    if (!text || !window.IzukiConnect) return;
+    setupFound = window.IzukiConnect.read(text);
+    // Ollama and other servers on a PC are reached through the linked PC, not this page.
+    if (setupFound.provider === "ollama" || (setupFound.base_url && !/^https:/.test(setupFound.base_url))) {
+      setupFound.problems.push("That AI runs on a computer, so a web page can't reach it. Paste it into Izuki on that PC, then turn on “Think with my PC” here.");
+    }
+    if (setupFound.provider === "anthropic") setupFound.problems.push("Claude can't be reached from a web page directly. Paste this into Izuki on your PC instead.");
+    if (!setupFound.provider && !setupFound.problems.length) {
+      setupFound.problems.push("I couldn't find an AI service, key or address in that. Copy the whole example from the service's page and paste it again.");
+    }
+    showFound();
+  };
+  async function connectFound(f, button) {
+    button.disabled = true;
+    $("setup-paste").value = "";
+    try {
+      if (f.provider === "gemini") {
+        $("key").value = f.key;
+        await tryKey(f.key, $("key-result"));
+        $("setup-found").textContent = $("key-result").textContent;
+        return;
+      }
+      if (WEB_BRAINS.includes(f.provider)) {
+        $("brain").value = f.provider;
+        showBrain();
+        $("brain-key").value = f.key;
+        await $("save-brain").onclick();
+        $("setup-found").textContent = $("brain-result").textContent;
+        return;
+      }
+      // Any other OpenAI-style service: test it before keeping anything.
+      const base = f.base_url || OWN_BASE[f.provider];
+      const next = { name: f.provider === "custom" ? f.sends_to : ({ nvidia: "NVIDIA", openai: "OpenAI", xai: "Grok" }[f.provider] || f.provider), url: base + "/chat/completions", model: f.model };
+      const old = { b: BRAINS.custom, k: brainKeys.custom };
+      BRAINS.custom = { ...next, get: "", hint: "its key" };
+      brainKeys.custom = f.key;
+      try {
+        await otherBrain([{ role: "user", parts: [{ text: "Say hi in three words." }] }], null, "custom");
+      } catch (e) {
+        if (old.b) BRAINS.custom = old.b; else delete BRAINS.custom;
+        if (old.k) brainKeys.custom = old.k; else delete brainKeys.custom;
+        // A browser refusing the request (no answer at all) is the service blocking web pages.
+        const blocked = /can't reach my AI brain/.test(e.message);
+        $("setup-found").textContent = blocked
+          ? `${next.name} doesn't let web pages talk to it directly. Paste this into Izuki on your PC, then turn on “Think with my PC” here. Nothing was changed.`
+          : `Testing it said: ${e.message} Nothing was changed.`;
+        return;
+      }
+      store.set("customBrain", next);
+      store.set("brainKeys", brainKeys);
+      brain = "custom"; store.set("brain", brain);
+      $("brain").value = "custom";
+      $("brain").querySelector('option[value="custom"]').hidden = false;
+      showWho();
+      $("setup-found").textContent = `Works! ${next.name} answers now.`;
+    } finally {
+      setupFound = null;
+      button.disabled = false;
+    }
+  }
+  if (BRAINS.custom) $("brain").querySelector('option[value="custom"]').hidden = false;
+
   $("save-brain").onclick = async () => {
     const id = $("brain").value, b = BRAINS[id], k = $("brain-key").value.trim();
     const out = $("brain-result");

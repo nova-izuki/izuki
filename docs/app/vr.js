@@ -1660,6 +1660,7 @@
     // "Hey Nova" in the room: listening hands-free from the start, like a
     // headset's own assistant; only what's said to Izuki is answered.
     const core = g.IzukiCore;
+    if (mode !== "flat") core?.warmEars?.();
     if (mode !== "flat" && core?.ready?.() && core.canHear?.() && store.get("heyNova", true) !== false) {
       heyNova = true;
       try { core.startCall?.(); } catch {}

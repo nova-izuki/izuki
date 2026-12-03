@@ -3,7 +3,8 @@ import { motion } from "motion/react";
 import { ArrowLeft, Brain, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, Sparkles, AudioLines, Tv, Workflow, X } from "lucide-react";
 import { cx } from "./ui";
 import { useIzuki } from "../lib/store";
-import { applyKey, brainReady, getKey } from "../lib/setup";
+import { applyKey, applySetup, brainReady, getKey } from "../lib/setup";
+import type { Setup } from "../lib/types";
 import { api } from "../lib/ipc";
 
 /**
@@ -12,12 +13,17 @@ import { api } from "../lib/ipc";
  * come back — KeyCatcher.tsx picks it up and puts it in the right place.
  * Nothing to find, nothing to paste (though pasting works too).
  */
+/** Services that charge for every use (the rest here have a free plan). */
+const PAID = new Set(["openai", "anthropic", "xai"]);
+
 export function SetupGuide({ onClose }: { onClose: () => void }) {
   const settings = useIzuki((s) => s.settings);
   const setTab = useIzuki((s) => s.setTab);
   const [paste, setPaste] = useState("");
   const [pasting, setPasting] = useState(false);
   const [pasteMsg, setPasteMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** A whole pasted setup, read but not saved: shown first, saved on "Connect". */
+  const [found, setFound] = useState<Setup | null>(null);
 
   const brain = brainReady(settings);
   const brainName = settings.providers.find((p) => p.id === settings.active_provider)?.label ?? "";
@@ -66,19 +72,43 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
   const doneCount = steps.filter(Boolean).length;
 
   // Pasted instead: the same recognising as the clipboard, via the backend.
-  const usePasted = async () => {
-    const text = paste.trim();
+  // Not one bare key? Then it's read as a whole setup (an API example, an env
+  // file, JSON…) and shown before anything is saved.
+  const usePasted = async (pasted?: string) => {
+    const text = (pasted ?? paste).trim();
     if (!text) return;
     setPasting(true);
     setPasteMsg(null);
+    setFound(null);
     try {
-      const found = await api.recogniseKey(text);
-      setPasteMsg(found ? await applyKey(found) : { ok: false, text: "That doesn't look like a key I know — copy the whole key and try again." });
-      if (found) setPaste("");
+      const key = await api.recogniseKey(text);
+      if (key) {
+        setPasteMsg(await applyKey(key));
+        setPaste("");
+        return;
+      }
+      const setup = await api.readSetup(text);
+      if (setup.provider || setup.problems.length) setFound(setup);
+      else setPasteMsg({ ok: false, text: "I couldn't find an AI service, key or address in that. Copy the whole example from the service's page and paste it again." });
     } finally {
       setPasting(false);
     }
   };
+  const connectFound = async () => {
+    if (!found) return;
+    setPasting(true);
+    try {
+      const r = await applySetup(found);
+      setPasteMsg(r);
+      if (r.ok) {
+        setFound(null);
+        setPaste("");
+      }
+    } finally {
+      setPasting(false);
+    }
+  };
+  const foundLabel = found?.provider ? (settings.providers.find((p) => p.id === found.provider)?.label ?? found.provider) : "";
 
   return (
     <motion.div
@@ -325,14 +355,24 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
           </p>
 
           <div className="mt-1 rounded-[14px] border border-white/8 bg-white/4 p-2.5">
-            <span className="mb-1.5 block text-[11px] font-semibold text-izk-muted">Or paste any key here</span>
+            <span className="mb-1.5 block text-[11px] font-semibold text-izk-muted">Or paste a key, or a whole setup from an AI's website</span>
             <div className="flex gap-1.5">
               <input
                 value={paste}
                 onChange={(e) => setPaste(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void usePasted()}
+                // A one-line box drops line breaks, and an env file needs them:
+                // a pasted block is read as it was copied.
+                onPaste={(e) => {
+                  const t = e.clipboardData.getData("text");
+                  if (t.includes("\n")) {
+                    e.preventDefault();
+                    setPaste(t);
+                    void usePasted(t);
+                  }
+                }}
                 type="password"
-                placeholder="Gemini, Groq, Composio, OpenRouter, Grok…"
+                placeholder="A key, a cURL or code example, an .env…"
                 spellCheck={false}
                 autoComplete="off"
                 className="izk-field h-[32px] min-w-0 flex-1 py-0 text-[12px]"
@@ -341,6 +381,35 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
                 {pasting ? <Loader2 size={12} className="animate-spin" /> : "Use"}
               </button>
             </div>
+            {found && (
+              <div className="mt-2 rounded-[12px] border border-white/10 bg-black/20 p-2.5 text-[11.5px] leading-snug" role="status">
+                <p className="font-semibold text-izk-ink">
+                  {found.problems.length ? "Izuki can't use this" : found.missing.length ? "Almost there" : "Here's what I found"}
+                </p>
+                <ul className="mt-1 space-y-0.5 text-izk-muted">
+                  {foundLabel && <li>AI service: <span className="text-izk-ink">{found.provider === "custom" ? "an OpenAI-style service" : foundLabel}</span></li>}
+                  {found.base_url && <li className="break-all">Address: <span className="text-izk-ink">{found.base_url}</span></li>}
+                  {found.model && <li className="break-all">Model: <span className="text-izk-ink">{found.model}</span></li>}
+                  {found.key_shown && <li>Key: <span className="text-izk-ink">{found.key_shown}</span>{found.sends_to ? `, sent only to ${found.sends_to}` : ""}</li>}
+                  {found.provider && !found.problems.length && (
+                    <li>Cost: {PAID.has(found.provider) ? "this service charges for each use." : found.provider === "ollama" ? "free, it runs on this PC." : found.provider === "custom" ? "check the service's prices; some charge for each use." : "it has a free plan."}</li>
+                  )}
+                </ul>
+                {found.problems.map((t) => <p key={t} className="mt-1 text-izk-danger">{t}</p>)}
+                {found.missing.length > 0 && !found.problems.length && <p className="mt-1 text-izk-ink">Still needed: {found.missing.join("; ")}.</p>}
+                {found.notes.map((t) => <p key={t} className="mt-1 text-izk-muted">{t}</p>)}
+                <div className="mt-2 flex gap-1.5">
+                  {!found.problems.length && !found.missing.length && (
+                    <button type="button" disabled={pasting} onClick={() => void connectFound()} className="izk-btn-primary inline-flex h-[30px] items-center gap-1.5 px-3 text-[11.5px] disabled:opacity-40">
+                      {pasting ? <Loader2 size={12} className="animate-spin" /> : null} Connect and test
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setFound(null)} className="izk-pill h-[30px] px-3 text-[11.5px]">
+                    {found.problems.length || found.missing.length ? "OK" : "Cancel"}
+                  </button>
+                </div>
+              </div>
+            )}
             {pasteMsg && (
               <p className={cx("mt-1.5 text-[11px] leading-snug", pasteMsg.ok ? "text-izk-good" : "text-izk-danger")}>{pasteMsg.text}</p>
             )}
