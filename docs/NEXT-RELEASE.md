@@ -12,3 +12,5 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - Verify Groq after pasting a key before reporting it ready; add maximize and restore to floating Island chat; explain local and cloud AI separately on the homepage.
 
 - In the browser side panel, select dropdown options by their visible names and check that the page kept the selection. Set checkboxes to an explicit state instead of blindly toggling them.
+
+- Choose a desktop wake-word model directly, even if it is old or outside Downloads. The Downloads scan recognises recently copied files.

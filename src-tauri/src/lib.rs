@@ -378,6 +378,7 @@ pub fn run() {
             commands::organizer_undo,
             commands::organizer_last,
             commands::import_wakewords,
+            commands::pick_wakeword_model,
             commands::chat_stream,
             commands::read_chat_attachment,
             commands::about_izuki,

@@ -2687,6 +2687,41 @@ pub struct WakewordImport {
     pub tflite: Vec<String>,
 }
 
+/// Open an explicit file picker rather than guessing which download to use.
+#[cfg(windows)]
+#[tauri::command]
+pub async fn pick_wakeword_model() -> R<Option<String>> {
+    blocking(|| {
+        let Some(path) = crate::picker::pick("Choose a wake-word model", "ONNX wake-word model", "*.onnx").map_err(err)? else {
+            return Ok(None);
+        };
+        let source = std::path::Path::new(&path);
+        let name = source.file_name().and_then(|n| n.to_str()).ok_or("Invalid model file name.")?;
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".onnx") || ["melspectrogram", "embedding_model", "silero_vad"].iter().any(|x| lower.starts_with(x)) {
+            return Err("Choose an ONNX keyword model, not an engine file.".into());
+        }
+        let metadata = std::fs::metadata(source).map_err(err)?;
+        if !metadata.is_file() || !(1..=32 * 1024 * 1024).contains(&metadata.len()) {
+            return Err("Choose a wake-word model file between 1 byte and 32 MB.".into());
+        }
+        let dest = crate::models::wakewords_dir();
+        std::fs::create_dir_all(&dest).map_err(err)?;
+        let target = dest.join(name);
+        if target.exists() {
+            return Err("A wake-word model with this filename is already installed.".into());
+        }
+        std::fs::copy(source, target).map_err(err)?;
+        Ok(Some(name.to_owned()))
+    }).await?
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+pub async fn pick_wakeword_model() -> R<Option<String>> {
+    Err("The wake-word file picker is only available on Windows.".into())
+}
+
 /// Bring in wake-word models just downloaded from openwakeword.com: any
 /// `.onnx` directly in the Downloads folder (not in subfolders) from the
 /// last 30 days — or inside a `.zip` from there — apart from the engine's
@@ -2714,7 +2749,7 @@ pub fn import_wakewords() -> R<WakewordImport> {
         let path = entry.path();
         let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
         let lower = name.to_ascii_lowercase();
-        let fresh = entry.metadata().and_then(|m| m.modified()).map(|t| t >= recent).unwrap_or(false);
+        let fresh = entry.metadata().map(|m| [m.modified(), m.created()].into_iter().flatten().any(|t| t >= recent)).unwrap_or(false);
         if !path.is_file() || !fresh {
             continue;
         }

@@ -11,6 +11,7 @@ import { api, EV, emit, IS_TAURI, on } from "../lib/ipc";
 export function WakeWords() {
   const [custom, setCustom] = useState<string[]>([]);
   const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => void api.listWakewords().then(setCustom).catch(() => undefined), []);
   useEffect(() => {
@@ -26,7 +27,11 @@ export function WakeWords() {
   };
 
   const add = async () => {
-    const r = await api.importWakewords().catch(() => ({ added: [] as string[], recordings: [] as string[], tflite: [] as string[] }));
+    const r = await api.importWakewords().catch((error) => {
+      setNote(`Could not check Downloads: ${String(error)}. Try Choose ONNX file.`);
+      return null;
+    });
+    if (!r) return;
     if (r.added.length) {
       setNote(`Added ${r.added.map(pretty).join(", ")} — say it any time.`);
       void emit(EV.wakewordsChanged);
@@ -38,7 +43,25 @@ export function WakeWords() {
         "Those are voice recordings (.wav), not the wake-word model. On openwakeword.com open Library → “Hey Nova” → Download → ONNX, then click Add it."
       );
     } else {
-      setNote("No wake-word model (.onnx or .zip) in your Downloads folder yet.");
+      setNote("No new models were added from Downloads. Use Choose ONNX file to select yours directly.");
+    }
+  };
+
+  const choose = async () => {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const name = await api.pickWakewordModel();
+      if (name) {
+        setNote(`Added ${pretty(name)}. Say it to test hands-free mode.`);
+        void emit(EV.wakewordsChanged);
+        refresh();
+      }
+    } catch (error) {
+      setNote(String(error));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -63,13 +86,16 @@ export function WakeWords() {
         test it with your mic, download the .onnx) — or train “Hey Izuki” there. Then click <b>Add it</b>.
       </p>
       <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" disabled={busy} onClick={() => void choose()} className="izk-pill izk-no-drag h-[26px] px-2.5 text-[11px]">
+          <FolderOpen size={11} strokeWidth={2.4} /> Choose ONNX file
+        </button>
         <button type="button" onClick={() => void open("https://openwakeword.com/library")} className="izk-pill izk-no-drag h-[26px] px-2.5 text-[11px]">
           <ExternalLink size={11} strokeWidth={2.4} />
           Get “Hey Nova”
         </button>
         <button type="button" onClick={() => void add()} className="izk-pill izk-no-drag h-[26px] px-2.5 text-[11px]">
           <Download size={11} strokeWidth={2.4} />
-          Add it
+          Scan Downloads
         </button>
         <button type="button" onClick={() => void api.openWakewordsFolder()} className="izk-pill izk-no-drag h-[26px] px-2.5 text-[11px]">
           <FolderOpen size={11} strokeWidth={2.4} />
