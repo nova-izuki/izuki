@@ -31,6 +31,8 @@ assistant is also changing.
 - Never claim something works without testing it; say what wasn't verified.
 
 ## Who's on what
+
+Dot owns only the Quest fallback error and key-setup exit in branch `dot/quest-recovery`. Claude owns the headset hearing work; neither worktree replaces the other.
 | Area | Files | Owner |
 | --- | --- | --- |
 | **Claude — Project Nova Evolution, part 1 (#229)**: one identity for every AI on every surface (added once where requests are sent: `chat::stream_one` on the PC; `gemini`, `otherBrain` and `starterBrain` in the phone app); web failover across the person's own connected AIs with plain-language errors; Meta Llama API marked closed; Smart Connect (one reader for pasted setups in `keys.rs` and `docs/app/connect.js`, both checked against `tools/connect-cases.json`) with a confirmation step and a real test before saving. Proposed split for the rest is on #229. Freebuff: please say on #229 before starting the history drawer, the mobile top bar or icons, so we don't overlap. | `src-tauri/src/selfknow.rs`, `src-tauri/src/chat.rs`, `src-tauri/src/keys.rs`, `src-tauri/src/settings.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs` (one line), `src/lib/setup.ts`, `src/lib/ipc.ts`, `src/lib/types.ts`, `src/components/SetupGuide.tsx`, `src/components/WhatsNew.tsx`, `src/components/tabs/SettingsTab.tsx`, `docs/app/index.html`, `docs/app/connect.js`, `docs/app/sw.js`, `tools/connect-cases.json`, `tools/phone-check/connect.test.cjs`, `package.json` (test script only), `docs/NEXT-RELEASE.md` | Claude (in progress, `claude/nova-connect`) |

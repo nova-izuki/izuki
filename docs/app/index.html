@@ -532,7 +532,7 @@
         <label for="key">Gemini key</label>
         <input id="key" type="password" placeholder="AQ.… or AIza…" autocomplete="off" autocapitalize="off" spellcheck="false">
       </div>
-      <div class="row" style="margin-top: 10px"><button class="btn" id="save-key" type="button">Save and test</button><span id="key-result"></span></div>
+      <div class="row" style="margin-top: 10px"><button class="btn" id="save-key" type="button">Save and test</button><button class="btn ghost" id="key-back-chat" type="button">Back to chat</button><span id="key-result" role="status"></span></div>
     </section>
 
     <section>
@@ -2434,7 +2434,7 @@
         throw new Error(starterBusy(secs));
       }
       if (!res.ok) throw new Error(`My free brain answered ${res.status} — try again in a moment, or add a free key in Settings.`);
-      const data = await res.json();
+      const data = await res.json().catch(() => { throw new Error("The free AI sent an unreadable reply. Try again in a moment."); });
       starterNext = Date.now() + STARTER.gap;
       const out = String(data.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
       if (!out) throw new Error("My free brain went quiet — ask me again in a moment.");
@@ -2445,7 +2445,7 @@
     }
   }
   const starterBusy = (secs) =>
-    `I'm on my free starter brain, which can answer once every 45 seconds. Ask me again in ${secs} seconds — or add a free Gemini key in Settings (about a minute) and I'll answer instantly, every time.`;
+    `The free AI is cooling down. Ask again in ${secs} seconds, or connect a working provider in Settings to keep chatting.`;
 
   /** Words only (no picture, no voice clip): what the PC's brains can take. */
   const wordsOnly = (contents) => contents.every((c) => c.parts.every((p) => typeof p.text === "string" && Object.keys(p).length === 1));
@@ -2519,10 +2519,8 @@
     } catch (e) {
       if (requestEnd || e.message === "stopped") throw e;
       note(`think: the starter brain failed too (${e.message})`);
+      throw new Error(`${first.message} ${e.message}`);
     }
-    throw new Error(order.length > 1
-      ? `${first.message} Your other AIs couldn't answer either just now. Try again in a minute.`
-      : `${first.message} Add another free AI in Settings, and I'll switch to it when this one is busy.`);
   }
   /** A provider's refusal, in words a person can act on (its own text goes to the log). */
   function plainFailure(name, status) {
@@ -5626,7 +5624,7 @@
       return true;
     } catch (e) {
       key = old;
-      out.className = "bad"; out.textContent = e.message;
+      out.className = "bad"; out.textContent = e.message + " You can go back to chat without saving this key.";
       return false;
     }
   }
@@ -6953,6 +6951,7 @@
     setTimeout(() => setStatus(""), 2200);
   };
   $("close-settings").onclick = closeSettings;
+  $("key-back-chat").onclick = () => { closeSettings(); text.focus(); };
   sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSettings(); });
 
   $("paste-key").onclick = () => pasteKey($("key"), $("key-result"));
