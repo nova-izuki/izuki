@@ -151,8 +151,14 @@ async function actOnPage(answerText, source, items = [], limit = 4) {
     } catch {
       result = null;
     }
-    if (result?.ok) ran += 1;
-    done.push(result?.ok && willSend
+    if (result?.ok && result.changed !== false) ran += 1;
+    done.push(result?.ok && result.changed === false
+      ? `?${result.label || "item " + act.n}? was already set correctly`
+      : result?.ok && result.selected !== undefined
+      ? `Selected ?${result.selected}? in ?${result.label || "dropdown"}?`
+      : result?.ok && result.checked !== undefined
+      ? "Set " + (result.label || "checkbox") + (result.checked ? " to checked" : " to unchecked")
+      : result?.ok && willSend
       ? `Typed into “${result.label || "item " + act.n}” without pressing Enter — that would send it`
       : result?.ok
       ? `${act.op === "click" ? "Pressed" : "Typed into"} “${result.label || "item " + act.n}”`

@@ -126,21 +126,24 @@ export async function applyKey(found: FoundKey): Promise<{ ok: boolean; text: st
       .then(() => ({ ok: true, text: "Composio key works — now tap an app to sign in. 🔌" }))
       .catch((e) => ({ ok: false, text: `Saved your Composio key, but checking it said: ${String(e)}` }));
   } else if (found.kind === "groq") {
-    // One Groq key does it all: hearing, the Human voice, and a fast free
-    // brain (the brain too when there isn't a working one yet).
-    const becomeBrain = !brainReady(s);
+    const hadBrain = brainReady(s);
     st.patchSettings({
       groq_api_key: found.key,
       providers: s.providers.map((p) => (p.id === "groq" ? { ...p, api_key: found.key, enabled: true } : p)),
-      ...(becomeBrain ? { active_provider: "groq" as ProviderId } : {}),
     });
     await st.flushSettings();
-    result = {
-      ok: true,
-      text: becomeBrain
-        ? "Groq key added — Izuki can think now, and the Human voice and sharper hearing are ready. 🧠🎙️"
-        : "Groq key added — the Human voice, sharper hearing and a fast backup brain are ready. 🎙️",
-    };
+    const status = await api.probeProvider("groq").catch(() => "");
+    const ok = /^ok\b/i.test(status);
+    const current = useIzuki.getState().settings;
+    const selected = ok && !hadBrain && current.active_provider === s.active_provider
+      && current.providers.some((p) => p.id === "groq" && p.api_key === found.key);
+    if (selected) {
+      st.patchSettings({ active_provider: "groq" });
+      await st.flushSettings();
+    }
+    result = ok
+      ? { ok, text: selected ? "Groq responded and is selected as your brain." : "Groq responded and is available in Brain settings." }
+      : { ok, text: "Groq could not verify this connection. Open Brain settings to check the key or try again." };
   } else {
     st.patchSettings({ telegram_token: found.key });
     await st.flushSettings();

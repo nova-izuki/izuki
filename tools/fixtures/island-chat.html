@@ -3,6 +3,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { IslandChatWorkspace } from '/src/components/IslandChatWorkspace.tsx';
+import { WakeWords } from '/src/components/WakeWords.tsx';
 import { TranscriptText } from '/src/components/TranscriptBar.tsx';
 import { api, emit, EV } from '/src/lib/ipc.ts';
 import '/src/styles.css';
@@ -20,5 +21,19 @@ createRoot(document.getElementById('root')).render(React.createElement(React.Str
     React.createElement('div', { id:'izuki-island-chat-dock', 'data-page':'Test chapter' }, React.createElement('button', { onClick:()=>window.dispatchEvent(new Event('izuki:island-chat-open')) }, 'Open Island chat'))),
   React.createElement(IslandChatWorkspace),
   React.createElement('aside', { style:{position:'fixed',left:20,bottom:20,width:300} }, React.createElement(TranscriptText, {text:longText,final:true}))));
+const wakeRoot = document.createElement('section');
+wakeRoot.id = 'wakeword-fixture';
+wakeRoot.style.cssText = 'position:fixed;right:12px;top:12px;width:300px';
+document.body.append(wakeRoot);
+let wakeFiles = ['Hey_Nova.onnx'];
+window.wakeChanges = [];
+api.listWakewords = async () => [...wakeFiles];
+api.moveWakewordModel = async (file, restore) => {
+  window.wakeChanges.push([file, restore]);
+  wakeFiles = restore ? [file] : wakeFiles.filter(f => f !== file);
+};
+const wakeReact = createRoot(wakeRoot);
+wakeReact.render(React.createElement(WakeWords));
+window.closeWakeFixture = () => { wakeReact.unmount(); wakeRoot.remove(); };
 window.testReady = true;
 </script></body></html>

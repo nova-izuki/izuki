@@ -117,6 +117,7 @@ pub mod music_draft;
 pub mod memory;
 pub mod model;
 pub mod models;
+mod wakeword_files;
 pub mod notes;
 pub mod ocr;
 pub mod overlay;
@@ -378,6 +379,8 @@ pub fn run() {
             commands::organizer_undo,
             commands::organizer_last,
             commands::import_wakewords,
+            commands::pick_wakeword_model,
+            commands::move_wakeword_model,
             commands::chat_stream,
             commands::read_chat_attachment,
             commands::about_izuki,

@@ -32,6 +32,30 @@ let server,browser,profile,ws;
   const wait=async(expression)=>{for(let n=0;n<120;n++){if(await run(`Boolean(${expression})`))return;await pause(100);}throw Error('Not ready: '+expression);};
   await call('Runtime.enable');await call('Page.enable');await call('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/extension/sidepanel.html`});
   await wait('document.querySelectorAll("#provider option").length===10');
+  const formBehavior=await run(`(async()=>{
+    const {pageControls,typeControl}=await import('/extension/page-actions.js');
+    const host=document.createElement('section');
+    host.innerHTML='<label>Fixture choice<select name="fixtureChoice" aria-label="Fixture choice"><option value="p">Personal</option><option value="w">Work</option><option disabled value="d">Archived</option></select></label><label>Fixture checkbox<input type="checkbox" aria-label="Fixture checkbox"></label>';
+    host.style.cssText="position:fixed;top:10px;left:10px;z-index:99999;display:block";
+    document.body.prepend(host);
+    try {
+      const sel=host.querySelector('select'), check=host.querySelector('input');
+      let changes=0, clicks=0;
+      sel.addEventListener('change',()=>changes++);
+      check.addEventListener('click',()=>clicks++);
+      const items=pageControls().items;
+      const dropdown=items.find(i=>i.label==='Fixture choice'), toggle=items.find(i=>i.label==='Fixture checkbox');
+      if(!dropdown || !toggle) throw Error('Fixture controls missing: '+JSON.stringify(items.slice(0,5)));
+      const selected=typeControl(dropdown.n,'Work',false);
+      const missing=typeControl(dropdown.n,'Archived',false);
+      const kept=sel.value;
+      sel.addEventListener('change',()=>{sel.value='w';});
+      const reverted=typeControl(dropdown.n,'Personal',false);
+      const on=typeControl(toggle.n,'checked',false), same=typeControl(toggle.n,'checked',false), off=typeControl(toggle.n,'unchecked',false);
+      return {choices:dropdown.choices, selected:selected.selected, missing:missing.ok, kept, reverted:reverted.ok, changes, on:on.checked, same:same.checked, repeatedChanged:same.changed, off:off.checked, clicks};
+    } finally {host.remove();}
+  })()`);
+  assert.deepEqual(formBehavior,{choices:['Personal','Work'], selected:'Work', missing:false, kept:'w', reverted:false, changes:2, on:true, same:true, repeatedChanged:false, off:false, clicks:2});
   // The four views are real tabs: Page/Tasks/Settings show their own pane
   // and the composer stays put; Ask brings the conversation back.
   await run('document.querySelector("#views [data-view=page]").click()');
