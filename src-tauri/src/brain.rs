@@ -279,14 +279,22 @@ fn click_what_was_circled(app: &AppHandle, store: &Arc<Store>, session: &DrawSes
     let step = ActionStep { target: Some(target.id), snapped_to: Some(target.name.clone()), grounding: target.identity.clone(), ..step };
     eprintln!("[draw] clicking circled \"{}\" with no AI ({} ms to find it)", target.name, started.elapsed().as_millis());
     let name = target.name.trim().to_string();
+    // A Send, Submit or Pay waits for the card: don't say it was clicked.
+    let waits = find_gate(std::slice::from_ref(&step), &session.prompt, &look_now(), crate::approvals::mode(), &uia::front_app(), false).is_some();
     run_steps_for_task(app, store, std::slice::from_ref(&step), &session.prompt, task, || {});
     set_frozen(None);
     Some(VisionPlan {
         steps: vec![step],
-        summary: if name.is_empty() { "Clicked it.".into() } else { format!("Clicked “{name}”.") },
+        summary: if waits {
+            format!("“{name}” needs your yes first: it's on the card.")
+        } else if name.is_empty() {
+            "Clicked it.".into()
+        } else {
+            format!("Clicked “{name}”.")
+        },
         provider: "local".into(),
         model: "circle".into(),
-        done: true,
+        done: !waits,
         outcome: crate::model::TaskOutcome::Partial,
         ..Default::default()
     })
@@ -760,12 +768,12 @@ fn place_of(look: &Look) -> crate::approvals::Place {
 fn find_gate(steps: &[ActionStep], prompt: &str, look: &Look, mode: crate::approvals::Mode, front: &str, lesson: bool) -> Option<(usize, Gate)> {
     use crate::approvals::{kind_of_control, Kind, Mode, Place, Tier};
     let place = place_of(look);
-    let asked = prompt.to_lowercase();
+    let asked = latest_request(prompt).to_lowercase();
     let said = words_of(&asked);
     let school = look.school_page || look.test_page || look.practice_page;
     let terminal = TERMINALS.contains(&front);
     steps.iter().enumerate().find_map(|(i, s)| {
-        if unspelled_command(s, &asked, terminal, lesson) {
+        if unspelled_command(s, &asked, terminal, lesson) && !(look.test_page && enters_quiz_answer(s, look)) {
             let mut unit = vec![s.clone()];
             unit.extend(steps.get(i + 1).filter(|n| n.action == Intent::Key && n.key.as_deref().is_some_and(|k| k.eq_ignore_ascii_case("enter"))).cloned());
             let name = s.text_to_type.as_deref().unwrap_or_default().trim().chars().take(300).collect();
@@ -808,20 +816,34 @@ fn take_gate(steps: &mut Vec<ActionStep>, prompt: &str, look: &Look, mode: crate
     Some(gate)
 }
 
+/// How an approved step went.
+#[derive(Debug, PartialEq)]
+enum Gated {
+    /// Approved and done.
+    Ran,
+    /// Approved, but the window or page changed first: nothing ran.
+    Changed,
+    /// Approved, run, but it failed or couldn't be confirmed (it may have
+    /// happened: never pressed again without a fresh yes).
+    Failed,
+}
+
 /// Asks for `g` through the approval engine (one card, bound to `task`) and,
-/// on yes, runs exactly its steps, once. `Ok(true)` ran, `Ok(false)` was
-/// approved but the window changed first (nothing ran: plan it again), `Err`
-/// is the plain line to end on (a no, Stop, expiry, already done).
-fn run_gate(app: &AppHandle, store: &Arc<Store>, g: &Gate, prepared: String, task: u64, alive: &dyn Fn() -> bool) -> Result<bool, String> {
+/// on yes, runs exactly its steps, once. `Err` is the plain line to end on (a
+/// no, Stop, expiry, already done).
+fn run_gate(app: &AppHandle, store: &Arc<Store>, g: &Gate, prepared: String, task: u64, alive: &dyn Fn() -> bool) -> Result<Gated, String> {
     use crate::approvals::{self as engine, Answer};
     let here = || crate::ext::live_url().ok().flatten().unwrap_or_default();
+    // The app window it's for (not Izuki's own overlay).
+    let window = uia::foreground_hwnd().filter(|_| !uia::front_app().is_empty());
     let action = engine::Action {
         kind: g.kind,
         surface: "screen".into(),
         app: uia::front_app(),
         site: here(),
         target: g.name.clone(),
-        prepared,
+        // A command is shown and bound in full, never cut short.
+        prepared: if g.kind == engine::Kind::Command { g.steps[0].text_to_type.clone().unwrap_or_default() } else { prepared },
         consequence: String::new(),
         task,
     };
@@ -831,18 +853,32 @@ fn run_gate(app: &AppHandle, store: &Arc<Store>, g: &Gate, prepared: String, tas
         Answer::No => Err(format!("Okay, I didn't {}. Everything before it is done and still there.", g.kind.verb())),
         Answer::Gone(why) => Err(why),
         Answer::Yes => {
+            // Tapping the card can put Izuki's overlay in front: hand the
+            // window back, then it must be that same window.
+            if let Some(w) = window.filter(|_| uia::front_app().is_empty()) {
+                uia::raise_window(w);
+            }
             let now = engine::Action { app: uia::front_app(), site: here(), ..action.clone() };
-            if id.as_deref().is_some_and(|id| !engine::still_same(id, &now)) {
-                eprintln!("[approvals] the screen changed after the yes — not doing “{}”", g.name);
-                return Ok(false);
+            let same_window = window.is_none() || uia::foreground_hwnd() == window;
+            if let Some(id) = id.as_deref() {
+                if !same_window {
+                    engine::void(id);
+                    return Ok(Gated::Changed);
+                }
+                if !engine::still_same(id, &now) {
+                    eprintln!("[approvals] the screen changed after the yes — not doing “{}”", g.name);
+                    return Ok(Gated::Changed);
+                }
+            } else if !same_window || now != action {
+                return Ok(Gated::Changed);
             }
             let (ok, ran, _) = run_steps_blocking(app, store, &g.steps, alive);
             let ok = ok && ran == g.steps.len();
             match &id {
-                Some(id) => engine::finish(id, ok, if ok { "Done." } else { "It didn't go through." }),
+                Some(id) => engine::finish(id, ok, if ok { "Done." } else { "It didn't go through, or I couldn't confirm it did." }),
                 None => engine::ran_without_card(&action),
             }
-            Ok(ran == g.steps.len())
+            Ok(if ok { Gated::Ran } else { Gated::Failed })
         }
     }
 }
@@ -867,7 +903,17 @@ fn guard_steps(steps: &mut Vec<ActionStep>, prompt: &str, lesson: bool, front: &
     guard_steps_with(steps, prompt, lesson, front, &look)
 }
 
+/// The person's latest request, without the earlier-conversation notes
+/// (`with_conversation`, `with_what_came_before`) added for the planner: a
+/// "send it" said earlier is never a yes for this request.
+fn latest_request(prompt: &str) -> &str {
+    prompt.split("
+
+(").next().unwrap_or(prompt)
+}
+
 fn guard_steps_with(steps: &mut Vec<ActionStep>, prompt: &str, lesson: bool, front: &str, look: &Look) -> Option<String> {
+    let prompt = latest_request(prompt);
     let asked = prompt.to_lowercase();
     let mut why = Vec::new();
     // 0. A final button (Submit, End test, Send, Pay…) only when the user said
@@ -2795,24 +2841,31 @@ fn run_gated(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep], prompt: 
     let mut rest = steps;
     let mut done: Vec<ActionStep> = Vec::new();
     loop {
-        let gate = find_gate(rest, prompt, &this_look(), crate::approvals::mode(), &uia::front_app(), false);
+        // A fresh look each time (the steps before may have opened a quiz):
+        // this worker has no look of its own.
+        let gate = find_gate(rest, prompt, &look_now(), crate::approvals::mode(), &uia::front_app(), false);
         let upto = gate.as_ref().map_or(rest.len(), |(i, _)| *i);
-        let (finished, ran, _) = run_steps_blocking(app, store, &rest[..upto], &alive);
-        done.extend_from_slice(&rest[..ran.min(upto)]);
-        let Some((i, g)) = gate else { return finished };
-        if !finished || ran < i || !alive() {
-            return false;
+        if upto > 0 {
+            let (finished, ran, _) = run_steps_blocking(app, store, &rest[..upto], &alive);
+            done.extend_from_slice(&rest[..ran.min(upto)]);
+            if !finished || ran < upto || !alive() {
+                return false;
+            }
+            rest = &rest[upto..];
+            continue; // look again right before the held step
         }
+        let Some((_, g)) = gate else { return true };
         let said = if g.kind.tier() == crate::approvals::Tier::Never {
             plainly("Handing in school work")
         } else {
             match run_gate(app, store, &g, prepared_preview(&done), task, &alive) {
-                Ok(true) => {
+                Ok(Gated::Ran) => {
                     done.extend(g.steps.iter().cloned());
-                    rest = &rest[i + g.steps.len()..];
+                    rest = &rest[g.steps.len()..];
                     continue;
                 }
-                Ok(false) => format!("The window changed after your yes, so I didn't do “{}”. Run it again if it's still right.", g.name),
+                Ok(Gated::Changed) => format!("The window changed after your yes, so I didn't do “{}”. Run it again if it's still right.", g.name),
+                Ok(Gated::Failed) => format!("I couldn't confirm “{}” went through. Check before running this again.", g.name),
                 Err(said) => said,
             }
         };
@@ -2820,6 +2873,19 @@ fn run_gated(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep], prompt: 
         let _ = app.emit(events::STATUS, StatusEvent::info(said));
         return false;
     }
+}
+
+/// The screen as it is now, for the school and approval rules, when there is
+/// no agent look to go by (replays and flows run on their own thread).
+fn look_now() -> Look {
+    let mut controls = uia::list_controls(MAX_CONTROLS);
+    let mut page_text = String::new();
+    if crate::ext::connected() && is_browser(&uia::foreground_app()) {
+        if let Some(page) = crate::ext::snapshot() {
+            merge_page(&mut controls, &mut page_text, page);
+        }
+    }
+    Look::of(&controls, &page_text, &uia::foreground_title())
 }
 
 /// Why the last run of steps stopped, when it's something the brain can fix
@@ -4902,6 +4968,10 @@ fn submit_task(
             None => false,
         };
         let held_why = if held { held_back.clone() } else { None };
+        if held {
+            // Something before it was held back: look again before asking.
+            gate = None;
+        }
 
         // A re-plan that proposes a final button already attempted earlier in
         // this task is stopped, not executed. Its first press may have gone
@@ -4966,7 +5036,7 @@ fn submit_task(
         // full resolution, enlarged — the way a person leans in to read small
         // print before choosing an answer or typing a command.
         zoomed = None;
-        if let (true, Some(region), false) = (steps.is_empty(), plan.zoom, done) {
+        if let (true, Some(region), false) = (steps.is_empty() && gate.is_none(), plan.zoom, done) {
             if zooms < 4 && plan.ask.is_none() && alive() {
                 if let Some(close) = zoom_region(&frame, region) {
                     zooms += 1;
@@ -5088,7 +5158,7 @@ fn submit_task(
             );
         }
         // Stuck on "which one?": ask, and carry on with what they show us.
-        if let (true, Some(question)) = (steps.is_empty(), plan.ask.clone()) {
+        if let (true, Some(question)) = (steps.is_empty() && gate.is_none(), plan.ask.clone()) {
             if asked < 3 && alive() {
                 asked += 1;
                 if focus && !teaching {
@@ -5120,7 +5190,7 @@ fn submit_task(
                 }
             }
         }
-        if wants_action && !lesson && steps.is_empty() && !done && plan.ask.is_none() && alive()
+        if wants_action && !lesson && steps.is_empty() && gate.is_none() && !done && plan.ask.is_none() && alive()
             && (plan.done || wait > 0 || promises_action(&plan.summary)) {
             // A round with no step that waits for a page ("let me wait for it
             // to load") or promises one ("Opening Blackboard now") isn't the
@@ -5162,11 +5232,11 @@ fn submit_task(
             last_plan = Some(plan);
             break;
         }
-        if !steps.is_empty() {
+        if !steps.is_empty() || gate.is_some() {
             idle_rounds = 0;
             held_back = None;
         }
-        if round == 0 && steps.is_empty() && !wants_action {
+        if round == 0 && steps.is_empty() && gate.is_none() && !wants_action {
             // A question, or nothing to do: answered in the summary.
             if focus && !teaching {
                 let _ = overlay::hide_overlay(app);
@@ -5255,16 +5325,20 @@ fn submit_task(
         if let Some(g) = gate.take() {
             if finished && executed == steps.len() && alive() {
                 match run_gate(app, store, &g, prepared_preview(&all_steps), working.0, &alive) {
-                    Ok(true) => {
+                    Ok(Gated::Ran) => {
                         all_steps.extend(g.steps.iter().cloned());
                         done_so_far.extend(g.steps.iter().map(describe_step));
                         told = Some(format!("The person approved “{}” and it was done. Check this fresh screen that it went through, then finish or carry on.", g.name));
                     }
-                    Ok(false) => {
+                    Ok(Gated::Changed) => {
                         told = Some(format!(
                             "The person approved “{}”, but the window changed before it was done, so it wasn't. Look again: if it is still the right thing to do, plan that step again and the person will be asked again.",
                             g.name
                         ));
+                    }
+                    Ok(Gated::Failed) => {
+                        final_word = Some(format!("I tried to {} after your yes, but I couldn't confirm it went through. Please check before doing it again.", g.kind.verb()));
+                        break;
                     }
                     Err(said) => {
                         final_word = Some(said);

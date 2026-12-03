@@ -874,13 +874,15 @@ fn said_yes(said: &str) -> bool {
     YES.iter().any(|y| t == *y || t.starts_with(&format!("{y} ")) || t.starts_with(&format!("{y},")))
 }
 
-/// One exact action: the tool, its arguments (spacing tidied, so a retry
-/// that only re-spaces the words is the same action) and the account.
+/// One exact action: the tool, its arguments (spacing within a line tidied,
+/// so a retry that only re-spaces the words is the same action; line breaks
+/// kept, since they change how the message reads) and the account.
 pub(crate) fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
     use std::hash::{Hash, Hasher};
     fn tidy(v: &Value) -> Value {
         match v {
-            Value::String(s) => Value::String(s.split_whitespace().collect::<Vec<_>>().join(" ")),
+            Value::String(s) => Value::String(s.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("
+").trim().to_string()),
             Value::Array(a) => Value::Array(a.iter().map(tidy).collect()),
             Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), tidy(v))).collect()),
             other => other.clone(),
@@ -997,10 +999,25 @@ pub fn run_approved(tool: &str, args: &Value, account: Option<&str>) -> Result<(
             // Only a clear "no" counts as not sent; a dropped line may have sent it.
             if e.to_string().starts_with("Composio answered 4") {
                 release(action);
+                Err(e)
+            } else {
+                Err(e.context(Unconfirmed))
             }
-            Err(e)
         }
     }
+}
+
+/// The request left but no answer came back: it may have gone through.
+#[derive(Debug)]
+pub struct Unconfirmed;
+impl std::fmt::Display for Unconfirmed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no confirmation came back")
+    }
+}
+
+pub fn unconfirmed(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Unconfirmed>().is_some()
 }
 
 /// Which account a change would use, said before the yes: "From: x@gmail.com".
@@ -1319,6 +1336,13 @@ mod tests {
         assert!(reserve(k));
         // Re-spacing the words is the same action; another account or other words is not.
         assert_eq!(k, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "  late " }), None));
+        let two = action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "Hi Sam,
+
+late" }), None);
+        assert_eq!(two, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "Hi  Sam,
+
+late " }), None), "spacing and CRLF aside, the same draft");
+        assert_ne!(two, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "Hi Sam, late" }), None), "a changed line break is a different draft");
         assert_ne!(k, action_key("GMAIL_SEND_EMAIL", &args, Some("work")));
         assert_ne!(k, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "early" }), None));
         // A yes approves only the draft that was shown.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Hand, ShieldAlert } from "lucide-react";
 import { api, EV, on } from "../lib/ipc";
@@ -33,12 +33,17 @@ export function ApprovalCard() {
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
+  // The first list is only a starting point: a newer event always wins.
+  const heard = useRef(false);
 
   useEffect(() => {
     let alive = true;
     let off: (() => void) | undefined;
-    void api.approvalsList().then((l) => alive && setAll(l)).catch(() => undefined);
-    void on<ApprovalRequest[]>(EV.approvals, (l) => alive && setAll(Array.isArray(l) ? l : [])).then((stop) => {
+    void api.approvalsList().then((l) => alive && !heard.current && setAll(l)).catch(() => undefined);
+    void on<ApprovalRequest[]>(EV.approvals, (l) => {
+      heard.current = true;
+      if (alive) setAll(Array.isArray(l) ? l : []);
+    }).then((stop) => {
       off = stop;
       if (!alive) stop();
     });
@@ -160,7 +165,7 @@ export function ApprovalCard() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {!r && said && (
+        {said && (
           <motion.div
             key="said"
             initial={{ opacity: 0, y: 8 }}

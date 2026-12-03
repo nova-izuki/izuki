@@ -436,11 +436,19 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if let Some(reply) = crate::airsafe::voice(&said) {
         return Some(reply);
     }
-    // A card waiting for a yes: a bare "yes" or "no" answers the newest one
-    // (approvals.rs), never starting something new.
-    if let Some(waiting) = crate::approvals::newest_waiting() {
+    // A card waiting for a yes: a bare "yes" or "no" from the person answers it
+    // (approvals.rs), never starting something new. Not a direct step's text,
+    // not when Izuki asked something else since, and with several waiting the
+    // person taps the one they mean.
+    if let Some(waiting) = crate::approvals::newest_waiting().filter(|_| !crate::direct::in_step()) {
         let yes = crate::offers::is_yes(&said);
-        if yes || crate::approvals::is_no(&said) {
+        let card_age = chrono::Utc::now().timestamp_millis() - waiting.at;
+        let asked_since = crate::offers::age().is_some_and(|age| (age.as_millis() as i64) < card_age);
+        if (yes || crate::approvals::is_no(&said)) && !asked_since {
+            let count = crate::approvals::list().iter().filter(|a| a.state == "waiting").count();
+            if count > 1 {
+                return Some(format!("{count} things are waiting for your yes. Tap the one you mean on the card."));
+            }
             let id = waiting.id.clone();
             return blocking(move || match crate::approvals::answer(&id, yes, false, "voice or chat") {
                 Ok(a) if matches!(a.state.as_str(), "sent" | "done") => "Done ✓".to_string(),
@@ -2935,13 +2943,13 @@ pub async fn approval_grant_add(kind: Option<crate::approvals::Kind>, app: Optio
 
 #[tauri::command]
 pub async fn approval_revoke(id: String) -> R<bool> {
-    blocking(move || crate::approvals::revoke(&id)).await
+    blocking(move || crate::approvals::revoke(&id)).await?.map_err(|e| e.to_string())
 }
 
 /// "Reset permissions": every remembered permission and scope goes.
 #[tauri::command]
 pub async fn approval_reset() -> R<()> {
-    blocking(crate::approvals::reset).await
+    blocking(crate::approvals::reset).await?.map_err(|e| e.to_string())
 }
 
 /// Approval history, newest first.

@@ -121,6 +121,7 @@ export function SettingsTab() {
       { label: "Control my TV", id: "settings-tv", keywords: "roku samsung lg android tv fire" },
       { label: "Browser extension", id: "settings-browser", keywords: "chrome edge side panel ask page" },
       { label: "What Izuki can access", id: "settings-access", keywords: "privacy permissions access microphone camera screen accounts keys revoke turn off trust" },
+      { label: "Izuki's permissions", id: "settings-permissions", keywords: "approval approve ask yes confirm permissions manual smart auto-approve auto approve remember don't ask again allowed revoke reset" },
       { label: "What Izuki did", id: "settings-activity", keywords: "history log actions activity audit what happened changes clicked" },
       { label: "Your data: copy or erase", id: "settings-mydata", keywords: "export download backup copy erase delete everything wipe reset data gdpr privacy" },
       { label: "Meta Llama", id: "settings-brain", keywords: "meta llama facebook" },

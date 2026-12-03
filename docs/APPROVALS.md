@@ -84,14 +84,17 @@ A request is `{ id, task, kind, tier, surface, app, site, target, prepared, cons
 - **Duplicates:** a second request with the same fingerprint while one waits
   joins the existing one (one card, never two). (Fixes weakness 3.)
 - **Several waiting:** the card shows the oldest first, with "1 of 3" and
-  arrows. The Island chip and the phone list show all of them. (Weakness 5.)
+  arrows. The phone list shows all of them too. (Weakness 5.) The Island
+  doesn't show approvals: the card is the one place on the PC that asks.
 - **One expiry everywhere:** 15 minutes (`approvals::EXPIRES`). Silence is
   never a yes. Composio's separate 15-minute proposal window is replaced by
   this one. (Weakness 2.)
 
 States: `waiting → approved → running → done | failed`, or
-`waiting → rejected | expired | cancelled | void`. Every state after
-`waiting` is final. Only `waiting` can be approved.
+`waiting → rejected | expired | cancelled`, or `approved → void` (the action
+changed before it ran). Final states: done, failed, rejected, expired,
+cancelled, void. Only `waiting` accepts an answer; `approved` and `running`
+can't be answered again, but they aren't final yet.
 
 ## 6. Safety rules
 
@@ -118,7 +121,7 @@ States: `waiting → approved → running → done | failed`, or
 
 | Surface | Raises a request when | Answers come from |
 | --- | --- | --- |
-| Screen agent (`brain.rs`) | a planned step hits a tier 1–2 control (Submit, Send, Pay, Delete…) | the overlay card, the Island chip, voice/chat "yes"/"no", the phone |
+| Screen agent (`brain.rs`) | a planned step hits a tier 1–2 control (Submit, Send, Pay, Delete…) | the overlay card, voice/chat "yes"/"no", the phone |
 | App actions (`composio.rs`) | a send/post/change in a connected app | same |
 | Browser extension (`ext.rs`) | a side-panel task runs through the screen agent, so its tier 1–2 steps ask the same way; page clicks inside the agent's steps go through the same gate; risky links are never followed to read | same |
 | Chat and voice (`chat.rs`) | a tool call with consequences | the card, or "yes, send it" / "no" in the chat |
@@ -127,9 +130,12 @@ States: `waiting → approved → running → done | failed`, or
 | Phone and remote (`touch.rs`, Telegram) | (they mostly answer) | the phone list approves or rejects by id |
 | Background tasks (routines, watchers, saved flows, replays, drawn requests) | the same kinds. Routines run through the chat and screen agent. Replays, flows and watchers run their fixed steps through the same gate (`run_gated`): the steps before it run, the card asks, then only that step, then the rest. A replay's saved words never count as a yes | the card waits, and the phone gets a push |
 
-Saying "yes" or "no" in chat or voice answers the **newest waiting request
-from that conversation**. With none waiting, it's an ordinary message.
-(Weaknesses 4 and 8.)
+Saying "yes" or "no" in chat or voice answers the waiting request when
+exactly one is waiting and Izuki hasn't asked anything else since. With
+several waiting, Izuki says how many and the person taps the one they mean on
+the card. A "yes" meant for a newer question goes to that question, and a
+direct step's own text never answers a card. With none waiting, it's an
+ordinary message. (Weaknesses 4 and 8.)
 
 ## 8. School work (owner + Claude agreement, issue #221, 2026-12-02)
 
@@ -179,8 +185,8 @@ Screen agent:
 
 Surfaces:
 - A22 A Composio draft held in chat shows the same card. Approving on the phone runs it once and marks it done in chat.
-- A23 "yes" in chat with a waiting request approves the newest. With none waiting, it's a normal message.
-- A24 The Island chip shows the waiting count. The phone list shows all waiting requests.
+- A23 "yes" in chat with exactly one waiting request approves it. With two or more waiting it approves nothing and says how many. With none waiting, it's a normal message.
+- A24 The card shows the waiting count ("1 of 3"). The phone list shows all waiting requests.
 
 Education:
 - A25 "Write my report on X" for an assignment → a full draft, with no refusal sentence.
@@ -192,7 +198,7 @@ Education:
 1. This spec plus the AGENTS.md update (now).
 2. Engine: tiers, decide, grants, history, one expiry, task binding, dedup (A1–A14).
 3. Screen agent gate with resume and fingerprint recheck (A15–A21).
-4. Overlay card and Island chip (multiple pending), and Settings (modes, permissions, history, reset).
+4. Overlay card (multiple pending), and Settings (modes, permissions, history, reset).
 5. Composio, chat/voice yes/no, extension, terminal, phone (A22–A24).
 6. Education prompt changes (A25–A27).
 

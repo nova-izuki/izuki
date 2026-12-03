@@ -177,7 +177,9 @@ pub fn kind_of_control(name: &str, place: Place) -> Option<Kind> {
         .max_by_key(|(p, _)| p.len())?;
     Some(match (kind, place) {
         (Kind::Submit, Place::GradedTest) => Kind::GradedTest,
-        (Kind::Submit, Place::SchoolWork) => Kind::SchoolSubmit,
+        // A discussion assignment's "Post" hands it in just like "Submit".
+        (Kind::Submit | Kind::Publish, Place::SchoolWork) => Kind::SchoolSubmit,
+        (Kind::Publish, Place::GradedTest) => Kind::GradedTest,
         (k, _) => *k,
     })
 }
@@ -292,7 +294,13 @@ impl Grant {
 pub fn site_of(url: &str) -> String {
     let s = url.trim().to_lowercase();
     let s = s.split("://").last().unwrap_or("");
-    let host = s.split(['/', '?', '#']).next().unwrap_or("").split(':').next().unwrap_or("");
+    let authority = s.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or("");
+    // "[2001:db8::1]:443" keeps its brackets; "host:8080" loses the port.
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().map(|h| format!("[{h}]")).unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or("").to_string(),
+    };
     host.trim_start_matches("www.").to_string()
 }
 
@@ -328,7 +336,8 @@ impl Action {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.kind.hash(&mut h);
         self.app.trim().to_lowercase().hash(&mut h);
-        site_of(&self.site).hash(&mut h);
+        // The exact page (not just its site): a yes on one page isn't a yes on another.
+        self.site.trim().split('#').next().unwrap_or("").hash(&mut h);
         self.target.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase().hash(&mut h);
         self.prepared.split_whitespace().collect::<Vec<_>>().join(" ").hash(&mut h);
         h.finish()
@@ -401,15 +410,16 @@ fn with_grants<T>(f: impl FnOnce(&mut Vec<Grant>) -> T) -> T {
     f(list)
 }
 
-fn save_grants(list: &[Grant]) {
+fn save_grants(list: &[Grant]) -> std::io::Result<()> {
     let kept: Vec<Grant> = list.iter().filter(|g| g.scope != Scope::Session).cloned().collect();
     let path = grants_path();
     let tmp = path.with_extension("json.tmp");
     let body = serde_json::to_string_pretty(&Saved { grants: kept }).unwrap_or_default();
     let wrote = std::fs::create_dir_all(dir()).and_then(|_| std::fs::write(&tmp, body)).and_then(|_| std::fs::rename(&tmp, &path));
-    if let Err(e) = wrote {
+    if let Err(e) = &wrote {
         eprintln!("[approvals] couldn't save permissions: {e}");
     }
+    wrote
 }
 
 pub fn grants() -> Vec<Grant> {
@@ -424,31 +434,33 @@ pub fn add_grant(g: Grant) -> Grant {
     with_grants(|l| {
         l.retain(|x| !(x.kind == g.kind && x.app == g.app && x.site == g.site));
         l.push(g.clone());
-        save_grants(l);
+        let _ = save_grants(l);
     });
     history(&Entry::grant("permission added", &g));
     g
 }
 
-pub fn revoke(id: &str) -> bool {
+/// Removed now; an error if it couldn't be saved (it would come back on restart).
+pub fn revoke(id: &str) -> anyhow::Result<bool> {
     with_grants(|l| {
         let before = l.len();
         l.retain(|g| g.id != id);
         let gone = l.len() < before;
         if gone {
-            save_grants(l);
+            save_grants(l).map_err(|e| anyhow::anyhow!("Removed for now, but it couldn't be saved ({e}), so it may come back after a restart."))?;
         }
-        gone
+        Ok(gone)
     })
 }
 
 /// "Reset permissions": every remembered permission and scope is gone.
-pub fn reset() {
+pub fn reset() -> anyhow::Result<()> {
     with_grants(|l| {
         l.clear();
-        save_grants(l);
-    });
+        save_grants(l).map_err(|e| anyhow::anyhow!("Cleared for now, but it couldn't be saved ({e}), so they may come back after a restart."))
+    })?;
     history(&Entry::note("all permissions reset"));
+    Ok(())
 }
 
 /// Stop pressed, or a restart: "this session" permissions end.
@@ -461,7 +473,7 @@ fn used(id: &str) {
         if let Some(g) = l.iter_mut().find(|g| g.id == id) {
             g.uses += 1;
             if g.scope != Scope::Session {
-                save_grants(l);
+                let _ = save_grants(l);
             }
         }
     });
@@ -530,14 +542,15 @@ fn history(e: &Entry) {
         eprintln!("[approvals] couldn't write the history: {err}");
         return;
     }
-    // Trimmed now and then, not on every write.
-    if let Ok(text) = std::fs::read_to_string(&path) {
+    // Trimmed now and then (only read back once it's grown), not on every write.
+    let big = std::fs::metadata(&path).map(|m| m.len() > (HISTORY_KEEP as u64 + 100) * 200).unwrap_or(false);
+    if let Some(text) = big.then(|| std::fs::read_to_string(&path).ok()).flatten() {
         let lines: Vec<&str> = text.lines().collect();
         if lines.len() > HISTORY_KEEP + 100 {
             let tmp = path.with_extension("jsonl.tmp");
             let kept = lines[lines.len() - HISTORY_KEEP..].join("\n") + "\n";
-            if std::fs::write(&tmp, kept).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
+            if let Err(e) = std::fs::write(&tmp, kept).and_then(|_| std::fs::rename(&tmp, &path)) {
+                eprintln!("[approvals] couldn't trim the history: {e}");
             }
         }
     }
@@ -670,8 +683,11 @@ fn expire_now() {
 }
 
 fn insert(a: Approval) -> String {
+    insert_into(&mut LIST.lock(), a)
+}
+
+fn insert_into(list: &mut Vec<Approval>, a: Approval) -> String {
     let id = a.id.clone();
-    let mut list = LIST.lock();
     list.insert(0, a);
     // Keep every waiting one; trim old finished ones.
     let mut finished_seen = 0;
@@ -713,12 +729,16 @@ fn request_from(a: &Action, tool: &str, args: &Value, account: Option<&str>) -> 
 pub fn raise(a: &Action) -> String {
     expire_now();
     let fp = a.fingerprint();
-    if let Some(id) = LIST.lock().iter().find(|x| x.state == "waiting" && x.fingerprint == fp && x.task == a.task).map(|x| x.id.clone()) {
-        return id;
-    }
     let r = request_from(a, "", &Value::Null, None);
     let push = format!("{} · {}", if r.app.is_empty() { "Izuki" } else { &r.app }, r.target.chars().take(60).collect::<String>());
-    let id = insert(r);
+    let id = {
+        // One lock for the lookup and the insert: two callers can't both miss.
+        let mut list = LIST.lock();
+        if let Some(id) = list.iter().find(|x| x.state == "waiting" && x.fingerprint == fp && x.task == a.task).map(|x| x.id.clone()) {
+            return id;
+        }
+        insert_into(&mut list, r)
+    };
     eprintln!("[approvals] waiting for a yes: {push}");
     crate::webpush::send_all("✋ Izuki needs your yes", &format!("{push} — tap to approve or reject"), "approval");
     changed();
@@ -747,12 +767,15 @@ pub fn check(a: &Action, alive: &dyn Fn() -> bool) -> (Answer, Option<String>) {
     if a.task != 0 && already_ran(a.task, fp) {
         return (Answer::Gone("I already did exactly that once in this task, so I didn't do it again.".into()), None);
     }
-    match decide(a, mode(), &grants()) {
+    let m = mode();
+    match decide(a, m, &grants()) {
         Decision::Allow(why) => {
             if why != "routine" {
                 used(&why);
                 let shown = request_from(a, "", &Value::Null, None);
-                history(&Entry::of(&shown, if mode() == Mode::Auto { "allowed (auto-approve)" } else { "allowed by permission" }, "permission"));
+                let mut e = Entry::of(&shown, if m == Mode::Auto { "allowed (auto-approve)" } else { "allowed by permission" }, "permission");
+                e.mode = m.name().into();
+                history(&e);
             }
             (Answer::Yes, None)
         }
@@ -765,7 +788,15 @@ pub fn check(a: &Action, alive: &dyn Fn() -> bool) -> (Answer, Option<String>) {
             let id = raise(a);
             let (tx, rx) = channel();
             WAITERS.lock().push((id.clone(), tx));
-            let answer = loop {
+            // An answer that came before the waiter was listening isn't lost.
+            let early = LIST.lock().iter().find(|x| x.id == id).map(|x| x.state.clone());
+            let answer = match early.as_deref() {
+                Some("waiting") => None,
+                Some("approved") => Some(Answer::Yes),
+                Some("rejected") => Some(Answer::No),
+                _ => Some(Answer::Gone("It isn't waiting any more.".into())),
+            };
+            let answer = if let Some(a) = answer { a } else { loop {
                 match rx.recv_timeout(Duration::from_millis(250)) {
                     Ok(answer) => break answer,
                     Err(RecvTimeoutError::Timeout) => {
@@ -780,7 +811,7 @@ pub fn check(a: &Action, alive: &dyn Fn() -> bool) -> (Answer, Option<String>) {
                     }
                     Err(RecvTimeoutError::Disconnected) => break Answer::Gone("Nobody is answering.".into()),
                 }
-            };
+            } };
             WAITERS.lock().retain(|(w, _)| *w != id);
             (answer, Some(id))
         }
@@ -791,21 +822,30 @@ pub fn check(a: &Action, alive: &dyn Fn() -> bool) -> (Answer, Option<String>) {
 /// Otherwise the approval is void and nothing runs.
 pub fn still_same(id: &str, now: &Action) -> bool {
     let fp = now.fingerprint();
-    let mut list = LIST.lock();
-    let Some(r) = list.iter_mut().find(|x| x.id == id) else { return false };
-    if r.fingerprint == fp && r.state == "approved" {
-        r.state = "running".into();
-        return true;
+    {
+        let mut list = LIST.lock();
+        let Some(r) = list.iter_mut().find(|x| x.id == id) else { return false };
+        if r.fingerprint == fp && r.state == "approved" {
+            r.state = "running".into();
+            return true;
+        }
     }
-    if !finished(&r.state) {
+    void(id);
+    false
+}
+
+/// The approved action changed (another window, page or text) before it ran:
+/// the yes no longer counts, and nothing runs.
+pub fn void(id: &str) {
+    let r = {
+        let mut list = LIST.lock();
+        let Some(r) = list.iter_mut().find(|x| x.id == id && !finished(&x.state)) else { return };
         r.state = "void".into();
         r.result = "What I was about to do changed after you said yes, so I didn't do it.".into();
-        let r = r.clone();
-        drop(list);
-        history(&Entry::of(&r, "changed (approval void)", "Izuki"));
-        changed();
-    }
-    false
+        r.clone()
+    };
+    history(&Entry::of(&r, "changed (approval void)", "Izuki"));
+    changed();
 }
 
 /// The approved action ran (or failed).
@@ -986,9 +1026,8 @@ fn kind_of_tool(tool: &str) -> Kind {
 
 /// Everything recent (waiting first, oldest waiting first).
 pub fn list() -> Vec<Approval> {
-    let mut list = LIST.lock();
-    expire(&mut list);
-    let mut out = list.clone();
+    expire_now();
+    let mut out = LIST.lock().clone();
     out.sort_by_key(|a| (a.state != "waiting", if a.state == "waiting" { a.seq as i64 } else { -(a.seq as i64) }));
     out
 }
@@ -1017,8 +1056,8 @@ pub fn settled_in_chat(tool: &str, args: &Value, account: Option<&str>, ok: bool
 /// Reject: nothing happens.
 pub fn reject(id: &str, by: &str) -> anyhow::Result<Approval> {
     let a = {
+        expire_now();
         let mut list = LIST.lock();
-        expire(&mut list);
         let a = list.iter_mut().find(|a| a.id == id).ok_or_else(|| anyhow::anyhow!("that draft isn't here any more"))?;
         if a.state != "waiting" {
             anyhow::bail!("that one is already {}", a.state);
@@ -1045,8 +1084,8 @@ pub fn approve(id: &str, by: &str) -> anyhow::Result<Approval> {
         return answer(id, true, false, by);
     }
     let (tool, args, account) = {
+        expire_now();
         let mut list = LIST.lock();
-        expire(&mut list);
         let a = list.iter_mut().find(|a| a.id == id).ok_or_else(|| anyhow::anyhow!("that draft isn't here any more"))?;
         if a.state != "waiting" {
             anyhow::bail!("that one is already {}", a.state);
@@ -1065,6 +1104,10 @@ pub fn approve(id: &str, by: &str) -> anyhow::Result<Approval> {
                 a.state = "sent".into();
                 a.result = format!("Done — {} confirmed it.", a.app);
             }
+            Err(e) if crate::composio::unconfirmed(&e) => {
+                a.state = "failed".into();
+                a.result = format!("I couldn't confirm it went through ({e:#}). Check {} before trying again: it may have been sent.", a.app);
+            }
             Err(e) => {
                 a.state = "failed".into();
                 a.result = format!("It didn't go through: {e}");
@@ -1072,7 +1115,8 @@ pub fn approve(id: &str, by: &str) -> anyhow::Result<Approval> {
         }
         a.clone()
     };
-    history(&Entry::of(&a, if a.state == "sent" { "approved" } else { "failed" }, by));
+    let label = if a.state == "sent" { "approved" } else if a.result.starts_with("I couldn't confirm") { "unconfirmed" } else { "failed" };
+    history(&Entry::of(&a, label, by));
     changed();
     Ok(a)
 }
@@ -1150,16 +1194,32 @@ mod tests {
     #[test]
     fn a6_restart_keeps_saved_permissions_and_forgets_session_ones() {
         let _turn = TURN.lock();
-        reset();
+        reset().unwrap();
         let kept = add_grant(Grant::new(Some(Kind::Send), Some("outlook"), None, Scope::Always, None).unwrap());
         add_grant(Grant::new(Some(Kind::Publish), Some("chrome"), None, Scope::Session, None).unwrap());
         assert_eq!(grants().len(), 2);
         *GRANTS.lock() = None; // what a restart sees: only the file
         let after: Vec<String> = grants().into_iter().map(|g| g.id).collect();
         assert_eq!(after, vec![kept.id.clone()], "session permissions end with the session");
-        assert!(revoke(&kept.id));
+        assert!(revoke(&kept.id).unwrap());
         *GRANTS.lock() = None;
         assert!(grants().is_empty(), "a revoked permission stays revoked after a restart");
+    }
+
+    #[test]
+    fn sites_and_pages_are_told_apart() {
+        assert_eq!(site_of("https://[2001:db8::1]:443/pay"), "[2001:db8::1]");
+        assert_ne!(site_of("http://[2001:db8::1]/"), site_of("http://[2001:db8::2]/"), "two IPv6 hosts aren't one site");
+        assert_eq!(site_of("https://bank.com@evil.example/login"), "evil.example", "the host is after the @");
+        assert_eq!(site_of("https://www.Example.com:8080/a?b#c"), "example.com");
+        // One approval is for one page: the same button on another page is a new action.
+        let mut a = act(Kind::Send, "chrome", "Send");
+        a.site = "https://mail.example.com/draft/1".into();
+        let mut b = a.clone();
+        b.site = "https://mail.example.com/draft/2".into();
+        assert_ne!(a.fingerprint(), b.fingerprint());
+        b.site = "https://mail.example.com/draft/1#top".into();
+        assert_eq!(a.fingerprint(), b.fingerprint(), "a jump on the same page is the same page");
     }
 
     #[test]
@@ -1172,6 +1232,8 @@ mod tests {
         assert_eq!(kind_of_control("Submit assignment", Place::SchoolWork), Some(Kind::SchoolSubmit));
         assert_eq!(kind_of_control("Submit quiz", Place::GradedTest), Some(Kind::GradedTest));
         assert_eq!(kind_of_control("Submit", Place::Ordinary), Some(Kind::Submit));
+        assert_eq!(kind_of_control("Post", Place::SchoolWork), Some(Kind::SchoolSubmit), "a discussion assignment's Post is a hand-in");
+        assert_eq!(kind_of_control("Post", Place::Ordinary), Some(Kind::Publish));
         assert_eq!(Kind::SchoolSubmit.tier(), Tier::AlwaysAsk);
     }
 
