@@ -121,12 +121,16 @@ export function stripActions(text) {
 export function actionPrompt(items) {
   const list = (Array.isArray(items) ? items : [])
     .slice(0, 60)
-    .map((i) => `${i.n}. ${i.kind} \u201c${String(i.label || "").replace(/\s+/g, " ").slice(0, 80)}\u201d`)
+    .map((i) => {
+      const choices = i.choices?.length ? ` Options: ${i.choices.map((c) => JSON.stringify(c)).join(", ")}.` : "";
+      return `${i.n}. ${i.kind} \u201c${String(i.label || "").replace(/\s+/g, " ").slice(0, 80)}\u201d${choices}`;
+    })
     .join("\n");
   return `
 [This page is open in the person's browser and you can use it. To act, reply with ONLY the tags, then you will get the page again and can carry on: a task may take up to 12 steps, and you should keep going until it is done. When there is nothing left to press, answer in words for the person.
 [PAGE_CLICK: n] \u2014 press item n.
 [PAGE_TYPE: n | words] \u2014 type into item n (end the words with \u23ce to press Enter).
+For a dropdown, use PAGE_TYPE with the exact visible option label; do not click the dropdown or press Enter. For a checkbox, use PAGE_TYPE with checked or unchecked.
 Never type a password or a card number. Never send, post, buy or delete unless the person asked for exactly that, in this conversation \u2014 and Enter in a box that sends is a send, so it is refused.
 ${list}
 ]`;
@@ -142,7 +146,7 @@ export function pageControls() {
   if (globalThis.IzukiAssess?.kind(`${document.title || ""} ${heading}`, location.href, document.body?.innerText || "") === "graded")
     return { title: document.title || "", url: location.href, items: [], graded: true };
   const name = (el) =>
-    String(el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("data-placeholder") || el.name || "")
+    String(el.getAttribute("aria-label") || Array.from(el.labels || [], (label) => label.innerText || label.textContent || "").join(" ") || el.getAttribute("title") || el.getAttribute("placeholder") || el.getAttribute("data-placeholder") || (String(el.tagName).toUpperCase() !== "SELECT" && (el.innerText || el.value)) || el.name || (String(el.tagName).toUpperCase() === "SELECT" ? "Dropdown" : ""))
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 80);
@@ -215,7 +219,7 @@ export function pageControls() {
   for (const el of all) {
     if (items.length >= 120) break;
     const tag = String(el.tagName || "").toUpperCase();
-    if (el.disabled) continue;
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") continue;
     // contenteditable="false" is a div that merely sits inside an editable one.
     if (String(el.getAttribute("contenteditable") || "").toLowerCase() === "false") continue;
     // A password is never read, never numbered, never typed into.
@@ -229,7 +233,10 @@ export function pageControls() {
     // A field whose Enter sends is marked here, once, so the press itself can
     // refuse that Enter without recomputing anything.
     if (what === "field" && sendsFromHere(el)) el.setAttribute("data-izuki-sends", "1");
-    items.push({ n, label, kind: what, sends: what === "field" && el.getAttribute("data-izuki-sends") === "1" });
+    const choices = what === "choice" ? Array.from(el.options || [])
+      .filter((o) => !o.disabled && !o.hidden && !o.parentElement?.disabled)
+      .map((o) => String(o.label || o.text || "").trim().slice(0, 80)).filter(Boolean).slice(0, 12) : undefined;
+    items.push({ n, label, kind: what, sends: what === "field" && el.getAttribute("data-izuki-sends") === "1", ...(choices ? { choices } : {}) });
   }
   return { title: document.title || "", url: location.href, items };
 }
@@ -238,6 +245,7 @@ export function pageControls() {
 export function clickControl(n) {
   const el = document.querySelector('[data-izuki-n="' + Number(n) + '"]');
   if (!el) return { ok: false, why: "that item is no longer on the page" };
+  if (el.disabled || el.getAttribute("aria-disabled") === "true") return { ok: false, why: "that control is disabled" };
   const label = String(el.innerText || el.getAttribute("aria-label") || el.value || "")
     .replace(/\s+/g, " ")
     .trim()
@@ -252,6 +260,9 @@ export function typeControl(n, text, submit) {
   const el = document.querySelector('[data-izuki-n="' + Number(n) + '"]');
   if (!el) return { ok: false, why: "that item is no longer on the page" };
   const tag = String(el.tagName || "").toUpperCase();
+  if (el.disabled || el.readOnly || el.getAttribute("aria-disabled") === "true" || el.getAttribute("aria-readonly") === "true") {
+    return { ok: false, why: "that control is disabled or read-only" };
+  }
   if (tag === "INPUT" && /password/i.test(String(el.type || ""))) return { ok: false, why: "never a password box" };
   const label = String(el.innerText || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("data-placeholder") || el.value || "")
     .replace(/\s+/g, " ")
@@ -260,14 +271,37 @@ export function typeControl(n, text, submit) {
   if (el.scrollIntoView) el.scrollIntoView({ block: "center" });
   if (el.focus) el.focus();
   if (tag === "INPUT" && /^(checkbox|radio)$/i.test(String(el.type || ""))) {
-    el.click();
-    return { ok: true, label };
+    const value = String(text).trim().toLowerCase();
+    const checked = /^(checked|check|true|yes|on)$/.test(value);
+    if (!checked && !/^(unchecked|uncheck|false|no|off)$/.test(value))
+      return { ok: false, why: "say checked or unchecked for this control" };
+    if (!checked && String(el.type).toLowerCase() === "radio")
+      return { ok: false, why: "select a different radio choice instead" };
+    const changed = el.checked !== checked;
+    if (changed) el.click();
+    if (!el.isConnected || el.checked !== checked)
+      return { ok: false, why: "the page did not keep the requested state" };
+    return { ok: true, label, checked, changed };
   }
   if (tag === "SELECT") {
-    el.value = String(text);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    return { ok: true, label };
+    if (el.multiple) return { ok: false, why: "this dropdown takes multiple choices" };
+    const normalize = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    const want = normalize(text);
+    if (!want) return { ok: false, why: "no option was provided" };
+    const options = Array.from(el.options || []);
+    const available = options.filter((o) => !o.disabled && !o.hidden && !o.parentElement?.disabled);
+    const labels = available.filter((o) => normalize(o.label || o.text) === want);
+    const matches = labels.length ? labels : available.filter((o) => normalize(o.value) === want);
+    if (matches.length !== 1) return { ok: false, why: matches.length ? "more than one option has that name" : "that dropdown has no available option with that name" };
+    const index = options.indexOf(matches[0]);
+    const changed = el.selectedIndex !== index;
+    if (changed) {
+      el.selectedIndex = index;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (!el.isConnected || el.options[el.selectedIndex] !== matches[0]) return { ok: false, why: "the page did not keep the selection" };
+    return { ok: true, label: el.getAttribute("aria-label") || Array.from(el.labels || [], (l) => l.innerText || l.textContent || "").join(" ").trim() || el.name || "Dropdown", selected: String(matches[0].label || matches[0].text || ""), changed };
   }
   if (tag === "INPUT" || tag === "TEXTAREA") {
     // The setter the page's own framework watches, so React sees the words.

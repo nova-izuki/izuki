@@ -10,3 +10,5 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - The Task Stage is easier to read and nicer to use: bigger text, buttons that press in, a soft light on the progress bar while Izuki works, and finished steps that slide in. "Pause after step" is now just "Pause" (Izuki finishes the step it is on, then waits). Pressing Stop now closes it right away. (Claude)
 
 - Verify Groq after pasting a key before reporting it ready; add maximize and restore to floating Island chat; explain local and cloud AI separately on the homepage.
+
+- In the browser side panel, select dropdown options by their visible names and check that the page kept the selection. Set checkboxes to an explicit state instead of blindly toggling them.
