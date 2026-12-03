@@ -1032,6 +1032,23 @@ pub fn list() -> Vec<Approval> {
     out
 }
 
+/// The yes went through: approved (the requester is going ahead), running,
+/// or done. Every surface (card, Island, chat, voice, phone, VR) judges an
+/// answer by this, so none says "failed" for a yes another says worked.
+pub fn went_ahead(state: &str) -> bool {
+    matches!(state, "approved" | "running" | "sending" | "sent" | "done")
+}
+
+/// What to tell the person after they answered, wherever they answered.
+pub fn reply(a: &Approval) -> String {
+    match a.state.as_str() {
+        "sent" | "done" => "Done ✓".to_string(),
+        "approved" | "running" | "sending" => "Okay, going ahead.".to_string(),
+        "rejected" => "Okay, I won't. Nothing happened.".to_string(),
+        _ => a.result.clone(),
+    }
+}
+
 /// How many are waiting right now.
 pub fn waiting() -> usize {
     list().iter().filter(|a| a.state == "waiting").count()
@@ -1121,6 +1138,13 @@ pub fn approve(id: &str, by: &str) -> anyhow::Result<Approval> {
     Ok(a)
 }
 
+/// The request list is one per process, and the test runner runs tests in
+/// parallel: every test that raises, answers or clears requests, in any
+/// module, holds this for its whole run (a `clear()` beside another test
+/// used to delete that test's waiting request, #221).
+#[cfg(test)]
+pub(crate) static TEST_TURN: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 pub fn clear() {
     LIST.lock().clear();
@@ -1133,8 +1157,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// The list is shared: these tests take turns.
-    static TURN: Mutex<()> = Mutex::new(());
+    /// The list is shared: these tests take turns with every other module's.
+    use super::TEST_TURN as TURN;
 
     fn act(kind: Kind, app: &str, target: &str) -> Action {
         Action { kind, surface: "screen".into(), app: app.into(), target: target.into(), prepared: "hello".into(), task: 7, ..Default::default() }
@@ -1279,6 +1303,30 @@ mod tests {
         // A12
         let id = raise(&act(Kind::Publish, "x", "Post"));
         assert_eq!(answer(&id, false, false, "pc").unwrap().state, "rejected");
+    }
+
+    /// Freebuff #221: a yes from the phone on a screen action said "failed"
+    /// (it checked for "sent"; a screen action is "approved" and its task
+    /// goes ahead). Every surface reads the answer the same way.
+    #[test]
+    fn a_yes_reads_the_same_on_every_surface() {
+        let _turn = TURN.lock();
+        clear();
+        let id = raise(&act(Kind::Send, "outlook", "Send"));
+        let by_phone = approve(&id, "phone").unwrap();
+        assert_eq!(by_phone.state, "approved");
+        assert!(went_ahead(&by_phone.state));
+        assert_eq!(reply(&by_phone), "Okay, going ahead.");
+        finish(&id, true, "Done.");
+        let done = list().into_iter().find(|a| a.id == id).unwrap();
+        assert!(went_ahead(&done.state) && reply(&done) == "Done ✓");
+        let id = raise(&act(Kind::Share, "drive", "Share"));
+        let no = reject(&id, "phone").unwrap();
+        assert!(!went_ahead(&no.state));
+        assert_eq!(reply(&no), "Okay, I won't. Nothing happened.");
+        let id = raise(&act(Kind::Publish, "x", "Post"));
+        finish(&id, false, "It didn't go through.");
+        assert!(!went_ahead(&list().into_iter().find(|a| a.id == id).unwrap().state), "a failure is never success");
     }
 
     #[test]

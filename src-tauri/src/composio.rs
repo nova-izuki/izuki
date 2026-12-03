@@ -626,7 +626,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             // deletes, pays or changes runs only when Izuki has just shown the
             // draft and the user's latest message clearly says yes. Otherwise
             // the user sees exactly what would happen, and is asked.
-            let change_key = changes(tool).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
+            let change_key = needs_yes(tool).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
             if let Some(key) = change_key {
                 // A yes approves only the exact draft that was shown.
                 if !(approved(history) && proposed_is(key)) {
@@ -648,7 +648,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             // Reading Gmail with no account named: every linked account, each
             // result labelled with its address (Composio alone reads only
             // its default account).
-            let everywhere = change_key.is_none() && tool.starts_with("GMAIL_") && step["run"]["account"].as_str().is_none();
+            let everywhere = !changes(tool) && tool.starts_with("GMAIL_") && step["run"]["account"].as_str().is_none();
             // A tool for one email or thread by its id belongs to one account:
             // it's tried account by account until the one that has it answers.
             let by_id = tool.contains("_BY_") || tool.contains("_MESSAGE_BY") || tool.contains("_THREAD") || tool.contains("ATTACHMENT");
@@ -849,6 +849,22 @@ fn changes(tool: &str) -> bool {
         "SUBSCRIBE", "UNSUBSCRIBE", "INSTALL", "REVOKE", "APPROVE", "REJECT", "RESPOND", "CHARGE", "REFUND", "BOOK",
     ];
     DOES.iter().any(|d| has(d))
+}
+
+/// A change that needs the person's yes first. Tidying their own items
+/// (star, label, archive, mark read or unread, pin, flag, snooze) is tier 0
+/// in docs/APPROVALS.md §3: undone in one click and seen by no one else, so
+/// it runs in every mode. With a consequential word in it too ("delete",
+/// "send", "trash", "share"…) it still asks.
+fn needs_yes(tool: &str) -> bool {
+    const TIDY: &[&str] = &["STAR", "UNSTAR", "STARRED", "LABEL", "LABELS", "ARCHIVE", "UNARCHIVE", "MARK", "PIN", "UNPIN", "FLAG", "UNFLAG", "SNOOZE"];
+    // The words that may sit beside a tidying one: adding or taking off a label.
+    const ALONGSIDE: &[&str] = &["ADD", "REMOVE", "CREATE", "MODIFY", "UPDATE", "PATCH", "SET", "APPLY", "BATCH"];
+    let t = tool.to_ascii_uppercase();
+    let words: Vec<&str> = t.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let tidies = words.iter().any(|w| TIDY.contains(w));
+    let other_change = words.iter().any(|w| !TIDY.contains(w) && !ALONGSIDE.contains(w) && changes(w));
+    changes(tool) && !(tidies && !other_change)
 }
 
 /// Izuki just showed the draft and asked, and the user's latest message is a
@@ -1317,6 +1333,14 @@ mod tests {
         assert!(changes("GMAIL_DELETE_DRAFT") && changes("GMAIL_UPDATE_DRAFT") && changes("GMAIL_SEND_DRAFT"));
         assert!(!changes("GMAIL_LIST_LABELS") && !changes("TWITTER_GET_BOOKMARKS") && !changes("SLACK_SEARCH_MESSAGES"));
         assert!(changes("GMAIL_ADD_LABEL_TO_EMAIL") && changes("SLACK_ADD_REACTION_TO_AN_ITEM"));
+        // Freebuff #221 (G): tidying your own items doesn't ask; anything
+        // consequential beside it still does.
+        for tidy in ["GMAIL_ADD_LABEL_TO_EMAIL", "GMAIL_MODIFY_THREAD_LABELS", "GMAIL_ARCHIVE_EMAIL", "GMAIL_MARK_AS_READ", "OUTLOOK_FLAG_MESSAGE", "GITHUB_STAR_A_REPOSITORY_FOR_THE_AUTHENTICATED_USER", "SLACK_PIN_AN_ITEM", "GMAIL_CREATE_LABEL"] {
+            assert!(!needs_yes(tidy), "{tidy}");
+        }
+        for asks in ["GMAIL_SEND_EMAIL", "GMAIL_DELETE_LABEL", "GMAIL_MOVE_TO_TRASH", "GMAIL_SEND_AND_ARCHIVE", "SLACK_ADD_REACTION_TO_AN_ITEM", "GOOGLEDRIVE_SHARE_FILE_AND_STAR"] {
+            assert!(needs_yes(asks), "{asks}");
+        }
         // Asked straight out: the draft comes first.
         assert!(!approved(&[turn("user", "email Sam that I'm running late")]));
         // The draft was shown and the answer is yes: go.

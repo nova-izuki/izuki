@@ -85,7 +85,8 @@ A request is `{ id, task, kind, tier, surface, app, site, target, prepared, cons
   joins the existing one (one card, never two). (Fixes weakness 3.)
 - **Several waiting:** the card shows the oldest first, with "1 of 3" and
   arrows. The phone list shows all of them too. (Weakness 5.) The Island
-  doesn't show approvals: the card is the one place on the PC that asks.
+  shows how many are waiting (oldest first) and points to the card, with
+  no buttons of its own: the card is the one place on the PC that asks.
 - **One expiry everywhere:** 15 minutes (`approvals::EXPIRES`). Silence is
   never a yes. Composio's separate 15-minute proposal window is replaced by
   this one. (Weakness 2.)
@@ -126,6 +127,7 @@ can't be answered again, but they aren't final yet.
 | Browser extension (`ext.rs`) | a side-panel task runs through the screen agent, so its tier 1–2 steps ask the same way; page clicks inside the agent's steps go through the same gate; risky links are never followed to read | same |
 | Chat and voice (`chat.rs`) | a tool call with consequences | the card, or "yes, send it" / "no" in the chat |
 | Terminal (screen) | Izuki would type a command the person didn't spell out: the card shows the command, and on Yes Izuki types it and presses Enter, once | same |
+| Another AI site (`brain.rs` `ask_other_ai`, `ext.rs` `ask_ai`, issue #225) | the screen agent wants to send a question to ChatGPT, Gemini, Claude or another chat site the person didn't name in their request (named: no card, except in Manual). The card shows the exact question. The answer is asked once per task, in a background tab of the task's own, and typed in word for word with `{{ai_answer}}`, where every rule of the destination still applies (a graded quiz is never filled in; its Send or Submit asks) | same |
 | Coding mode (`coding.rs`) | never: it only runs an allowlist of build and test commands inside a private copy of the project. Changes reach the real project only when the person presses Apply | — |
 | Phone and remote (`touch.rs`, Telegram) | (they mostly answer) | the phone list approves or rejects by id |
 | Background tasks (routines, watchers, saved flows, replays, drawn requests) | the same kinds. Routines run through the chat and screen agent. Replays, flows and watchers run their fixed steps through the same gate (`run_gated`): the steps before it run, the card asks, then only that step, then the rest. A replay's saved words never count as a yes | the card waits, and the phone gets a push |

@@ -451,10 +451,7 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
             }
             let id = waiting.id.clone();
             return blocking(move || match crate::approvals::answer(&id, yes, false, "voice or chat") {
-                Ok(a) if matches!(a.state.as_str(), "sent" | "done") => "Done ✓".to_string(),
-                Ok(a) if a.state == "approved" => "Okay, going ahead.".to_string(),
-                Ok(a) if a.state == "rejected" => "Okay, I won't. Nothing happened.".to_string(),
-                Ok(a) => a.result,
+                Ok(a) => crate::approvals::reply(&a),
                 Err(e) => e.to_string(),
             })
             .await
@@ -2212,6 +2209,11 @@ pub fn boost_live() -> crate::boost::Live {
 
 /// Air or Eye control may act (nothing stopped or paused, airsafe.rs).
 fn air_gate() -> R<()> {
+    // A test copy has no emergency stop or watchdog: it never drives the
+    // person's real pointer and keys (instance.rs).
+    if !crate::instance::owns_desktop() {
+        return Err("Air control is off in a test copy of Izuki".into());
+    }
     crate::airsafe::touch();
     if crate::airsafe::allowed() {
         Ok(())
@@ -2907,12 +2909,7 @@ pub async fn campus_hub() -> R<crate::campus::Hub> {
 pub async fn approval_answer(id: String, allow: bool, remember: Option<bool>) -> R<String> {
     blocking(move || {
         crate::approvals::answer(&id, allow, remember.unwrap_or(false), "the PC")
-            .map(|a| match a.state.as_str() {
-                "sent" | "done" => "Done ✓".to_string(),
-                "approved" => "Okay, going ahead.".to_string(),
-                "rejected" => "Cancelled. Nothing happened.".to_string(),
-                _ => a.result.clone(),
-            })
+            .map(|a| crate::approvals::reply(&a))
             .map_err(|e| e.to_string())
     })
     .await?

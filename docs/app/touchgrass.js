@@ -99,7 +99,7 @@
       if (r.status === 401) { showPair(); return false; }
       const v = await r.json();
       if (v.ok === false) { say(v.error ? `Couldn't: ${v.error}` : (v.approval?.result || "That didn't work.")); refresh(); return false; }
-      if (v.approval?.result) say(v.approval.result);
+      if (v.said || v.approval?.result) say(v.said || v.approval.result);
       else if (done) say(done);
       refresh();
       return true;

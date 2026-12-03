@@ -44,6 +44,11 @@ pub fn rescue_check() -> Result<()> {
 }
 fn checked_show(window:&WebviewWindow)->Result<()> {
     rescue_check()?;
+    // A test copy's overlay stays hidden: the person's own Izuki owns the
+    // screen (instance.rs). Its page still runs, for a test to drive.
+    if window.label() == OVERLAY_LABEL && !crate::instance::owns_desktop() {
+        return Ok(());
+    }
     window.show()?;
     // A main-thread dispatch may have waited while emergency hiding ran.
     if let Err(error)=rescue_check() { let _=window.hide(); return Err(error); }
@@ -190,7 +195,7 @@ pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
 
     let w = WebviewWindowBuilder::new(app, CONFIG_LABEL, WebviewUrl::App("index.html".into()))
         .additional_browser_args(BROWSER_ARGS)
-        .title("Izuki")
+        .title(crate::instance::title("Izuki"))
         .inner_size(w_px, h_px)
         .min_inner_size(460.0, 560.0)
         .position(x, y)
@@ -312,7 +317,7 @@ pub fn ensure_overlay(app: &AppHandle) -> Result<WebviewWindow> {
 
     let w = WebviewWindowBuilder::new(app, OVERLAY_LABEL, WebviewUrl::App("overlay.html".into()))
         .additional_browser_args(BROWSER_ARGS)
-        .title("Izuki Overlay")
+        .title(crate::instance::title("Izuki Overlay"))
         .decorations(false)
         .transparent(true)
         .always_on_top(true)

@@ -804,6 +804,8 @@ export interface IslandStatus {
   lesson?: string | null;
   /** A change waiting for your OK: [id, app, what it would do]. */
   approval?: [string, string, string] | null;
+  /** How many approvals are waiting (approvals.rs); `approval` is the oldest. */
+  approvals_waiting?: number;
   /** Lecture Mode recording: [title, seconds so far]. */
   lecture?: [string, number] | null;
   /** School work due in the next 7 days: [how many, the next one, its unix ms]. */

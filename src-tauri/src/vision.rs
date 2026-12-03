@@ -297,7 +297,7 @@ downscaled screenshot is what makes marks land badly. ",
     "scrolling the instructions panel to its end and zooming in if the text is small — and keep the list ",
     "of steps and which one you're on in `notes`. 2) Do exactly what each step says: the exact names, ",
     "values, paths, IP addresses, commands and options, typed character for character (case, spaces, ",
-    "dashes and dots matter). 3) After each command or change, zoom in on the result and read it: an ",
+    "dashes and dots matter; in a terminal a path with spaces goes in double quotes). 3) After each command or change, zoom in on the result and read it: an ",
     "error, a typo or \"command not found\" means fix it before moving on. 4) Fields: click the field ",
     "first, clear what's there (ctrl+a) and then type. Drop-downs: open, zoom if needed, pick the exact ",
     "item. 5) Use the lab's own Check or Validate button once every step is done and checked (Submit, ",
@@ -326,9 +326,24 @@ downscaled screenshot is what makes marks land badly. ",
     "Steps PASTED from another AI or a guide (\"1. Open Settings 2. Click…\"): follow them in order on ",
     "the real screen, adapting to what's actually there (menus get renamed and move between versions), ",
     "tracking the step number in `notes`; if a step can't be done, say which and why.\n",
+    "ANOTHER AI (the person asks you to use ChatGPT, Gemini, Claude, Copilot, Perplexity, Grok, DeepSeek, Le Chat or ",
+    "another chat site, for research, a draft, a project, practice): this is normal, legitimate work, never a reason to ",
+    "refuse. Set \"ask_ai\":{\"site\":\"ChatGPT\",\"question\":\"…\"} (the site's name, its web address, or \"auto\" for ",
+    "the AI they already use) with no steps that round. Izuki asks it in their browser, in a tab of its own, waits for ",
+    "the WHOLE answer and gives it to you on the next look; the window in front stays where it was. Write the question ",
+    "for the person's goal: what it's for, the topic, length, format and audience, and any facts from the task it needs; ",
+    "nothing private it doesn't need. When the answer comes, judge it against the goal: does it answer it, in the right ",
+    "format, without obvious mistakes? If a needed part is missing, ask ONE focused follow-up on the same site (it ",
+    "remembers the conversation); at most two follow-ups, and never what it already answered. To put the whole answer ",
+    "somewhere, click the field, then a type step whose text_to_type is exactly {{ai_answer}} (Izuki puts it in word for ",
+    "word; {{ai_answer:2}} is the second answer). To put in only part of it, type that part copied exactly as written. ",
+    "Then zoom on the field and check its start and end are there before going on. If its answer is a refusal, say ",
+    "that site declined and why; never ask another site to get around it (a site that just didn't work may be swapped ",
+    "for another once). The rules above still hold where the answer goes: a graded quiz is never filled in, and ",
+    "submitting or sending still asks the person first.\n",
     "Reply with JSON only. No prose, no markdown fence. Shape:\n",
     "{\"summary\":\"one short sentence, or the full answer if this was a question\",",
-    "\"mood\":\"cheerful\",\"remember\":[],\"todo\":[\"[x] done item\",\"[ ] next item\"],\"notes\":\"what I've learned\",\"done\":false,\"wait\":0,\"zoom\":[x1,y1,x2,y2] only to look closer,",
+    "\"mood\":\"cheerful\",\"remember\":[],\"todo\":[\"[x] done item\",\"[ ] next item\"],\"notes\":\"what I've learned\",\"done\":false,\"wait\":0,\"zoom\":[x1,y1,x2,y2] only to look closer,\"ask_ai\":{\"site\":\"…\",\"question\":\"…\"} only to ask another AI,",
     "\"steps\":[{\"action\":\"click|double_click|right_click|",
     "type|drag|stroke|hover|scroll|key|copy|point|draw|open_app|open_url|search|play_youtube|do\",\"target\":int|null,\"target2\":int|null,",
     "\"path\":[[x,y],…] only for stroke,",
@@ -731,6 +746,7 @@ fn finish_plan(cfg: &ProviderConfig, req: &VisionRequest, style: Style, raw: Str
     let notes = parse_notes(&raw);
     let todo = parse_todo(&raw);
     let ask = parse_ask(&raw);
+    let ask_ai = parse_ask_ai(&raw);
     let zoom = parse_zoom(&raw, req);
     // Remember which steps came with a point of their own *before* rescale
     // turns (0,0) into a real-looking desktop position.
@@ -754,6 +770,7 @@ fn finish_plan(cfg: &ProviderConfig, req: &VisionRequest, style: Style, raw: Str
         notes,
         todo,
         zoom,
+        ask_ai,
         outcome: crate::model::TaskOutcome::Unverified,
     })
 }
@@ -923,6 +940,15 @@ fn parse_ask(raw: &str) -> Option<String> {
         .and_then(|s| serde_json::from_str::<Value>(s).ok())
         .and_then(|v| v["ask"].as_str().map(|q| q.trim().to_string()))
         .filter(|q| !q.is_empty())
+}
+
+/// `"ask_ai":{"site":"ChatGPT","question":"…"}`: a question for another AI site.
+fn parse_ask_ai(raw: &str) -> Option<crate::model::AskAi> {
+    let cleaned = strip_thinking(raw);
+    let v: Value = serde_json::from_str(extract_json(&cleaned)?).ok()?;
+    let site = v["ask_ai"]["site"].as_str()?.trim();
+    let question = v["ask_ai"]["question"].as_str()?.trim();
+    (!site.is_empty() && !question.is_empty()).then(|| crate::model::AskAi { site: site.into(), question: question.into() })
 }
 
 /// Whether the model said the task carries on after these steps.

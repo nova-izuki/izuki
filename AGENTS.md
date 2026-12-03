@@ -214,6 +214,28 @@ findings are leads to check, not orders. The shared log for the milestone is
 - Everything Izuki says goes through `respond()` in `VoiceEngine.tsx`. Lines
   take turns (`takeTurn`): never stop the current line to start a new one.
 - `docs/HOW-IZUKI-WORKS.md` is the spec for the request pipeline.
+- **Running a copy of the app to test it (`src-tauri/src/instance.rs`).** The
+  owner's installed Izuki must never be disturbed by a test copy. Every debug
+  build is the test copy "dev"; `IZUKI_INSTANCE=name` makes any build one, with
+  its own name. A test copy:
+  - has its own app id (`com.novaizuki.izuki.<name>`), single-instance lock and
+    WebView2 storage, and its own data folders (`Izuki-<name>`). So it has its
+    own settings and keys: put a test key in through its own settings, never by
+    copying the owner's `settings.json`;
+  - listens on its own ports: the bridge is on `ext::port()`, printed at start
+    (`[izuki] test copy …`). The owner's extension and phone stay with the real
+    app. To drive the extension against a test copy, load a copy of
+    `extension/` with the port rewritten, as `tools/ask-ai-check.mjs` does;
+  - shows nothing on screen (the panel and overlay stay hidden, but their pages
+    still run, so CDP can drive them). It also gets no tray icon, global keys,
+    wake word, autostart, self-update, Telegram/Discord/call link, PC care or
+    Windows look changes;
+  - needs `IZUKI_TEST_DESKTOP=1` to get the overlay, panel, keys, tray and
+    microphone back, for a test that needs the real desktop. It then shares
+    them with the owner's app, so close it as soon as the test is done.
+
+  Close your own test copy when you finish, and never close another
+  assistant's without asking it first.
 
 ## How to write for the owner
 The owner isn't a programmer. Release notes, UI text and messages are plain

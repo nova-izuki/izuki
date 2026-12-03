@@ -74,12 +74,13 @@ pub fn act(app: &AppHandle, asked: &Value, device: &str) -> anyhow::Result<Value
         "approve" => {
             let id = asked["id"].as_str().unwrap_or_default();
             let a = crate::approvals::approve(id, device)?;
-            Ok(json!({ "ok": a.state == "sent", "approval": a }))
+            // A screen action is "approved" (going ahead), an app draft "sent".
+            Ok(json!({ "ok": crate::approvals::went_ahead(&a.state), "said": crate::approvals::reply(&a), "approval": a }))
         }
         "reject" => {
             let id = asked["id"].as_str().unwrap_or_default();
             let a = crate::approvals::reject(id, device)?;
-            Ok(json!({ "ok": true, "approval": a }))
+            Ok(json!({ "ok": true, "said": crate::approvals::reply(&a), "approval": a }))
         }
         "remove" => {
             let id = asked["id"].as_str().unwrap_or_default();

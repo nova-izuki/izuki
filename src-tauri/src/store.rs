@@ -14,7 +14,7 @@ use crate::settings::Settings;
 
 pub fn data_dir() -> PathBuf {
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("Izuki")
+    base.join(crate::instance::folder())
 }
 
 fn ensure_dir() -> PathBuf {
@@ -93,6 +93,10 @@ impl Store {
 
         let mut settings: Settings = read_settings(&dir.join("settings.json"));
         settings.heal();
+        if !crate::instance::owns_desktop() {
+            settings.voice_wake_enabled = false;
+            settings.start_with_windows = false;
+        }
 
         let all: Vec<Flow> = read_json(&dir.join("flows.json")).unwrap_or_default();
         let flows = fresh_flows(all, crate::model::now_ms(), settings.flows_keep_days);
@@ -158,6 +162,12 @@ impl Store {
             {
                 next.discord_user_id = current.discord_user_id.clone();
             }
+        }
+        // A test copy never turns on the microphone or autostart (instance.rs),
+        // saved from its settings screen or not.
+        if !crate::instance::owns_desktop() {
+            next.voice_wake_enabled = false;
+            next.start_with_windows = false;
         }
         next.heal();
         *guard = next.clone();
