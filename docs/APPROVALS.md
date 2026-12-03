@@ -120,11 +120,12 @@ States: `waiting → approved → running → done | failed`, or
 | --- | --- | --- |
 | Screen agent (`brain.rs`) | a planned step hits a tier 1–2 control (Submit, Send, Pay, Delete…) | the overlay card, the Island chip, voice/chat "yes"/"no", the phone |
 | App actions (`composio.rs`) | a send/post/change in a connected app | same |
-| Browser extension (`ext.rs`) | a page action on a tier 1–2 control or a risky link | same |
+| Browser extension (`ext.rs`) | a side-panel task runs through the screen agent, so its tier 1–2 steps ask the same way; page clicks inside the agent's steps go through the same gate; risky links are never followed to read | same |
 | Chat and voice (`chat.rs`) | a tool call with consequences | the card, or "yes, send it" / "no" in the chat |
-| Terminal and coding | a command Izuki wrote (not one the person typed out exactly) | same |
+| Terminal (screen) | Izuki would type a command the person didn't spell out: the card shows the command, and on Yes Izuki types it and presses Enter, once | same |
+| Coding mode (`coding.rs`) | never: it only runs an allowlist of build and test commands inside a private copy of the project. Changes reach the real project only when the person presses Apply | — |
 | Phone and remote (`touch.rs`, Telegram) | (they mostly answer) | the phone list approves or rejects by id |
-| Background tasks (routines, watchers) | the same kinds | the card waits, and the phone gets a push |
+| Background tasks (routines, watchers, saved flows, replays, drawn requests) | the same kinds. Routines run through the chat and screen agent. Replays, flows and watchers run their fixed steps through the same gate (`run_gated`): the steps before it run, the card asks, then only that step, then the rest. A replay's saved words never count as a yes | the card waits, and the phone gets a push |
 
 Saying "yes" or "no" in chat or voice answers the **newest waiting request
 from that conversation**. With none waiting, it's an ordinary message.
@@ -195,12 +196,11 @@ Education:
 5. Composio, chat/voice yes/no, extension, terminal, phone (A22–A24).
 6. Education prompt changes (A25–A27).
 
-**Progress (Claude, 2026-12-02):** steps 1–4 are built on `claude/approval-engine`.
-Composio drafts, chat/voice yes/no and the phone list share the engine (part of step 5).
-The school prompts are updated (step 6). Still to do in step 5: the
-browser extension's own page actions, terminal commands (today these are
-still refused unless spelled out, which is safe but not yet a card), and
-background routines.
+**Progress (Claude, 2026-12-02):** steps 1–6 are built on `claude/approval-engine`.
+Composio drafts, chat/voice yes/no, the phone list, the extension's side-panel
+tasks, terminal commands (now a card instead of a refusal), saved flows,
+replays, watchers and routines all go through the one engine. Left: a live
+check of the card in the running app, and Freebuff's acceptance tests.
 
 **Release gate:** every criterion above passes in Claude's tests and Freebuff's
 acceptance tests, the full Rust suite and the UI suites pass, and CodeRabbit's

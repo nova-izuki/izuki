@@ -1138,6 +1138,21 @@ mod tests {
     }
 
     #[test]
+    fn a6_restart_keeps_saved_permissions_and_forgets_session_ones() {
+        let _turn = TURN.lock();
+        reset();
+        let kept = add_grant(Grant::new(Some(Kind::Send), Some("outlook"), None, Scope::Always, None).unwrap());
+        add_grant(Grant::new(Some(Kind::Publish), Some("chrome"), None, Scope::Session, None).unwrap());
+        assert_eq!(grants().len(), 2);
+        *GRANTS.lock() = None; // what a restart sees: only the file
+        let after: Vec<String> = grants().into_iter().map(|g| g.id).collect();
+        assert_eq!(after, vec![kept.id.clone()], "session permissions end with the session");
+        assert!(revoke(&kept.id));
+        *GRANTS.lock() = None;
+        assert!(grants().is_empty(), "a revoked permission stays revoked after a restart");
+    }
+
+    #[test]
     fn controls_are_classified_with_school_rules() {
         assert_eq!(kind_of_control("Pay now", Place::Ordinary), Some(Kind::Purchase));
         assert_eq!(kind_of_control("Delete forever", Place::Ordinary), Some(Kind::DeleteForever));
