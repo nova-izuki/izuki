@@ -876,7 +876,7 @@ fn said_yes(said: &str) -> bool {
 
 /// One exact action: the tool, its arguments (spacing tidied, so a retry
 /// that only re-spaces the words is the same action) and the account.
-fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
+pub(crate) fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
     use std::hash::{Hash, Hasher};
     fn tidy(v: &Value) -> Value {
         match v {

@@ -840,6 +840,10 @@ fn cancel_one(id: &str, why: &str) {
         r.result = why.into();
         r.clone()
     };
+    if !r.tool.is_empty() {
+        // A chat "yes" afterwards must not send a cancelled draft.
+        crate::composio::forget_proposal(&r.tool, &r.args, r.account.as_deref());
+    }
     wake(id, Answer::Gone(why.into()));
     history(&Entry::of(&r, "cancelled", "Stop"));
     changed();
@@ -853,10 +857,10 @@ pub fn cancel_task(task: u64) {
     }
 }
 
-/// Stop / Esc / the emergency stop: every waiting screen request is
-/// cancelled, and "this session" permissions end.
+/// Stop / Esc / the emergency stop: every waiting request (screen steps and
+/// app drafts alike) is cancelled, and "this session" permissions end.
 pub fn stop_all() {
-    let ids: Vec<String> = LIST.lock().iter().filter(|x| x.state == "waiting" && x.tool.is_empty()).map(|x| x.id.clone()).collect();
+    let ids: Vec<String> = LIST.lock().iter().filter(|x| x.state == "waiting").map(|x| x.id.clone()).collect();
     for id in ids {
         cancel_one(&id, "Stopped, so this was cancelled.");
     }
@@ -944,7 +948,7 @@ pub fn hold(tool: &str, args: &Value, account: Option<&str>, app: &str, draft: &
     let draft = draft.replace("Want me to go ahead? Say “yes, send it” — or tell me what to change.", "").trim().to_string();
     {
         let mut list = LIST.lock();
-        list.retain(|a| !(a.state == "waiting" && a.tool == tool && a.args == *args && a.account.as_deref() == account));
+        list.retain(|a| !(a.state == "waiting" && same_tool_action(a, tool, args, account)));
     }
     let to = draft.lines().find(|l| l.starts_with("To:") || l.starts_with("Subject:")).unwrap_or("").trim().to_string();
     let kind = kind_of_tool(tool);
@@ -956,6 +960,12 @@ pub fn hold(tool: &str, args: &Value, account: Option<&str>, app: &str, draft: &
     crate::webpush::send_all("✋ Izuki needs your yes", &format!("{app} · {first} — tap to approve or reject"), "approval");
     changed();
     id
+}
+
+/// The same app action, spacing aside (composio's own key), so a retry that
+/// only re-spaces the words is one card and the chat's yes settles it.
+fn same_tool_action(a: &Approval, tool: &str, args: &Value, account: Option<&str>) -> bool {
+    !a.tool.is_empty() && crate::composio::action_key(&a.tool, &a.args, a.account.as_deref()) == crate::composio::action_key(tool, args, account)
 }
 
 /// A connected app's tool, by its name ("GMAIL_SEND_EMAIL" → send).
@@ -992,7 +1002,7 @@ pub fn waiting() -> usize {
 pub fn settled_in_chat(tool: &str, args: &Value, account: Option<&str>, ok: bool) {
     let settled = {
         let mut list = LIST.lock();
-        list.iter_mut().find(|a| a.state == "waiting" && a.tool == tool && a.args == *args && a.account.as_deref() == account).map(|a| {
+        list.iter_mut().find(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)).map(|a| {
             a.state = if ok { "sent" } else { "failed" }.into();
             a.result = if ok { "Approved in the chat — done.".into() } else { "Approved in the chat, but the app reported a failure.".into() };
             a.clone()
