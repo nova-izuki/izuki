@@ -285,28 +285,47 @@
     if (!w || !h) return;
     const colors = mix.map((rgb) => `rgb(${rgb.map(Math.round).join(",")})`);
     const mid = h * 0.52;
+    const still = reduced;
+    const span = Math.max(1, w);
     ctx.clearRect(0, 0, w, h);
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     for (let i = 0; i < colors.length; i++) grad.addColorStop(i / Math.max(1, colors.length - 1), colors[i]);
-    const still = reduced;
+    // One measured strand: the lagging level history is the shape, the slow
+    // sine is the river's travel. Reduced motion stops the travel but keeps
+    // the shape, so a quiet moment is a calm curve, not a dead straight line.
+    const strand = (x, layer) => {
+      const p = x / span;
+      const lag = layer * 5;
+      const at = (historyAt - 1 - Math.floor(p * 34) - lag + history.length * 2) % history.length;
+      const taper = Math.sin(p * Math.PI);
+      const travel = still ? Math.sin(p * Math.PI * 2.2 + layer * 1.8) : Math.sin(p * Math.PI * 2.2 + t * (0.9 + layer * .22) + layer * 1.8);
+      return mid + (h * 0.1 * travel + history[at] * h * 0.44 * Math.sin(p * Math.PI * 1.3 + layer)) * taper + (layer - 1) * h * 0.05;
+    };
+    // The body of the current: a filled band between the outer strands, so a
+    // voice reads as a wave with weight rather than a few thin lines.
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 3) ctx.lineTo(x, strand(x, 0) - h * 0.03);
+    for (let x = w; x >= 0; x -= 3) ctx.lineTo(x, strand(x, 2) + h * 0.03);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.globalAlpha = 0.5;
+    ctx.shadowColor = colors[0];
+    ctx.shadowBlur = 14;
+    ctx.fill();
+    ctx.shadowBlur = 0;
     for (let layer = 0; layer < 3; layer++) {
       ctx.beginPath();
-      const lag = layer * 5;
       for (let x = 0; x <= w; x += 3) {
-        const at = (historyAt - 1 - Math.floor((x / Math.max(1, w)) * 34) - lag + history.length * 2) % history.length;
-        const amp = history[at];
-        const taper = Math.sin((x / Math.max(1, w)) * Math.PI);
-        const flow = still ? 0 : Math.sin((x / Math.max(1, w)) * Math.PI * 2.2 + t * (0.9 + layer * .22) + layer * 1.8);
-        const y = mid + (h * 0.055 * flow + amp * h * 0.38 * Math.sin((x / Math.max(1, w)) * Math.PI * 1.3 + layer)) * taper;
+        const y = strand(x, layer);
         if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.strokeStyle = layer === 0 ? grad : colors[(layer + mode.length) % colors.length];
-      ctx.globalAlpha = 0.78 - layer * 0.2;
-      ctx.lineWidth = layer === 0 ? 2.2 : 1.15;
+      ctx.globalAlpha = 0.9 - layer * 0.2;
+      ctx.lineWidth = layer === 0 ? 3 : 1.6;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.shadowColor = colors[layer % colors.length];
-      ctx.shadowBlur = layer === 0 ? 5 : 0;
+      ctx.shadowBlur = layer === 0 ? 6 : 0;
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -315,13 +334,14 @@
     // in the middle of the current rather than a decorative loop.
     ctx.beginPath();
     for (let x = 0; x <= w; x += 3) {
-      const at = (historyAt - 1 - Math.floor((x / Math.max(1, w)) * 34) + history.length * 2) % history.length;
-      const taper = Math.sin((x / Math.max(1, w)) * Math.PI);
-      const flow = still ? 0 : Math.sin((x / Math.max(1, w)) * Math.PI * 2.2 + t * 1.1);
-      const y = mid + (h * 0.025 * flow + history[at] * h * 0.3) * taper;
+      const p = x / span;
+      const at = (historyAt - 1 - Math.floor(p * 34) + history.length * 2) % history.length;
+      const taper = Math.sin(p * Math.PI);
+      const travel = still ? Math.sin(p * Math.PI * 2.2) : Math.sin(p * Math.PI * 2.2 + t * 1.1);
+      const y = mid + (h * 0.05 * travel + history[at] * h * 0.32) * taper;
       if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = "rgba(255,255,255,.86)";
+    ctx.strokeStyle = "rgba(255,255,255,.4)";
     ctx.lineWidth = 1;
     ctx.stroke();
   }

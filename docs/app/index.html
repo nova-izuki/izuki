@@ -335,8 +335,7 @@
      than a row of copied equalizer bars. It shares the orb's level engine. */
   .live-wave { width: min(84vw, 440px); height: 46px; margin: -6px 0 0; opacity: .9; }
   .live-wave canvas { display: block; width: 100%; height: 100%; }
-  @media (max-height: 680px) { .live-wave { height: 34px; margin-top: -10px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.5em; gap: 7px; } }
-  @media (max-height: 560px) and (orientation: landscape) { #live-orb { width: min(40vw, 240px, 52vh); } .live-wave { width: min(62vw, 360px); height: 30px; } .lines { min-height: 4.5em; } }
+  @media (max-height: 680px) { .live-wave { height: 32px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
   #live-status { color: var(--muted); font-size: 14.5px; min-height: 1.4em; }
@@ -349,6 +348,26 @@
   .round svg { width: 25px; height: 25px; }
   .round[aria-pressed="true"] i { background: #fff; color: #111; }
   .round.end i { background: #ff4d6a; border-color: transparent; color: #fff; width: 72px; height: 72px; }
+  /* A short screen — landscape, or a phone with the keyboard up — cannot hold
+     the tall call layout. Size every panel to the height that is really there
+     and centre the stack, so the orb, the ribbon, the words and the buttons
+     never share a pixel. These rules come after the base ones on purpose. */
+  @media (max-height: 560px) {
+    #live { justify-content: center; gap: clamp(3px, 1.6vh, 10px); padding: calc(var(--safe-top) + 8px) 16px calc(var(--safe-bottom) + 8px); }
+    .live-top b { font-size: 16px; }
+    .live-top span { font-size: 11.5px; }
+    #live-orb { width: min(30vh, 34vw, 150px); }
+    .live-wave { width: min(58vw, 320px); height: 22px; margin: 0; }
+    .lines { min-height: 0; gap: 3px; }
+    #live-status { font-size: 11.5px; min-height: 1.1em; }
+    #live-heard { font-size: 14px; }
+    #live-said { font-size: 12.5px; max-height: 2.6em; }
+    .live-bar { padding-top: 0; gap: 18px; }
+    .round { font-size: 11px; gap: 3px; }
+    .round i { width: 44px; height: 44px; }
+    .round.end i { width: 50px; height: 50px; }
+    .round svg { width: 19px; height: 19px; }
+  }
 
   /* settings */
   .sheet { position: fixed; inset: 0; background: rgba(8, 8, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
