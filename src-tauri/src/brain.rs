@@ -4770,6 +4770,7 @@ fn submit_task(
     // The app that was in front before this round's steps (see unexpected_app_note).
     let mut front_before = String::new();
     let mut done_so_far: Vec<String> = resumed;
+    *PENDING_UNCONFIRMED.lock() = None;
     // Steps that brought up windows the task never mentioned.
     let mut detours = 0u32;
     // When a progress line was last said (they're spaced out).
@@ -4787,7 +4788,7 @@ fn submit_task(
     // What the user drew, kept for the whole task: its clicks belong there.
     let user_marks: Vec<crate::model::Mark> = marks.clone();
     let mut shown: Vec<crate::model::Mark> = marks;
-    let mut told: Option<String> = None;
+    let mut told: Option<String> = resume_note(&done_so_far);
     let mut asked = 0;
     // The same steps twice in a row means they aren't working.
     let mut last_round: Vec<ActionProgress> = Vec::new();
@@ -5596,6 +5597,8 @@ fn submit_task(
         // ("clear what's in the way" gone wrong) is caught and undone.
         let working_in = uia::target_window();
         let (finished, executed, people) = run_steps_blocking(app, store, &steps, &alive);
+        // This round's look came after any earlier unconfirmed step: it has been re-checked.
+        *PENDING_UNCONFIRMED.lock() = None;
         let replan = take_step_replan();
         last_click = steps
             .iter()
@@ -5720,6 +5723,9 @@ fn submit_task(
         // A click that couldn't happen (something on top, a greyed-out
         // button) isn't the end: tell the brain, and it deals with it.
         let snag = STEP_SNAG.lock().take();
+        if let Some(why) = snag.as_deref().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)) {
+            *PENDING_UNCONFIRMED.lock() = Some(why.to_string());
+        }
         retrying = snag.as_deref().is_some_and(|why| why.starts_with("target_changed:")
             || why.starts_with(crate::ext::UNCONFIRMED) || why.starts_with("covered:")
             || why.starts_with("disabled:") || why.starts_with("typed_mismatch:"));
@@ -5931,7 +5937,7 @@ fn submit_task(
     if completed && alive() && !done_so_far.is_empty() {
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
-        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING)).cloned().collect();
+        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
         crate::recipes::remember(&prompt, &uia::foreground_app(), &route);
     }
 
@@ -6871,8 +6877,39 @@ fn take_unfinished() -> Option<(String, Vec<String>)> {
     task
 }
 
+/// A step that ran but whose result wasn't confirmed, not yet re-checked by
+/// a fresh look (#228 phase 4). Kept with a stopped task, so "keep going"
+/// after a restart checks before it could do the same thing twice.
+static PENDING_UNCONFIRMED: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+/// How such a step is written in the saved "done" list.
+const MAYBE_DONE: &str = "MAY ALREADY HAVE HAPPENED, NOT CONFIRMED: ";
+
+/// The done list to save: an unconfirmed step first (the list is capped from
+/// the end), marked so it's never read as done or as not done.
+fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String> {
+    if let Some(why) = pending.map(str::trim).filter(|w| !w.is_empty()) {
+        let why = why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim();
+        done.retain(|l| !l.starts_with(MAYBE_DONE));
+        done.insert(0, format!("{MAYBE_DONE}{}", why.chars().take(300).collect::<String>()));
+    }
+    done
+}
+
+/// What a resumed task is told before its first look, when it stopped with a
+/// step unconfirmed.
+fn resume_note(done: &[String]) -> Option<String> {
+    let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
+    (!unsure.is_empty()).then(|| format!(
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh          screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT          do it again; carry on from there. If it clearly didn't, do it once.",
+        unsure.join("; ")
+    ))
+}
+
 /// A task stopped partway: kept (with when) for "keep going".
 fn set_unfinished(task: (String, Vec<String>)) {
+    let pending = PENDING_UNCONFIRMED.lock().take().or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
+    let task = (task.0, with_unconfirmed(task.1, pending.as_deref()));
     if let Err(error) = crate::resume::save(&crate::store::data_dir(), &task.0, &task.1) {
         eprintln!("[agent] couldn't save the keep-going checkpoint: {error}");
     }
@@ -8650,5 +8687,29 @@ mod stop_report_tests {
         assert!(said.contains("something on top was covering the control"));
         assert!(!said.contains("Vantage"));
         assert!(said.ends_with("say “keep going”."));
+    }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::{resume_note, with_unconfirmed, MAYBE_DONE};
+
+    #[test]
+    fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {
+        let done = vec!["Opened Gmail".to_string(); 70];
+        let saved = with_unconfirmed(done, Some("unconfirmed: clicked Send, but the page didn't confirm in time"));
+        assert!(saved[0].starts_with(MAYBE_DONE) && saved[0].ends_with("clicked Send, but the page didn't confirm in time"), "first, so the 64-item cap never drops it");
+        // Through the real checkpoint file, as after a restart.
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-{}", std::process::id()));
+        crate::resume::save(&dir, "Email Sam the report", &saved).unwrap();
+        let back = crate::resume::load(&dir).expect("saved");
+        let _ = crate::resume::clear(&dir);
+        let note = resume_note(&back.done).expect("a resumed task is told");
+        assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
+        // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
+        assert!(resume_note(&["Opened Gmail".into()]).is_none());
+        let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
+        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
+        assert_eq!(with_unconfirmed(vec!["a".into()], None), vec!["a".to_string()]);
     }
 }

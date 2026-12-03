@@ -5,3 +5,4 @@ words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - Izuki's free built-in AI (no key needed) can now do things on your screen, not just chat. Before, every screen task failed straight away because the request was too long for the free service. Now it gets a shorter rulebook and only the most useful details from your screen, and it never cuts the safety rules or your request. A free key in Settings still makes it faster and smarter. (Claude)
+- "Keep going" after a restart is safer. If Izuki stopped right after a step it couldn't confirm (like a Send whose page didn't answer in time), it now remembers that step. When you say "keep going", it first checks whether that step already happened, and doesn't do it twice. (Claude)
