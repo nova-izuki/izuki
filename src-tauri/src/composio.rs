@@ -897,7 +897,7 @@ fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
 static PROPOSED: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
 
 fn proposed_is(key: u64) -> bool {
-    PROPOSED.lock().is_some_and(|(k, at)| k == key && at.elapsed() < Duration::from_secs(15 * 60))
+    PROPOSED.lock().is_some_and(|(k, at)| k == key && at.elapsed() < crate::approvals::EXPIRES)
 }
 
 /// Done (or under way) in the last ten minutes: a retry or a repeated "yes"

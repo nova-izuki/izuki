@@ -1544,16 +1544,20 @@ mod tests {
     }
 
     /// The panel wrote a graded journal around an incident that never
-    /// happened, stated as fact. Its rules are now the app's own.
+    /// happened, stated as fact. Its rules are now the app's own: it writes
+    /// assignments when asked (#221), never inventing events, and says no in
+    /// one line only when the assignment itself bans AI.
     #[test]
-    fn the_panel_never_invents_facts_and_doesnt_write_graded_work() {
+    fn the_panel_never_invents_facts_and_follows_the_school_rules() {
         for web in [true, false] {
             let msgs = chat_messages(&json!({"web": web, "question": "do it for me"}), "Journal: Data Retention", "Write a 250-word journal");
             let system = msgs[0]["content"].as_str().unwrap_or_default();
             assert!(system.contains(crate::chat::HONEST_RULE), "web {web}: {system}");
         }
         assert!(crate::chat::HONEST_RULE.contains("never invent a real-world event"));
-        assert!(crate::chat::HONEST_RULE.contains("ONE short sentence"), "a refusal is one line, not a lecture");
+        let rule = crate::chat::HONEST_RULE;
+        assert!(rule.contains("don't assume AI is banned"), "assignments are written when asked");
+        assert!(rule.contains("one short sentence") && rule.contains("No refusal, no lecture"), "a no is one line, and only for a no-AI assignment");
     }
 
     /// What a panel question is doing, by its request: nothing for a request

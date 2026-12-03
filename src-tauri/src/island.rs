@@ -197,7 +197,9 @@ pub fn status() -> IslandStatus {
         missions: crate::missions::glance(),
         lesson: crate::coach::glance().or_else(crate::tutor::glance),
         lecture: crate::lecture::now().map(|(t, s, _)| (t, s)),
-        approval: crate::approvals::list().into_iter().find(|a| a.state == "waiting").map(|a| (a.id.clone(), a.app.clone(), approval_summary(&a.draft))),
+        // The approval card (ApprovalCard.tsx) is the one place that asks; a
+        // second set of buttons here was a duplicate card.
+        approval: None,
         due,
         sites_down,
         quiet: crate::headsup::quiet_now(),

@@ -436,6 +436,23 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if let Some(reply) = crate::airsafe::voice(&said) {
         return Some(reply);
     }
+    // A card waiting for a yes: a bare "yes" or "no" answers the newest one
+    // (approvals.rs), never starting something new.
+    if let Some(waiting) = crate::approvals::newest_waiting() {
+        let yes = crate::offers::is_yes(&said);
+        if yes || crate::approvals::is_no(&said) {
+            let id = waiting.id.clone();
+            return blocking(move || match crate::approvals::answer(&id, yes, false, "voice or chat") {
+                Ok(a) if matches!(a.state.as_str(), "sent" | "done") => "Done ✓".to_string(),
+                Ok(a) if a.state == "approved" => "Okay, going ahead.".to_string(),
+                Ok(a) if a.state == "rejected" => "Okay, I won't. Nothing happened.".to_string(),
+                Ok(a) => a.result,
+                Err(e) => e.to_string(),
+            })
+            .await
+            .ok();
+        }
+    }
     // The button in the chat says do it; never turn the same words into a
     // study guide or another local answer before the screen agent sees them.
     if forced_do(&said) {
@@ -2876,15 +2893,61 @@ pub async fn campus_hub() -> R<crate::campus::Hub> {
     blocking(crate::campus::hub).await
 }
 
-/// Allow / No on a waiting approval, from the Island (approvals.rs).
+/// Yes / No on a waiting approval, from the card or the Island (approvals.rs).
+/// `remember` keeps a permission for this kind of action in this app or site.
 #[tauri::command]
-pub async fn approval_answer(id: String, allow: bool) -> R<String> {
+pub async fn approval_answer(id: String, allow: bool, remember: Option<bool>) -> R<String> {
     blocking(move || {
-        let r = if allow { crate::approvals::approve(&id, "the PC") } else { crate::approvals::reject(&id, "the PC") };
-        r.map(|a| if a.state == "sent" { "Done ✓".to_string() } else if a.state == "rejected" { "Cancelled — nothing was sent.".to_string() } else { a.result.clone() })
+        crate::approvals::answer(&id, allow, remember.unwrap_or(false), "the PC")
+            .map(|a| match a.state.as_str() {
+                "sent" | "done" => "Done ✓".to_string(),
+                "approved" => "Okay, going ahead.".to_string(),
+                "rejected" => "Cancelled. Nothing happened.".to_string(),
+                _ => a.result.clone(),
+            })
             .map_err(|e| e.to_string())
     })
     .await?
+}
+
+/// Everything waiting (oldest first) and recently decided.
+#[tauri::command]
+pub async fn approvals_list() -> R<Vec<crate::approvals::Approval>> {
+    blocking(crate::approvals::list).await
+}
+
+/// Remembered permissions and Auto-Approve scopes.
+#[tauri::command]
+pub async fn approval_grants() -> R<Vec<crate::approvals::Grant>> {
+    blocking(crate::approvals::grants).await
+}
+
+/// Add a scope from Settings: a kind of action, an app and/or a website,
+/// for this session, for some hours, or always.
+#[tauri::command]
+pub async fn approval_grant_add(kind: Option<crate::approvals::Kind>, app: Option<String>, site: Option<String>, scope: crate::approvals::Scope, hours: Option<u32>) -> R<crate::approvals::Grant> {
+    blocking(move || {
+        let until = (scope == crate::approvals::Scope::Until).then(|| chrono::Utc::now().timestamp_millis() + i64::from(hours.unwrap_or(1).clamp(1, 24 * 30)) * 3_600_000);
+        crate::approvals::Grant::new(kind, app.as_deref(), site.as_deref(), scope, until).map(crate::approvals::add_grant).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn approval_revoke(id: String) -> R<bool> {
+    blocking(move || crate::approvals::revoke(&id)).await
+}
+
+/// "Reset permissions": every remembered permission and scope goes.
+#[tauri::command]
+pub async fn approval_reset() -> R<()> {
+    blocking(crate::approvals::reset).await
+}
+
+/// Approval history, newest first.
+#[tauri::command]
+pub async fn approval_history(limit: Option<usize>) -> R<Vec<crate::approvals::Entry>> {
+    blocking(move || crate::approvals::history_list(limit.unwrap_or(100).min(500))).await
 }
 
 /// Every linked app and account, and whether each really works (accounts.rs).

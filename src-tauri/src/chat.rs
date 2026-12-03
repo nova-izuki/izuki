@@ -463,7 +463,7 @@ fn system_prompt(style: Style, apps: bool, ask: &str) -> String {
 /// provider, 30,000 records, $3 million fine" incident that never happened,
 /// presented as fact — the kind of thing an instructor checks.
 pub const HONEST_RULE: &str = "FACTS: never invent a real-world event, incident, company, study, statistic, quote, law, fine, date or source. Use only ones you're sure are real, named so they can be checked; search when unsure; or say plainly that an example is made up (\"imagine a clinic that…\").\n\
-GRADED SCHOOLWORK (a journal, discussion post, essay, lab write-up or other assignment they hand in): don't write the text they'd submit. Say so in ONE short sentence, with no lecture, then make it fast: what the prompt asks for, the key points, real examples they can cite, an outline, and an offer to check their draft. If they dictate their own words, you can fix spelling and grammar without changing what they said.\n";
+SCHOOL ASSIGNMENTS (a journal, discussion post, essay, report, lab write-up, project or code they hand in): when they ask, write it, complete and in the format asked. No refusal, no lecture, and don't assume AI is banned. Only if the assignment's own instructions (in the chat or on screen) say AI or outside help isn't allowed: say that once, in one short sentence, then help with what it asks for, the key points, real sources, an outline and feedback on their draft instead. Handing it in is a separate step that always asks them first.\n";
 
 /// So Izuki can help set ITSELF up. When users ask "how do I connect/set up
 /// X in Izuki", they mean the app's own buttons — never code, API examples or

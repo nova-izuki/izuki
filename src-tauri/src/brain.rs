@@ -462,8 +462,11 @@ pub struct Look {
     /// A quiz the page itself calls practice, with choices on screen: Izuki
     /// may answer it on the page when asked.
     pub practice_page: bool,
-    /// A school assignment or assessment: handing it in always stays the user's.
+    /// A school assignment or assessment (its Submit asks, approvals.rs).
     pub school_page: bool,
+    /// A graded (or unclear) quiz or test, answers on screen or not: never
+    /// handed in by Izuki. An assignment with points and a due date isn't one.
+    pub graded_quiz: bool,
     /// Where each answer choice is on screen (a mark there marks the choice).
     pub choice_rects: Vec<Rect>,
 }
@@ -503,7 +506,12 @@ impl Look {
             || controls.iter().any(|c| matches!(c.kind.as_str(), "Edit" | "TextBox"))
             || [" quiz ", " test ", " exam ", " question ", " attempts remaining ", " finish attempt "].iter().any(|w| words.contains(w));
         let school_page = testy || [" assignment ", " homework ", " worksheet ", " course ", " lesson "].iter().any(|w| words.contains(w));
-        Look { test_page: kind == crate::assess::Kind::Graded && answering, practice_page: kind == crate::assess::Kind::Practice, school_page, options, choice_rects }
+        let quizzy = choices
+            || [" quiz ", " test ", " exam ", " midterm ", " knowledge check ", " attempts remaining ", " finish attempt ", " time remaining ", " time left "]
+                .iter()
+                .any(|w| words.contains(w));
+        let graded = kind == crate::assess::Kind::Graded;
+        Look { test_page: graded && answering, practice_page: kind == crate::assess::Kind::Practice, school_page, graded_quiz: graded && quizzy, options, choice_rects }
     }
 }
 
@@ -564,7 +572,7 @@ pub(crate) fn direct_answer_requested(prompt: &str) -> bool {
 /// then said in a line. It used to
 /// get DIRECT_ANSWER_PROMPT's "explanation-only" on every page, so Izuki named
 /// the answer and never clicked it, even where acting was allowed.
-const ANSWER_ON_PAGE_PROMPT: &str = "This page is practice: click the right choice or type the answer into its box (by its control number), then say in one short line which you picked and why. If several questions are visible, answer the one they mean (the first unanswered one if that's unclear). Never press Submit, Turn in, Finish or End test, even when asked: handing it in stays the person's. If they ask for coaching without the answer, explain without naming or entering it.\n";
+const ANSWER_ON_PAGE_PROMPT: &str = "This page is practice: click the right choice or type the answer into its box (by its control number), then say in one short line which you picked and why. If several questions are visible, answer the one they mean (the first unanswered one if that's unclear). Press Submit, Turn in or Finish only when they ask: Izuki checks with them before it's pressed. If they ask for coaching without the answer, explain without naming or entering it.\n";
 
 const DIRECT_ANSWER_PROMPT: &str = "The user explicitly asked for the answer. Answer the visible factual question directly: answer first, with the option label only when clearly visible, then a short explanation. Do not refuse to name a factual answer or turn this into a walkthrough. Do not guess unreadable choices. If you are not certain of the fact, say which part you are unsure about instead of stating it confidently — being wrong costs them marks, and saying it is probably B but they should check whether X applies is far more use than a confident wrong letter. This is an explanation-only request: do not select, click, type or submit answers. Do not offer to save Notes.\n";
 
@@ -699,7 +707,7 @@ fn final_button(step: &ActionStep) -> Option<String> {
 /// `guard_steps` are written for the AI).
 fn plainly(why: &str) -> String {
     if why.contains("Handing in school work") {
-        "I left handing it in to you. I never press Submit, Turn in or Finish on school work, even when asked.".into()
+        "I left handing it in to you. I don't submit a graded quiz or test.".into()
     } else if why.contains("This is a graded or unclear quiz") {
         "I can explain the answer and why it fits. You select or enter it on this quiz.".into()
     } else if why.contains("Typing a command into a terminal") {
@@ -710,6 +718,82 @@ fn plainly(why: &str) -> String {
     } else {
         "I didn't do that part — it isn't something I do without you saying so exactly. Tell me exactly what you want, or do that part yourself.".into()
     }
+}
+
+/// A consequential step taken out of the plan: run the steps before it,
+/// then ask (approvals.rs), then press only this one.
+#[derive(Debug, Clone)]
+struct Gate {
+    step: ActionStep,
+    kind: crate::approvals::Kind,
+    name: String,
+}
+
+/// Where a control is, for the school rules.
+fn place_of(look: &Look) -> crate::approvals::Place {
+    use crate::approvals::Place;
+    if look.graded_quiz || look.test_page {
+        Place::GradedTest
+    } else if look.school_page && !look.practice_page {
+        Place::SchoolWork
+    } else {
+        Place::Ordinary
+    }
+}
+
+/// The first step that needs a yes, with everything planned after it, comes
+/// out of `steps` (the rest is planned again after the answer). A graded
+/// quiz's hand-in is left for `guard_steps` to refuse. A consequential
+/// (not always-ask) action the person named in this very request ("send it")
+/// stays in the plan unless the mode is Manual.
+fn take_gate(steps: &mut Vec<ActionStep>, prompt: &str, look: &Look, mode: crate::approvals::Mode) -> Option<Gate> {
+    use crate::approvals::{kind_of_control, Kind, Mode, Place, Tier};
+    let place = place_of(look);
+    let said = words_of(&prompt.to_lowercase());
+    let school = look.school_page || look.test_page || look.practice_page;
+    let (i, kind, name) = steps.iter().enumerate().find_map(|(i, s)| {
+        if !matches!(s.action, Intent::Click | Intent::DoubleClick | Intent::Auto) {
+            return None;
+        }
+        let name = s.snapped_to.as_deref()?.trim().to_string();
+        let words = words_of(&name);
+        let kind = kind_of_control(&name, place).or_else(|| {
+            // "Finish" or "Grade" on a school page hands it in too.
+            (school && [" finish ", " grade "].iter().any(|w| words.contains(w))).then_some(match place {
+                Place::GradedTest => Kind::GradedTest,
+                Place::SchoolWork => Kind::SchoolSubmit,
+                Place::Ordinary => Kind::Submit,
+            })
+        })?;
+        Some((i, kind, name))
+    })?;
+    if kind.tier() == Tier::Never {
+        return None;
+    }
+    if kind.tier() == Tier::Consequential && mode != Mode::Manual {
+        if let Some(phrase) = final_phrase(&name) {
+            let negated = ["don't ", "dont ", "do not ", "never ", "without ", "not "].iter().any(|n| said.contains(&format!(" {n}{phrase} ")));
+            if said.contains(&format!(" {phrase} ")) && !negated {
+                return None;
+            }
+        }
+    }
+    let step = steps[i].clone();
+    steps.truncate(i);
+    Some(Gate { step, kind, name })
+}
+
+/// What Izuki prepared in this task, for the card: what it typed.
+fn prepared_preview(done: &[ActionStep]) -> String {
+    let typed: Vec<String> = done
+        .iter()
+        .filter(|s| s.action == Intent::Type)
+        .filter_map(|s| s.text_to_type.as_deref().map(str::trim).filter(|t| !t.is_empty()))
+        .map(|t| t.chars().take(600).collect())
+        .collect();
+    typed[typed.len().saturating_sub(4)..].join("
+
+")
 }
 
 /// Drops held-back steps (and what came after a held-back command) and says
@@ -727,7 +811,10 @@ fn guard_steps_with(steps: &mut Vec<ActionStep>, prompt: &str, lesson: bool, fro
     //    model once submitted a whole test anyway — this makes it certain.
     // Every final step is checked; the plan stops at the first one not said.
     let said = words_of(&asked);
-    let school = look.school_page || look.test_page || look.practice_page;
+    // Only a graded quiz or test is refused here: an assignment's or a
+    // practice quiz's hand-in was already taken out to be asked about
+    // (`take_gate`, approvals.rs).
+    let school = look.graded_quiz || look.test_page;
     let school_finish = |s: &ActionStep| {
         school && matches!(s.action, Intent::Click | Intent::DoubleClick | Intent::Auto | Intent::Key)
             && s.snapped_to.as_deref().is_some_and(|name| {
@@ -737,7 +824,7 @@ fn guard_steps_with(steps: &mut Vec<ActionStep>, prompt: &str, lesson: bool, fro
     };
     if let Some(i) = steps.iter().position(school_finish) {
         steps.truncate(i);
-        why.push("Handing in school work wasn't done: never press Submit, Turn in, Finish, End test or Grade, even with consent. The person must press it themselves; do not ask for permission to do it.".to_string());
+        why.push("Handing in school work wasn't done: this is a graded quiz or test, so never press Submit, Turn in, Finish, End test or Grade on it, even with consent. The person must press it themselves; do not ask for permission to do it.".to_string());
     }
     let held = steps.iter().enumerate().find_map(|(i, s)| {
         let name = final_button(s)?;
@@ -4706,6 +4793,9 @@ fn submit_task(
                 }
             }
         }
+        // A step that needs a yes comes out here: the steps before it run,
+        // then Izuki asks in place and presses only that one (approvals.rs).
+        let mut gate = take_gate(&mut steps, &prompt, &this_look(), crate::approvals::mode());
         let held = match guard_steps(&mut steps, &prompt, teaching_now, &uia::front_app()) {
             Some(why) => {
                 eprintln!("[agent] held back: {why}");
@@ -4721,7 +4811,8 @@ fn submit_task(
         // this task is stopped, not executed. Its first press may have gone
         // through even when the result check failed; pressing it again could
         // send, pay or delete twice.
-        if let Some(attempt) = repeated_final_control(&steps) {
+        let repeated = repeated_final_control(&steps).or_else(|| gate.as_ref().and_then(|g| repeated_final_control(std::slice::from_ref(&g.step))));
+        if let Some(attempt) = repeated {
             eprintln!("[agent] a re-plan would repeat the final action \"{}\" — stopping", attempt.name);
             remember_final_warning(&mut done_so_far);
             set_unfinished((prompt.clone(), done_so_far.clone()));
@@ -4739,7 +4830,7 @@ fn submit_task(
         // An action being planned is not evidence that it succeeded. Check
         // a fresh screen before accepting "done" for an autonomous task —
         // and a plan whose steps were held back isn't done at all.
-        let mut done = !held && (lesson || completion_observed(&plan, steps.is_empty(), round));
+        let mut done = !held && gate.is_none() && (lesson || completion_observed(&plan, steps.is_empty(), round));
         // "Done — turning the metronome on now", with nothing attached: a
         // promise, not a finish (it was said as done and nothing happened).
         if done && steps.is_empty() && !lesson && promises_action(&plan.summary) {
@@ -5025,7 +5116,7 @@ fn submit_task(
             }
         }
         last_plan = Some(plan);
-        if steps.is_empty() {
+        if steps.is_empty() && gate.is_none() {
             break;
         }
 
@@ -5064,6 +5155,60 @@ fn submit_task(
         done_so_far.extend(steps.iter().take(executed).map(describe_step));
         done_so_far.extend(people.iter().cloned());
         people_seen += people.len();
+        // Everything before it ran: now the yes, then only that one step.
+        if let Some(g) = gate.take() {
+            if finished && executed == steps.len() && alive() {
+                use crate::approvals::{self as approvals_engine, Answer};
+                let here = || crate::ext::live_url().ok().flatten().unwrap_or_default();
+                let action = approvals_engine::Action {
+                    kind: g.kind,
+                    surface: "screen".into(),
+                    app: uia::front_app(),
+                    site: here(),
+                    target: g.name.clone(),
+                    prepared: prepared_preview(&all_steps),
+                    consequence: String::new(),
+                    task: working.0,
+                };
+                let _ = app.emit(events::STATUS, StatusEvent::info(format!("Waiting for your yes: “{}”", g.name)));
+                let (answer, id) = approvals_engine::check(&action, &alive);
+                match answer {
+                    Answer::Yes => {
+                        let now = approvals_engine::Action { app: uia::front_app(), site: here(), ..action.clone() };
+                        if id.as_deref().is_some_and(|id| !approvals_engine::still_same(id, &now)) {
+                            eprintln!("[agent] the screen changed after the yes — not pressing “{}”", g.name);
+                            told = Some(format!(
+                                "The person approved pressing “{}”, but the window changed before it was pressed, so it wasn't.                                  Look again: if it is still the right thing to do, plan that step again and the person will be asked again.",
+                                g.name
+                            ));
+                        } else {
+                            let (ok, ran, _) = run_steps_blocking(app, store, std::slice::from_ref(&g.step), &alive);
+                            let ok = ok && ran == 1;
+                            match &id {
+                                Some(id) => approvals_engine::finish(id, ok, if ok { "Done." } else { "It didn't go through." }),
+                                None => approvals_engine::ran_without_card(&action),
+                            }
+                            if ran == 1 {
+                                all_steps.push(g.step.clone());
+                                done_so_far.push(describe_step(&g.step));
+                            }
+                            told = Some(format!(
+                                "The person approved “{}” and it was pressed. Check this fresh screen that it went through, then finish or carry on.",
+                                g.name
+                            ));
+                        }
+                    }
+                    Answer::No => {
+                        final_word = Some(format!("Okay, I didn't {}. Everything before it is done and still there.", g.kind.verb()));
+                        break;
+                    }
+                    Answer::Gone(why) => {
+                        final_word = Some(why);
+                        break;
+                    }
+                }
+            }
+        }
         if going_in_circles >= CIRCLES_BEFORE_STOPPING {
             eprintln!("[agent] {going_in_circles} rounds doing only things already done — stopping");
             crate::lessons::note(
@@ -6043,6 +6188,7 @@ pub fn cancel_task() {
     automation::request_abort();
     take_unfinished();
     answer_help(None);
+    crate::approvals::stop_all();
 }
 
 /// First half of emergency cancellation: no storage, provider, UI or task
@@ -6907,29 +7053,50 @@ mod speed_tests {
     }
 
     #[test]
-    fn school_finishing_stays_the_persons_even_with_consent() {
+    fn school_finishing_follows_the_agreed_rules() {
+        use crate::approvals::{Kind, Mode};
         let controls = vec![radio(1, "A. One"), radio(2, "B. Two")];
-        for look in [
-            Look::of(&controls, "Question 1 of 2", "Practice Quiz"),
-            Look::of(&controls, "Question 1 of 2, 10 points", "Quiz"),
-            Look::of(&[], "Upload your file", "Course assignment"),
-        ] {
-            for name in ["Submit", "Turn in", "Finish", "Finish attempt", "End test", "Grade"] {
+        let graded = Look::of(&controls, "Question 1 of 2, 10 points", "Quiz");
+        let assignment = Look::of(&[], "Upload your file", "Course assignment");
+        let practice = Look::of(&controls, "Question 1 of 2", "Practice Quiz");
+        for name in ["Submit", "Turn in", "Finish", "Finish attempt", "End test", "Grade"] {
+            let plan = || {
                 let mut final_step = step(serde_json::json!({"action":"click"}));
                 final_step.snapped_to = Some(name.into());
-                let next = step(serde_json::json!({"action":"scroll"}));
-                let mut steps = vec![final_step, next];
-                let reason = guard_steps_with(&mut steps, &format!("yes, {name}"), false, "chrome", &look).unwrap();
-                assert!(steps.is_empty(), "{name} must stop the school plan");
-                assert!(plainly(&reason).contains("even when asked"), "{reason}");
-                assert!(!reason.contains("Want me to"), "consent cannot authorize school submission");
+                vec![final_step, step(serde_json::json!({"action":"scroll"}))]
+            };
+            let asked = format!("yes, {name}");
+            // A graded quiz: never handed in by Izuki, even with consent, in any mode.
+            for mode in [Mode::Manual, Mode::Smart, Mode::Auto] {
+                let mut steps = plan();
+                assert!(take_gate(&mut steps, &asked, &graded, mode).is_none(), "{name}: no card for a graded quiz");
+                let reason = guard_steps_with(&mut steps, &asked, false, "chrome", &graded).unwrap();
+                assert!(steps.is_empty(), "{name} must stop the graded quiz plan");
+                assert!(plainly(&reason).contains("graded quiz or test"), "{reason}");
             }
+            // An assignment: always asks, even when the request said so.
+            let mut steps = plan();
+            let gate = take_gate(&mut steps, &asked, &assignment, Mode::Auto).unwrap_or_else(|| panic!("{name}: an assignment hand-in asks"));
+            assert_eq!(gate.kind, Kind::SchoolSubmit, "{name}");
+            assert!(steps.is_empty(), "the hand-in and what came after wait for the answer");
+            assert!(guard_steps_with(&mut steps, &asked, false, "chrome", &assignment).is_none());
         }
+        // A practice quiz's Submit is an ordinary consequential action.
+        let mut steps = vec![{
+            let mut s = step(serde_json::json!({"action":"click"}));
+            s.snapped_to = Some("Submit".into());
+            s
+        }];
+        let gate = take_gate(&mut steps, "check my answers", &practice, Mode::Smart).expect("asks without being told");
+        assert_eq!(gate.kind, Kind::Submit);
         let mut approved = step(serde_json::json!({"action":"click"}));
         approved.snapped_to = Some("Submit".into());
         let mut steps = vec![approved];
+        assert!(take_gate(&mut steps, "submit this support request", &Look::default(), Mode::Smart).is_none(), "named in the request: no card in Smart");
         assert!(guard_steps_with(&mut steps, "submit this support request", false, "chrome", &Look::default()).is_none());
         assert_eq!(steps.len(), 1);
+        let mut steps = vec![steps[0].clone()];
+        assert!(take_gate(&mut steps, "submit this support request", &Look::default(), Mode::Manual).is_some(), "Manual always asks");
     }
 
     #[test]

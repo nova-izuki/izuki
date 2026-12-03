@@ -44,6 +44,17 @@ its own approval list, timer or "remember" store.
 Tier 2 can't be remembered or auto-approved, and its card has no "remember"
 box. Tier 3 has no card: Izuki says in one short line what it did instead.
 
+**Named in the request.** In Smart and Auto-Approve, a tier 1 action whose
+own word is in the person's request ("send Sam a message saying hi" →
+Send) counts as their yes for that action, which is the rule that existed
+before. Manual still asks. Tier 2 always asks. Preparing words never count:
+"write my report" doesn't name Submit.
+
+**Review / Edit.** The card's "Review all" shows the whole prepared content.
+To change it, the person says No and tells Izuki what to change; Izuki
+prepares it again, and a new card is shown. A changed draft is a new
+fingerprint.
+
 ## 4. Modes and permissions (Settings → Izuki's permissions)
 
 - **Manual Approval:** every tier 1 and tier 2 action asks. Remembered
@@ -183,6 +194,13 @@ Education:
 4. Overlay card and Island chip (multiple pending), and Settings (modes, permissions, history, reset).
 5. Composio, chat/voice yes/no, extension, terminal, phone (A22–A24).
 6. Education prompt changes (A25–A27).
+
+**Progress (Claude, 2026-12-02):** steps 1–4 are built on `claude/approval-engine`.
+Composio drafts, chat/voice yes/no and the phone list share the engine (part of step 5).
+The school prompts are updated (step 6). Still to do in step 5: the
+browser extension's own page actions, terminal commands (today these are
+still refused unless spelled out, which is safe but not yet a card), and
+background routines.
 
 **Release gate:** every criterion above passes in Claude's tests and Freebuff's
 acceptance tests, the full Rust suite and the UI suites pass, and CodeRabbit's
