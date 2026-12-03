@@ -2486,8 +2486,10 @@
     }
     if (!ownKey()) return starterBrain(contents, onText, system);
     // The chosen AI first, then the others this person added a key for, and
-    // only those: a busy Gemini no longer ends in Google's raw error. The
-    // free starter brain isn't one of them (they never chose to send it this).
+    // only those: a busy Gemini no longer ends in Google's raw error. When
+    // every one of them fails, Izuki's own free brain (the one everybody
+    // starts on) answers and says so: a dead or used-up key must never leave
+    // someone stuck (Meta's Quest review, VRC.Quest.Functional.3).
     const order = [usesGemini() ? "gemini" : brain, key && "gemini", ...Object.keys(BRAINS).filter((id) => brainKeys[id])]
       .filter((id, i, all) => id && all.indexOf(id) === i);
     let first;
@@ -2504,6 +2506,15 @@
         first = first || e;
         note(`think: ${id} failed (${e.message})${i + 1 < order.length ? ", trying the next one" : ""}`);
       }
+    }
+    note("think: no AI with a key answered, so Izuki's free starter brain answers this one");
+    stage(`${first.message} Izuki's free built-in AI is answering instead…`);
+    if (turnMeta) turnMeta.fallback = true;
+    try {
+      return await starterBrain(contents, onText, system);
+    } catch (e) {
+      if (requestEnd || e.message === "stopped") throw e;
+      note(`think: the starter brain failed too (${e.message})`);
     }
     throw new Error(order.length > 1
       ? `${first.message} Your other AIs couldn't answer either just now. Try again in a minute.`
