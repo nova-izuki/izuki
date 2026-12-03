@@ -62,6 +62,33 @@ export async function openLink(url: string) {
   }
 }
 
+/** Where each brain's key (or download) comes from, for Settings' "Get a key" button. */
+export const PROVIDER_PAGES: Partial<Record<ProviderId, { url: string; label: string }>> = {
+  gemini: { url: KEY_PAGES.gemini, label: "Get a free key" },
+  groq: { url: KEY_PAGES.groq, label: "Get a free key" },
+  nvidia: { url: KEY_PAGES.nvidia, label: "Get a free key" },
+  openrouter: { url: "https://openrouter.ai/settings/keys", label: "Get a free key" },
+  mistral: { url: "https://console.mistral.ai/api-keys", label: "Get a free key" },
+  meta: { url: "https://llama.developer.meta.com/", label: "Get a free key" },
+  xai: { url: "https://console.x.ai/", label: "Get a key" },
+  openai: { url: "https://platform.openai.com/api-keys", label: "Get a key" },
+  anthropic: { url: "https://console.anthropic.com/settings/keys", label: "Get a key" },
+  ollama: { url: "https://ollama.com/download", label: "Download Ollama" },
+  "9router": { url: "https://github.com/diegosouzapw/OmniRoute", label: "Get OmniRoute" },
+};
+
+/** Brains whose copied key Izuki picks up by itself (keys.rs knows its shape). */
+export const catchesKey = (id: ProviderId) => id in PROVIDER_OF || id === "groq";
+
+/** Open the page for this brain's key; a key copied there is saved by itself when Izuki's window is back (KeyCatcher). */
+export function getProviderKey(id: ProviderId) {
+  const page = PROVIDER_PAGES[id];
+  if (!page) return;
+  // Only the kinds keys.rs recognises on the clipboard (Mistral and Meta keys have no telltale prefix).
+  if (catchesKey(id)) expectKey(id as FoundKey["kind"]);
+  void openLink(page.url);
+}
+
 /** Send them to get a free key; it's picked up when they copy it. */
 export function getKey(kind: "gemini" | "composio" | "groq" | "nvidia") {
   expectKey(kind);

@@ -863,7 +863,6 @@ export interface OrganizerSkip {
 
 /** What an organization would do. Nothing has moved yet. */
 export interface OrganizerPlan {
-  root: string;
   sources: string[];
   moves: OrganizerMove[];
   skipped: OrganizerSkip[];
@@ -892,5 +891,4 @@ export interface OrganizerRestored {
 export interface OrganizerLast {
   at: string;
   files: number;
-  root: string;
 }

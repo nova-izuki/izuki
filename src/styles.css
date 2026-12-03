@@ -2257,7 +2257,13 @@ html.izuki-config .izk-status-progress[data-paused="true"] > span {
    ============================================================ */
 html.izuki-overlay .izk-task-stage {
   width: min(430px, calc(100vw - 24px));
-  overflow: hidden;
+  /* Drag the bottom-right corner to make it bigger or smaller. */
+  resize: both;
+  overflow: auto;
+  min-width: 300px;
+  min-height: 150px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 80px);
   border-radius: 20px;
   border: 1px solid rgba(196, 229, 255, 0.22);
   background:
@@ -2318,7 +2324,7 @@ html.izuki-overlay .izk-task-heading {
 
 html.izuki-overlay .izk-task-heading b {
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
   color: #f1f8ff;
@@ -2326,7 +2332,7 @@ html.izuki-overlay .izk-task-heading b {
 
 html.izuki-overlay .izk-task-heading span {
   overflow: hidden;
-  font-size: 9.5px;
+  font-size: 10.5px;
   line-height: 1.3;
   color: #8ea4bc;
   text-overflow: ellipsis;
@@ -2343,7 +2349,7 @@ html.izuki-overlay .izk-task-state {
   border-radius: 999px;
   background: rgba(125, 211, 252, 0.07);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 8.5px;
   font-weight: 600;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2428,7 +2434,7 @@ html.izuki-overlay .izk-task-collapse:hover {
 
 html.izuki-overlay .izk-task-message {
   padding: 12px 15px 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
@@ -2439,7 +2445,7 @@ html.izuki-overlay .izk-task-detail {
   display: -webkit-box;
   margin: 4px 15px 0;
   overflow: hidden;
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.45;
   color: #93a8bf;
   -webkit-box-orient: vertical;
@@ -2458,7 +2464,7 @@ html.izuki-overlay .izk-task-trail {
 html.izuki-overlay .izk-task-trail-label {
   display: block;
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 8px;
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -2483,9 +2489,10 @@ html.izuki-overlay .izk-task-trail li {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  font-size: 9.5px;
+  font-size: 10.5px;
   line-height: 1.3;
   color: #9db2c8;
+  animation: izk-task-row-in 320ms var(--ease-spring) both;
 }
 
 html.izuki-overlay .izk-task-trail .tick {
@@ -2509,7 +2516,7 @@ html.izuki-overlay .izk-task-trail .label {
 
 html.izuki-overlay .izk-task-trail time {
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 9px;
   color: #5d748b;
 }
 
@@ -2523,13 +2530,13 @@ html.izuki-overlay .izk-task-progress-label {
   gap: 10px;
   margin-bottom: 5px;
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 9.5px;
   letter-spacing: 0.04em;
   color: #8399b2;
 }
 
 html.izuki-overlay .izk-task-progress {
-  height: 3px;
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
@@ -2538,6 +2545,8 @@ html.izuki-overlay .izk-task-progress {
 
 html.izuki-overlay .izk-task-progress > span {
   display: block;
+  position: relative;
+  overflow: hidden;
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #8ee8ff, #b9a7ff 58%, #ffc6e5);
@@ -2561,10 +2570,10 @@ html.izuki-overlay .izk-task-button {
   border: 1px solid rgba(196, 229, 255, 0.14);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.045);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: #c4d7e9;
-  transition: background 160ms, border-color 160ms, color 160ms;
+  transition: background 160ms, border-color 160ms, color 160ms, transform 120ms var(--ease-glass);
 }
 
 html.izuki-overlay .izk-task-button:hover {
@@ -2601,7 +2610,7 @@ html.izuki-overlay .izk-task-button:disabled {
 
 html.izuki-overlay .izk-task-foot {
   padding: 8px 15px 11px;
-  font-size: 8.5px;
+  font-size: 9.5px;
   line-height: 1.4;
   color: #657b92;
 }
@@ -2632,7 +2641,7 @@ html.izuki-overlay .izk-task-live-dot {
 
 html.izuki-overlay .izk-task-pill-text {
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.06em;
   color: #b9d7ea;
 }
@@ -2648,11 +2657,30 @@ html.izuki-overlay .izk-task-pill button {
   color: #b5ccdf;
 }
 
+html.izuki-overlay .izk-task-button:active:not(:disabled),
+html.izuki-overlay .izk-task-collapse:active,
+html.izuki-overlay .izk-task-pill button:active { transform: scale(0.96); }
+/* A soft light runs along the bar while Izuki is working. */
+html.izuki-overlay .izk-task-stage:not([data-finished]) .izk-task-progress > span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(-100%);
+  animation: izk-task-shine 2.2s ease-in-out infinite;
+}
+@keyframes izk-task-shine { 60%, 100% { transform: translateX(100%); } }
+@keyframes izk-task-row-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   html.izuki-overlay .izk-task-stage,
   html.izuki-overlay .izk-task-pill,
   html.izuki-overlay .izk-task-state > i,
-  html.izuki-overlay .izk-task-live-dot { animation: none; }
+  html.izuki-overlay .izk-task-live-dot,
+  html.izuki-overlay .izk-task-trail li,
+  html.izuki-overlay .izk-task-progress > span::after { animation: none; }
 }
 
 /* ---- The ask bar (AskBar.tsx): one box, a living orb, a glowing edge ---- */
@@ -2693,3 +2721,9 @@ html.izuki-overlay .izk-task-pill button {
 .izk-task-live { margin: 8px 0 2px; }
 .izk-task-live img { display: block; width: 100%; max-height: 170px; object-fit: cover; object-position: top; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); }
 .izk-task-live figcaption { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11px; color: rgba(255, 255, 255, 0.6); }
+
+/* Task Stage: the header and the collapsed pill are the drag handles. */
+html.izuki-overlay .izk-task-grab,
+html.izuki-overlay .izk-task-pill { cursor: grab; touch-action: none; }
+html.izuki-overlay .izk-task-grab:active,
+html.izuki-overlay .izk-task-pill:active { cursor: grabbing; }

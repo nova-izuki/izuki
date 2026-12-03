@@ -32,7 +32,7 @@ const SHOWN = 40;
 
 /**
  * The Smart File Organizer: the loose files on the Desktop and in Downloads,
- * sorted into one `Izuki_Organized` tree.
+ * sorted into folders inside the folder they're already in.
  *
  * Nothing here moves on its own. The first click only looks, and shows every
  * `original -> new` pair; the files move when the owner approves that list.
@@ -117,14 +117,16 @@ export function FileOrganizer() {
   return (
     <Section
       title="Smart File Organizer"
-      hint="Loose files on your Desktop and in Downloads, sorted into one folder. Projects, hidden files and anything still being written stay exactly where they are."
+      hint="Every loose file on your Desktop and in Downloads, sorted into folders right there. Projects, shortcuts, hidden files and anything still being written stay exactly where they are."
       right={last ? <Badge tone="good">{last.files} file(s) can be undone</Badge> : undefined}
     >
       <div className="flex flex-col gap-2.5 text-[12px] leading-snug text-izk-muted">
         <div>
-          Into <b className="text-izk-ink">{plan?.root ? short(plan.root) : "Izuki_Organized"}</b>, in six folders:
+          Each file goes into a folder <b className="text-izk-ink">inside the folder it's already in</b> (for example
+          Downloads\Installers):
           <div className="mt-1 text-[11px] text-izk-muted">
-            Code_Projects · Music_Production · AI_and_Models · Installers · Documents_and_Notes · Media_and_Assets
+            Code_Projects · Music_Production · AI_and_Models · Installers · Documents_and_Notes · Media_and_Assets ·
+            Other
           </div>
         </div>
         <div className="text-[11px] text-izk-muted">
@@ -173,7 +175,7 @@ export function FileOrganizer() {
           <div className="rounded-xl border border-izk-good/25 bg-izk-good/10 p-2.5 text-[11.5px] text-izk-ink">
             <div className="flex items-center gap-1.5">
               <CheckCircle2 size={12} className="text-izk-good" />
-              Moved {done.moved} file{done.moved === 1 ? "" : "s"} ({size(done.bytes)}) into Izuki_Organized.
+              Sorted {done.moved} file{done.moved === 1 ? "" : "s"} ({size(done.bytes)}) into their folders.
             </div>
             <div className="mt-1 text-[10.5px] text-izk-muted">
               Undo log written first: {short(done.undo_log)}
@@ -276,8 +278,7 @@ export function FileOrganizer() {
 
         {last && (
           <div className="text-[10.5px] text-izk-muted">
-            Last organization: {last.files} file(s) on {when(last.at)} into {short(last.root)}. Undo puts every one
-            back exactly where it was.
+            Last organization: {last.files} file(s) on {when(last.at)}. Undo puts every one back exactly where it was.
           </div>
         )}
       </div>

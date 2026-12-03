@@ -10,6 +10,7 @@ import {
   Cpu,
   Eye,
   EyeOff,
+  ExternalLink,
   Gauge,
   Keyboard,
   Loader2,
@@ -39,7 +40,7 @@ import { AutonomousCard } from "../AutonomousCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
-import { brainReady } from "../../lib/setup";
+import { brainReady, catchesKey, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { JumpBar, jumpTo } from "../JumpBar";
@@ -182,9 +183,33 @@ export function SettingsTab() {
         id="settings-brain"
         group="Brain"
         title="Izuki's brain"
-        hint="Local first, cloud when you want the smarter answer. Both are free."
-        right={<Badge tone="accent">{settings.active_provider}</Badge>}
+        hint="The AI Izuki thinks with. Tap one to set it up; the green tick is the one in use."
+        right={
+          <Badge tone="accent">
+            {settings.providers.find((p) => p.id === settings.active_provider)?.label ?? settings.active_provider}
+          </Badge>
+        }
       >
+        {!brainReady(settings) && (
+          <div className="mb-2.5 rounded-[17px] border border-izk-teal/30 bg-izk-teal/10 p-3 text-[12px] leading-snug text-izk-ink">
+            <div className="font-semibold">Make Izuki fast in 1 minute (free)</div>
+            <ol className="mt-1 list-decimal pl-4 text-[11.5px] text-izk-muted">
+              <li>Tap the button. Google's page opens.</li>
+              <li>Sign in and press “Create API key”, then “Copy”.</li>
+              <li>Come back to Izuki. It saves and tests the key by itself.</li>
+            </ol>
+            <button
+              type="button"
+              onClick={() => getProviderKey("gemini")}
+              className="izk-btn-primary izk-no-drag mt-2 inline-flex h-[34px] items-center gap-1.5 px-4 text-[12.5px]"
+            >
+              <ExternalLink size={13} strokeWidth={2.4} /> Get a free Gemini key
+            </button>
+            <div className="mt-1.5 text-[10.5px] text-izk-muted">
+              Skip it and Izuki still answers with its free starter brain, just slower.
+            </div>
+          </div>
+        )}
         <div className="flex flex-col gap-2">
           {settings.providers.map((p) => {
             const active = settings.active_provider === p.id;
@@ -257,29 +282,6 @@ export function SettingsTab() {
                 {expanded && (
                   <div className="flex flex-col gap-2 border-t border-white/8 p-2.5 pt-3">
                     {p.id === "nvidia" && <NvidiaGuide provider={p} onModel={(m) => setProvider(p.id, { model: m })} />}
-                    <LabelledField
-                      label="Model"
-                      value={p.model}
-                      onChange={(v) => setProvider(p.id, { model: v })}
-                      placeholder="moondream"
-                    />
-                    {META_LLAMA[p.id] && p.model !== META_LLAMA[p.id] && (
-                      <button
-                        type="button"
-                        onClick={() => setProvider(p.id, { model: META_LLAMA[p.id] })}
-                        className="izk-pill izk-no-drag h-[26px] self-start px-2.5 text-[11px]"
-                        title="Meta's free Llama 4 model, which can see your screen"
-                      >
-                        Use Meta Llama 4 (free, sees pictures)
-                      </button>
-                    )}
-                    <LabelledField
-                      label="Endpoint"
-                      value={p.base_url}
-                      onChange={(v) => setProvider(p.id, { base_url: v })}
-                      placeholder="http://127.0.0.1:11434"
-                      mono
-                    />
                     {p.api_key.trim() && keyWouldTravelPlain(p.base_url) && (
                       <p role="alert" className="text-[10.5px] leading-snug text-izk-danger">
                         This address isn't encrypted (http://) and isn't on this PC, so Izuki won't send your key there. Use its https:// address.
@@ -331,7 +333,7 @@ export function SettingsTab() {
                       </div>
                     )}
 
-                    <div className="mt-0.5 flex items-center gap-2">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => void runProbe(p.id)}
@@ -345,6 +347,23 @@ export function SettingsTab() {
                         )}
                         Test connection
                       </button>
+                      {PROVIDER_PAGES[p.id] && (
+                        <button
+                          type="button"
+                          onClick={() => getProviderKey(p.id)}
+                          className="izk-pill izk-no-drag h-[30px] shrink-0 px-3 text-[11.5px]"
+                          title={
+                            LOCAL_PROVIDERS.includes(p.id) || p.id === "9router"
+                              ? "Opens the download page in your browser."
+                              : catchesKey(p.id)
+                                ? "Opens the page in your browser. Copy the key there, come back, and Izuki saves it by itself."
+                                : "Opens the page in your browser. Copy the key there and paste it into the box above."
+                          }
+                        >
+                          <ExternalLink size={12} strokeWidth={2.4} />
+                          {PROVIDER_PAGES[p.id]!.label}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={active}
@@ -373,6 +392,35 @@ export function SettingsTab() {
                         {probe[p.id].toLowerCase().startsWith("ok") && !active && " — tap “Use this brain” to switch to it."}
                       </p>
                     )}
+                    {/* Model and address: right by default, only for people who know they want another. */}
+                    <details className="text-[11px] text-izk-muted">
+                      <summary className="izk-no-drag cursor-pointer">Advanced (model and address)</summary>
+                      <div className="mt-2 flex flex-col gap-2">
+                        <LabelledField
+                          label="Model"
+                          value={p.model}
+                          onChange={(v) => setProvider(p.id, { model: v })}
+                          placeholder="moondream"
+                        />
+                        {META_LLAMA[p.id] && p.model !== META_LLAMA[p.id] && (
+                          <button
+                            type="button"
+                            onClick={() => setProvider(p.id, { model: META_LLAMA[p.id] })}
+                            className="izk-pill izk-no-drag h-[26px] self-start px-2.5 text-[11px]"
+                            title="Meta's free Llama 4 model, which can see your screen"
+                          >
+                            Use Meta Llama 4 (free, sees pictures)
+                          </button>
+                        )}
+                        <LabelledField
+                          label="Endpoint"
+                          value={p.base_url}
+                          onChange={(v) => setProvider(p.id, { base_url: v })}
+                          placeholder="http://127.0.0.1:11434"
+                          mono
+                        />
+                      </div>
+                    </details>
                   </div>
                 )}
               </div>
@@ -438,7 +486,7 @@ export function SettingsTab() {
               .filter((p) => p.id !== settings.active_provider)
               .map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.id}
+                  {p.label}
                 </option>
               ))}
           </select>
