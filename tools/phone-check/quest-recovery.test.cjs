@@ -46,16 +46,37 @@ function chat(key, starterResponse) {
   await assert.rejects(stopped.ask(), /Gemini key does not work/);
   assert.equal(stopped.requests(), 0);
 
-  const checkKey = new Function("state", [
-    'let key = "previous"; const gemini = async () => { throw new Error("Invalid key."); };',
-    'const store = { set() { state.saved = true; } };',
-    slice("  async function tryKey(", "  /** Copy the key"),
-    "return { tryKey, current: () => key };"
-  ].join("\n"))({ saved: false });
-  const status = {};
-  assert.equal(await checkKey.tryKey("invalid", status), false);
-  assert.equal(checkKey.current(), "previous", "a failed check restores the previous key");
-  assert.match(status.textContent, /go back to chat without saving/);
+  function keySetup(error) {
+    const saved = [];
+    const checkKey = new Function("error", "saved", [
+      'let key = "previous"; const gemini = async () => { if (error) throw error; };',
+      'const store = { set: (name, value) => saved.push(value) }, history = [1], showWho = () => {};',
+      slice("  async function tryKey(", "  /** Copy the key"),
+      "return { tryKey, current: () => key };"
+    ].join("\n"))(error, saved);
+    return { ...checkKey, saved };
+  }
+  const oldKey = "AIza" + "x".repeat(35), newKey = "AQ." + "x".repeat(40);
+  for (const key of [oldKey, newKey]) {
+    const ok = keySetup();
+    assert.equal(await ok.tryKey(key, {}), true);
+    assert.deepEqual(ok.saved, [key]);
+  }
+  const rejected = Object.assign(new Error("Rejected"), { code: "gemini-key-rejected" });
+  for (const [key, help] of [[oldKey, /Create a new AQ\. key/], [newKey, /copied the whole key/]]) {
+    const failed = keySetup(rejected), out = {};
+    assert.equal(await failed.tryKey(key, out), false);
+    assert.equal(failed.current(), "previous");
+    assert.deepEqual(failed.saved, []);
+    assert.match(out.textContent, help);
+    assert.match(out.textContent, /go back to chat without saving/);
+    assert.ok(!out.textContent.includes(key));
+  }
+  const quota = {}, limitedSetup = keySetup(new Error("Gemini allowance used up."));
+  await limitedSetup.tryKey(oldKey, quota);
+  assert.match(quota.textContent, /allowance used up/);
+  assert.doesNotMatch(quota.textContent, /Create a new/);
+  assert.match(html, /id="gemini-key-help">Paste a new AQ\. key or an older AIza key/);
   assert.match(html, /id="key-back-chat"[^>]*>Back to chat/);
   assert.match(html, /"key-back-chat"\)\.onclick = \(\) => \{ closeSettings\(\); text\.focus\(\); \}/);
   console.log("Quest recovery: invalid and missing keys, cooldown, Retry-After, malformed reply, offline, Stop, setup exit");

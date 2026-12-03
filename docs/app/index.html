@@ -530,8 +530,9 @@
       <div class="row" style="margin-top: 10px"><a class="chip" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">1 · Get a free Gemini key ↗</a><button class="chip" id="paste-key" type="button">2 · 📋 Paste my key</button></div>
       <div class="field" style="margin-top: 10px">
         <label for="key">Gemini key</label>
-        <input id="key" type="password" placeholder="AQ.… or AIza…" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input id="key" type="password" aria-describedby="gemini-key-help" placeholder="AQ.… or AIza…" autocomplete="off" autocapitalize="off" spellcheck="false">
       </div>
+      <p class="note" id="gemini-key-help">Paste a new AQ. key or an older AIza key. If your current key works, keep it. If Google rejects an older key, create a new one in Google AI Studio.</p>
       <div class="row" style="margin-top: 10px"><button class="btn" id="save-key" type="button">Save and test</button><button class="btn ghost" id="key-back-chat" type="button">Back to chat</button><span id="key-result" role="status"></span></div>
     </section>
 
@@ -2154,7 +2155,9 @@
       if (!res.ok) {
         let why = "";
         try { why = (await res.json()).error?.message || ""; } catch {}
-        if (res.status === 400 && /API key/i.test(why)) throw new Error("That Gemini key doesn't work — check it in Settings.");
+        if (res.status === 401 || res.status === 403 || (res.status === 400 && /API key/i.test(why))) {
+          throw Object.assign(new Error(plainFailure("Gemini", 401)), { code: "gemini-key-rejected" });
+        }
         if (res.status >= 500) bug(`gemini answered ${res.status}`, { model, why: why.slice(0, 200) });
         // Google's own words go to the log, not the chat.
         note(`gemini ${res.status}: ${why.slice(0, 200)}`);
@@ -5624,7 +5627,12 @@
       return true;
     } catch (e) {
       key = old;
-      out.className = "bad"; out.textContent = e.message + " You can go back to chat without saving this key.";
+      const keyHelp = e.code === "gemini-key-rejected"
+        ? (k.startsWith("AIza")
+          ? "Google rejected this older Gemini key. Create a new AQ. key in Google AI Studio."
+          : "Google rejected this Gemini key. Check that you copied the whole key from Google AI Studio.")
+        : e.message;
+      out.className = "bad"; out.textContent = keyHelp + " You can go back to chat without saving this key.";
       return false;
     }
   }
