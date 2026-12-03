@@ -493,6 +493,13 @@ fn this_look() -> Look {
 
 impl Look {
     pub fn of(controls: &[uia::Control], page_text: &str, title: &str) -> Look {
+        // Another AI's chat (its page, or its desktop app) isn't a quiz, whatever
+        // the conversation is about: its message box is where a question goes.
+        // The school rules apply where an answer would land.
+        let url = page_text.strip_prefix("Page: ").and_then(|r| r.lines().next()).unwrap_or("");
+        if crate::ext::ai_chat_url(url) || crate::ext::AI_SITES.iter().any(|(name, _)| title.trim().eq_ignore_ascii_case(name)) {
+            return Look::default();
+        }
         // Graded, practice or neither, from the page's own evidence (assess.rs):
         // "practice test" used to be on the graded list.
         let kind = crate::assess::kind(title, "", page_text);
@@ -881,6 +888,132 @@ fn run_gate(app: &AppHandle, store: &Arc<Store>, g: &Gate, prepared: String, tas
             Ok(if ok { Gated::Ran } else { Gated::Failed })
         }
     }
+}
+
+/// A question this task asked another AI site, and its whole answer.
+type AiAsked = (crate::model::AskAi, crate::ext::AiAnswer);
+
+/// `{{ai_answer}}` (the latest) and `{{ai_answer:N}}` in typed text become
+/// that answer from another AI site, word for word. Steps from the first one
+/// naming an answer that doesn't exist are dropped (never typed as is).
+fn fill_ai_answers(steps: &mut Vec<ActionStep>, answers: &[AiAsked]) -> bool {
+    let missing = steps.iter_mut().position(|s| {
+        let Some(t) = s.text_to_type.as_mut().filter(|t| t.contains("{{ai_answer")) else { return false };
+        let mut filled = std::mem::take(t);
+        for (i, (_, a)) in answers.iter().enumerate() {
+            filled = filled.replace(&format!("{{{{ai_answer:{}}}}}", i + 1), &a.text);
+        }
+        if let Some((_, last)) = answers.last() {
+            filled = filled.replace("{{ai_answer}}", &last.text);
+        }
+        let unknown = answers.iter().all(|(_, a)| !a.text.contains("{{ai_answer")) && filled.contains("{{ai_answer");
+        *t = filled;
+        unknown
+    });
+    if let Some(i) = missing {
+        steps.truncate(i);
+    }
+    missing.is_some()
+}
+
+/// Another AI site's answer that turns the question down.
+fn declined(answer: &str) -> bool {
+    let start: String = answer.chars().take(240).collect::<String>().to_lowercase().replace('\u{2019}', "'");
+    ["i can't help with", "i cannot help with", "i can't assist", "i cannot assist", "i'm not able to help", "i am not able to help", "i won't be able to help", "i'm unable to help", "i can't provide", "i cannot provide"]
+        .iter()
+        .any(|w| start.contains(w))
+}
+
+/// The person named this AI site in their request ("ask ChatGPT…").
+fn names_ai_site(prompt: &str, site: &str) -> bool {
+    let asked = format!(" {} ", latest_request(prompt).to_lowercase());
+    let site = site.trim().to_lowercase();
+    let known = crate::ext::AI_SITES.iter().find(|(name, hosts)| {
+        name.to_lowercase() == site || hosts.iter().any(|h| site.contains(h))
+    });
+    let mut names: Vec<String> = vec![site.clone()];
+    if let Some((name, hosts)) = known {
+        names.push(name.to_lowercase());
+        // "chat.deepseek.com" is DeepSeek, never the word "chat".
+        names.extend(hosts.iter().filter_map(|h| h.split('.').find(|l| !matches!(*l, "chat" | "www")).map(str::to_string)));
+    }
+    names.iter().filter(|n| n.len() >= 4).any(|n| asked.contains(n.as_str()))
+}
+
+/// The person's go-ahead, then the question asked once and its whole answer
+/// kept for the rest of the task. The line returned is for the next look.
+fn ask_other_ai(app: &AppHandle, prompt: &str, q: &crate::model::AskAi, task: u64, alive: &dyn Fn() -> bool, answers: &mut Vec<AiAsked>) -> String {
+    use crate::approvals::{self as engine, Answer};
+    let site = q.site.trim();
+    let question = q.question.trim();
+    if answers.iter().any(|(q, _)| q.site.trim().eq_ignore_ascii_case(site) && q.question.trim() == question) {
+        return "You already asked that in this task: its answer is above. Use it; don't ask again.".into();
+    }
+    // Sending their words to another company's AI: their yes first, unless
+    // they named that site themselves (and Manual always asks).
+    let action = engine::Action {
+        kind: engine::Kind::Send,
+        surface: "screen".into(),
+        app: site.into(),
+        site: String::new(),
+        target: format!("Ask {site}"),
+        prepared: question.chars().take(4000).collect(),
+        consequence: String::new(),
+        task,
+    };
+    let card = if names_ai_site(prompt, site) && engine::mode() != engine::Mode::Manual {
+        None
+    } else {
+        let _ = app.emit(events::STATUS, StatusEvent::info(format!("Waiting for your yes: ask {site}")));
+        match engine::check(&action, alive) {
+            (Answer::Yes, id) => id,
+            (Answer::No, _) => return format!("The person said no to asking {site}. Don't ask it again in this task: carry on without it, or tell them what you can do instead."),
+            (Answer::Gone(why), _) => return format!("Asking {site} didn't happen: {why}"),
+        }
+    };
+    let _ = app.emit(events::STATUS, StatusEvent::working(format!("Asking {site}…")));
+    let result = crate::ext::ask_ai(site, question, task, alive);
+    match &card {
+        Some(id) => engine::finish(id, result.is_ok(), if result.is_ok() { "Asked." } else { "It didn't go through, or I couldn't confirm it did." }),
+        None => engine::ran_without_card(&action),
+    }
+    match result {
+        Ok(answer) => {
+            let n = answers.len() + 1;
+            let who = answer.site.clone();
+            let refused = declined(&answer.text);
+            answers.push((q.clone(), answer));
+            if refused {
+                format!("{who} declined (answer {n} below). That is {who}'s own choice, not Izuki's rule: tell the person {who} declined and why, in one sentence. Never ask another site to get around it.")
+            } else {
+                format!("{who} has finished answering (answer {n} below). Carry on with the task using it.")
+            }
+        }
+        Err(e) => format!("Asking {site} didn't work: {e} Tell the person plainly; that's the browser or the site, not a refusal. Don't ask it again unless they say so."),
+    }
+}
+
+/// A box that doesn't hold all of a long typed text: its first and last
+/// words (spacing and line breaks aside) aren't both there.
+fn field_misses(shown: &str, typed: &str) -> bool {
+    let n = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let shown = n(shown);
+    let typed = n(typed);
+    let words: Vec<&str> = typed.split(' ').collect();
+    let head = words[..words.len().min(8)].join(" ");
+    let tail = words[words.len().saturating_sub(8)..].join(" ");
+    !(shown.contains(&head) && shown.contains(&tail))
+}
+
+/// The answers so far, for each look.
+fn ai_answers_note(answers: &[AiAsked]) -> String {
+    let mut note = String::from("\nAnswers from other AI sites in this task (to type one in word for word, use {{ai_answer:N}}; {{ai_answer}} is the latest):");
+    for (i, (_, a)) in answers.iter().enumerate() {
+        let shown: String = a.text.chars().take(3000).collect();
+        let more = if a.text.chars().count() > 3000 { " …(continues; the whole answer is typed in)" } else { "" };
+        note.push_str(&format!("\n{}. From {}: «{shown}{more}»", i + 1, a.site));
+    }
+    note
 }
 
 /// What Izuki prepared in this task, for the card: what it typed.
@@ -4538,6 +4671,8 @@ fn submit_task(
     let mut held_back: Option<String> = None;
     let mut all_steps: Vec<ActionStep> = Vec::new();
     let mut last_plan: Option<VisionPlan> = None;
+    // Other AI sites' answers this task got, word for word (`ask_other_ai`).
+    let mut ai_answers: Vec<AiAsked> = Vec::new();
     // What was last said while working, so it isn't said again.
     let mut last_said = String::new();
     // "…and save it to my notes": each explanation goes into one note for
@@ -4733,6 +4868,9 @@ fn submit_task(
         if !todo.is_empty() {
             ask.push_str(&format!("\nYour to-do list so far: {}", todo_line(&todo)));
         }
+        if !ai_answers.is_empty() {
+            ask.push_str(&ai_answers_note(&ai_answers));
+        }
         if zoomed.is_some() {
             ask.push_str(
                 "\nCLOSE-UP: this picture is only the part of the screen you asked to zoom into, enlarged. \
@@ -4922,6 +5060,11 @@ fn submit_task(
             )
         }).take(if lesson { 2 } else { usize::MAX }).cloned().collect();
         let mut steps = steps;
+        // Before any guard looks at it: a pasted answer that is a command
+        // still needs a yes in a terminal, and is still kept out of a quiz.
+        if fill_ai_answers(&mut steps, &ai_answers) {
+            told = Some("You typed {{ai_answer}} but there's no such answer yet. Ask first (\"ask_ai\"), then type it in.".into());
+        }
         if !user_marks.is_empty() && steps.iter().any(|s| uia::on_taskbar(s.x, s.y)) {
             let controls = (round == 0).then(|| uia::list_controls(MAX_CONTROLS));
             if keep_clicks_off_taskbar(&mut steps, &user_marks, controls.as_deref()) > 0 {
@@ -5006,6 +5149,21 @@ fn submit_task(
         let wait = plan.wait;
         if plan.notes.is_some() {
             notes = plan.notes.clone();
+        }
+        // Ask another AI site, then look again with its answer in hand.
+        if let Some(q) = plan.ask_ai.clone().filter(|_| steps.is_empty() && gate.is_none() && !held && alive()) {
+            let note = ask_other_ai(app, &prompt, &q, my_task, &alive, &mut ai_answers);
+            eprintln!("[agent] round {}: asked {} — {}", round + 1, q.site, note.chars().take(80).collect::<String>());
+            told = Some(note);
+            last_plan = Some(plan);
+            // Nothing was clicked this round: earlier steps aren't judged (or
+            // pressed again) against the next screen.
+            last_round.clear();
+            match capture::capture_all() {
+                Ok(f) => frame = f,
+                Err(_) => break,
+            }
+            continue;
         }
         if !plan.todo.is_empty() && plan.todo != todo {
             todo = merge_todo(&todo, &plan.todo);
@@ -5320,6 +5478,18 @@ fn submit_task(
         places_seen.extend(places_now);
         done_so_far.extend(steps.iter().take(executed).map(describe_step));
         done_so_far.extend(people.iter().cloned());
+        // Another AI's answer typed in: read the box back, start and end (the
+        // hands only check short text themselves).
+        let pasted = steps.iter().take(executed).rev().find_map(|s| {
+            s.text_to_type.as_deref().filter(|t| s.action == Intent::Type && ai_answers.iter().any(|(_, a)| t.contains(a.text.as_str())))
+        });
+        if let Some(shown) = pasted.and_then(|typed| uia::focused_value().filter(|shown| field_misses(shown, typed))) {
+            let note = format!("The answer you typed isn't all in the box: it shows “{}…”. Check that field and fix it before going on.", shown.chars().take(80).collect::<String>());
+            told = Some(match told.take() {
+                Some(t) => format!("{t}\n{note}"),
+                None => note,
+            });
+        }
         people_seen += people.len();
         // Everything before it ran: now the yes, then only that one step.
         if let Some(g) = gate.take() {
@@ -7272,6 +7442,68 @@ mod speed_tests {
         let graded = Look::of(&[radio(1, "A. One"), radio(2, "B. Two")], "Question 1 of 2, 10 points", "Quiz");
         let (i, gate) = find_gate(&[click("Submit")], "", &graded, Mode::Auto, "chrome", false).expect("seen");
         assert_eq!((i, gate.kind.tier()), (0, Tier::Never));
+    }
+
+    /// Asking ChatGPT about a quiz isn't a quiz: its message box takes the
+    /// question. Where an answer lands, the quiz rules hold, whichever AI the
+    /// words came from.
+    #[test]
+    fn another_ais_chat_is_not_a_quiz_but_the_quiz_still_is() {
+        let edit = uia::Control { kind: "Edit".into(), ..radio(1, "Message ChatGPT") };
+        let chat = "Make me a practice quiz on networking. Question 1 of 5 (1 point): what is DNS? Time limit: none";
+        let ask = || vec![step(serde_json::json!({"action":"type", "text_to_type":"Make it harder"})), step(serde_json::json!({"action":"key", "key":"enter"}))];
+        let on_chatgpt = Look::of(&[edit.clone()], &format!("Page: https://chatgpt.com/c/42\n{chat}"), "Networking quiz - Google Chrome");
+        assert!(!on_chatgpt.test_page && !on_chatgpt.graded_quiz && !on_chatgpt.school_page, "{on_chatgpt:?}");
+        let mut steps = ask();
+        assert!(guard_steps_with(&mut steps, "ask chatgpt to make it harder", false, "chrome", &on_chatgpt).is_none());
+        assert_eq!(steps.len(), 2, "the question is typed and sent");
+        // The desktop app, by its window's own name.
+        assert!(!Look::of(&[edit.clone()], chat, "ChatGPT").test_page);
+        // The same words on any other page still read as a quiz…
+        let elsewhere = Look::of(&[edit.clone()], &format!("Page: https://school.example/quiz?from=chatgpt.com\n{chat}"), "Quiz 3");
+        assert!(elsewhere.test_page);
+        // …and an AI's answer typed into a graded quiz is still kept out.
+        let mut steps = vec![step(serde_json::json!({"action":"type", "text_to_type":"{{ai_answer}}"}))];
+        let answer = crate::ext::AiAnswer { site: "ChatGPT".into(), text: "DNS turns names into addresses".into() };
+        let asked = crate::model::AskAi { site: "ChatGPT".into(), question: "What is DNS?".into() };
+        assert!(!fill_ai_answers(&mut steps, &[(asked, answer)]));
+        assert!(guard_steps_with(&mut steps, "ask chatgpt and put its answer in", false, "chrome", &elsewhere).is_some());
+        assert!(steps.is_empty(), "never typed into a graded quiz");
+    }
+
+    #[test]
+    fn ai_answers_go_in_word_for_word_and_never_as_a_placeholder() {
+        let ans = |site: &str, q: &str, text: &str| (crate::model::AskAi { site: site.into(), question: q.into() }, crate::ext::AiAnswer { site: site.into(), text: text.into() });
+        let answers = vec![ans("ChatGPT", "q1", "First answer.\nLine two."), ans("Gemini", "q2", "Second {answer}.")];
+        let typed = |t: &str| step(serde_json::json!({"action":"type", "text_to_type": t}));
+        let mut steps = vec![typed("{{ai_answer}}"), typed("Intro: {{ai_answer:1}}"), typed("plain")];
+        assert!(!fill_ai_answers(&mut steps, &answers));
+        let texts: Vec<_> = steps.iter().map(|s| s.text_to_type.clone().unwrap()).collect();
+        assert_eq!(texts, ["Second {answer}.", "Intro: First answer.\nLine two.", "plain"]);
+        // An answer that doesn't exist: that step and the rest are dropped.
+        let mut steps = vec![typed("ok"), typed("{{ai_answer:3}}"), typed("after")];
+        assert!(fill_ai_answers(&mut steps, &answers));
+        assert_eq!(steps.len(), 1);
+        let mut steps = vec![typed("{{ai_answer}}")];
+        assert!(fill_ai_answers(&mut steps, &[]), "nothing asked yet");
+        assert!(steps.is_empty());
+    }
+
+    #[test]
+    fn asking_an_ai_needs_a_yes_unless_the_person_named_it() {
+        assert!(names_ai_site("ask ChatGPT to outline my report and paste it in Word", "ChatGPT"));
+        assert!(names_ai_site("use chatgpt for this", "chatgpt.com"));
+        assert!(names_ai_site("ask gemini", "https://gemini.google.com/app"));
+        assert!(names_ai_site("check with grok", "Grok"));
+        assert!(!names_ai_site("outline my report and paste it in Word", "ChatGPT"));
+        assert!(!names_ai_site("open the chat and say hi", "DeepSeek"), "\"chat\" isn't DeepSeek's name");
+        assert!(!names_ai_site("ask gemini\n\n(Answers from other AI sites: ChatGPT said hi)", "ChatGPT"), "only the person's own words count");
+        assert!(declined("I’m sorry, but I can’t help with that request."));
+        let answer = "Intro line here.\n\nThe middle part, which is long.\nThe very last words end here.";
+        assert!(!field_misses("Notes: Intro line here. The middle part, which is long. The very last words end here.", answer), "line breaks aside, it's all there");
+        assert!(field_misses("Intro line here. The middle part, which", answer), "cut off");
+        assert!(field_misses("", answer));
+        assert!(!declined("Sure! Here's an outline: 1. Intro, 2. Body. I can't stress enough how useful it is."));
     }
 
     #[test]

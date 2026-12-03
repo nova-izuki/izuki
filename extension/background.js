@@ -66,6 +66,13 @@ async function loop() {
         return;
       }
       if (!job.id || job.op === "none") continue;
+      // Asking an AI site takes minutes: other jobs carry on meanwhile.
+      if (job.op === "ask_ai") {
+        void run(job.op, job.args || {})
+          .then((data) => ({ id: job.id, ok: true, data }), (e) => ({ id: job.id, ok: false, error: String(e && e.message ? e.message : e) }))
+          .then((result) => IzukiBridgeProof.fetch(`${BRIDGE}/result`, { method: "POST", headers: HEADERS, body: JSON.stringify(result) }).catch(() => {}));
+        continue;
+      }
       let result;
       try {
         result = { id: job.id, ok: true, data: await run(job.op, job.args || {}) };
@@ -180,6 +187,11 @@ async function run(op, args) {
     if (izukiWorkspace) await chrome.windows.update(izukiWorkspace.windowId, { focused: true, state: "normal" }).catch(() => null);
     return { shown: !!izukiWorkspace };
   }
+  if (op === "ask_ai") return await askAi(args);
+  if (op === "ask_ai_stop") {
+    IzukiProviderRelay.cancel(String(args.request || ""));
+    return true;
+  }
   const tab = await targetTab(args);
   switch (op) {
     case "snapshot":
@@ -252,6 +264,85 @@ async function run(op, args) {
     default:
       throw new Error(`unknown request: ${op}`);
   }
+}
+
+/** The AI site a task names: one Izuki knows ("chatgpt", "Gemini",
+ *  "claude.ai") or any chat site by its web address. */
+function aiSite(site) {
+  const said = String(site || "").trim();
+  const want = said.toLowerCase();
+  const known = IzukiProviderSpecs.filter((p) => !p.local && p.hosts.length);
+  const address = /^https?:\/\//i.test(said);
+  let host = "";
+  try {
+    host = new URL(address ? said : `https://${want}`).hostname.replace(/^www\./, "");
+  } catch {
+    /* a name, not an address */
+  }
+  const spec = known.find((p) => p.id === want || p.name.toLowerCase() === want || p.hosts.some((h) => h.replace(/^www\./, "") === host));
+  if (spec) return { spec, url: address ? said : spec.open };
+  if (address) return { spec: IzukiProviderSpecs.find((p) => p.id === "any"), url: said };
+  throw new Error(`I don't know the AI site “${said}”. Name one of ${known.map((p) => p.name).join(", ")}, or give its web address.`);
+}
+
+// One answer per question: Izuki asking again (its wait ran out, the bridge
+// blinked) gets the same answer or joins the same wait, never a second send.
+const aiAnswers = new Map();
+/**
+ * Ask an AI site in the person's own browser and wait for its whole answer
+ * (provider-relay.js: no draft of theirs is touched, the send is verified, and
+ * it's finished when it stops changing). Each task gets its own tab, opened in
+ * the background: the person's own chats and the window they're working in
+ * are left alone, and a follow-up question goes to the same conversation.
+ */
+async function askAi(args) {
+  const request = String(args.request || "");
+  if (aiAnswers.has(request)) return await aiAnswers.get(request);
+  const asking = (async () => {
+    const { spec, url } = aiSite(args.site);
+    const origin = new URL(url).origin;
+    const onSite = (t) => {
+      try {
+        const u = new URL(t.url);
+        return spec.id === "any" ? u.origin === origin : spec.hosts.includes(u.hostname);
+      } catch {
+        return false;
+      }
+    };
+    const key = `izukiAiTab:${String(args.task || "")}:${spec.id}:${spec.id === "any" ? origin : ""}`;
+    const saved = (await chrome.storage.session.get(key))[key];
+    let tab = saved ? await chrome.tabs.get(saved).catch(() => null) : null;
+    if (!tab || !onSite(tab)) {
+      tab = await chrome.tabs.create({ url, active: false });
+      await chrome.storage.session.set({ [key]: tab.id });
+    }
+    for (let i = 0; i < 80 && tab.status !== "complete"; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      tab = await chrome.tabs.get(tab.id);
+    }
+    if (!onSite(tab)) throw new Error(`${spec.name} opened a different page (${new URL(tab.url).hostname}). Sign in there, then ask me again.`);
+    const connection = { providerId: spec.id, tabId: tab.id, origin: new URL(tab.url).origin, ready: true, autoSend: true };
+    // A page that has just loaded may not show its message box yet.
+    const noBox = IzukiProviderRelay.problem("no-composer", spec.name);
+    for (let tries = 0; ; tries++) {
+      try {
+        const answer = await IzukiProviderRelay.ask(connection, String(args.text || ""), request);
+        return { text: answer.text, provider: spec.name, url: tab.url };
+      } catch (e) {
+        if (e && e.message === noBox && tries < 12) {
+          await new Promise((r) => setTimeout(r, 1250));
+          continue;
+        }
+        if (e && e.message === noBox) throw new Error(`${noBox} Is it signed in? Open that tab to check, then ask me again.`);
+        throw e;
+      }
+    }
+  })();
+  aiAnswers.set(request, asking);
+  if (aiAnswers.size > 40) aiAnswers.delete(aiAnswers.keys().next().value);
+  // A failure isn't kept: asking again after fixing it (signing in) works.
+  asking.catch(() => aiAnswers.delete(request));
+  return await asking;
 }
 
 /**

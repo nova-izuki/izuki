@@ -39,7 +39,7 @@ static WAKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 /// The newest extension (extension/manifest.json). Older copies don't know
 /// every request Izuki makes (Blackboard, finding your school's tab).
-pub const LATEST: &str = "1.6.5";
+pub const LATEST: &str = "1.6.6";
 /// The connected extension's version; empty: one from before 1.4.1, which
 /// didn't say.
 static VERSION: Mutex<String> = Mutex::new(String::new());
@@ -1345,9 +1345,120 @@ pub fn type_into(dom_id: &str, text: &str) -> Result<()> {
     request("type", json!({ "id": dom_id, "text": text, "host": host, "name": listed_name(dom_id) }), Duration::from_secs(4)).map(|_| ())
 }
 
+// ---------------------------------------------------------------------------
+// Asking another AI site (ChatGPT, Gemini, Claude…) in the person's browser.
+// ---------------------------------------------------------------------------
+
+/// AI chat sites, by the hosts their conversations live on (the extension's
+/// provider-specs.js knows how to type into and read each one).
+pub const AI_SITES: &[(&str, &[&str])] = &[
+    ("ChatGPT", &["chatgpt.com", "chat.openai.com"]),
+    ("Gemini", &["gemini.google.com"]),
+    ("Claude", &["claude.ai"]),
+    ("Copilot", &["copilot.microsoft.com"]),
+    ("Perplexity", &["perplexity.ai"]),
+    ("Grok", &["grok.com"]),
+    ("DeepSeek", &["chat.deepseek.com"]),
+    ("Le Chat", &["chat.mistral.ai"]),
+];
+
+/// The host of a web address, lower case, without "www." or a sign-in part.
+fn host_of(url: &str) -> String {
+    let rest = url.split_once("://").map_or("", |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
+    host.strip_prefix("www.").map(str::to_string).unwrap_or(host)
+}
+
+/// Is this address a page of an AI chat site?
+pub fn ai_chat_url(url: &str) -> bool {
+    let host = host_of(url);
+    AI_SITES.iter().any(|(_, hosts)| hosts.contains(&host.as_str()))
+}
+
+/// Another AI site's whole answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiAnswer {
+    pub site: String,
+    pub text: String,
+}
+
+/// The request id for one question in one task: the same question asked again
+/// (a retry, a slow bridge) gets the same answer from the extension instead of
+/// being sent twice.
+fn ai_request_id(task: u64, site: &str, question: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (site.trim().to_lowercase(), question.trim()).hash(&mut h);
+    format!("ai-{task}-{:016x}", h.finish())
+}
+
+/// Asks an AI site (a name from [`AI_SITES`], or any chat site's address) in
+/// the person's browser, in a tab of the task's own, and waits for its whole
+/// answer. Stop ends the wait and the question.
+pub fn ask_ai(site: &str, question: &str, task: u64, alive: &dyn Fn() -> bool) -> Result<AiAnswer> {
+    if !connected() {
+        return Err(anyhow!("To ask {site} for you, Izuki needs its browser extension in Chrome or Edge. Set it up in Settings, Browser extension, then ask me again."));
+    }
+    if outdated() {
+        return Err(anyhow!("Your Izuki browser extension is too old to ask other AI sites. Update it in Settings, Browser extension, then ask me again."));
+    }
+    let id = ai_request_id(task, site, question);
+    let args = json!({ "site": site, "text": question, "task": task, "request": id });
+    let (tx, rx) = channel();
+    // The relay gives up after 2.5 minutes, plus a page that's slow to load.
+    std::thread::spawn(move || {
+        let _ = tx.send(request("ask_ai", args, Duration::from_secs(200)));
+    });
+    loop {
+        match rx.recv_timeout(Duration::from_millis(300)) {
+            Ok(reply) => {
+                let v = reply?;
+                let text = v["text"].as_str().unwrap_or("").trim().to_string();
+                if text.is_empty() {
+                    return Err(anyhow!("{site} gave an empty answer."));
+                }
+                let site = v["provider"].as_str().filter(|s| !s.is_empty()).unwrap_or(site).to_string();
+                return Ok(AiAnswer { site, text });
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !alive() => {
+                let _ = request("ask_ai_stop", json!({ "request": id }), Duration::from_secs(3));
+                return Err(anyhow!("Stopped."));
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(anyhow!("The browser extension stopped answering.")),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AI chat pages are told apart by their real host, never by a word in
+    /// the address ("chatgpt" in a quiz site's path is still the quiz site).
+    #[test]
+    fn ai_chat_pages_are_known_by_their_host() {
+        assert!(ai_chat_url("https://chatgpt.com/c/123"));
+        assert!(ai_chat_url("https://www.perplexity.ai/search?q=x"));
+        assert!(ai_chat_url("https://gemini.google.com/app"));
+        assert!(!ai_chat_url("https://school.instructure.com/courses/1/quizzes/chatgpt.com"));
+        assert!(!ai_chat_url("https://chatgpt.com.quiz.example/"));
+        assert!(!ai_chat_url("https://chatgpt.com@quiz.example/"));
+        assert!(!ai_chat_url("https://google.com/"), "only Gemini's own host");
+        assert!(!ai_chat_url(""));
+    }
+
+    /// The same question in the same task is one request (asked once); a
+    /// different question or task is another.
+    #[test]
+    fn one_question_is_one_request() {
+        let a = ai_request_id(7, "ChatGPT", "What is DNS?");
+        assert_eq!(a, ai_request_id(7, " chatgpt ", "What is DNS? "));
+        assert_ne!(a, ai_request_id(7, "ChatGPT", "What is DHCP?"));
+        assert_ne!(a, ai_request_id(8, "ChatGPT", "What is DNS?"));
+        assert!(a.len() <= 80, "the relay refuses longer ids");
+    }
 
     /// A click promised for later is waited out before anyone looks again,
     /// so a look in the gap can't see nothing changed and click twice. A
