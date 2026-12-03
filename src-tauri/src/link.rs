@@ -25,6 +25,11 @@ use tauri::{AppHandle, Emitter};
 
 pub const PORT: u16 = 47616;
 
+/// The port this copy listens on: [`PORT`], or a test copy's own (instance.rs).
+pub fn port() -> u16 {
+    crate::instance::port(PORT)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct LinkedDevice {
     pub name: String,
@@ -59,13 +64,13 @@ pub fn spawn(app: AppHandle) {
 }
 
 fn start(app: AppHandle) {
-    let Ok(server) = tiny_http::Server::http(("0.0.0.0", PORT)) else {
-        eprintln!("[link] port {PORT} is busy — phone/TV link off");
+    let Ok(server) = tiny_http::Server::http(("0.0.0.0", port())) else {
+        eprintln!("[link] port {} is busy — phone/TV link off", port());
         std::thread::sleep(Duration::from_secs(30));
         return;
     };
     RUNNING.store(true, Ordering::SeqCst);
-    eprintln!("[link] phone/TV link on at {}:{PORT}", lan_ip().unwrap_or_default());
+    eprintln!("[link] phone/TV link on at {}:{}", lan_ip().unwrap_or_default(), port());
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
             let on = crate::state::try_store().is_some_and(|s| s.settings().lan_link);
@@ -315,7 +320,7 @@ pub fn audio_url(text: &str) -> Option<String> {
     let mut a = AUDIO.lock();
     a.retain(|(_, _, _, t)| t.elapsed() < Duration::from_secs(180));
     a.push((format!("{id}.{ext}"), bytes, kind, Instant::now()));
-    Some(format!("http://{ip}:{PORT}/izuki/say/{id}.{ext}"))
+    Some(format!("http://{ip}:{}/izuki/say/{id}.{ext}", port()))
 }
 
 /// Linked devices, for the Settings list (no passes).

@@ -100,7 +100,7 @@ fn cleanup_generated(parent: &Path, path: &Path) {
 pub fn prepare(id: &str) -> Result<Prepared> {
     let _lock = SETUP.lock().unwrap_or_else(|e| e.into_inner());
     let executable = candidates(id).into_iter().find(|p| p.is_file()).ok_or_else(|| anyhow!("Choose an installed Chrome, Edge, Brave, Vivaldi or Opera browser."))?;
-    let parent = dirs::data_local_dir().ok_or_else(|| anyhow!("Windows couldn't find your app folder."))?.join("Izuki");
+    let parent = dirs::data_local_dir().ok_or_else(|| anyhow!("Windows couldn't find your app folder."))?.join(crate::instance::folder());
     if parent.exists() && !plain_directory(&parent) { return Err(anyhow!("The Izuki setup folder is a link. Choose the normal desktop installation.")); }
     std::fs::create_dir_all(&parent)?;
     let target = parent.join("BrowserExtension");

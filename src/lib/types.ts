@@ -437,6 +437,8 @@ export interface Settings {
   auto_skip_ads: boolean;
   /** Press "Reject all" on cookie banners by itself. */
   auto_reject_cookies: boolean;
+  /** How Izuki asks before consequential actions (docs/APPROVALS.md). */
+  approval_mode: "manual" | "smart" | "auto";
   /** Size of the follow-mode hand, in px. */
   follow_hand_size: number;
 
@@ -802,6 +804,8 @@ export interface IslandStatus {
   lesson?: string | null;
   /** A change waiting for your OK: [id, app, what it would do]. */
   approval?: [string, string, string] | null;
+  /** How many approvals are waiting (approvals.rs); `approval` is the oldest. */
+  approvals_waiting?: number;
   /** Lecture Mode recording: [title, seconds so far]. */
   lecture?: [string, number] | null;
   /** School work due in the next 7 days: [how many, the next one, its unix ms]. */
@@ -891,4 +895,50 @@ export interface OrganizerRestored {
 export interface OrganizerLast {
   at: string;
   files: number;
+}
+
+/** approvals.rs — docs/APPROVALS.md. */
+export type ApprovalKind =
+  | "routine" | "send" | "publish" | "share" | "submit" | "agreement" | "delete" | "command" | "install" | "unsubscribe"
+  | "purchase" | "credential" | "delete_forever" | "security" | "school_submit" | "graded_test";
+export type ApprovalTier = "routine" | "consequential" | "always_ask" | "never";
+export type ApprovalScope = "session" | "until" | "always";
+export interface ApprovalRequest {
+  id: string;
+  app: string;
+  /** What Izuki prepared, in full. */
+  draft: string;
+  at: number;
+  state: "waiting" | "approved" | "running" | "sending" | "sent" | "done" | "rejected" | "failed" | "expired" | "cancelled" | "void";
+  result?: string;
+  kind: ApprovalKind;
+  tier: ApprovalTier;
+  surface: string;
+  site?: string;
+  target: string;
+  consequence: string;
+  /** "Yes, send it". */
+  yes: string;
+  rememberable: boolean;
+}
+export interface ApprovalGrant {
+  id: string;
+  kind: ApprovalKind | null;
+  app: string | null;
+  site: string | null;
+  scope: ApprovalScope;
+  until: number | null;
+  created: number;
+  uses: number;
+}
+export interface ApprovalEntry {
+  at: number;
+  kind: ApprovalKind | null;
+  app: string;
+  site: string;
+  target: string;
+  decision: string;
+  by: string;
+  surface: string;
+  mode: string;
 }

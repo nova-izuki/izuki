@@ -336,6 +336,10 @@ pub struct Settings {
     /// Press "Reject all" on cookie banners by itself (off until turned on).
     #[serde(default)]
     pub auto_reject_cookies: bool,
+    /// How Izuki asks before consequential actions: "manual", "smart" or
+    /// "auto" (approvals.rs; docs/APPROVALS.md). Smart when missing.
+    #[serde(default = "default_approval_mode")]
+    pub approval_mode: String,
     /// Size of the follow-mode hand, in px.
     #[serde(default = "default_follow_hand_size")]
     pub follow_hand_size: u32,
@@ -895,6 +899,10 @@ fn default_island_wave() -> String {
     "auto".into()
 }
 
+fn default_approval_mode() -> String {
+    "smart".into()
+}
+
 fn default_follow_hand_size() -> u32 {
     // A 16pt triangle reads well at any screen scale.
     16
@@ -1305,6 +1313,7 @@ impl Default for Settings {
             island_auto_expand: false,
             auto_skip_ads: false,
             auto_reject_cookies: false,
+            approval_mode: default_approval_mode(),
             follow_hand_size: default_follow_hand_size(),
             backdrop: BackdropMode::Acrylic,
             start_with_windows: false,

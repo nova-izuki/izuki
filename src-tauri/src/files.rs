@@ -492,6 +492,178 @@ pub fn edit(path: &str, body: &str) -> Result<(String, PathBuf)> {
     Ok((said, copy))
 }
 
+/// A command's bare Windows paths that hold a space, put in quotes:
+/// `echo hi > C:\Users\Ada Lovelace\notes.txt` otherwise writes to
+/// "C:\Users\Ada". A bare path is joined across a space only when what
+/// follows really continues it on disk (a folder that exists on the way, or
+/// the whole path), so arguments after it are never swallowed. A path that
+/// starts the command gets `lead` in front ("& " in PowerShell, "" in cmd);
+/// `None` (the shell isn't known) leaves it as it is.
+pub fn quote_spaced_paths(command: &str, lead: Option<&str>) -> String {
+    quote_paths_with(command, lead, &|p| Path::new(p).exists(), &|p| Path::new(p).is_dir())
+}
+
+fn quote_paths_with(command: &str, lead: Option<&str>, exists: &dyn Fn(&str) -> bool, is_dir: &dyn Fn(&str) -> bool) -> String {
+    let b = command.as_bytes();
+    let end_of = |from: usize| command[from..].find(char::is_whitespace).map_or(command.len(), |n| from + n);
+    let mut out = String::with_capacity(command.len() + 8);
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        let after_gap = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'>' | b'=' | b'(' | b',');
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+        } else if c == b'"' || (c == b'\'' && after_gap) {
+            quote = Some(c);
+        } else if after_gap && c.is_ascii_alphabetic() && b.get(i + 1) == Some(&b':') && matches!(b.get(i + 2), Some(b'\\' | b'/')) {
+            let mut end = end_of(i);
+            // A name with several spaces ("My Old Files\x") continues a few
+            // words on: the nearest point where it's real on disk.
+            while let Some(further) = (0..8)
+                .scan(end, |at, _| {
+                    let next = *at + command[*at..].len() - command[*at..].trim_start_matches(' ').len();
+                    if next == *at || next >= command.len() {
+                        return None;
+                    }
+                    *at = end_of(next);
+                    let token = &command[next..*at];
+                    let continues = token.rfind(['\\', '/']).is_some_and(|s| is_dir(&command[i..next + s]));
+                    Some((continues || exists(&command[i..*at])).then_some(*at))
+                })
+                .flatten()
+                .next()
+            {
+                end = further;
+            }
+            // Where a file is written, the rest up to the next switch,
+            // pipe, redirect or other path is its name, even when its folder
+            // doesn't exist yet (run_within makes it).
+            if writes_to(&command[..i]) {
+                loop {
+                    let next = end + command[end..].len() - command[end..].trim_start_matches(' ').len();
+                    if next == end || next >= command.len() {
+                        break;
+                    }
+                    let token = &command[next..end_of(next)];
+                    let tb = token.as_bytes();
+                    let another_path = tb.len() > 2 && tb[0].is_ascii_alphabetic() && tb[1] == b':';
+                    if another_path || token.contains('>') || token.starts_with(['-', '|', ';', '&', '"', '\'', '(', '$', '%']) {
+                        break;
+                    }
+                    end = end_of(next);
+                }
+            }
+            let path = &command[i..end];
+            let at_start = command[..i].trim().is_empty();
+            match (path.contains(' '), at_start, lead) {
+                (true, false, _) => out.push_str(&format!("\"{path}\"")),
+                (true, true, Some(lead)) => out.push_str(&format!("{lead}\"{path}\"")),
+                _ => out.push_str(path),
+            }
+            i = end;
+            continue;
+        }
+        let ch = command[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// What comes just before a path says a file is written there: a `>` / `>>`
+/// redirect, or a writing command or its path switch.
+fn writes_to(before: &str) -> bool {
+    let before = before.trim_end();
+    let last = before.split_whitespace().last().unwrap_or("").to_lowercase();
+    before.ends_with('>')
+        || ["out-file", "set-content", "add-content", "new-item", "ni", "mkdir", "md", "-path", "-filepath", "-literalpath"].contains(&last.as_str())
+}
+
+/// The folders the files will go in, made first when missing, but only
+/// inside the person's own folder (never Windows' or programs' folders).
+/// shortcut: other drives (D:\…) aren't made; widen it if people ask.
+pub fn make_folders_for(paths: &[String]) {
+    let Ok(home) = std::fs::canonicalize(home()) else { return };
+    for p in paths {
+        let Some(folder) = Path::new(p).parent().filter(|f| !f.exists() && !f.components().any(|c| c.as_os_str() == "..")) else { continue };
+        // Judged by the nearest folder that exists, in its real long form
+        // (a temp path may read C:\Users\SOLOMO~1\…).
+        let inside = folder.ancestors().find(|a| a.exists()).and_then(|a| std::fs::canonicalize(a).ok()).is_some_and(|a| a.starts_with(&home));
+        if inside {
+            let _ = std::fs::create_dir_all(folder);
+        }
+    }
+}
+
+/// The first of `paths` not written since `before` (gone, or unchanged).
+pub fn not_written(paths: &[String], before: &[Option<std::time::SystemTime>]) -> Option<String> {
+    paths.iter().zip(written_at(paths)).zip(before).find(|((_, now), was)| now.is_none() || now == *was).map(|((p, _), _)| p.clone())
+}
+
+/// Files a command says it writes, by full path: a `>` / `>>` redirect, or
+/// Out-File, Set-Content, Add-Content, New-Item, mkdir. Looked at after it
+/// runs, so "done" means the file is really there.
+pub fn files_it_makes(command: &str) -> Vec<String> {
+    let words = shell_words(command);
+    let absolute = |w: &str| {
+        let b = w.as_bytes();
+        b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
+    };
+    let mut out = Vec::new();
+    for (k, w) in words.iter().enumerate() {
+        let lw = w.to_lowercase();
+        // A redirect anywhere in the word: "hi>C:\x.txt", ">>C:\x", "2>C:\log".
+        if let Some(k) = w.find('>') {
+            let inline = w[k..].trim_start_matches('>');
+            if !inline.is_empty() {
+                out.extend(absolute(inline).then(|| inline.to_string()));
+                continue;
+            }
+        }
+        let writes = lw.ends_with('>') || ["out-file", "set-content", "add-content", "new-item", "ni", "mkdir", "md"].contains(&lw.as_str());
+        if writes {
+            let target = words[k + 1..].iter().take_while(|n| !matches!(n.as_str(), ";" | "|" | "&&" | "&" | "||")).find(|n| absolute(n));
+            out.extend(target.cloned());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Words as a shell splits them: quotes keep spaces in (and are dropped).
+fn shell_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    for c in command.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.push(c),
+            (None, '"' | '\'') if word.is_empty() || c == '"' => quote = Some(c),
+            (None, c) if c.is_whitespace() => {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+            }
+            (None, c) => word.push(c),
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// When each file was last written (None: not there), to tell a file a
+/// command really wrote from one it left as it was.
+pub fn written_at(paths: &[String]) -> Vec<Option<std::time::SystemTime>> {
+    paths.iter().map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()).collect()
+}
+
 /// Run a PowerShell command (only ever after the user clicked Allow) and
 /// return what it printed.
 pub fn run(command: &str) -> Result<String> {
@@ -501,6 +673,14 @@ pub fn run(command: &str) -> Result<String> {
 /// [`run`] with its own time limit: stopped (and said so) past `limit`.
 pub fn run_within(command: &str, limit: Duration) -> Result<String> {
     use std::io::Read;
+    // Spaced paths in quotes (a model or a person may leave them bare).
+    let quoted = quote_spaced_paths(command, Some("& "));
+    let command = quoted.as_str();
+    // The files it says it writes: their folders made first, and each one
+    // checked after. "Done" means they're really there.
+    let writes = files_it_makes(command);
+    make_folders_for(&writes);
+    let before = written_at(&writes);
     let mut cmd = std::process::Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command])
         .current_dir(home())
@@ -548,20 +728,30 @@ pub fn run_within(command: &str, limit: Duration) -> Result<String> {
     let wait = if status.is_some() { Duration::from_secs(30) } else { Duration::from_secs(2) };
     let out = out_reader.recv_timeout(wait).unwrap_or_default();
     let err = err_reader.recv_timeout(wait).unwrap_or_default();
-    let mut s = match status {
-        None => format!("It took over {} seconds, so I stopped it.\n", limit.as_secs()),
-        Some(st) if st.success() => "Done.\n".to_string(),
+    // The exit code decides, then PowerShell's own error records (it exits 0
+    // after a non-terminating error), then the files it was to write. Other
+    // text on the error stream is a warning (npm, git, pip print there).
+    let ps_error = err.contains("FullyQualifiedErrorId");
+    let skipping = command.to_lowercase().contains("silentlycontinue");
+    let missing = status.is_some().then(|| not_written(&writes, &before)).flatten();
+    let ok = status.is_some_and(|s| s.success());
+    let mut s = match (status, missing) {
+        (None, _) => format!("It took over {} seconds, so I stopped it.\n", limit.as_secs()),
+        (Some(_), Some(path)) => format!("It didn't work: {path} wasn't written.\n"),
+        (Some(st), None) if st.success() && !ps_error => "Done.\n".to_string(),
         // Told to skip what it can't touch (files in use, already gone) and it
         // did: that's done, with some things skipped — not a failure.
-        Some(_) if err.trim().is_empty() && command.to_lowercase().contains("silentlycontinue") => "Done — a few items were skipped (in use or protected).\n".to_string(),
-        Some(st) => format!("It finished with an error (code {}).\n", st.code().unwrap_or(-1)),
+        (Some(st), None) if st.success() && skipping => "Done — a few items were skipped (in use or protected).\n".to_string(),
+        (Some(st), None) if st.success() => "It ran, but PowerShell reported an error (below), so it may not have worked.\n".to_string(),
+        (Some(_), None) if err.trim().is_empty() && skipping => "Done — a few items were skipped (in use or protected).\n".to_string(),
+        (Some(st), None) => format!("It finished with an error (code {}).\n", st.code().unwrap_or(-1)),
     };
     if !out.trim().is_empty() {
         s.push_str(&crate::web::clip(out.trim(), 6000));
         s.push('\n');
     }
     if !err.trim().is_empty() {
-        s.push_str("Errors:\n");
+        s.push_str(if ok && !ps_error { "Warnings:\n" } else { "Errors:\n" });
         s.push_str(&crate::web::clip(err.trim(), 2000));
     }
     Ok(s)
@@ -577,6 +767,66 @@ pub fn run_ok(command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Freebuff #221: `echo … > C:\Users\Solomon Nwachukwu\…` was approved,
+    /// marked done, and wrote nothing. Spaced paths are quoted from what's
+    /// really on disk; arguments after a path are never swallowed.
+    #[test]
+    fn spaced_paths_are_quoted_from_what_is_on_disk() {
+        let dirs = [r"C:\Users\Ada Lovelace", r"C:\Program Files\App", r"C:\Program Files", r"D:\Café Notes", r"C:\My Old School Files"];
+        let files = [r"C:\Program Files\App\run.exe"];
+        let is_dir = |p: &str| dirs.contains(&p);
+        let exists = |p: &str| is_dir(p) || files.contains(&p);
+        let q = |c: &str, lead: Option<&str>| quote_paths_with(c, lead, &exists, &is_dir);
+        assert_eq!(q(r"echo hi > C:\Users\Ada Lovelace\notes.txt", None), r#"echo hi > "C:\Users\Ada Lovelace\notes.txt""#);
+        assert_eq!(q(r"type C:\Users\Ada Lovelace\a.txt | more", None), r#"type "C:\Users\Ada Lovelace\a.txt" | more"#, "what follows stays outside");
+        assert_eq!(q(r"copy C:\Program Files\App\run.exe C:\tmp", None), r#"copy "C:\Program Files\App\run.exe" C:\tmp"#);
+        assert_eq!(q(r"Set-Content -Path D:\Café Notes\ü.txt -Value 'x y'", None), r#"Set-Content -Path "D:\Café Notes\ü.txt" -Value 'x y'"#, "Unicode");
+        assert_eq!(q(r#"echo hi > "C:\Users\Ada Lovelace\n.txt""#, None), r#"echo hi > "C:\Users\Ada Lovelace\n.txt""#, "already quoted");
+        assert_eq!(q(r"dir C:\Windows /b", None), r"dir C:\Windows /b", "no space, no change");
+        assert_eq!(q(r"echo x > C:\My Old School Files\a.txt", None), r#"echo x > "C:\My Old School Files\a.txt""#, "several spaces");
+        // Where a file is written, its whole name counts, folder made or not.
+        assert_eq!(q(r"echo x > C:\Users\Ada Lovelace\New Folder\x y.txt", None), r#"echo x > "C:\Users\Ada Lovelace\New Folder\x y.txt""#);
+        assert_eq!(q(r"Set-Content -Path C:\No Such Dir\a.txt -Value hi", None), r#"Set-Content -Path "C:\No Such Dir\a.txt" -Value hi"#);
+        assert_eq!(q(r"echo x > C:\a b.txt 2>&1 | more", None), r#"echo x > "C:\a b.txt" 2>&1 | more"#);
+        assert_eq!(q(r"echo C:\Nowhere Here\x.txt", None), r"echo C:\Nowhere Here\x.txt", "read, not written: never guessed");
+        assert_eq!(q(r"C:\Program Files\App\run.exe --help", Some("& ")), r#"& "C:\Program Files\App\run.exe" --help"#);
+        assert_eq!(q(r"C:\Program Files\App\run.exe --help", None), r"C:\Program Files\App\run.exe --help", "shell unknown: left alone");
+        assert_eq!(q(r"echo C:\Unknown Folder\x.txt", None), r"echo C:\Unknown Folder\x.txt", "not on disk: never guessed");
+    }
+
+    /// Freebuff #221 round 2: a warning isn't a failure, a PowerShell error
+    /// that exits 0 is, and "Done" means the file is really there, its
+    /// missing folder made (inside the person's folder only).
+    #[test]
+    #[cfg(windows)]
+    fn done_means_it_worked_and_a_warning_is_not_a_failure() {
+        let t = Duration::from_secs(60);
+        let warned = run_within("[Console]::Error.WriteLine('npm warn deprecated'); 'ok'", t).unwrap();
+        assert!(warned.starts_with("Done.") && warned.contains("Warnings:") && !warned.contains("Errors:"), "{warned}");
+        let failed = run_within(r"Remove-Item C:\izuki-no-such-file-221.txt; 'after'", t).unwrap();
+        assert!(!failed.starts_with("Done") && failed.contains("Errors:"), "{failed}");
+        let root = std::env::temp_dir().join("izuki done check 221");
+        let _ = std::fs::remove_dir_all(&root);
+        let file = root.join("new folder").join("notes ü.txt");
+        let said = run_within(&format!("echo hi > {}", file.display()), t).unwrap();
+        assert!(said.starts_with("Done.") && file.exists(), "a missing folder is made and the file written: {said}");
+        let outside = format!(r"echo hi > C:\izuki-not-made-221 x\y.txt");
+        let said = run_within(&outside, t).unwrap();
+        assert!(!said.starts_with("Done") && !Path::new(r"C:\izuki-not-made-221 x").exists(), "outside the person's folder nothing is made: {said}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn files_a_command_writes_are_found() {
+        assert_eq!(files_it_makes(r#"echo hi > "C:\Users\Ada Lovelace\n.txt""#), [r"C:\Users\Ada Lovelace\n.txt"]);
+        assert_eq!(files_it_makes(r"echo hi >>C:\a.txt"), [r"C:\a.txt"]);
+        assert_eq!(files_it_makes(r"echo hi>C:\b.txt"), [r"C:\b.txt"], "no space before the redirect");
+        assert_eq!(files_it_makes(r"dir 2> C:\log.txt"), [r"C:\log.txt"]);
+        assert_eq!(files_it_makes(r#"New-Item -ItemType File -Path "D:\x y\z.md" -Force; mkdir C:\new"#), [r"C:\new", r"D:\x y\z.md"]);
+        assert!(files_it_makes(r"dir C:\Windows 2>nul").is_empty(), "reading writes nothing");
+        assert!(files_it_makes(r"echo hi > notes.txt").is_empty(), "a relative path can't be checked");
+    }
 
     #[test]
     fn only_staged_attachments_are_editable_inside_izukis_own_folder() {

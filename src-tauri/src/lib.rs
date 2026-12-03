@@ -41,6 +41,7 @@ pub mod follow;
 pub mod headsup;
 pub mod ghost;
 pub mod hotkey;
+pub mod instance;
 pub mod instant;
 pub mod intent;
 pub mod island;
@@ -105,6 +106,10 @@ pub mod execution;
 pub mod mission_journal;
 pub mod awake;
 pub mod approvals;
+#[cfg(test)]
+mod approval_qa;
+#[cfg(test)]
+mod fix_qa;
 pub mod touch;
 pub mod vitals;
 pub mod dawctl;
@@ -262,6 +267,10 @@ pub fn open_draw_overlay(app: &AppHandle) {
 
 pub fn set_autostart(app: &AppHandle, enabled: bool) {
     use tauri_plugin_autostart::ManagerExt;
+    // A test copy never starts with Windows (instance.rs).
+    if instance::is_test() {
+        return;
+    }
     let manager = app.autolaunch();
     let _ = if enabled {
         manager.enable()
@@ -573,6 +582,12 @@ pub fn run() {
             commands::coding_pick_folder,
             commands::accounts_health,
             commands::approval_answer,
+            commands::approvals_list,
+            commands::approval_grants,
+            commands::approval_grant_add,
+            commands::approval_revoke,
+            commands::approval_reset,
+            commands::approval_history,
             commands::lecture_start,
             commands::lecture_piece,
             commands::lecture_finish,
@@ -628,6 +643,12 @@ pub fn run() {
             // This runs only for the owning process, after the instance guard.
             bugs::start();
             eprintln!("[izuki] starting v{}", env!("CARGO_PKG_VERSION"));
+            if let Some(name) = instance::name() {
+                eprintln!(
+                    "[izuki] test copy \"{name}\": app id {}, data in {}, extension bridge on {}, phone link on {}; the person's Izuki is left alone",
+                    app.config().identifier, instance::folder(), ext::port(), link::port()
+                );
+            }
             mydata::report_erase(app.handle());
             actlog::prune_old();
             let store = state::init();
@@ -682,23 +703,34 @@ pub fn run() {
             // Built eagerly so the overlay is warm the first time it is needed.
             overlay::ensure_overlay(&handle).ok();
 
-            tray::build(&handle)?;
-            hotkey::rebind(&handle, &settings);
-            hotkey::install_escape_watch(&handle);
-            // Air and Eye control's emergency stop and watchdog (airsafe.rs).
-            airsafe::install(&handle, &settings.eye_stop_hotkey, settings.air_control_mode == "eye");
-            wheel::install(&handle);
-            updates::check_later(&handle);
+            // A test copy (instance.rs) leaves the person's desktop and PC alone:
+            // no tray icon or global keys, no self-update, no chat bridges or
+            // public call link, no PC care, no Windows look changes.
+            let desktop = instance::owns_desktop();
+            let real = !instance::is_test();
+            if desktop {
+                tray::build(&handle)?;
+                hotkey::rebind(&handle, &settings);
+                hotkey::install_escape_watch(&handle);
+                // Air and Eye control's emergency stop and watchdog (airsafe.rs).
+                airsafe::install(&handle, &settings.eye_stop_hotkey, settings.air_control_mode == "eye");
+                wheel::install(&handle);
+            }
+            if real {
+                updates::check_later(&handle);
+            }
             watcher::spawn(handle.clone(), store.clone());
             follow::spawn(handle.clone());
             reminders::spawn(handle.clone());
-            telegram::spawn(handle.clone());
-            discord::spawn(handle.clone());
-            call::spawn(handle.clone());
-            headsup::spawn(handle.clone());
+            if real {
+                telegram::spawn(handle.clone());
+                discord::spawn(handle.clone());
+                call::spawn(handle.clone());
+                headsup::spawn(handle.clone());
+            }
             buddy::spawn(handle.clone());
             // The TV's Izuki channel, kept up to date (Roku, when the user said so).
-            {
+            if real {
                 let app = handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(40));
@@ -711,18 +743,20 @@ pub fn run() {
             offline::spawn(handle.clone());
             routines::spawn(handle.clone());
             missions::spawn_away_watch(handle.clone());
-            // Looks that change by themselves (Style → Auto).
-            winlook::spawn_auto();
-            // Sound a previous run left turned down (closed mid-duck) comes back.
-            duck::heal();
-            recall::spawn();
-            activity::spawn();
-            boost::spawn(handle.clone());
-            autonomous::spawn(handle.clone());
-            pccare::spawn();
-            mate::spawn(handle.clone());
+            if real {
+                // Looks that change by themselves (Style → Auto).
+                winlook::spawn_auto();
+                // Sound a previous run left turned down (closed mid-duck) comes back.
+                duck::heal();
+                recall::spawn();
+                activity::spawn();
+                boost::spawn(handle.clone());
+                autonomous::spawn(handle.clone());
+                pccare::spawn();
+                mate::spawn(handle.clone());
+                screentime::spawn();
+            }
             freebrains::refresh_later();
-            screentime::spawn();
             browser::init(&handle);
 
             Ok(())
@@ -775,7 +809,14 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build({
+            // A test copy has an app id of its own: its own single-instance
+            // lock and WebView2 storage (instance.rs).
+            let mut context = tauri::generate_context!();
+            let id = instance::identifier(&context.config().identifier);
+            context.config_mut().identifier = id;
+            context
+        })
         .expect("Izuki failed to start")
         .run(|app, event| {
             // Showing the panel here, rather than inline in `.setup()`, is
@@ -794,7 +835,8 @@ pub fn run() {
             if let tauri::RunEvent::Ready = event {
                 // `--minimised` is passed by the autostart entry so Izuki
                 // boots into the tray rather than stealing focus at login.
-                let quiet = std::env::args().any(|a| a == "--minimised");
+                // A test copy never takes the person's focus (instance.rs).
+                let quiet = std::env::args().any(|a| a == "--minimised") || !instance::owns_desktop();
                 let reopen = REOPEN_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst);
                 if !quiet || reopen {
                     let _ = overlay::show_config(app);

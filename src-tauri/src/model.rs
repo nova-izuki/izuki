@@ -308,6 +308,18 @@ pub struct VisionPlan {
     /// close next round (full resolution, enlarged) — see `brain::submit_task`.
     #[serde(default)]
     pub zoom: Option<Rect>,
+    /// Ask another AI site in the person's browser before going on; its whole
+    /// answer comes back on the next look (`brain::submit_task`).
+    #[serde(default)]
+    pub ask_ai: Option<AskAi>,
+}
+
+/// One question for another AI site ("ChatGPT", "gemini.google.com", or any
+/// chat site's address).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct AskAi {
+    pub site: String,
+    pub question: String,
 }
 
 // ---------------------------------------------------------------------------

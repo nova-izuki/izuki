@@ -20,6 +20,7 @@ import { AskBar, askBarOwnsCaptions } from "./AskBar";
 import { IslandChatWorkspace } from "./IslandChatWorkspace";
 import { Hud } from "./Hud";
 import { TaskStage } from "./TaskStage";
+import { ApprovalCard } from "./ApprovalCard";
 import { HandGlyph } from "./IzukiMark";
 import { PointOutLayer, type PointOut } from "./PointOutLayer";
 import { PenLayer, PEN_INKS, type PenMark } from "./PenLayer";
@@ -906,6 +907,7 @@ export function OverlayCanvas() {
         )}
         <Hud />
         <TaskStage onActiveChange={setTaskActive} />
+        <ApprovalCard />
         <IslandChatWorkspace />
         <AskBar />
         {islandOn && <Island

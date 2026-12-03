@@ -6,6 +6,11 @@
  * the whole Tauri shell.
  */
 import type {
+  ApprovalEntry,
+  ApprovalGrant,
+  ApprovalKind,
+  ApprovalRequest,
+  ApprovalScope,
   DesktopBounds,
   DrawSession,
   Flow,
@@ -283,6 +288,7 @@ export const MOCK_SETTINGS: Settings = {
   air_game_keys: "arrows",
   auto_skip_ads: false,
   auto_reject_cookies: false,
+  approval_mode: "smart",
   follow_hand_size: 16,
   backdrop: "acrylic",
   start_with_windows: false,
@@ -1152,8 +1158,15 @@ export const api = {
   studyMark: (topic: string, q: string, a: string, right: boolean) => call<void>("study_mark", { topic, q, a, right }, () => undefined),
   studyWeek: () => call<StudyWeek>("study_week", undefined, () => ({ questions: 0, cards: 0, cards_right: 0, notes: 0, lectures: 0, textbook: 0, topics: [], days: [0, 0, 0, 0, 0, 0, 0], mistakes: [] })),
   campusHub: () => call<CampusHub>("campus_hub", undefined, () => ({ linked: false, past: [], coming: [], error: null })),
-  /** Allow / No on a waiting approval (from the Island). */
-  approvalAnswer: (id: string, allow: boolean) => call<string>("approval_answer", { id, allow }, () => "Done"),
+  /** Yes / No on a waiting approval; `remember` keeps a permission for this kind in this app (approvals.rs). */
+  approvalAnswer: (id: string, allow: boolean, remember = false) => call<string>("approval_answer", { id, allow, remember }, () => "Done"),
+  approvalsList: () => call<ApprovalRequest[]>("approvals_list", undefined, () => []),
+  approvalGrants: () => call<ApprovalGrant[]>("approval_grants", undefined, () => []),
+  approvalGrantAdd: (g: { kind?: ApprovalKind | null; app?: string | null; site?: string | null; scope: ApprovalScope; hours?: number }) =>
+    call<ApprovalGrant>("approval_grant_add", { kind: g.kind ?? null, app: g.app ?? null, site: g.site ?? null, scope: g.scope, hours: g.hours ?? null }, () => ({ id: "preview", kind: g.kind ?? null, app: g.app ?? null, site: g.site ?? null, scope: g.scope, until: null, created: Date.now(), uses: 0 })),
+  approvalRevoke: (id: string) => call<boolean>("approval_revoke", { id }, () => true),
+  approvalReset: () => call<void>("approval_reset", undefined, () => undefined),
+  approvalHistory: (limit = 100) => call<ApprovalEntry[]>("approval_history", { limit }, () => []),
   doingNow: () => call<string>("doing_now", undefined, () => "Nothing right now."),
   polishText: (text: string) => call<string>("polish_text", { text }, () => text),
   tweaksList: () => call<WindowsTweak[]>("tweaks_list", undefined, () => []),
@@ -1463,6 +1476,8 @@ export const EV = {
   dictate: "izuki://dictate",
   /** Rust → overlay: a live picture of Izuki's own window while a task works there ("" clears it). */
   taskShot: "izuki://task-shot",
+  /** Every approval request, whenever one changes (approvals.rs). */
+  approvals: "izuki://approvals",
   /** Rust → overlay: Alt+Space, open or close the ask bar. */
   askBar: "izuki://ask-bar",
   dictateRelease: "izuki://dictate-release",

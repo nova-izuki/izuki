@@ -626,7 +626,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             // deletes, pays or changes runs only when Izuki has just shown the
             // draft and the user's latest message clearly says yes. Otherwise
             // the user sees exactly what would happen, and is asked.
-            let change_key = changes(tool).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
+            let change_key = needs_yes(tool).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
             if let Some(key) = change_key {
                 // A yes approves only the exact draft that was shown.
                 if !(approved(history) && proposed_is(key)) {
@@ -648,7 +648,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             // Reading Gmail with no account named: every linked account, each
             // result labelled with its address (Composio alone reads only
             // its default account).
-            let everywhere = change_key.is_none() && tool.starts_with("GMAIL_") && step["run"]["account"].as_str().is_none();
+            let everywhere = !changes(tool) && tool.starts_with("GMAIL_") && step["run"]["account"].as_str().is_none();
             // A tool for one email or thread by its id belongs to one account:
             // it's tried account by account until the one that has it answers.
             let by_id = tool.contains("_BY_") || tool.contains("_MESSAGE_BY") || tool.contains("_THREAD") || tool.contains("ATTACHMENT");
@@ -851,6 +851,22 @@ fn changes(tool: &str) -> bool {
     DOES.iter().any(|d| has(d))
 }
 
+/// A change that needs the person's yes first. Tidying their own items
+/// (star, label, archive, mark read or unread, pin, flag, snooze) is tier 0
+/// in docs/APPROVALS.md §3: undone in one click and seen by no one else, so
+/// it runs in every mode. With a consequential word in it too ("delete",
+/// "send", "trash", "share"…) it still asks.
+fn needs_yes(tool: &str) -> bool {
+    const TIDY: &[&str] = &["STAR", "UNSTAR", "STARRED", "LABEL", "LABELS", "ARCHIVE", "UNARCHIVE", "MARK", "PIN", "UNPIN", "FLAG", "UNFLAG", "SNOOZE"];
+    // The words that may sit beside a tidying one: adding or taking off a label.
+    const ALONGSIDE: &[&str] = &["ADD", "REMOVE", "CREATE", "MODIFY", "UPDATE", "PATCH", "SET", "APPLY", "BATCH"];
+    let t = tool.to_ascii_uppercase();
+    let words: Vec<&str> = t.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let tidies = words.iter().any(|w| TIDY.contains(w));
+    let other_change = words.iter().any(|w| !TIDY.contains(w) && !ALONGSIDE.contains(w) && changes(w));
+    changes(tool) && !(tidies && !other_change)
+}
+
 /// Izuki just showed the draft and asked, and the user's latest message is a
 /// clear yes ("yes", "send it", "go ahead") — nothing else counts.
 fn approved(history: &[Turn]) -> bool {
@@ -874,13 +890,15 @@ fn said_yes(said: &str) -> bool {
     YES.iter().any(|y| t == *y || t.starts_with(&format!("{y} ")) || t.starts_with(&format!("{y},")))
 }
 
-/// One exact action: the tool, its arguments (spacing tidied, so a retry
-/// that only re-spaces the words is the same action) and the account.
-fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
+/// One exact action: the tool, its arguments (spacing within a line tidied,
+/// so a retry that only re-spaces the words is the same action; line breaks
+/// kept, since they change how the message reads) and the account.
+pub(crate) fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
     use std::hash::{Hash, Hasher};
     fn tidy(v: &Value) -> Value {
         match v {
-            Value::String(s) => Value::String(s.split_whitespace().collect::<Vec<_>>().join(" ")),
+            Value::String(s) => Value::String(s.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("
+").trim().to_string()),
             Value::Array(a) => Value::Array(a.iter().map(tidy).collect()),
             Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), tidy(v))).collect()),
             other => other.clone(),
@@ -897,7 +915,7 @@ fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64 {
 static PROPOSED: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
 
 fn proposed_is(key: u64) -> bool {
-    PROPOSED.lock().is_some_and(|(k, at)| k == key && at.elapsed() < Duration::from_secs(15 * 60))
+    PROPOSED.lock().is_some_and(|(k, at)| k == key && at.elapsed() < crate::approvals::EXPIRES)
 }
 
 /// Done (or under way) in the last ten minutes: a retry or a repeated "yes"
@@ -997,10 +1015,25 @@ pub fn run_approved(tool: &str, args: &Value, account: Option<&str>) -> Result<(
             // Only a clear "no" counts as not sent; a dropped line may have sent it.
             if e.to_string().starts_with("Composio answered 4") {
                 release(action);
+                Err(e)
+            } else {
+                Err(e.context(Unconfirmed))
             }
-            Err(e)
         }
     }
+}
+
+/// The request left but no answer came back: it may have gone through.
+#[derive(Debug)]
+pub struct Unconfirmed;
+impl std::fmt::Display for Unconfirmed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no confirmation came back")
+    }
+}
+
+pub fn unconfirmed(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Unconfirmed>().is_some()
 }
 
 /// Which account a change would use, said before the yes: "From: x@gmail.com".
@@ -1300,6 +1333,14 @@ mod tests {
         assert!(changes("GMAIL_DELETE_DRAFT") && changes("GMAIL_UPDATE_DRAFT") && changes("GMAIL_SEND_DRAFT"));
         assert!(!changes("GMAIL_LIST_LABELS") && !changes("TWITTER_GET_BOOKMARKS") && !changes("SLACK_SEARCH_MESSAGES"));
         assert!(changes("GMAIL_ADD_LABEL_TO_EMAIL") && changes("SLACK_ADD_REACTION_TO_AN_ITEM"));
+        // Freebuff #221 (G): tidying your own items doesn't ask; anything
+        // consequential beside it still does.
+        for tidy in ["GMAIL_ADD_LABEL_TO_EMAIL", "GMAIL_MODIFY_THREAD_LABELS", "GMAIL_ARCHIVE_EMAIL", "GMAIL_MARK_AS_READ", "OUTLOOK_FLAG_MESSAGE", "GITHUB_STAR_A_REPOSITORY_FOR_THE_AUTHENTICATED_USER", "SLACK_PIN_AN_ITEM", "GMAIL_CREATE_LABEL"] {
+            assert!(!needs_yes(tidy), "{tidy}");
+        }
+        for asks in ["GMAIL_SEND_EMAIL", "GMAIL_DELETE_LABEL", "GMAIL_MOVE_TO_TRASH", "GMAIL_SEND_AND_ARCHIVE", "SLACK_ADD_REACTION_TO_AN_ITEM", "GOOGLEDRIVE_SHARE_FILE_AND_STAR"] {
+            assert!(needs_yes(asks), "{asks}");
+        }
         // Asked straight out: the draft comes first.
         assert!(!approved(&[turn("user", "email Sam that I'm running late")]));
         // The draft was shown and the answer is yes: go.
@@ -1319,6 +1360,13 @@ mod tests {
         assert!(reserve(k));
         // Re-spacing the words is the same action; another account or other words is not.
         assert_eq!(k, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "  late " }), None));
+        let two = action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "Hi Sam,
+
+late" }), None);
+        assert_eq!(two, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "Hi  Sam,
+
+late " }), None), "spacing and CRLF aside, the same draft");
+        assert_ne!(two, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "Hi Sam, late" }), None), "a changed line break is a different draft");
         assert_ne!(k, action_key("GMAIL_SEND_EMAIL", &args, Some("work")));
         assert_ne!(k, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "early" }), None));
         // A yes approves only the draft that was shown.

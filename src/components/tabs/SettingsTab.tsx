@@ -34,6 +34,7 @@ import { ThemePicker } from "../ThemePicker";
 import { ExtensionCard } from "../ExtensionCard";
 import { AccessCard, ActivityCard, MyDataCard, SitesCard } from "../PrivacyCards";
 import { BugCard } from "../BugCard";
+import { PermissionsCard } from "../PermissionsCard";
 import { DeveloperMode } from "../DeveloperMode";
 import { Badge, CollapsibleSections, Row, Section, SectionControls, Segmented, SettingsSearch, Slider, Toggle, cx } from "../ui";
 import { AutonomousCard } from "../AutonomousCard";
@@ -120,6 +121,7 @@ export function SettingsTab() {
       { label: "Control my TV", id: "settings-tv", keywords: "roku samsung lg android tv fire" },
       { label: "Browser extension", id: "settings-browser", keywords: "chrome edge side panel ask page" },
       { label: "What Izuki can access", id: "settings-access", keywords: "privacy permissions access microphone camera screen accounts keys revoke turn off trust" },
+      { label: "Izuki's permissions", id: "settings-permissions", keywords: "approval approve ask yes confirm permissions manual smart auto-approve auto approve remember don't ask again allowed revoke reset" },
       { label: "What Izuki did", id: "settings-activity", keywords: "history log actions activity audit what happened changes clicked" },
       { label: "Your data: copy or erase", id: "settings-mydata", keywords: "export download backup copy erase delete everything wipe reset data gdpr privacy" },
       { label: "Meta Llama", id: "settings-brain", keywords: "meta llama facebook" },
@@ -552,6 +554,7 @@ export function SettingsTab() {
       </Section>
 
       {/* ------------------------------------------------ execution */}
+      <PermissionsCard />
       <Section id="settings-execution" title="Execution" group="Screen control" foldable hint="How the hand behaves once the plan comes back.">
         <Row label="Control style" hint="Both press real buttons, links and tabs directly through Windows, and Izuki does what it can itself (dark mode, settings pages, folders, layouts) without clicking at all — your own mouse stays free. Jarvis mode only acts on real controls it can identify — never a guessed spot (it may still use the pointer on one of those that can't be pressed directly). Flexible may also click a spot by eye (games, drawing apps).">
           <select aria-label="Control style" className="izk-field izk-no-drag max-w-[165px] py-1 text-[11.5px]" value={settings.control_style} onChange={(e) => patch({ control_style: e.target.value as typeof settings.control_style })}>

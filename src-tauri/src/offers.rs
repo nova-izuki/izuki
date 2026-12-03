@@ -76,6 +76,12 @@ pub fn pending() -> Option<String> {
     OFFER.lock().as_ref().filter(|(_, at)| at.elapsed() <= FRESH).map(|(r, _)| r.clone())
 }
 
+/// How long ago the still-fresh offer was made (a "yes" after it answers it,
+/// not an older approval card).
+pub fn age() -> Option<Duration> {
+    OFFER.lock().as_ref().filter(|(_, at)| at.elapsed() <= FRESH).map(|(_, at)| at.elapsed())
+}
+
 /// A no: "no", "nah", "no thanks", "no, don't", "no way", "not now".
 pub fn is_no(said: &str) -> bool {
     let s = said.trim().trim_end_matches(['.', '!', '?']).to_lowercase();

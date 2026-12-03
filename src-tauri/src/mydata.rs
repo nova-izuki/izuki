@@ -426,7 +426,7 @@ fn erase_window_storage() -> Option<String> {
     if let Some(custom) = std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").filter(|v| !v.is_empty()) {
         return Some(format!("the window's own storage, which Windows keeps in a shared folder ({}); clear Izuki's part of it yourself", std::path::Path::new(&custom).display()));
     }
-    let folder = dirs::data_local_dir()?.join("com.novaizuki.izuki").join("EBWebView");
+    let folder = dirs::data_local_dir()?.join(crate::instance::identifier("com.novaizuki.izuki")).join("EBWebView");
     for _ in 0..10 {
         match std::fs::remove_dir_all(&folder) {
             Ok(()) => return None,

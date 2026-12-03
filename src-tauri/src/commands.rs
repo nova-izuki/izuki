@@ -436,6 +436,29 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if let Some(reply) = crate::airsafe::voice(&said) {
         return Some(reply);
     }
+    // A card waiting for a yes: a bare "yes" or "no" from the person answers it
+    // (approvals.rs), never starting something new. Not a direct step's text,
+    // not when Izuki asked something else since, and with several waiting the
+    // person taps the one they mean.
+    if let Some(waiting) = crate::approvals::newest_waiting().filter(|_| !crate::direct::in_step()) {
+        let yes = crate::offers::is_yes(&said);
+        // Both ages on the monotonic clock: a clock change can't reorder them.
+        // A card of unknown age loses to any fresh question (never a blind yes).
+        let asked_since = crate::offers::age().is_some_and(|offer| waiting.age().is_none_or(|card| offer < card));
+        if (yes || crate::approvals::is_no(&said)) && !asked_since {
+            let count = crate::approvals::list().iter().filter(|a| a.state == "waiting").count();
+            if count > 1 {
+                return Some(format!("{count} things are waiting for your yes. Tap the one you mean on the card."));
+            }
+            let id = waiting.id.clone();
+            return blocking(move || match crate::approvals::answer(&id, yes, false, "voice or chat") {
+                Ok(a) => crate::approvals::reply(&a),
+                Err(e) => e.to_string(),
+            })
+            .await
+            .ok();
+        }
+    }
     // The button in the chat says do it; never turn the same words into a
     // study guide or another local answer before the screen agent sees them.
     if forced_do(&said) {
@@ -2187,6 +2210,11 @@ pub fn boost_live() -> crate::boost::Live {
 
 /// Air or Eye control may act (nothing stopped or paused, airsafe.rs).
 fn air_gate() -> R<()> {
+    // A test copy has no emergency stop or watchdog: it never drives the
+    // person's real pointer and keys (instance.rs).
+    if !crate::instance::owns_desktop() {
+        return Err("Air control is off in a test copy of Izuki".into());
+    }
     crate::airsafe::touch();
     if crate::airsafe::allowed() {
         Ok(())
@@ -2876,15 +2904,56 @@ pub async fn campus_hub() -> R<crate::campus::Hub> {
     blocking(crate::campus::hub).await
 }
 
-/// Allow / No on a waiting approval, from the Island (approvals.rs).
+/// Yes / No on a waiting approval, from the card or the Island (approvals.rs).
+/// `remember` keeps a permission for this kind of action in this app or site.
 #[tauri::command]
-pub async fn approval_answer(id: String, allow: bool) -> R<String> {
+pub async fn approval_answer(id: String, allow: bool, remember: Option<bool>) -> R<String> {
     blocking(move || {
-        let r = if allow { crate::approvals::approve(&id, "the PC") } else { crate::approvals::reject(&id, "the PC") };
-        r.map(|a| if a.state == "sent" { "Done ✓".to_string() } else if a.state == "rejected" { "Cancelled — nothing was sent.".to_string() } else { a.result.clone() })
+        crate::approvals::answer(&id, allow, remember.unwrap_or(false), "the PC")
+            .map(|a| crate::approvals::reply(&a))
             .map_err(|e| e.to_string())
     })
     .await?
+}
+
+/// Everything waiting (oldest first) and recently decided.
+#[tauri::command]
+pub async fn approvals_list() -> R<Vec<crate::approvals::Approval>> {
+    blocking(crate::approvals::list).await
+}
+
+/// Remembered permissions and Auto-Approve scopes.
+#[tauri::command]
+pub async fn approval_grants() -> R<Vec<crate::approvals::Grant>> {
+    blocking(crate::approvals::grants).await
+}
+
+/// Add a scope from Settings: a kind of action, an app and/or a website,
+/// for this session, for some hours, or always.
+#[tauri::command]
+pub async fn approval_grant_add(kind: Option<crate::approvals::Kind>, app: Option<String>, site: Option<String>, scope: crate::approvals::Scope, hours: Option<u32>) -> R<crate::approvals::Grant> {
+    blocking(move || {
+        let until = (scope == crate::approvals::Scope::Until).then(|| chrono::Utc::now().timestamp_millis() + i64::from(hours.unwrap_or(1).clamp(1, 24 * 30)) * 3_600_000);
+        crate::approvals::Grant::new(kind, app.as_deref(), site.as_deref(), scope, until).and_then(crate::approvals::add_grant).map_err(|e| e.to_string())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn approval_revoke(id: String) -> R<bool> {
+    blocking(move || crate::approvals::revoke(&id)).await?.map_err(|e| e.to_string())
+}
+
+/// "Reset permissions": every remembered permission and scope goes.
+#[tauri::command]
+pub async fn approval_reset() -> R<()> {
+    blocking(crate::approvals::reset).await?.map_err(|e| e.to_string())
+}
+
+/// Approval history, newest first.
+#[tauri::command]
+pub async fn approval_history(limit: Option<usize>) -> R<Vec<crate::approvals::Entry>> {
+    blocking(move || crate::approvals::history_list(limit.unwrap_or(100).min(500))).await
 }
 
 /// Every linked app and account, and whether each really works (accounts.rs).
