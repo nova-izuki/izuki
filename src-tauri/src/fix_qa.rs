@@ -9,8 +9,12 @@
 
 use crate::approvals::{self, Action, Kind};
 
-/// The approval list is process-global: these two tests take turns.
-static QA_ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The approval list is process-global: every approval test in the crate takes
+/// the same turn (`approvals::TEST_TURN`), so a `clear()` in another module
+/// cannot wipe this test's waiting request.
+fn turn() -> parking_lot::MutexGuard<'static, ()> {
+    approvals::TEST_TURN.lock()
+}
 
 /// One waiting request, shaped like a held app draft.
 fn draft(app: &str, target: &str, prepared: &str) -> Action {
@@ -32,8 +36,9 @@ fn draft(app: &str, target: &str, prepared: &str) -> Action {
 fn a24_the_island_counts_every_waiting_request() {
     // One at a time: the approval list is process-global. `status()` reads the
     // store; a debug build's folder is Izuki-dev, not the person's Izuki.
+    let _turn = turn();
+    approvals::clear();
     crate::state::init();
-    let _one_at_a_time = QA_ONE_AT_A_TIME.lock();
     let first = approvals::raise(&draft("Gmail", "sam@example.com", "first draft"));
     let second = approvals::raise(&draft("Gmail", "kim@example.com", "second draft"));
     let third = approvals::raise(&draft("Outlook", "lee@example.com", "third draft"));
@@ -59,7 +64,8 @@ fn a24_the_island_counts_every_waiting_request() {
 /// now calls after `approvals::approve`.
 #[test]
 fn the_phone_reports_success_when_a_screen_action_is_approved() {
-    let _one_at_a_time = QA_ONE_AT_A_TIME.lock();
+    let _turn = turn();
+    approvals::clear();
     let id = approvals::raise(&draft("Chrome", "Submit assignment", "essay.pdf"));
     let a = approvals::approve(&id, "phone").expect("approve from the phone");
     assert_eq!(a.state, "approved", "a screen action is approved, never sent");
