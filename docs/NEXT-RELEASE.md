@@ -1,5 +1,7 @@
 # Waiting for the next release
 
+- Quest and web chat: a failed key no longer hides the free AI's retry time or connection error, and Settings has a Back to chat button next to the key check. (Dot)
+
 Codex and Freebuff: add one line per change you pushed. Write it in plain
 words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
