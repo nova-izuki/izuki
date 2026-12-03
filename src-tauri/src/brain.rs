@@ -833,6 +833,22 @@ enum Gated {
     /// Approved, run, but it failed or couldn't be confirmed (it may have
     /// happened: never pressed again without a fresh yes).
     Failed,
+    /// Approved and run, but the file it was to write isn't there: it
+    /// failed, and a corrected command (asked again) may fix it.
+    Missing(String),
+}
+
+/// After a command (typed and entered), the files it was to write: the first
+/// one not written within a few seconds, if any.
+fn not_written(command: &str, before: &[Option<std::time::SystemTime>], alive: &dyn Fn() -> bool) -> Option<String> {
+    let paths = crate::files::files_it_makes(command);
+    let written = || crate::files::written_at(&paths).iter().zip(before).all(|(now, was)| now.is_some() && now != was);
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    while !written() && std::time::Instant::now() < until && alive() {
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let now = crate::files::written_at(&paths);
+    paths.into_iter().zip(now).zip(before).find(|((_, now), was)| now.is_none() || now == *was).map(|((p, _), _)| p)
 }
 
 /// Asks for `g` through the approval engine (one card, bound to `task`) and,
@@ -879,13 +895,22 @@ fn run_gate(app: &AppHandle, store: &Arc<Store>, g: &Gate, prepared: String, tas
             } else if !same_window || now != action {
                 return Ok(Gated::Changed);
             }
+            // A command with its Enter: the files it writes are checked after.
+            let command = (g.kind == engine::Kind::Command && g.steps.len() == 2).then(|| g.steps[0].text_to_type.clone().unwrap_or_default());
+            let before = command.as_deref().map(|c| crate::files::written_at(&crate::files::files_it_makes(c))).unwrap_or_default();
             let (ok, ran, _) = run_steps_blocking(app, store, &g.steps, alive);
             let ok = ok && ran == g.steps.len();
-            match &id {
-                Some(id) => engine::finish(id, ok, if ok { "Done." } else { "It didn't go through, or I couldn't confirm it did." }),
-                None => engine::ran_without_card(&action),
+            let missing = command.as_deref().filter(|_| ok).and_then(|c| not_written(c, &before, alive));
+            match (&id, &missing) {
+                (Some(id), Some(path)) => engine::finish(id, false, &format!("The command ran, but {path} wasn't written.")),
+                (Some(id), None) => engine::finish(id, ok, if ok { "Done." } else { "It didn't go through, or I couldn't confirm it did." }),
+                (None, _) => engine::ran_without_card(&action),
             }
-            Ok(if ok { Gated::Ran } else { Gated::Failed })
+            Ok(match missing {
+                Some(path) => Gated::Missing(path),
+                None if ok => Gated::Ran,
+                None => Gated::Failed,
+            })
         }
     }
 }
@@ -1102,6 +1127,18 @@ fn latest_request(prompt: &str) -> &str {
 }
 
 fn guard_steps_with(steps: &mut Vec<ActionStep>, prompt: &str, lesson: bool, front: &str, look: &Look) -> Option<String> {
+    // A command typed into a terminal gets its spaced paths quoted before
+    // anyone is asked about it, so the card shows what really runs.
+    if TERMINALS.contains(&front) {
+        let lead = match front {
+            "cmd" => Some(""),
+            "powershell" | "pwsh" => Some("& "),
+            _ => None,
+        };
+        for t in steps.iter_mut().filter(|s| s.action == Intent::Type).filter_map(|s| s.text_to_type.as_mut()) {
+            *t = crate::files::quote_spaced_paths(t, lead);
+        }
+    }
     let prompt = latest_request(prompt);
     let asked = prompt.to_lowercase();
     let mut why = Vec::new();
@@ -3055,6 +3092,7 @@ fn run_gated(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep], prompt: 
                 }
                 Ok(Gated::Changed) => format!("The window changed after your yes, so I didn't do “{}”. Run it again if it's still right.", g.name),
                 Ok(Gated::Failed) => format!("I couldn't confirm “{}” went through. Check before running this again.", g.name),
+                Ok(Gated::Missing(path)) => format!("“{}” ran, but {path} wasn't written, so it didn't work.", g.name),
                 Err(said) => said,
             }
         };
@@ -5566,6 +5604,12 @@ fn submit_task(
                         final_word = Some(format!("I tried to {} after your yes, but I couldn't confirm it went through. Please check before doing it again.", g.kind.verb()));
                         break;
                     }
+                    Ok(Gated::Missing(path)) => {
+                        told = Some(format!(
+                            "The command “{}” ran after the person's yes, but {path} wasn't written, so it FAILED — never say it's done. Read the terminal's error on this fresh screen, fix the command (a path with spaces goes in double quotes) and plan it again; the person will be asked again.",
+                            g.name
+                        ));
+                    }
                     Err(said) => {
                         final_word = Some(said);
                         break;
@@ -7184,6 +7228,32 @@ mod speed_tests {
     }
 
     #[test]
+    fn a_terminal_command_is_quoted_and_its_file_checked_on_disk() {
+        let dir = std::env::temp_dir().join("izuki path check ü");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("made.txt");
+        let _ = std::fs::remove_file(&file);
+        let typed = |t: &str| step(serde_json::json!({ "action": "type", "text_to_type": t }));
+        let mut steps = vec![typed(&format!("echo hi > {}", file.display()))];
+        let gate = find_gate(&steps, "make a note file", &Look::default(), crate::approvals::Mode::Smart, "cmd", false);
+        guard_steps_with(&mut steps, "make a note file", false, "cmd", &Look::default());
+        let command = format!("echo hi > \"{}\"", file.display());
+        assert!(gate.is_some(), "a command still needs a yes");
+        assert!(steps.is_empty() || steps[0].text_to_type.as_deref() == Some(command.as_str()));
+        let mut quoted = vec![typed(&format!("echo hi > {}", file.display()))];
+        if let Some(t) = quoted[0].text_to_type.as_mut() {
+            *t = crate::files::quote_spaced_paths(t, Some(""));
+        }
+        assert_eq!(quoted[0].text_to_type.as_deref(), Some(command.as_str()));
+        // Nothing written: that's a failure, never "done".
+        let before = crate::files::written_at(&crate::files::files_it_makes(&command));
+        assert_eq!(not_written(&command, &before, &|| false), Some(file.display().to_string()));
+        std::fs::write(&file, "hi").unwrap();
+        assert_eq!(not_written(&command, &before, &|| false), None, "written: done");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn terminal_basics_are_only_exempt_during_a_lesson() {
         for line in ["cls", "echo Hello", "mkdir practice", "git status"] {
             let typed = || step(serde_json::json!({ "action": "type", "text_to_type": line }));
@@ -7373,6 +7443,27 @@ mod speed_tests {
         assert!(!plan5.ask.unwrap().to_lowercase().contains("personally identifiable"));
         assert!(!Look::of(&controls, "Choose your shipping speed", "Checkout").test_page, "radio buttons alone aren't a test");
         assert_eq!(steps.len(), 1);
+    }
+
+    /// Freebuff #221: a document task was refused as "a graded or unclear
+    /// quiz" with Izuki's own Settings in front (segmented controls, a text
+    /// box, "Smart Real Testing"). Ordinary words in an app aren't a quiz;
+    /// a real quiz still is.
+    #[test]
+    fn everyday_words_in_an_app_are_not_a_quiz() {
+        let mut edit = radio(9, "Name");
+        edit.kind = "Edit".into();
+        let controls = vec![radio(1, "Off"), radio(2, "On"), radio(3, "Light"), radio(4, "Dark"), edit];
+        for (title, text) in [
+            ("Izuki", "Developer Mode. Smart Real Testing: armed, in the repo's own test environment. For example, ask a question about one of your files."),
+            ("Report.docx - Word", "Software testing. For example, unit tests and the latest contest results."),
+            ("Lab results - Patient portal", "Your blood test results are ready. Test date: 3 March."),
+        ] {
+            let look = Look::of(&controls, text, title);
+            assert!(!look.test_page && !look.graded_quiz, "{title}");
+        }
+        assert!(Look::of(&controls, "Question 2 of 10. Which layer handles routing?", "Week 3 Quiz").test_page);
+        assert!(Look::of(&controls, "Quiz. What is a cell? (1 point)", "Biology Unit 3").test_page, "a quiz named only in its text, with points");
     }
 
     /// Practice, graded, or an ordinary school page: only a graded quiz holds

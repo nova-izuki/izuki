@@ -1125,7 +1125,8 @@ fn parse_tool(reply: &str) -> Option<Tool> {
         "FIND" if !arg.is_empty() => Some(Tool::Find(arg.to_string())),
         "FILES" => Some(Tool::Files(arg.to_string())),
         "OPEN" if !arg.is_empty() => Some(Tool::Open(arg.to_string())),
-        "RUN" if !arg.is_empty() => Some(Tool::Run(arg.to_string())),
+        // Run by PowerShell (files::run): spaced paths quoted before it's shown.
+        "RUN" if !arg.is_empty() => Some(Tool::Run(crate::files::quote_spaced_paths(arg, Some("& ")))),
         "WEATHER" if !arg.is_empty() => Some(Tool::Weather(arg.to_string())),
         "IZUKI" if !arg.is_empty() => Some(Tool::Izuki(arg.to_string())),
         "FLOW" if !arg.is_empty() => {

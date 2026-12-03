@@ -70,9 +70,20 @@ const PRACTICE_SAYS: &[&str] = &[
     "test yourself", "quiz yourself", "check your understanding", "try it yourself",
 ];
 
-/// Signs the page is a quiz or test at all.
-// (" exam", not "exam": "example" isn't one.)
-const QUIZ_LIKE: &[&str] = &["quiz", " test", " exam", "assessment", "midterm", "knowledge check"];
+/// Words that make a page a quiz or test, as whole words only: "testing",
+/// "tested", "for example", "contest", "latest" and "quizlet" aren't one.
+/// In the page's own title, address or heading they count alone. In its
+/// text they need a question or a grading sign beside them: a settings page
+/// with "Smart Real Testing" or a "test environment", or an article about a
+/// blood test, isn't a quiz.
+const QUIZ_WORDS: &[&str] = &["quiz", "quizzes", "test", "tests", "exam", "exams", "assessment", "assessments", "midterm", "midterms", "knowledge check"];
+
+/// `word` on its own, not inside another word ("test" in "a test", not in
+/// "testing"). Word characters as in JavaScript's \b: ASCII letters, digits, _.
+fn says_word(text: &str, word: &str) -> bool {
+    let inside = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    text.match_indices(word).any(|(i, _)| !inside(text[..i].chars().next_back()) && !inside(text[i + word.len()..].chars().next()))
+}
 
 /// Grading signs no ordinary page has: on their own they make a page an
 /// assessment, even one that never says quiz or test ("Homework 2 ·
@@ -109,8 +120,13 @@ fn numbered(words: &str, word: &str) -> bool {
 
 /// "Attempt 3 of 3" (any number): an assessment's attempt counter.
 fn shows_attempt(words: &str) -> bool {
-    words.match_indices("attempt").any(|(i, _)| {
-        let rest = words[i + "attempt".len()..].trim_start_matches(|c: char| c.is_ascii_whitespace());
+    counted(words, "attempt")
+}
+
+/// `word`, a number, then "of": "attempt 3 of 3", "question 2 of 15".
+fn counted(words: &str, word: &str) -> bool {
+    words.match_indices(word).any(|(i, _)| {
+        let rest = words[i + word.len()..].trim_start_matches(|c: char| c.is_ascii_whitespace());
         let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         after.len() < rest.len() && after.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with("of")
     })
@@ -145,11 +161,18 @@ pub fn kind(title: &str, url: &str, text: &str) -> Kind {
     let said_ungraded = NOT_GRADED.iter().fold(words.clone(), |w, n| w.replace(n, " "));
     let points = shows_points(&said_ungraded);
     let attempt = shows_attempt(&said_ungraded);
-    let school = SCHOOL.iter().any(|w| page.contains(w)) || numbered(&words, "question");
+    let numbered_question = numbered(&words, "question");
+    let school = SCHOOL.iter().any(|w| page.contains(w)) || numbered_question;
+    let question_of = counted(&words, "question");
+    let graded_sign = GRADED.iter().any(|w| said_ungraded.contains(w));
+    // A quiz word in the page's own name, or in its text beside a question or
+    // a grading sign (QUIZ_WORDS).
+    let quiz_named = QUIZ_WORDS.iter().any(|w| says_word(&page, w))
+        || (QUIZ_WORDS.iter().any(|w| says_word(&words, w)) && (numbered_question || question_of || points || attempt || graded_sign));
     // Grading evidence is looked at before deciding it's no quiz at all: an
     // "Exercise 4" worth "1 point" is graded though it never says quiz.
-    let quiz_like = QUIZ_LIKE.iter().any(|w| words.contains(w))
-        || (words.contains("question ") && words.contains(" of "))
+    let quiz_like = quiz_named
+        || question_of
         || named
         || says
         || ASSESSMENT_ONLY.iter().any(|w| said_ungraded.contains(w))
@@ -158,7 +181,7 @@ pub fn kind(title: &str, url: &str, text: &str) -> Kind {
     if !quiz_like {
         return Kind::NotAQuiz;
     }
-    if GRADED.iter().any(|w| said_ungraded.contains(w)) || points || attempt {
+    if graded_sign || points || attempt {
         return Kind::Graded;
     }
     if named || says {

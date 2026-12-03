@@ -131,7 +131,7 @@ type Live =
   | { kind: "missions"; now: string; left: number; step: string | null }
   | { kind: "lesson"; text: string }
   | { kind: "activity"; a: Activity }
-  | { kind: "approval"; id: string; app: string; text: string }
+  | { kind: "approval"; id: string; app: string; text: string; waiting: number }
   | { kind: "lecture"; title: string; secs: number }
   | { kind: "error"; message: string }
   | { kind: "remote"; device: string; controlling: boolean }
@@ -380,9 +380,14 @@ export function Island({
       if (alive) timer = window.setTimeout(look, openRef.current ? 1000 : 2000);
     };
     void look();
+    // An approval asked or answered shows at once, not at the next look.
+    const off = on<unknown>(EV.approvals, () => {
+      void api.islandStatus().then((s) => alive && setStatus((prev) => (same(prev, s) ? prev : s))).catch(() => undefined);
+    });
     return () => {
       alive = false;
       clearTimeout(timer);
+      void off.then((f) => f());
     };
   }, []);
 
@@ -618,7 +623,7 @@ export function Island({
   const down = (status.sites_down ?? []).find(([, url]) => url !== siteSeen);
   const due = status.due && status.due[2] > now ? status.due : null;
   const live: Live = status.approval
-    ? { kind: "approval", id: status.approval[0], app: status.approval[1], text: status.approval[2] }
+    ? { kind: "approval", id: status.approval[0], app: status.approval[1], text: status.approval[2], waiting: status.approvals_waiting ?? 1 }
     : failure && !busy
     ? { kind: "error", message: failure }
     : status.lecture
@@ -892,6 +897,7 @@ function same(a: IslandStatus, b: IslandStatus) {
     (a.lecture?.[0] ?? null) === (b.lecture?.[0] ?? null) &&
     // A change waiting for your OK (or answered) must show at once.
     JSON.stringify(a.approval ?? null) === JSON.stringify(b.approval ?? null) &&
+    (a.approvals_waiting ?? 0) === (b.approvals_waiting ?? 0) &&
     JSON.stringify(a.due ?? null) === JSON.stringify(b.due ?? null) &&
     JSON.stringify(a.sites_down ?? []) === JSON.stringify(b.sites_down ?? []) &&
     !!a.quiet === !!b.quiet &&
@@ -960,7 +966,7 @@ function notchMiniCopy(live: Live, doing: string | null, thinking: boolean): {
     case "lesson":
       return { line: live.text, meta: step ? `Step ${step.current} of ${step.total}` : "Lesson", active: true, alert: false, done: false, step };
     case "approval":
-      return { line: `Waiting for your OK · ${live.app}`, meta: "Open to review", active: false, alert: true, done: false, step: null };
+      return { line: `Waiting for your OK · ${live.app}`, meta: live.waiting > 1 ? `${live.waiting} waiting · on the card` : "Answer on the card", active: false, alert: true, done: false, step: null };
     case "error":
       return { line: live.message, meta: "Needs attention", active: false, alert: true, done: false, step: null };
     case "sitedown":
@@ -1150,8 +1156,8 @@ function Compact({ live, dancing, wave = "auto", calm = false }: { live: Live; d
         <>
           <span className="izk-island-ask flex h-[24px] w-[24px] items-center justify-center rounded-full bg-amber-400 text-[13px] text-black">✋</span>
           <span className="max-w-[300px] truncate text-[13px] font-semibold text-white/95">
-            Waiting for your OK · {live.app}
-            {live.text ? `: ${live.text}` : ""}
+            {live.waiting > 1 ? `${live.waiting} waiting for your OK · ${live.app} first` : `Waiting for your OK · ${live.app}`}
+            {live.waiting <= 1 && live.text ? `: ${live.text}` : ""}
           </span>
         </>
       );
@@ -1249,42 +1255,16 @@ function IslandMenu({ at, onClose, onTalk, onQuiet, quiet, onWake }: { at: { x: 
 
 /** At the top of the open Island: what needs you (an OK, an error, a remote session). */
 function NeedsYou({ live, onClearError, onSeenSite }: { live: Live; onClearError?: () => void; onSeenSite?: (url: string) => void }) {
-  const [said, setSaid] = useState("");
-  const [failed, setFailed] = useState("");
-  const [busy, setBusy] = useState(false);
-  // A new approval (even right after another) starts with its own buttons.
-  const key = live.kind === "approval" ? `approval:${live.id}` : live.kind;
-  useEffect(() => {
-    setSaid("");
-    setFailed("");
-  }, [key]);
+  // The approval card is the one place that asks (docs/APPROVALS.md): the
+  // Island says how many wait and where to answer, with no buttons of its own.
   if (live.kind === "approval") {
-    const answer = (allow: boolean) => {
-      setBusy(true);
-      setFailed("");
-      void api
-        .approvalAnswer(live.id, allow)
-        .then(setSaid)
-        .catch(() => setFailed("That didn't go through — try again, or answer in Chat."))
-        .finally(() => setBusy(false));
-    };
     return (
-      <div className="rounded-[14px] border border-amber-300/35 bg-amber-300/[0.08] p-2.5">
-        <div className="text-[12.5px] font-semibold">✋ {live.app} is waiting for your OK</div>
-        {live.text && <div className="mt-0.5 truncate text-[12px] text-white/70">{live.text}</div>}
-        {failed && <div className="mt-1.5 text-[11.5px] text-rose-300">{failed}</div>}
-        {said ? (
-          <div className="mt-2 text-[12px] text-white/80">{said}</div>
-        ) : (
-          <div className="mt-2 flex gap-2">
-            <button type="button" disabled={busy} onClick={() => answer(true)} className="flex-1 rounded-full bg-emerald-500/90 py-1.5 text-[12px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">
-              Allow
-            </button>
-            <button type="button" disabled={busy} onClick={() => answer(false)} className="flex-1 rounded-full bg-white/10 py-1.5 text-[12px] font-semibold text-white/90 hover:bg-white/15 disabled:opacity-50">
-              No
-            </button>
-          </div>
-        )}
+      <div role="status" className="rounded-[14px] border border-amber-300/35 bg-amber-300/[0.08] p-2.5">
+        <div className="text-[12.5px] font-semibold">
+          ✋ {live.waiting > 1 ? `${live.waiting} things are waiting for your OK` : `${live.app} is waiting for your OK`}
+        </div>
+        {live.text && <div className="mt-0.5 truncate text-[12px] text-white/70">{live.waiting > 1 ? `First: ${live.app} · ${live.text}` : live.text}</div>}
+        <div className="mt-1 text-[11.5px] text-white/60">Answer on the yes card.</div>
       </div>
     );
   }

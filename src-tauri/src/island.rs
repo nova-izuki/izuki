@@ -45,8 +45,11 @@ pub struct IslandStatus {
     pub missions: Option<(String, usize)>,
     /// A terminal lesson in progress ("CMD lesson · step 3 of 9 · …").
     pub lesson: Option<String>,
-    /// A change waiting for your OK (approvals.rs): (id, app, what it would do, briefly).
+    /// The oldest change waiting for your OK (approvals.rs): (id, app, what
+    /// it would do, briefly). Shown, never answered, here: the card asks.
     pub approval: Option<(String, String, String)>,
+    /// How many are waiting, from the same list the card and phone read.
+    pub approvals_waiting: usize,
     /// Lecture Mode recording (lecture.rs): (title, seconds so far).
     pub lecture: Option<(String, u64)>,
     /// School work due in the next 7 days: (how many, the next one, its unix ms).
@@ -183,6 +186,7 @@ pub fn status() -> IslandStatus {
     let context = format!("{app}|{title}");
     let question = question_on_screen(&context);
     let (due, sites_down) = background_glance();
+    let waiting: Vec<crate::approvals::Approval> = crate::approvals::list().into_iter().filter(|a| a.state == "waiting").collect();
     IslandStatus {
         media,
         fullscreen: front_is_fullscreen(),
@@ -197,9 +201,10 @@ pub fn status() -> IslandStatus {
         missions: crate::missions::glance(),
         lesson: crate::coach::glance().or_else(crate::tutor::glance),
         lecture: crate::lecture::now().map(|(t, s, _)| (t, s)),
-        // The approval card (ApprovalCard.tsx) is the one place that asks; a
-        // second set of buttons here was a duplicate card.
-        approval: None,
+        // The approval card (ApprovalCard.tsx) is the one place that asks; the
+        // Island only says how many wait (oldest first, as the card shows them).
+        approval: waiting.first().map(|a| (a.id.clone(), a.app.clone(), approval_summary(&a.draft))),
+        approvals_waiting: waiting.len(),
         due,
         sites_down,
         quiet: crate::headsup::quiet_now(),

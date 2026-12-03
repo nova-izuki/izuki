@@ -85,7 +85,8 @@ A request is `{ id, task, kind, tier, surface, app, site, target, prepared, cons
   joins the existing one (one card, never two). (Fixes weakness 3.)
 - **Several waiting:** the card shows the oldest first, with "1 of 3" and
   arrows. The phone list shows all of them too. (Weakness 5.) The Island
-  doesn't show approvals: the card is the one place on the PC that asks.
+  shows how many are waiting (oldest first) and points to the card, with
+  no buttons of its own: the card is the one place on the PC that asks.
 - **One expiry everywhere:** 15 minutes (`approvals::EXPIRES`). Silence is
   never a yes. Composio's separate 15-minute proposal window is replaced by
   this one. (Weakness 2.)
