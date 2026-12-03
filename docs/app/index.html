@@ -388,8 +388,8 @@
     /* IZUKI's own mobile shell: one calm row for the person, the chats and the
        call, plus a left-hand history drawer. This style is last on purpose:
        the Android glass and IZUKI OS skins both dress the same header. */
-    #open-history { display: none !important; }
-    html:not([data-os]) #open-history { display: flex !important; }
+    /* The chats control is one of the toolbar's six buttons, so it needs no
+       separate show/hide rule on the web page or on a phone shell. */
     .history-sheet { position: fixed; inset: 0; z-index: 40; display: flex; background: rgba(3, 4, 10, 0.62); }
     .history-sheet[hidden] { display: none; }
     .history-panel { width: min(88vw, 360px); height: 100%; padding: calc(18px + var(--safe-top)) 16px calc(18px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 14px; overflow: hidden;
@@ -429,23 +429,23 @@
     @media (min-width: 621px) {
       html:not([data-os]) .app > header .tools { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
     }
+    /* Six controls on every phone, each a 44 px target: the row takes a second
+       line only under 350 px, where the person and the tools cannot share one. */
     @media (max-width: 620px) {
-      .app > header, html.izos .app > header, html[data-os="android"] .app > header { display: flex !important; flex-wrap: nowrap !important; align-items: center !important; gap: 7px !important; padding: 8px 9px !important; margin: 6px 0 4px !important; }
-      .app > header .who, html.izos .app > header .who, html[data-os="android"] .app > header .who { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; padding: 2px 0 !important; gap: 9px !important; }
-      .app > header .tools, html.izos .app > header .tools, html[data-os="android"] .app > header .tools { display: flex !important; flex: none !important; width: auto !important; gap: 5px !important; overflow: visible !important; padding: 0 !important; grid-template-columns: none !important; }
+      .app > header, html.izos .app > header, html[data-os] .app > header { display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px !important; padding: 8px 10px !important; margin: 6px 0 4px !important; }
+      .app > header .who, html.izos .app > header .who, html[data-os] .app > header .who { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; padding: 2px 0 !important; gap: 8px !important; }
+      .app > header .tools, html.izos .app > header .tools, html[data-os] .app > header .tools { display: flex !important; flex: 1 1 auto !important; width: auto !important; gap: 4px !important; justify-content: flex-end !important; overflow: visible !important; padding: 0 !important; grid-template-columns: none !important; }
       .app > header .tools > *, html.izos .app > header .tools > *, html[data-os] .app > header .tools > * { flex: none !important; }
-      #open-history { display: flex !important; }
-      #go-home, #new-chat, #open-settings { display: none !important; }
-      #open-history, #more-tools { width: 38px !important; min-width: 38px !important; height: 38px !important; min-height: 38px !important; }
-      .app > header .call-btn, html[data-os="ios"] .app > header .tools > .call-btn { width: auto !important; min-width: 46px !important; height: 38px !important; min-height: 38px !important; padding: 0 12px !important; gap: 6px !important; font-size: 13.5px !important; }
-      .app > header .avatar { width: 36px !important; height: 36px !important; }
+      .app > header .tools > button { width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; padding: 0 !important; }
+      .app > header .tools > button svg { width: 18px !important; min-width: 18px !important; height: 18px !important; }
+      .app > header .tools > .compact-action span { display: none !important; }
+      .app > header .tools > .call-btn { width: 44px !important; min-width: 44px !important; padding: 0 !important; gap: 0 !important; font-size: 0 !important; }
+      .app > header .avatar { width: 34px !important; height: 34px !important; }
       .app > header .who-text b { font-size: 15.5px !important; }
-      .app > header .who-text span { font-size: 11.5px !important; }
+      .app > header .who-text span { display: none !important; }
     }
-    @media (max-width: 380px) {
-      .app > header .who-text span { display: none; }
-      .app > header .call-btn, html[data-os="ios"] .app > header .tools > .call-btn { width: 38px !important; min-width: 38px !important; padding: 0 !important; font-size: 0 !important; gap: 0 !important; }
-    }
+    @media (max-width: 430px) { .app > header .who-text { display: none !important; } }
+    @media (max-width: 349px) { .app > header .tools { flex: 1 1 100% !important; justify-content: space-between !important; } }
     @media (prefers-reduced-motion: reduce) { .history-panel { animation: none; } }
   </style>
 </head>
@@ -470,9 +470,6 @@
       </button>
       <button class="icon-btn compact-action" id="go-home" type="button" aria-label="Go to companion home" title="Home">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-6h6v6"/></svg><span>Home</span>
-      </button>
-      <button class="icon-btn compact-action" id="new-chat" type="button" aria-label="Start a new chat" title="New chat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>New</span>
       </button>
       <button class="icon-btn" id="read-aloud" type="button" aria-label="Read replies aloud" title="Read replies aloud">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
@@ -502,7 +499,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <button class="history-new" id="history-new" type="button">
+      <button class="history-new" id="new-chat" type="button" aria-label="Start a new chat">
         <span aria-hidden="true">＋</span> Start a new chat
       </button>
       <div class="history-list" id="history-list"></div>
@@ -2045,7 +2042,7 @@
   }
   historySheet?.addEventListener("click", (e) => { if (e.target === historySheet) closeHistory(); });
   $("close-history")?.addEventListener("click", closeHistory);
-  $("history-new")?.addEventListener("click", () => { closeHistory(); $("new-chat")?.click(); });
+  $("new-chat")?.addEventListener("click", () => closeHistory());
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && historySheet && !historySheet.hidden) closeHistory(); });
 
   function smartIdeas() {
