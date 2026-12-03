@@ -32,6 +32,10 @@
   // In the page's own title, address or heading they count alone; in its text
   // only beside a question or a grading sign ("test environment" in a
   // settings page isn't a quiz).
+  const QUESTION_SIGNS=["which of the following","select one","choose one","select all that apply","choose the best","choose the correct",
+    "true or false","your answer","not yet answered","answer the following","answer each question","start quiz",
+    "start the quiz","begin quiz","take the quiz","start test","begin test","take the test","start exam","begin exam",
+    "start attempt","next question","previous question","flag question","mark for review"];
   const QUIZ_WORD=/\b(?:quiz|quizzes|test|tests|exam|exams|assessment|assessments|midterm|midterms|knowledge check)\b/;
   // Grading signs no ordinary page has: alone they make a page an assessment
   // ("Homework 2 · Attempts remaining"). A due date or a timer doesn't.
@@ -63,7 +67,11 @@
     const numbered=NUMBERED_QUESTION.test(words),questionOf=QUESTION_OF.test(words);
     const school=SCHOOL.some(w=>page.includes(w))||numbered;
     const gradedSign=GRADED.some(w=>saidUngraded.includes(w));
-    const quizNamed=QUIZ_WORD.test(page)||(QUIZ_WORD.test(words)&&(numbered||questionOf||points||attempt||gradedSign));
+    // A quiz word beside something that asks. A name alone is a topic
+    // ("Blood test - Wikipedia"); the desktop app also looks at the screen.
+    const asks=numbered||questionOf||points||attempt||gradedSign||QUESTION_SIGNS.some(has);
+    // A page named a test that asks a question ("?") is one too.
+    const quizNamed=(QUIZ_WORD.test(words)&&asks)||(QUIZ_WORD.test(page)&&String(text||"").includes("?"));
     // Grading evidence before "no quiz at all": "Exercise 4" + "1 point" is graded.
     const quizLike=quizNamed||questionOf||named||says
       ||ASSESSMENT_ONLY.some(w=>saidUngraded.includes(w))||attempt||(points&&school);

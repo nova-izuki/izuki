@@ -29,12 +29,11 @@ fn draft(app: &str, target: &str, prepared: &str) -> Action {
 /// A24: the Island reports every waiting request, oldest first, and the count
 /// follows each answer. Before the fix it hardcoded `approval: None`.
 #[test]
-#[ignore = "QA: takes the process-global approval list; run it by name"]
 fn a24_the_island_counts_every_waiting_request() {
     // One at a time: the approval list is process-global. `status()` reads the
     // store; a debug build's folder is Izuki-dev, not the person's Izuki.
     crate::state::init();
-    let _one_at_a_time = QA_ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _one_at_a_time = QA_ONE_AT_A_TIME.lock();
     let first = approvals::raise(&draft("Gmail", "sam@example.com", "first draft"));
     let second = approvals::raise(&draft("Gmail", "kim@example.com", "second draft"));
     let third = approvals::raise(&draft("Outlook", "lee@example.com", "third draft"));
@@ -59,9 +58,8 @@ fn a24_the_island_counts_every_waiting_request() {
 /// phone used to answer `ok: false` for it. This is the exact pair touch.rs
 /// now calls after `approvals::approve`.
 #[test]
-#[ignore = "QA: takes the process-global approval list; run it by name"]
 fn the_phone_reports_success_when_a_screen_action_is_approved() {
-    let _one_at_a_time = QA_ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _one_at_a_time = QA_ONE_AT_A_TIME.lock();
     let id = approvals::raise(&draft("Chrome", "Submit assignment", "essay.pdf"));
     let a = approvals::approve(&id, "phone").expect("approve from the phone");
     assert_eq!(a.state, "approved", "a screen action is approved, never sent");
@@ -96,7 +94,6 @@ fn settings_in_front_is_not_a_quiz_but_a_real_graded_quiz_still_is() {
 /// a graded quiz even with no question, points, attempts or grading sign. The
 /// reported Settings case is fixed; this narrower false refusal remains.
 #[test]
-#[ignore = "QA finding: a content page with 'test' in its title is called a graded quiz"]
 fn a_content_page_named_test_is_not_a_quiz() {
     use crate::assess;
     let article = "How a blood test works\nFor example, a test may measure glucose.\nTesting is quick.\n";
@@ -144,7 +141,6 @@ fn a_command_writes_into_a_folder_with_spaces() {
 /// disk, so PowerShell writes the part before the first space and exits 0 —
 /// and the command is reported Done. The real file is never created.
 #[test]
-#[ignore = "QA repro: a missing folder is written as a truncated file and reported Done"]
 fn a_path_into_a_missing_folder_is_not_reported_done() {
     use crate::files;
     let dir = std::env::temp_dir().join("izuki qa missing");
@@ -153,15 +149,20 @@ fn a_path_into_a_missing_folder_is_not_reported_done() {
     let _ = std::fs::remove_file(&stray);
     let wanted = dir.join("missing folder").join("x.txt");
     let said = files::run_within(&format!("echo x > {}", wanted.display()), std::time::Duration::from_secs(30)).expect("run");
+    let made_stray = stray.exists();
     let _ = std::fs::remove_file(&stray);
-    assert!(!said.starts_with("Done."), "nothing reached the intended file: {said}");
+    // (Claude, round 2: the folder is now made inside the person's folder, so
+    // the intended file can be written. The rule tested: "Done" only when it
+    // really is there, and never a truncated file beside it.)
+    assert!(!said.starts_with("Done.") || wanted.exists(), "Done, but the intended file isn't there: {said}");
+    assert!(!made_stray, "a truncated file was written instead: {said}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// QA repro (open): fix 5 treats any stderr output as "may not have worked",
 /// so a successful command that only warned (npm, git and pip all do) is
 /// reported as doubtful. Ignored so the suite stays green; run it by name.
 #[test]
-#[ignore = "QA repro: a warning on stderr is reported as a possible failure"]
 fn a_warning_on_stderr_is_not_a_failure() {
     let said = crate::files::run_within("[Console]::Error.WriteLine('npm warn deprecated'); exit 0", std::time::Duration::from_secs(30))
         .expect("run");

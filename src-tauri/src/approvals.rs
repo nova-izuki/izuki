@@ -1138,6 +1138,13 @@ pub fn approve(id: &str, by: &str) -> anyhow::Result<Approval> {
     Ok(a)
 }
 
+/// The request list is one per process, and the test runner runs tests in
+/// parallel: every test that raises, answers or clears requests, in any
+/// module, holds this for its whole run (a `clear()` beside another test
+/// used to delete that test's waiting request, #221).
+#[cfg(test)]
+pub(crate) static TEST_TURN: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 pub fn clear() {
     LIST.lock().clear();
@@ -1150,8 +1157,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// The list is shared: these tests take turns.
-    static TURN: Mutex<()> = Mutex::new(());
+    /// The list is shared: these tests take turns with every other module's.
+    use super::TEST_TURN as TURN;
 
     fn act(kind: Kind, app: &str, target: &str) -> Action {
         Action { kind, surface: "screen".into(), app: app.into(), target: target.into(), prepared: "hello".into(), task: 7, ..Default::default() }

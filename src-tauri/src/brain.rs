@@ -503,6 +503,17 @@ impl Look {
         // Graded, practice or neither, from the page's own evidence (assess.rs):
         // "practice test" used to be on the graded list.
         let kind = crate::assess::kind(title, "", page_text);
+        // A page named a quiz or test is one when the screen shows it: answer
+        // choices, or a box to answer in on a page with nothing readable yet
+        // (assess.rs reads only the words; a name alone is a topic).
+        let radios = controls.iter().filter(|c| !c.name.trim().is_empty() && matches!(c.kind.as_str(), "RadioButton" | "CheckBox")).count();
+        let a_box = controls.iter().any(|c| matches!(c.kind.as_str(), "Edit" | "TextBox"));
+        let unread = page_text.lines().filter(|l| !l.starts_with("Page: ")).map(str::trim).collect::<String>().chars().count() < 40;
+        let kind = if kind == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(title, url) && (radios >= 2 || (a_box && unread)) {
+            crate::assess::Kind::Graded
+        } else {
+            kind
+        };
         let testy = kind != crate::assess::Kind::NotAQuiz;
         // Choices: radio buttons and tick boxes — and, on a quiz, buttons that
         // read as choices ("A. Phishing", "(b) …", "True", "False").
@@ -842,13 +853,11 @@ enum Gated {
 /// one not written within a few seconds, if any.
 fn not_written(command: &str, before: &[Option<std::time::SystemTime>], alive: &dyn Fn() -> bool) -> Option<String> {
     let paths = crate::files::files_it_makes(command);
-    let written = || crate::files::written_at(&paths).iter().zip(before).all(|(now, was)| now.is_some() && now != was);
     let until = std::time::Instant::now() + Duration::from_secs(4);
-    while !written() && std::time::Instant::now() < until && alive() {
+    while crate::files::not_written(&paths, before).is_some() && std::time::Instant::now() < until && alive() {
         std::thread::sleep(Duration::from_millis(200));
     }
-    let now = crate::files::written_at(&paths);
-    paths.into_iter().zip(now).zip(before).find(|((_, now), was)| now.is_none() || now == *was).map(|((p, _), _)| p)
+    crate::files::not_written(&paths, before)
 }
 
 /// Asks for `g` through the approval engine (one card, bound to `task`) and,
@@ -897,7 +906,9 @@ fn run_gate(app: &AppHandle, store: &Arc<Store>, g: &Gate, prepared: String, tas
             }
             // A command with its Enter: the files it writes are checked after.
             let command = (g.kind == engine::Kind::Command && g.steps.len() == 2).then(|| g.steps[0].text_to_type.clone().unwrap_or_default());
-            let before = command.as_deref().map(|c| crate::files::written_at(&crate::files::files_it_makes(c))).unwrap_or_default();
+            let writes = command.as_deref().map(crate::files::files_it_makes).unwrap_or_default();
+            crate::files::make_folders_for(&writes);
+            let before = crate::files::written_at(&writes);
             let (ok, ran, _) = run_steps_blocking(app, store, &g.steps, alive);
             let ok = ok && ran == g.steps.len();
             let missing = command.as_deref().filter(|_| ok).and_then(|c| not_written(c, &before, alive));
@@ -7462,6 +7473,17 @@ mod speed_tests {
             let look = Look::of(&controls, text, title);
             assert!(!look.test_page && !look.graded_quiz, "{title}");
         }
+        // An article named after a test, with its search box: not a quiz.
+        let article = "Page: https://en.wikipedia.org/wiki/Blood_test\nA blood test is a laboratory analysis of a blood sample. Blood tests are used to check organ function.";
+        let mut search = radio(8, "Search Wikipedia");
+        search.kind = "Edit".into();
+        assert!(!Look::of(&[search], article, "Blood test - Wikipedia").test_page);
+        // Named a test, with nothing readable yet but a box to answer in, or
+        // with answer choices: still a quiz.
+        let mut answer_box = radio(5, "Answer");
+        answer_box.kind = "Edit".into();
+        assert!(Look::of(&[answer_box], "", "Unit 3 Test").test_page);
+        assert!(Look::of(&[radio(1, "Glucose"), radio(2, "Iron")], article, "Unit 3 Test").test_page);
         assert!(Look::of(&controls, "Question 2 of 10. Which layer handles routing?", "Week 3 Quiz").test_page);
         assert!(Look::of(&controls, "Quiz. What is a cell? (1 point)", "Biology Unit 3").test_page, "a quiz named only in its text, with points");
     }

@@ -78,6 +78,20 @@ const PRACTICE_SAYS: &[&str] = &[
 /// blood test, isn't a quiz.
 const QUIZ_WORDS: &[&str] = &["quiz", "quizzes", "test", "tests", "exam", "exams", "assessment", "assessments", "midterm", "midterms", "knowledge check"];
 
+/// A quiz's own wording, on the page or its start screen.
+const QUESTION_SIGNS: &[&str] = &[
+    "which of the following", "select one", "choose one", "select all that apply", "choose the best", "choose the correct",
+    "true or false", "your answer", "not yet answered", "answer the following", "answer each question", "start quiz",
+    "start the quiz", "begin quiz", "take the quiz", "start test", "begin test", "take the test", "start exam", "begin exam",
+    "start attempt", "next question", "previous question", "flag question", "mark for review",
+];
+
+/// The page's own title or address names a quiz or test (a whole word).
+pub fn names_a_quiz(title: &str, url: &str) -> bool {
+    let page = format!(" {} {} ", title.to_lowercase(), url.to_lowercase().replace(['-', '_'], " "));
+    QUIZ_WORDS.iter().any(|w| says_word(&page, w))
+}
+
 /// `word` on its own, not inside another word ("test" in "a test", not in
 /// "testing"). Word characters as in JavaScript's \b: ASCII letters, digits, _.
 fn says_word(text: &str, word: &str) -> bool {
@@ -165,10 +179,19 @@ pub fn kind(title: &str, url: &str, text: &str) -> Kind {
     let school = SCHOOL.iter().any(|w| page.contains(w)) || numbered_question;
     let question_of = counted(&words, "question");
     let graded_sign = GRADED.iter().any(|w| said_ungraded.contains(w));
-    // A quiz word in the page's own name, or in its text beside a question or
-    // a grading sign (QUIZ_WORDS).
-    let quiz_named = QUIZ_WORDS.iter().any(|w| says_word(&page, w))
-        || (QUIZ_WORDS.iter().any(|w| says_word(&words, w)) && (numbered_question || question_of || points || attempt || graded_sign));
+    // Something on the page asks: a numbered question, a score, an attempt,
+    // a grading sign or a quiz's own wording ("which of the following").
+    let asks = numbered_question || question_of || points || attempt || graded_sign || QUESTION_SIGNS.iter().any(|w| words.contains(w));
+    // A quiz word in the page's own name or its text, beside something that
+    // asks (QUIZ_WORDS). A name alone is a topic: "Blood test - Wikipedia",
+    // where nothing asks anything, is an article. What's on screen under such
+    // a name (answer choices, or a box on a page with nothing readable yet)
+    // still makes it a quiz (brain.rs `Look::of`).
+    // A page named a test that asks a question ("?") is one too.
+    // shortcut: an article named after a test that asks a question ("Turing
+    // test": "Can machines think?") still reads as one; its screen has no
+    // answer choices, so only typing on that page is held back.
+    let quiz_named = (QUIZ_WORDS.iter().any(|w| says_word(&words, w)) && asks) || (names_a_quiz(title, url) && text.contains('?'));
     // Grading evidence is looked at before deciding it's no quiz at all: an
     // "Exercise 4" worth "1 point" is graded though it never says quiz.
     let quiz_like = quiz_named
