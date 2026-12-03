@@ -10,12 +10,24 @@ const root = path.resolve(__dirname, '..');
 const edge = process.env.IZUKI_TEST_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 let browser, server, ws, profile;
+const unfamiliar = '<!doctype html><body>'
+  + '<input type=checkbox id=terms><label for=terms>I agree to the terms</label>'
+  + '<button style="opacity:0;pointer-events:none" onclick="window.ghost=1">Ghost action</button>'
+  + '<label>Receipt <input type=file id=up></label>'
+  + '<div id=host></div><iframe id=fr srcdoc="<button onclick=parent.framed=1>Framed button</button>"></iframe>'
+  + '<div role=switch aria-checked=true tabindex=0>Dark mode</div>'
+  + '<div role=combobox aria-expanded=false tabindex=0>Country</div>'
+  + '<div role=slider aria-valuenow=40 aria-label=Volume tabindex=0 style="width:120px;height:8px"></div>'
+  + '<div role=grid><div role=row><div role=gridcell tabindex=0>B2 total</div></div></div>'
+  + '<script>host.attachShadow({mode:"open"}).innerHTML="<button onclick=window.shadowed=1>Shadow button</button>"</script>'
+  + '<script src="/src-tauri/src/browser-page.js"></script>';
 const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;form.onsubmit=e=>{e.preventDefault();window.submits++}</script><script src="/src-tauri/src/browser-page.js"></script>';
 
 (async () => {
   assert(fs.existsSync(edge), 'Set IZUKI_TEST_BROWSER to an installed Chromium browser.');
   server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (pathname === '/unfamiliar') { res.setHeader('Content-Type', 'text/html'); res.end(unfamiliar); return; }
     if (pathname === '/fixture') { res.setHeader('Content-Type', 'text/html'); res.end(fixture); return; }
     let file = path.resolve(root, '.' + pathname);
     if (pathname.startsWith('/assets/')) file = path.resolve(root, 'dist', '.' + pathname);
@@ -70,6 +82,40 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate('window.submits'), 1, 'form submitted more than once');
   await evaluate('window.__izukiPage.snapshot(); document.getElementById("target").textContent="Delete"');
   assert.match(await evaluate('window.__izukiPage.click(1)'), /page changed/i);
+
+  // #228: a page nobody wrote Izuki's selectors for (Freebuff's audit fixture).
+  await navigate('/unfamiliar', '!!window.__izukiPage && !!document.getElementById("fr").contentDocument?.querySelector("button")');
+  const odd = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  const item = (re) => odd.find((line) => re.test(line));
+  const num = (re) => Number(item(re).split('.')[0]);
+  assert(item(/\[checkbox, not checked\] I agree to the terms$/), 'a label-for checkbox shows its label and state: ' + odd.join(' | '));
+  assert(!item(/Ghost action/), 'a hover-only (see-through, no pointer) button is not offered');
+  assert(item(/\[file upload\] Receipt/), 'a file input is listed as an upload');
+  assert.match(await evaluate(`window.__izukiPage.type(${num(/file upload/)}, 'C:/x.pdf')`), /choose the file yourself/);
+  assert(item(/\[switch, checked\] Dark mode/) && item(/\[menu, closed\] Country/) && item(/\[slider\] Volume = 40/) && item(/\[cell\] B2 total/), 'ARIA switch, combobox, slider and grid cell: ' + odd.join(' | '));
+  assert.equal(await evaluate(`window.__izukiPage.click(${num(/Shadow button/)})`), 'ok');
+  assert.equal(await evaluate('window.shadowed'), 1, 'a button in an open shadow part is clicked');
+  assert.equal(await evaluate(`window.__izukiPage.click(${num(/Framed button/)})`), 'ok');
+  assert.equal(await evaluate('window.framed'), 1, 'a button in a same-site frame is clicked');
+  assert.equal(await evaluate(`window.__izukiPage.click(${num(/I agree/)})`), 'ok');
+  assert(JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items.some((l) => /\[checkbox, checked\] I agree/.test(l)), 'the tick shows after clicking');
+  // The browser extension's own reader and clicker (background.js runs them
+  // inside the page), on the same unfamiliar page.
+  const bg = fs.readFileSync(path.join(root, 'extension', 'background.js'), 'utf8');
+  const fn = (name) => { const at = bg.indexOf(`function ${name}(`); const end = bg.indexOf('\nfunction ', at + 10); return bg.slice(at, end); };
+  const ext = JSON.parse(await evaluate(`JSON.stringify((${fn('snapshot')})())`)).elements;
+  const extEl = (name) => ext.find((e) => e.name === name);
+  assert.equal(extEl('Dark mode')?.state, 'checked', 'extension: a switch reports its state');
+  assert.equal(extEl('Volume')?.kind, 'Slider', 'extension: an ARIA slider is listed');
+  assert(!extEl('Ghost action'), 'extension: a hover-only button is not listed');
+  const framed = extEl('Framed button'), frame = await evaluate('JSON.stringify(document.getElementById("fr").getBoundingClientRect())');
+  assert(framed && framed.rect.y >= JSON.parse(frame).top, 'extension: a frame button is placed inside its frame on the page');
+  await evaluate('window.framed = 0; window.shadowed = 0');
+  assert.equal(await evaluate(`(${fn('clickEl')})(${JSON.stringify(framed.id)})`), true, 'extension: clicks a button in a same-site frame');
+  assert.equal(await evaluate('window.framed'), 1);
+  assert.equal(await evaluate(`(${fn('clickEl')})(${JSON.stringify(extEl('Shadow button').id)})`), true, 'extension: clicks a button in a shadow part');
+  assert.equal(await evaluate('window.shadowed'), 1);
+  await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("pause")')).paused, true);
   const oldVideo = JSON.parse(await evaluate('window.__izukiPage.video("read")'));

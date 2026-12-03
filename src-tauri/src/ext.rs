@@ -45,7 +45,7 @@ static WAKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 /// The newest extension (extension/manifest.json). Older copies don't know
 /// every request Izuki makes (Blackboard, finding your school's tab).
-pub const LATEST: &str = "1.6.6";
+pub const LATEST: &str = "1.6.7";
 /// The connected extension's version; empty: one from before 1.4.1, which
 /// didn't say.
 static VERSION: Mutex<String> = Mutex::new(String::new());
@@ -1109,6 +1109,8 @@ pub struct Element {
     pub name: String,
     pub href: Option<String>,
     pub rect: crate::model::Rect,
+    /// What it is now, as the page says: "checked", "open", "= 40"…
+    pub state: String,
 }
 
 /// The page in front, as the extension sees it: its address, title, words
@@ -1241,6 +1243,7 @@ pub fn parse_page(v: &Value) -> Page {
                         kind: e["kind"].as_str().unwrap_or("Button").to_string(),
                         name: e["name"].as_str().unwrap_or("").chars().take(120).collect(),
                         href: e["href"].as_str().map(str::to_string),
+                        state: e["state"].as_str().unwrap_or("").chars().take(80).collect(),
                         rect: crate::model::Rect {
                             x: ((left + x) * dpr).round() as i32,
                             y: ((top + y) * dpr).round() as i32,
@@ -1711,7 +1714,7 @@ mod look_ahead_tests {
     use super::*;
 
     fn el(name: &str, href: &str) -> Element {
-        Element { dom_id: "x".into(), kind: "Link".into(), name: name.into(), href: Some(href.into()), rect: crate::model::Rect { x: 0, y: 0, w: 10, h: 10 } }
+        Element { dom_id: "x".into(), kind: "Link".into(), name: name.into(), href: Some(href.into()), rect: crate::model::Rect { x: 0, y: 0, w: 10, h: 10 }, state: String::new() }
     }
 
     #[test]

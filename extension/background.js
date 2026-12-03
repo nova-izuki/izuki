@@ -417,7 +417,7 @@ async function readLinked(url) {
 // ---- these run inside the page ---------------------------------------------
 
 function snapshot() {
-  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=option],[role=switch],[contenteditable="true"],[onclick]';
+  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=option],[role=switch],[role=combobox],[role=listbox],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable="true"],[onclick]';
   // Passwords, card numbers, security and one-time codes: never typed by
   // Izuki, on any site. (Repeated in typeEl: each runs alone in the page.)
   const secret = (el) => {
@@ -430,9 +430,14 @@ function snapshot() {
     const tag = el.tagName.toLowerCase();
     const role = (el.getAttribute("role") || "").toLowerCase();
     const type = (el.getAttribute("type") || "").toLowerCase();
-    if (type === "checkbox" || role === "checkbox" || role === "switch") return "CheckBox";
-    if (type === "radio" || role === "radio") return "RadioButton";
-    if (tag === "select") return "ComboBox";
+    if (type === "checkbox" || role === "checkbox" || role === "switch" || role === "menuitemcheckbox") return "CheckBox";
+    if (type === "radio" || role === "radio" || role === "menuitemradio") return "RadioButton";
+    if (tag === "select" || role === "combobox" || role === "listbox") return "ComboBox";
+    if (type === "file") return "Upload";
+    if (type === "range" || role === "slider" || role === "spinbutton") return "Slider";
+    if (role === "gridcell") return "DataItem";
+    if (role === "treeitem") return "TreeItem";
+    if (role === "textbox" || role === "searchbox") return "Edit";
     if (tag === "input" && secret(el)) return "Secret";
     if (tag === "textarea" || el.isContentEditable || (tag === "input" && !["button", "submit", "reset", "image"].includes(type))) return "Edit";
     if (role === "tab") return "TabItem";
@@ -441,7 +446,8 @@ function snapshot() {
     return "Button";
   };
   const nameOf = (el) => {
-    const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => (i && el.getRootNode().getElementById?.(i)?.innerText) || "").join(" ").trim();
+    const label = el.getAttribute("aria-label") || labelledBy || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
     const text = (el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
     const img = el.querySelector && el.querySelector("img[alt]");
     return (label || text || (img && img.alt) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -459,13 +465,46 @@ function snapshot() {
     for (let i = 0; i < words.length; i++) h = ((h * 33) ^ words.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
+  // What it is now: checked, open, selected, pressed, disabled, a value.
+  const stateOf = (el) => {
+    const a = (k) => el.getAttribute(k), s = [];
+    if (el.matches("input[type=checkbox],input[type=radio]")) s.push(el.checked ? "checked" : "not checked");
+    else if (a("aria-checked")) s.push(a("aria-checked") === "true" ? "checked" : a("aria-checked") === "mixed" ? "partly checked" : "not checked");
+    if (a("aria-pressed")) s.push(a("aria-pressed") === "true" ? "pressed" : "not pressed");
+    if (a("aria-expanded")) s.push(a("aria-expanded") === "true" ? "open" : "closed");
+    if (a("aria-selected") === "true") s.push("selected");
+    if (el.disabled || a("aria-disabled") === "true") s.push("disabled");
+    if (el.tagName === "SELECT" && el.selectedOptions[0]) s.push(`= ${el.selectedOptions[0].text.trim().slice(0, 60)}`);
+    const v = a("aria-valuetext") || a("aria-valuenow") || (el.matches("input[type=range]") ? el.value : "");
+    if (v) s.push(`= ${v.slice(0, 40)}`);
+    return s.join(", ");
+  };
+  // Every control, also inside open shadow parts and same-site frames, with
+  // a frame's own place on the page added (a cross-site frame can't be read
+  // here; the screen view still lists what Windows sees in it).
+  const found = [];
+  const walk = (root, dx, dy) => {
+    for (const el of root.querySelectorAll(SEL)) found.push([el, dx, dy]);
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) walk(host.shadowRoot, dx, dy);
+    for (const f of root.querySelectorAll("iframe,frame")) {
+      try {
+        if (!f.contentDocument) continue;
+        const fr = f.getBoundingClientRect();
+        walk(f.contentDocument, dx + fr.left + f.clientLeft, dy + fr.top + f.clientTop);
+      } catch {}
+    }
+  };
+  walk(document, 0, 0);
   const out = [];
   let n = Number(document.documentElement.getAttribute("data-izuki-next") || 1);
-  for (const el of document.querySelectorAll(SEL)) {
-    const r = el.getBoundingClientRect();
+  for (const [el, dx, dy] of found) {
+    const b = el.getBoundingClientRect();
+    const r = { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy, width: b.width, height: b.height };
     if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
     const st = getComputedStyle(el);
     if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) continue;
+    // A hover-only control (see-through parent, or taking no pointer) can't be clicked by a person now.
+    if (st.pointerEvents === "none" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) continue;
     let id = el.getAttribute("data-izuki-id");
     if (!id) {
       id = `i${n++}`;
@@ -475,7 +514,7 @@ function snapshot() {
     // action on it later checks it still is.
     el.setAttribute("data-izuki-seen", seenOf(el));
     const href = el.tagName === "A" ? el.href : null;
-    out.push({ id, kind: kindOf(el), name: nameOf(el), href, rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    out.push({ id, kind: kindOf(el), name: nameOf(el), href, state: stateOf(el), rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
     if (out.length >= 150) break;
   }
   document.documentElement.setAttribute("data-izuki-next", String(n));
@@ -511,7 +550,15 @@ function clickEl(id, host, name) {
   const same = (el) => (!host || location.hostname.toLowerCase().replace(/^www\./, "") === host)
     && (!name || named(el) === name)
     && (!el.hasAttribute("data-izuki-seen") || el.getAttribute("data-izuki-seen") === seenOf(el));
-  const el = document.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+  // Listed anywhere: the page, an open shadow part or a same-site frame.
+  const find = (root) => {
+    const hit = root.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+    if (hit) return hit;
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) { const h = find(host.shadowRoot); if (h) return h; }
+    for (const f of root.querySelectorAll("iframe,frame")) { try { const h = f.contentDocument && find(f.contentDocument); if (h) return h; } catch {} }
+    return null;
+  };
+  const el = find(document);
   if (!el) return false;
   // Checked inside the page at the moment of acting: the tab may have moved
   // on between the background's check and this call.
@@ -580,7 +627,15 @@ function typeEl(id, text, host, name) {
     const label = `${el.getAttribute("name") || ""} ${el.id || ""} ${el.getAttribute("aria-label") || ""} ${el.getAttribute("placeholder") || ""} ${[...(el.labels || [])].map((l) => l.textContent || "").join(" ")}`.toLowerCase();
     return type === "password" || /(^|\s)(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)/.test(ac) || /\b(password|passcode|cvv|cvc|card ?number|security code|one.?time code|otp)\b/.test(label);
   };
-  const el = document.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+  // Listed anywhere: the page, an open shadow part or a same-site frame.
+  const find = (root) => {
+    const hit = root.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+    if (hit) return hit;
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) { const h = find(host.shadowRoot); if (h) return h; }
+    for (const f of root.querySelectorAll("iframe,frame")) { try { const h = f.contentDocument && find(f.contentDocument); if (h) return h; } catch {} }
+    return null;
+  };
+  const el = find(document);
   if (!el) return false;
   if (secret(el)) return "secret";
   // Checked inside the page at the moment of acting: the tab may have moved

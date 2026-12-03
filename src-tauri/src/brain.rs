@@ -1265,10 +1265,14 @@ fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: cr
     if page.elements.is_empty() {
         return;
     }
+    // Only a control the page's own list covers is replaced. One the
+    // extension can't see (inside a frame, a shadow part, past its cap)
+    // stays, so one way of looking never hides what another found
+    // (Freebuff's #228 audit: the merge dropped every control in the page).
     let v = page.viewport;
     controls.retain(|c| {
         let (x, y) = c.rect.center();
-        !(x >= v.x && x < v.x + v.w && y >= v.y && y < v.y + v.h)
+        !v.contains(x, y) || !page.elements.iter().any(|e| e.rect.inflate(2).contains(x, y))
     });
     let mut next = controls.iter().map(|c| c.id).max().unwrap_or(0).max(899) + 1;
     let mut listed = Vec::new();
@@ -1285,7 +1289,7 @@ fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: cr
             name,
             rect: e.rect,
             hidden: false,
-            value: String::new(),
+            value: e.state.clone(),
             focused: false,
             below: false,
             section: String::new(),
@@ -8650,5 +8654,37 @@ mod stop_report_tests {
         assert!(said.contains("something on top was covering the control"));
         assert!(!said.contains("Vantage"));
         assert!(said.ends_with("say “keep going”."));
+    }
+}
+
+#[cfg(test)]
+mod merge_page_tests {
+    use crate::model::Rect;
+    use crate::uia::Control;
+
+    fn ctl(id: u32, name: &str, x: i32, y: i32) -> Control {
+        Control { id, kind: "Button".into(), name: name.into(), rect: Rect { x, y, w: 40, h: 20 }, hidden: false, value: String::new(), focused: false, below: false, section: String::new(), identity: None }
+    }
+
+    #[test]
+    fn the_page_list_never_hides_a_control_it_cannot_see() {
+        let mut controls = vec![
+            ctl(1, "Back", 10, 10),             // the browser's own button, above the page
+            ctl(2, "Archive", 200, 300),        // also in the extension's list
+            ctl(3, "Pay in frame", 600, 500),   // inside a frame the extension can't read
+        ];
+        let page = crate::ext::Page {
+            url: "https://example.com".into(),
+            title: "x".into(),
+            text: String::new(),
+            elements: vec![crate::ext::Element { dom_id: "i1".into(), kind: "Button".into(), name: "Archive".into(), href: None, rect: Rect { x: 195, y: 298, w: 60, h: 24 }, state: "pressed".into() }],
+            viewport: Rect { x: 0, y: 100, w: 1200, h: 800 },
+        };
+        let mut text = String::new();
+        super::merge_page(&mut controls, &mut text, page);
+        let names: Vec<&str> = controls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Back", "Pay in frame", "Archive"], "the duplicate is replaced by the page's own; the unseen one stays");
+        assert!(controls[2].id >= 900, "page elements keep their own number range");
+        assert_eq!(controls[2].value, "pressed", "the page's state reaches the AI");
     }
 }
