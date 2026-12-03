@@ -89,6 +89,25 @@ pub struct ProviderConfig {
 }
 
 impl ProviderConfig {
+    /// May answer under this scope. Free: services with a free plan, an
+    /// OpenRouter free model, or AI on this PC; never one that charges per
+    /// use (OpenAI, Claude, Grok, Meta, a paid OpenRouter model, an unknown
+    /// online service, or 9Router, whose upstream Izuki can't see).
+    /// shortcut: Gemini/Groq/NVIDIA/Mistral count as free by their plan; if the
+    /// person turned on billing in their own account Izuki can't tell.
+    pub fn allowed(&self, scope: BrainScope) -> bool {
+        match scope {
+            BrainScope::Any => true,
+            BrainScope::Local => self.on_this_pc(),
+            BrainScope::Free => match self.id {
+                ProviderId::Gemini | ProviderId::Groq | ProviderId::Nvidia | ProviderId::Mistral | ProviderId::Ollama => true,
+                ProviderId::Openrouter => self.model == "openrouter/free" || self.model.ends_with(":free"),
+                ProviderId::Custom => self.on_this_pc(),
+                _ => false,
+            },
+        }
+    }
+
     /// Runs on this PC: Ollama, or a custom endpoint at this PC's own address
     /// (no key, slow first answers). A custom endpoint on the internet — GitHub
     /// Models, any OpenAI-style service — is a cloud brain like the others, so
@@ -128,6 +147,18 @@ pub enum BrainMode {
     One,
 }
 
+/// Which AIs may answer at all, on top of `BrainMode` (Settings → Izuki's
+/// brain): Automatic is `Any`; Free Only never uses a service that charges;
+/// Local Only keeps every word on this PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrainScope {
+    #[default]
+    Any,
+    Free,
+    Local,
+}
+
 /// How a voice or chat command is carried out.
 ///
 /// Windows exposes exactly one hardware cursor, so there is no way for Izuki
@@ -156,6 +187,9 @@ pub struct Settings {
     /// only ever the chosen brain (BrainMode).
     #[serde(default)]
     pub brain_mode: BrainMode,
+    /// Any AI, Free Only or Local Only (BrainScope).
+    #[serde(default)]
+    pub brain_scope: BrainScope,
     pub providers: Vec<ProviderConfig>,
 
     pub hotkey_draw: String,
@@ -1153,6 +1187,7 @@ impl Default for Settings {
             active_provider: ProviderId::Gemini,
             fallback_provider: Some(ProviderId::Nvidia),
             brain_mode: BrainMode::Auto,
+            brain_scope: BrainScope::Any,
             providers: vec![
                 ProviderConfig {
                     id: ProviderId::Ollama,

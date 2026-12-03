@@ -246,6 +246,8 @@ export interface ProviderConfig {
 export type BackdropMode = "acrylic" | "mica" | "tabbed" | "none";
 
 export type BrainMode = "auto" | "backup" | "one";
+/** Which AIs may answer at all (settings.rs BrainScope). */
+export type BrainScope = "any" | "free" | "local";
 
 export interface Settings {
   /** Provider consulted first. */
@@ -254,6 +256,7 @@ export interface Settings {
   fallback_provider: ProviderId | null;
   /** How Izuki uses the brains: "auto" (fastest, switches freely), "backup" (the fallback only when the chosen one can't answer), "one" (only the chosen brain). */
   brain_mode: BrainMode;
+  brain_scope?: BrainScope;
   providers: ProviderConfig[];
 
   hotkey_draw: string;

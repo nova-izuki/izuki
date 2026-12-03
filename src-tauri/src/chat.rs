@@ -639,7 +639,9 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 let said = history.iter().rev().find(|t| t.role == "user").map(|t| t.content.clone()).unwrap_or_default();
                 return emit(crate::offline::answer(&said), true, None);
             }
-            return emit(String::new(), true, Some("no chat-capable brain is set up".into()));
+            // (The chat screen offers "add a key" on these exact words.)
+            let why = if crate::brain::brain_scope() == crate::settings::BrainScope::Any { "no chat-capable brain is set up" } else { crate::brain::no_brain() };
+            return emit(String::new(), true, Some(why.into()));
         }
         learn_where(&history);
         if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
@@ -1456,7 +1458,7 @@ pub fn complete_streaming(messages: &[Value], id: u64, on_text: &dyn Fn(&str)) -
         if !crate::brain::online() {
             anyhow::bail!("{}", crate::brain::OFFLINE);
         }
-        anyhow::bail!("no AI brain is set up yet — add a free Gemini key in Izuki's Settings");
+        anyhow::bail!("{}", crate::brain::no_brain());
     }
     // Deep: the brain that can really think goes first (when Izuki may pick).
     let mut chain = chain;

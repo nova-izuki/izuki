@@ -92,6 +92,7 @@ export const MOCK_SETTINGS: Settings = {
   active_provider: "gemini",
   fallback_provider: "nvidia",
   brain_mode: "auto",
+  brain_scope: "any",
   providers: [
     {
       id: "ollama",

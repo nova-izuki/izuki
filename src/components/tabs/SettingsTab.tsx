@@ -45,7 +45,7 @@ import { brainReady, catchesKey, getProviderKey, PROVIDER_PAGES } from "../../li
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { JumpBar, jumpTo } from "../JumpBar";
-import type { BackdropMode, BrainMode, ProviderId } from "../../lib/types";
+import type { BackdropMode, BrainMode, BrainScope, ProviderId } from "../../lib/types";
 
 const LOCAL_PROVIDERS: ProviderId[] = ["ollama"];
 
@@ -54,6 +54,13 @@ const BRAIN_MODES: { id: BrainMode; name: string; hint: string }[] = [
   { id: "auto", name: "Fastest", hint: "Izuki uses whichever of your brains answers best, and switches when one is slow or busy." },
   { id: "backup", name: "My brain + backup", hint: "Your brain answers. The fallback brain steps in only if it errors or says nothing for 20 seconds." },
   { id: "one", name: "Only my brain", hint: "Only your chosen brain, exactly the model you picked. If it can't answer, Izuki tells you instead of switching." },
+];
+/** The four plain choices; Custom opens the finer ones (BRAIN_MODES). */
+const AI_CHOICES: { id: "auto" | "free" | "local" | "custom"; name: string; hint: string }[] = [
+  { id: "auto", name: "Automatic", hint: "Izuki picks the best of your AIs and switches when one is busy." },
+  { id: "free", name: "Free Only", hint: "Only AIs with a free plan. Never one that charges you." },
+  { id: "local", name: "Local Only", hint: "Only AI running on this PC. Nothing you say leaves it." },
+  { id: "custom", name: "Custom", hint: "You choose the order and the backup." },
 ];
 /** The quick-jump bar: every part of this long page, one tap away. */
 const JUMPS: { label: string; id: string; tab?: TabId }[] = [
@@ -130,6 +137,9 @@ export function SettingsTab() {
     ];
     return rank(all, q, (s) => `${s.label} ${s.keywords}`, 4, true);
   };
+
+  /** Which of the four AI choices is on (Custom = any scope with a hand-picked mode). */
+  const aiChoice = settings.brain_scope === "free" ? "free" : settings.brain_scope === "local" ? "local" : (settings.brain_mode ?? "auto") === "auto" ? "auto" : "custom";
 
   function setProvider(id: ProviderId, fields: Partial<(typeof settings.providers)[number]>) {
     patch({
@@ -432,6 +442,50 @@ export function SettingsTab() {
 
         <div className="izk-divider my-3" />
 
+        <div className="mb-3 flex flex-col gap-2" id="settings-ai-choice">
+          <span className="flex items-center gap-2 text-[12.5px] font-semibold text-izk-ink">
+            <Brain size={14} strokeWidth={2.3} aria-hidden /> Which AIs Izuki may use
+          </span>
+          <div role="radiogroup" aria-label="Which AIs Izuki may use" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {AI_CHOICES.map((c) => {
+              const on = aiChoice === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() =>
+                    patch(
+                      c.id === "auto"
+                        ? { brain_scope: "any" as BrainScope, brain_mode: "auto" as BrainMode }
+                        : c.id === "custom"
+                          ? { brain_scope: "any" as BrainScope, brain_mode: (settings.brain_mode === "auto" ? "backup" : settings.brain_mode) as BrainMode }
+                          : { brain_scope: c.id as BrainScope }
+                    )
+                  }
+                  className={cx(
+                    "izk-no-drag rounded-2xl border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-izk-teal",
+                    on ? "border-izk-violet/50 bg-izk-violet/12" : "border-white/10 bg-white/[0.03] hover:border-white/20"
+                  )}
+                >
+                  <span className="flex items-center justify-between gap-2 text-[12px] font-semibold text-izk-ink">
+                    {c.name}
+                    {on && <Check size={13} strokeWidth={2.6} className="text-izk-teal" aria-hidden />}
+                  </span>
+                  <span className="mt-0.5 block text-[10.5px] leading-snug text-izk-muted">{c.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+          {aiChoice === "free" && (
+            <p className="text-[10.5px] leading-snug text-izk-muted">
+              Paid services (OpenAI, Claude, Grok, paid OpenRouter models) and online services Izuki doesn't know are skipped. If you turned on billing in your own Google or Groq account, Izuki can't see that.
+            </p>
+          )}
+        </div>
+
+        {aiChoice === "custom" && (
         <div className="flex flex-col gap-2" id="settings-brain-mode">
           <span className="flex items-center gap-2 text-[12.5px] font-semibold text-izk-ink">
             <Brain size={14} strokeWidth={2.3} aria-hidden /> How Izuki uses your brains
@@ -461,6 +515,7 @@ export function SettingsTab() {
             })}
           </div>
         </div>
+        )}
 
         <div className="izk-divider my-3" />
 
