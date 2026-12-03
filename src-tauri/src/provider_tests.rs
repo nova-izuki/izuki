@@ -248,3 +248,48 @@ fn live_brains() {
         assert!(!plan.summary.trim().is_empty());
     }
 }
+
+/// The free starter brain, no key, for real: a busy made-up page (no
+/// personal data leaves the PC) through Izuki's own request code. Before the
+/// fix Pollinations refused every screen task with 413 "Prompt too long".
+/// One free call, so only when asked:
+/// `cargo test live_starter -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn live_starter_does_a_screen_task_with_no_key() {
+    let starter = crate::brain::starter_brain();
+    assert!(starter.api_key.is_empty());
+    let mut controls: Vec<crate::uia::Control> = (1..=120)
+        .map(|i| crate::uia::Control {
+            id: i,
+            kind: if i % 7 == 0 { "Edit".into() } else { "Hyperlink".into() },
+            name: format!("Week {} reading {}", i / 10 + 1, i),
+            rect: Rect { x: 40, y: 20 + 9 * i as i32, w: 200, h: 8 },
+            hidden: false,
+            value: String::new(),
+            focused: false,
+            below: i > 80,
+            section: String::new(),
+            identity: None,
+        })
+        .collect();
+    controls[44].kind = "Tab".into();
+    controls[44].name = "Grades".into();
+    let req = VisionRequest {
+        image_jpeg: vec![0xAB; 300_000],
+        image_size: (1280, 1200),
+        desktop: Rect { x: 0, y: 0, w: 1280, h: 1200 },
+        user_prompt: "open my grades".into(),
+        app: "chrome".into(),
+        window_title: "Week 3 assignment – Course page – Google Chrome".into(),
+        controls,
+        memory: "What you remember about the user:\n- Likes short answers.\n".repeat(30),
+        windows: (0..12).map(|i| format!("Window {i} – Google Chrome")).collect(),
+        page_text: "Week 3: read the chapter, then write 300 words. ".repeat(200),
+        ..request()
+    };
+    let t = std::time::Instant::now();
+    let plan = vision::ask(&starter, &req).unwrap_or_else(|e| panic!("the starter refused a screen task: {e}"));
+    eprintln!("starter answered in {} ms: {:?} {:?}", t.elapsed().as_millis(), plan.summary, plan.steps.iter().map(|s| (s.action, s.target)).collect::<Vec<_>>());
+    assert!(plan.steps.iter().any(|s| s.target == Some(45)), "it should click control 45, Grades");
+}
