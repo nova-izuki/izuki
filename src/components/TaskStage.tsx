@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useDragControls, useMotionValue } from "motion/react";
 import { Check, ChevronDown, ChevronUp, Hand, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { api, EV, on } from "../lib/ipc";
+import { lockHit, unlockHit } from "../lib/hitTest";
 import type { StatusEvent } from "../lib/types";
 
 type Step = { current: number; total: number; before: boolean; waiting: boolean };
 type Pending = "pause" | "resume" | "stop" | "rerun" | "turn" | null;
 type TrailItem = { n: number; label: string; at: number };
+
+/** Where the person dragged the stage to, kept for the next task (this PC only). */
+const SPOT_KEY = "izk-task-stage-spot";
+function savedSpot(): { x: number; y: number } {
+  try {
+    const spot = JSON.parse(localStorage.getItem(SPOT_KEY) ?? "");
+    return Number.isFinite(spot?.x) && Number.isFinite(spot?.y) ? spot : { x: 0, y: 0 };
+  } catch {
+    return { x: 0, y: 0 };
+  }
+}
 
 function clock(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -258,6 +270,30 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
     return () => onActiveChange?.(false);
   }, [active, onActiveChange]);
 
+  // Drag by the header (or the collapsed pill) to move it; double-click puts it back.
+  const bounds = useRef<HTMLDivElement>(null);
+  const dragControls = useDragControls();
+  const [start] = useState(savedSpot);
+  const x = useMotionValue(start.x);
+  const y = useMotionValue(start.y);
+  const keepSpot = () => {
+    try {
+      localStorage.setItem(SPOT_KEY, JSON.stringify({ x: x.get(), y: y.get() }));
+    } catch {
+      // Private or blocked storage: it just starts centred next time.
+    }
+  };
+  const grab = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    dragControls.start(e);
+  };
+  const putBack = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    x.set(0);
+    y.set(0);
+    keepSpot();
+  };
+
   if (!active) return null;
 
   const done = complete ? total : step ? Math.max(0, step.before || step.waiting ? step.current - 1 : step.current) : 0;
@@ -301,6 +337,21 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
 
   return (
     <div data-izk-task className="pointer-events-none fixed inset-x-0 top-[58px] z-[70] flex justify-center px-3">
+      <div ref={bounds} aria-hidden className="pointer-events-none fixed inset-0" />
+      <motion.div
+        drag
+        dragListener={false}
+        dragControls={dragControls}
+        dragMomentum={false}
+        dragElastic={0}
+        dragConstraints={bounds}
+        onDragStart={() => lockHit(true)}
+        onDragEnd={() => {
+          unlockHit();
+          keepSpot();
+        }}
+        style={{ x, y }}
+      >
       <AnimatePresence initial={false}>
         {collapsed ? (
           <motion.div
@@ -311,6 +362,9 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
             data-izk-hit
             className="izk-task-pill pointer-events-auto"
+            onPointerDown={grab}
+            onDoubleClick={putBack}
+            title="Drag to move · double-click to put it back"
           >
             <span className="izk-task-live-dot" aria-hidden />
             <span className="izk-task-pill-text">Task Stage · {finished ? (complete ? "complete" : "ended") : step ? `${step.current}/${total}` : "working"}</span>
@@ -330,7 +384,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
             aria-label="Izuki Task Stage"
             className="izk-task-stage pointer-events-auto"
           >
-            <header className="izk-task-head">
+            <header className="izk-task-head izk-task-grab" onPointerDown={grab} onDoubleClick={putBack} title="Drag to move · double-click to put it back">
               <span className="izk-task-mark" aria-hidden><i /><i /><i /></span>
               <div className="izk-task-heading">
                 <b>Task Stage</b>
@@ -475,6 +529,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
           </motion.section>
         )}
       </AnimatePresence>
+      </motion.div>
     </div>
   );
 }

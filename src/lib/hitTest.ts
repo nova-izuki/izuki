@@ -22,6 +22,8 @@ import { api } from "./ipc";
 let current = false;
 let currentTask = false;
 let locks = 0;
+// The Task Stage's own drag: it must stay reachable while Izuki is acting.
+let lockTask = false;
 let wheelOk = false;
 let last: [number, number] | null = null;
 
@@ -74,7 +76,7 @@ export function hitTest(clientX: number, clientY: number) {
   // During a drag nothing is being hovered or scrolled: skip the DOM work
   // entirely (elementFromPoint plus a getComputedStyle walk forces a layout,
   // and this runs on every cursor update).
-  if (locks > 0) return apply(true);
+  if (locks > 0) return apply(true, false, lockTask);
   const el = document.elementFromPoint(clientX, clientY);
   apply(!!el?.closest("[data-izk-hit]"), false, !!el?.closest("[data-izk-task]"));
   applyWheel(!!el && scrolls(el));
@@ -85,13 +87,15 @@ export function hitTest(clientX: number, clientY: number) {
  * flick can outrun the cursor stream and leave the widget, and dropping
  * clicks mid-drag would strand the gesture.
  */
-export function lockHit() {
+export function lockHit(task = false) {
   locks++;
-  apply(true);
+  lockTask = task;
+  apply(true, false, task);
 }
 
 export function unlockHit() {
   locks = Math.max(0, locks - 1);
+  if (locks === 0) lockTask = false;
 }
 
 /** Rust just reset the window's click-through state itself (a mode change). */
@@ -99,6 +103,7 @@ export function resetHit() {
   current = false;
   currentTask = false;
   locks = 0;
+  lockTask = false;
   wheelOk = false;
 }
 

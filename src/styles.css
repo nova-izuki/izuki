@@ -2257,7 +2257,13 @@ html.izuki-config .izk-status-progress[data-paused="true"] > span {
    ============================================================ */
 html.izuki-overlay .izk-task-stage {
   width: min(430px, calc(100vw - 24px));
-  overflow: hidden;
+  /* Drag the bottom-right corner to make it bigger or smaller. */
+  resize: both;
+  overflow: auto;
+  min-width: 300px;
+  min-height: 150px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 80px);
   border-radius: 20px;
   border: 1px solid rgba(196, 229, 255, 0.22);
   background:
@@ -2693,3 +2699,9 @@ html.izuki-overlay .izk-task-pill button {
 .izk-task-live { margin: 8px 0 2px; }
 .izk-task-live img { display: block; width: 100%; max-height: 170px; object-fit: cover; object-position: top; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); }
 .izk-task-live figcaption { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11px; color: rgba(255, 255, 255, 0.6); }
+
+/* Task Stage: the header and the collapsed pill are the drag handles. */
+html.izuki-overlay .izk-task-grab,
+html.izuki-overlay .izk-task-pill { cursor: grab; touch-action: none; }
+html.izuki-overlay .izk-task-grab:active,
+html.izuki-overlay .izk-task-pill:active { cursor: grabbing; }
