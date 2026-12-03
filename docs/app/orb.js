@@ -5,8 +5,9 @@
 //
 //   IzukiOrb.add(canvas)      draw an orb in this canvas (any number of them)
 //   IzukiOrb.mode("listening") idle | listening | thinking | speaking
-//   IzukiOrb.level(0.4)       a live sound level (the mic), 0..1
-//   IzukiOrb.kick(0.6)        a burst of sound (a word heard)
+//   IzukiOrb.level(0.4, "mic") a live sound level, 0..1 — "mic" or "voice"
+//   IzukiOrb.wave(canvas)     a flowing ribbon that follows the same level
+//   IzukiOrb.kick(0.6)        a word event (it just wakes the loop)
 //
 // All orbs share one animation loop, which only runs while one is on screen
 // and the page is visible — and slows down when nothing is happening.
@@ -37,7 +38,31 @@
     return STYLES.includes(v) || v === "toon" || /^toon:[a-z0-9]{1,24}$/i.test(v) || /^model:[a-z0-9-]{1,40}$/i.test(v) ? v : "liquid";
   };
   try { style = known(localStorage.getItem("izuki.orbStyle") || "liquid"); } catch {}
-  let mode = "idle", target = 0, level = 0, t = 0, turn = 0, last = performance.now(), raf = 0, frame = 0;
+  let mode = "idle", level = 0, t = 0, turn = 0, last = performance.now(), raf = 0, frame = 0;
+  // The two live sources are kept apart: the microphone moves the orb while
+  // the person talks, and Izuki's own voice (the decoded reply WAV, or the
+  // phone's TTS output meter) moves it while Izuki talks. One never stands in
+  // for the other, and neither is invented when a source cannot be measured.
+  const heard = { mic: 0, voice: 0, micAt: 0, voiceAt: 0 };
+  const history = new Float32Array(72);
+  let historyAt = 0;
+  const ribbons = new Set();
+  const clampLevel = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+  const fresh = (v, at, now, ms = 500) => now - at <= ms ? v : 0;
+  /** Fast attack, gentle release: speech starts at once and settles smoothly. */
+  const stepLevel = (prev, next, dt) => {
+    const from = clampLevel(prev), to = clampLevel(next);
+    const rate = to > from ? 30 : 7;
+    return from + (to - from) * (1 - Math.exp(-Math.max(0, Math.min(.05, dt)) * rate));
+  };
+  /** What should move the orb now. `measured` is the reply WAV envelope. */
+  const soundFor = (m, measured, now) => {
+    if (m === "listening") return fresh(heard.mic, heard.micAt, now);
+    if (m === "speaking") return Math.max(clampLevel(measured), fresh(heard.voice, heard.voiceAt, now));
+    return 0;
+  };
+  // Small and testable; no DOM and no audio API lives in these rules.
+  window.IzukiAudio = { clampLevel, stepLevel, soundFor };
   const parse = (col) => col.split(",").map(Number);
   let mix = PALETTES.idle.colors.map(parse), glowMix = parse(PALETTES.idle.glow);
   const rgba = (rgb, a) => `rgba(${rgb.map(Math.round).join(",")},${a})`;
@@ -202,8 +227,10 @@
       if (o.canvas.isConnected) o.seen = true;
       else if (o.seen) { o.observer?.disconnect(); orbs.delete(o); }
     }
+    for (const r of ribbons) if (!r.canvas.isConnected) ribbons.delete(r);
     const shown = [...orbs].filter(visible);
-    if (!shown.length || document.hidden) return; // woken again by add/mode/visibility
+    const flowing = [...ribbons].filter((r) => r.canvas.isConnected && r.canvas.getBoundingClientRect().width > 0);
+    if ((!shown.length && !flowing.length) || document.hidden) return; // woken again by add/mode/visibility
     raf = requestAnimationFrame(tick);
     // Resting: half the frames are plenty (and kinder to the battery).
     const steady = shown.some((o) => o.preview || isFace(o.preview ? o.preview.style : style));
@@ -212,21 +239,20 @@
     last = now;
     const pal = PALETTES[mode] || PALETTES.idle;
     const measured = audioTrack && !audioTrack.player.paused && !audioTrack.player.ended ? (audioTrack.envelope.levels[Math.floor(audioTrack.player.currentTime*audioTrack.envelope.rate)] || 0) : 0;
-    // Keep the original default's fallback. Optional materials only react
-    // to measured sound; no pretend syllable sync when OS speech is opaque.
-    if (mode === "speaking" && style === 'liquid') kick(0.35 + 0.55 * Math.abs(Math.sin(now / 150) * Math.sin(now / 470)));
-    if (mode === "listening") kick(0.08 + 0.05 * Math.sin(now / 600));
-    const goal = mode === "thinking" ? 0.22 + 0.08 * Math.sin(now / 380) : mode === "idle" ? 0.05 : target;
-    if(physics) motionModule.stepOrbMotion(physics,dt,reduced?0:mode==='speaking'?measured:mode==='listening'?target:0,reduced?'idle':mode,response);
+    const sound = soundFor(mode, measured, now);
+    const goal = mode === "thinking" ? 0.22 + 0.08 * Math.sin(now / 380) : mode === "idle" ? 0.04 : sound;
+    if(physics) motionModule.stepOrbMotion(physics,dt,reduced?0:mode==='thinking'?0:sound,reduced?'idle':mode,response);
+    // The silent Orb Studio preview is not a microphone: it uses a calm
+    // demonstration level, never a pretend syllable-by-syllable amplitude.
     for(const o of shown) if(o.preview && motionModule) {
       o.physics ||= motionModule.createOrbMotion();
-      const m=o.preview.mode, simulated=m==='speaking'?Math.abs(Math.sin(now/170)*Math.sin(now/530)):0;
-      motionModule.stepOrbMotion(o.physics,dt,reduced?0:simulated,reduced?'idle':m,response);
+      const m=o.preview.mode, demo=m==='speaking'?0.28:0;
+      motionModule.stepOrbMotion(o.physics,dt,reduced?0:demo,reduced?'idle':m,response);
     }
-    level += (goal - level) * (goal > level ? 0.45 : 0.08);
-    // The glowing screen edges swell with the same sound (edge-glow.js).
-    if (mode !== "idle") window.IzukiEdge?.level(mode === "speaking" && measured ? measured : level);
-    target *= 0.9;
+    level = stepLevel(level, goal, dt);
+    history[historyAt++ % history.length] = level;
+    // The glowing screen edges swell with the same measured sound (edge-glow.js).
+    if (mode !== "idle") window.IzukiEdge?.level(level);
     const pace = reduced ? 0.25 : 1;
     t += dt * pace * (mode === "thinking" ? 1.6 : 1 + level * 2.2);
     turn += dt * pace * (pal.spin + level * 1.2);
@@ -234,12 +260,76 @@
     mix = mix.map((col, i) => ease(col, pal.colors[i]));
     glowMix = ease(glowMix, pal.glow);
     for (const o of shown) paint(o, now);
+    for (const r of flowing) paintRibbon(r, now);
+  }
+
+  /** Keep a ribbon canvas sharp without paying for a 3x buffer on a phone. */
+  function fitRibbon(r) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(r.canvas.clientWidth || r.canvas.width || 1));
+    const h = Math.max(1, Math.round(r.canvas.clientHeight || r.canvas.height || 1));
+    if (w === r.w && h === r.h && dpr === r.dpr) return;
+    r.w = w; r.h = h; r.dpr = dpr;
+    r.canvas.width = Math.round(w * dpr); r.canvas.height = Math.round(h * dpr);
+    r.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /**
+   * Izuki's current: a few translucent strands of the state's own colours
+   * flowing through the history of the measured level. The shape comes from
+   * the voice, the travel comes from time; there is no random sample in it.
+   */
+  function paintRibbon(r, now) {
+    fitRibbon(r);
+    const { ctx, w, h } = r;
+    if (!w || !h) return;
+    const colors = mix.map((rgb) => `rgb(${rgb.map(Math.round).join(",")})`);
+    const mid = h * 0.52;
+    ctx.clearRect(0, 0, w, h);
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    for (let i = 0; i < colors.length; i++) grad.addColorStop(i / Math.max(1, colors.length - 1), colors[i]);
+    const still = reduced;
+    for (let layer = 0; layer < 3; layer++) {
+      ctx.beginPath();
+      const lag = layer * 5;
+      for (let x = 0; x <= w; x += 3) {
+        const at = (historyAt - 1 - Math.floor((x / Math.max(1, w)) * 34) - lag + history.length * 2) % history.length;
+        const amp = history[at];
+        const taper = Math.sin((x / Math.max(1, w)) * Math.PI);
+        const flow = still ? 0 : Math.sin((x / Math.max(1, w)) * Math.PI * 2.2 + t * (0.9 + layer * .22) + layer * 1.8);
+        const y = mid + (h * 0.055 * flow + amp * h * 0.38 * Math.sin((x / Math.max(1, w)) * Math.PI * 1.3 + layer)) * taper;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = layer === 0 ? grad : colors[(layer + mode.length) % colors.length];
+      ctx.globalAlpha = 0.78 - layer * 0.2;
+      ctx.lineWidth = layer === 0 ? 2.2 : 1.15;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.shadowColor = colors[layer % colors.length];
+      ctx.shadowBlur = layer === 0 ? 5 : 0;
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    // The bright thread is the measured centre, so the eye can see the voice
+    // in the middle of the current rather than a decorative loop.
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 3) {
+      const at = (historyAt - 1 - Math.floor((x / Math.max(1, w)) * 34) + history.length * 2) % history.length;
+      const taper = Math.sin((x / Math.max(1, w)) * Math.PI);
+      const flow = still ? 0 : Math.sin((x / Math.max(1, w)) * Math.PI * 2.2 + t * 1.1);
+      const y = mid + (h * 0.025 * flow + history[at] * h * 0.3) * taper;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = "rgba(255,255,255,.86)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   function wake() {
     if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
   }
-  function kick(v) { target = Math.min(1, Math.max(target, v)); wake(); }
+  function kick() { wake(); }
 
   document.addEventListener("visibilitychange", wake);
   addEventListener("resize", wake);
@@ -270,6 +360,13 @@
       try { localStorage.setItem("izuki.orbStyle", style); } catch {}
       wake();
     },
+    wave(canvas) {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return canvas;
+      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0 });
+      wake();
+      return canvas;
+    },
     add(canvas) {
       const scratch = document.createElement("canvas");
       const o = { canvas, scratch, ctx: canvas.getContext("2d"), lx: scratch.getContext("2d"), size: 0, dpr: 0 };
@@ -286,9 +383,28 @@
       if (window.ResizeObserver) { o.observer=new ResizeObserver(wake);o.observer.observe(canvas); }
       return canvas;
     },
-    mode(m) { mode = PALETTES[m] ? m : "idle"; window.IzukiEdge?.mode(mode); wake(); },
-    level(v) { if (Number.isFinite(v)) kick(Math.max(0, Math.min(1, v))); },
-    kick,
+    mode(m) {
+      mode = PALETTES[m] ? m : "idle";
+      window.IzukiEdge?.mode(mode);
+      wake();
+    },
+    /** A measured level: source "mic" for the person, "voice" for Izuki. */
+    level(v, source = "mic") {
+      const at = performance.now();
+      if (source === "voice") { heard.voice = clampLevel(v); heard.voiceAt = at; }
+      else { heard.mic = clampLevel(v); heard.micAt = at; }
+      wake();
+    },
+    /** A word event: wake the loop; it never invents an amplitude. */
+    kick() { wake(); },
+    state() {
+      return {
+        mode,
+        level,
+        source: mode === "speaking" ? "voice" : mode === "listening" ? "mic" : "",
+        mic: heard.mic, voice: heard.voice,
+      };
+    },
     wake,
   };
 })();
