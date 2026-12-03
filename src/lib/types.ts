@@ -727,6 +727,22 @@ export interface FoundKey {
   key: string;
 }
 
+/** A whole pasted setup, read by keys.rs (Smart Connect). */
+export interface Setup {
+  /** A brain id, or "custom" for any other OpenAI-style service. */
+  provider: ProviderId | null;
+  base_url: string | null;
+  model: string | null;
+  key: string | null;
+  /** The key with its middle hidden. */
+  key_shown: string | null;
+  /** Where the key would be sent. */
+  sends_to: string | null;
+  missing: string[];
+  problems: string[];
+  notes: string[];
+}
+
 export interface N8nImport {
   hooks: N8nHook[];
   /** Workflows left out, and why. */

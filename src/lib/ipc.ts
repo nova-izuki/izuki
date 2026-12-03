@@ -28,6 +28,7 @@ import type {
   NoteLinks,
   VoiceCatalog,
   FoundKey,
+  Setup,
   N8nImport, AirSafety, FreeSearch, StatusEvent,
   OrganizerPlan, OrganizerDone, OrganizerRestored, OrganizerLast} from "./types";
 
@@ -174,7 +175,7 @@ export const MOCK_SETTINGS: Settings = {
     },
     {
       id: "meta",
-      label: "Meta Llama (free preview)",
+      label: "Meta Llama API (closed by Meta in July 2026)",
       base_url: "https://api.llama.com/compat/v1",
       model: "Llama-4-Maverick-17B-128E-Instruct-FP8",
       api_key: "",
@@ -897,6 +898,9 @@ export const api = {
   clipboardKey: () => call<FoundKey | null>("clipboard_key", undefined, () => null),
   /** What kind of key some pasted text is, if it's one. */
   recogniseKey: (text: string) => call<FoundKey | null>("recognise_key", { text }, () => null),
+  /** A whole pasted setup (cURL, code, env, JSON…): which AI, address, model, key. Reads only. */
+  readSetup: (text: string) =>
+    call<Setup>("read_setup", { text }, () => ({ provider: null, base_url: null, model: null, key: null, key_shown: null, sends_to: null, missing: ["Izuki's app (this only works inside it)"], problems: [], notes: [] })),
   /** The user's n8n workflows that Izuki can run by name. */
   n8nImport: (address: string, apiKey: string) =>
     call<N8nImport>("n8n_import", { address, apiKey }, () => {

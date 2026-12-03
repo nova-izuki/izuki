@@ -20,3 +20,10 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
   - The Island now shows how many things are waiting for your OK. You answer on the approval card.
   (Claude)
 - Test copies of Izuki that we run while building it now stay completely out of your way. They get their own settings, storage and connections, nothing on your screen, and no keys, microphone, tray icon or background clean-ups. Your own Izuki stays the only one you see. (Claude)
+
+## After 1.0.232 (claude/nova-connect, issue #229)
+
+- Izuki knows who it is. Every AI it talks to, on the PC, the phone and the web, is told that Izuki was created by Solomon Nwachukwu, and that the AI model answering (Gemini, Llama or another) comes from a separate company that doesn't own Izuki. Asked which model is answering, it says so. (Claude)
+- When Gemini is busy on the phone or web app, Izuki now tries your other connected AIs before giving up, and says what happened in plain words instead of showing Google's error message. The technical details are still in the troubleshooting log. (Claude)
+- Meta closed its Llama API in July 2026, so Izuki no longer offers it as a free AI. Llama still works through Groq or NVIDIA. (Claude)
+- Paste a whole setup: copy an example from an AI's website (a cURL or Python example, an .env file, JSON or YAML) and paste it into Quick setup on the PC, or into Settings on the phone and web app. Izuki finds the service, address, model and key, shows what it found and what it costs, and saves it only after a real test answers. It never runs anything you paste, and it won't send a key to an address that doesn't belong to that key's service. (Claude)

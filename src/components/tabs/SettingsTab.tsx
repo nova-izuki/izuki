@@ -78,7 +78,7 @@ const JUMPS: { label: string; id: string; tab?: TabId }[] = [
   { label: "❓ Help", id: "settings-help" },
   { label: "⬆️ Updates", id: "settings-updates" },
 ];
-/** Meta's Llama 4, free on these (Meta's own API is a US-only waitlist). */
+/** Meta's Llama 4 on these (Meta closed its own Llama API in July 2026). */
 const META_LLAMA: Record<string, string> = {
   groq: "meta-llama/llama-4-scout-17b-16e-instruct",
   nvidia: "meta/llama-4-maverick-17b-128e-instruct",
@@ -322,7 +322,7 @@ export function SettingsTab() {
                               : p.id === "groq"
                                 ? "gsk_… (free from console.groq.com → API Keys — same key as the Human voice)"
                               : p.id === "meta"
-                                ? "LLM|… (free from llama.developer.meta.com → API keys)"
+                                ? "Meta closed this API in July 2026 — use Llama on Groq or NVIDIA instead"
                               : p.id === "mistral"
                                 ? "free from console.mistral.ai → API Keys (pick the free Experiment plan)"
                               : p.id === "nvidia"

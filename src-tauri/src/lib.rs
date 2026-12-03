@@ -376,6 +376,7 @@ pub fn run() {
             commands::voice_test,
             commands::clipboard_key,
             commands::recognise_key,
+            commands::read_setup,
             commands::n8n_import,
             commands::prefetch_screen,
             commands::save_clip,

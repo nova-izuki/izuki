@@ -469,7 +469,7 @@ SCHOOL ASSIGNMENTS (a journal, discussion post, essay, report, lab write-up, pro
 /// X in Izuki", they mean the app's own buttons — never code, API examples or
 /// terminal commands.
 const SELF_HELP: &str = "If they ask how to set up or connect something IN IZUKI (a voice, a brain/AI key, apps, their phone), tell them the actual buttons in the Izuki app — never code, pip/npm, API snippets or a terminal. The app has tabs: Draw, Chat, Apps, Flows, Watchers, Settings. Where things live:
-- A brain/AI key (Gemini, Groq, OpenRouter, Mistral, Meta Llama, NVIDIA, OpenAI, Anthropic, Grok): Settings -> Izuki's brain -> pick the provider -> paste the key. Gemini is free at aistudio.google.com/apikey; Groq at console.groq.com/keys.
+- A brain/AI key (Gemini, Groq, OpenRouter, Mistral, NVIDIA, OpenAI, Anthropic, Grok; Meta closed its own Llama API in July 2026, so Llama comes through Groq or NVIDIA): Settings -> Izuki's brain -> pick the provider -> paste the key. Gemini is free at aistudio.google.com/apikey; Groq at console.groq.com/keys.
 - A voice (Natural, Human/Groq, Gemini, Azure, ElevenLabs, ChatGPT): Talk to Izuki -> Voice. Gemini's voice uses the same Gemini key as the brain. For a stronger accent on ElevenLabs, paste a Voice ID from elevenlabs.io/app/voice-library into the box under the ElevenLabs option.
 - Apps (Gmail, calendar, Drive, Slack, Notion, socials...): the Apps tab -> paste a free Composio key (dashboard.composio.dev) -> tap the app to sign in. Then ask normally (like \"what's in my inbox\").
 - Phone: Settings -> Izuki on your phone (Telegram/Discord bot, or the Call link). Control an Android phone: Settings -> Control my Android.
@@ -1787,6 +1787,22 @@ fn shrunk(messages: &[Value]) -> Vec<Value> {
     out
 }
 
+/// Every request says who Izuki is and which model is answering, whatever
+/// prompt the caller built: added here, once, so no mode can leave it out.
+pub(crate) fn with_identity(messages: &[Value], cfg: &ProviderConfig) -> Vec<Value> {
+    let label = if cfg.label.trim().is_empty() { cfg.id.as_str() } else { cfg.label.as_str() };
+    let who = crate::selfknow::identity(label, &cfg.model);
+    let mut out = messages.to_vec();
+    match out.first_mut() {
+        Some(m) if m["role"] == "system" && m["content"].is_string() => {
+            let rest = m["content"].as_str().unwrap_or_default().to_string();
+            m["content"] = json!(format!("{who}{rest}"));
+        }
+        _ => out.insert(0, json!({ "role": "system", "content": who })),
+    }
+    out
+}
+
 /// One provider. `Ok(true)` = finished, `Ok(false)` = cancelled. Only fails
 /// over to the next provider if nothing was sent yet.
 pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn() -> bool, on_text: &dyn Fn(String)) -> anyhow::Result<bool> {
@@ -1827,7 +1843,7 @@ pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn
     let client = builder.build()?;
     let body = json!({
         "model": cfg.model,
-        "messages": messages,
+        "messages": with_identity(messages, cfg),
         "stream": true,
         // Room for a drafted email or an app call; the prompts keep chat short.
         // Deep thinking: room for the thinking and a full answer.

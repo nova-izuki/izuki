@@ -1211,6 +1211,12 @@ pub fn recognise_key(text: String) -> Option<crate::keys::FoundKey> {
     crate::keys::recognise(&text)
 }
 
+/// A whole pasted setup (cURL, code, env, JSON…): which AI, address, model, key.
+#[tauri::command]
+pub fn read_setup(text: String) -> crate::keys::Setup {
+    crate::keys::read_setup(&text)
+}
+
 /// The user's n8n workflows, ready to run by name.
 #[tauri::command]
 pub async fn n8n_import(address: String, api_key: String) -> R<crate::keys::N8nImport> {
