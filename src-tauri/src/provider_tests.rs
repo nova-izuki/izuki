@@ -293,3 +293,39 @@ fn live_starter_does_a_screen_task_with_no_key() {
     eprintln!("starter answered in {} ms: {:?} {:?}", t.elapsed().as_millis(), plan.summary, plan.steps.iter().map(|s| (s.action, s.target)).collect::<Vec<_>>());
     assert!(plan.steps.iter().any(|s| s.target == Some(45)), "it should click control 45, Grades");
 }
+
+/// #228 (2026-12-03): after a storage report, "how's the review of the Izuki
+/// project going?" was sent to a public web search. The free no-key AI, with
+/// only Izuki's fixed tool rules and a made-up chat (no one's real memory or
+/// screen), must not search the web for the user's own project. A few free
+/// calls, so only when asked:
+/// `cargo test live_own_project -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn live_own_project_questions_are_not_web_searches() {
+    let starter = crate::brain::starter_brain();
+    assert!(starter.api_key.is_empty());
+    // With their apps linked, and without (then [APPS] isn't allowed).
+    for apps in [crate::chat::APPS_RULE, crate::chat::NO_APPS_RULE] {
+    let system = format!("You are Izuki, a helpful assistant on the user's Windows PC.\n{}{}{}", crate::chat::TOOLS_RULE, apps, crate::chat::HONEST_RULE);
+    let report = "Here's what's using your space:\n- Videos: 48 GB\n- Downloads: 22 GB\n- Recycle Bin: 3 GB\nEmptying the Recycle Bin frees 3 GB right away.";
+    let asks = ["ok thanks. how's the review of the Izuki project going?", "and did my app's pull request pass?", "what's the status of my izuki repo?"];
+    for (i, ask) in asks.into_iter().enumerate() {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(16)); // the free service's pace
+        }
+        let msgs = vec![
+            json!({ "role": "system", "content": system }),
+            json!({ "role": "user", "content": "what's taking up space on my PC?" }),
+            json!({ "role": "assistant", "content": report }),
+            json!({ "role": "user", "content": ask }),
+        ];
+        let out = Mutex::new(String::new());
+        crate::chat::stream_one(&starter, &msgs, &|| false, &|t| out.lock().push_str(&t)).expect("the free AI answered");
+        let said = out.into_inner();
+        eprintln!("{ask:?} -> {said:?}");
+        assert!(!said.contains("[SEARCH"), "searched the public web for their own project: {said}");
+        std::thread::sleep(std::time::Duration::from_secs(16));
+    }
+    }
+}
