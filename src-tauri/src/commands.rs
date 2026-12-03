@@ -442,8 +442,9 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     // person taps the one they mean.
     if let Some(waiting) = crate::approvals::newest_waiting().filter(|_| !crate::direct::in_step()) {
         let yes = crate::offers::is_yes(&said);
-        let card_age = chrono::Utc::now().timestamp_millis() - waiting.at;
-        let asked_since = crate::offers::age().is_some_and(|age| (age.as_millis() as i64) < card_age);
+        // Both ages on the monotonic clock: a clock change can't reorder them.
+        // A card of unknown age loses to any fresh question (never a blind yes).
+        let asked_since = crate::offers::age().is_some_and(|offer| waiting.age().is_none_or(|card| offer < card));
         if (yes || crate::approvals::is_no(&said)) && !asked_since {
             let count = crate::approvals::list().iter().filter(|a| a.state == "waiting").count();
             if count > 1 {
@@ -2933,7 +2934,7 @@ pub async fn approval_grants() -> R<Vec<crate::approvals::Grant>> {
 pub async fn approval_grant_add(kind: Option<crate::approvals::Kind>, app: Option<String>, site: Option<String>, scope: crate::approvals::Scope, hours: Option<u32>) -> R<crate::approvals::Grant> {
     blocking(move || {
         let until = (scope == crate::approvals::Scope::Until).then(|| chrono::Utc::now().timestamp_millis() + i64::from(hours.unwrap_or(1).clamp(1, 24 * 30)) * 3_600_000);
-        crate::approvals::Grant::new(kind, app.as_deref(), site.as_deref(), scope, until).map(crate::approvals::add_grant).map_err(|e| e.to_string())
+        crate::approvals::Grant::new(kind, app.as_deref(), site.as_deref(), scope, until).and_then(crate::approvals::add_grant).map_err(|e| e.to_string())
     })
     .await?
 }
