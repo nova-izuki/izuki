@@ -411,7 +411,7 @@ pub fn practice_dir() -> PathBuf {
 }
 
 fn state_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("Izuki").join("tutor.json"))
+    dirs::config_dir().map(|d| d.join(crate::instance::folder()).join("tutor.json"))
 }
 
 static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);

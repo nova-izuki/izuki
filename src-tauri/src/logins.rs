@@ -564,7 +564,7 @@ pub fn read(days: u32, as_admin: bool) -> Read {
         let Some(_one_at_a_time) = ADMIN_READ.try_lock() else {
             return Read::Unavailable("another administrator read is already waiting for approval".into());
         };
-        let Some(dir) = dirs::data_dir().map(|d| d.join("Izuki").join("investigate")) else { return Read::Unavailable("no data folder".into()) };
+        let Some(dir) = dirs::data_dir().map(|d| d.join(crate::instance::folder()).join("investigate")) else { return Read::Unavailable("no data folder".into()) };
         let _ = std::fs::create_dir_all(&dir);
         let out = dir.join("security-logons.xml");
         let err = dir.join("security-logons.err");

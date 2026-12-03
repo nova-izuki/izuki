@@ -193,6 +193,10 @@ try {
   assert.match(stopped.error, /stop/i);
   pass("Stop ends the wait");
 
+  const open = await job("ai_tabs", {}, 5000);
+  assert.ok(open.ok && Array.isArray(open.data) && open.data.length === 0, "a local test site isn't a known AI site");
+  pass("the open-AI-tabs list answers (none known here)");
+
   const unknown = await job("ask_ai", { site: "notasite", text: "hi", task: 3, request: "ai-3-a" });
   assert.equal(unknown.ok, false);
   assert.match(unknown.error, /don't know the AI site “notasite”/);

@@ -23,6 +23,12 @@ use serde_json::{json, Value};
 
 /// The port the extension knows to look on.
 pub const PORT: u16 = 47615;
+
+/// The port this copy listens on: [`PORT`], or a test copy's own
+/// (instance.rs), so the person's extension stays with the real app.
+pub fn port() -> u16 {
+    crate::instance::port(PORT)
+}
 /// How long the extension's poll waits for work before asking again.
 const POLL_WAIT: Duration = Duration::from_secs(20);
 
@@ -699,7 +705,7 @@ pub fn write_pairing(folder: &std::path::Path) -> std::io::Result<()> {
 /// The extension folder an earlier Izuki set up has no key (or another one):
 /// give it this user's, so the updated extension in it pairs by itself.
 fn pair_installed() {
-    let Some(dir) = dirs::data_local_dir().map(|d| d.join("Izuki").join("BrowserExtension")) else { return };
+    let Some(dir) = dirs::data_local_dir().map(|d| d.join(crate::instance::folder()).join("BrowserExtension")) else { return };
     if !dir.join("manifest.json").is_file() {
         return;
     }
@@ -733,17 +739,17 @@ pub fn spawn() {
             // extension for the whole session.
             let mut tries = 0;
             let server = loop {
-                match tiny_http::Server::http(("127.0.0.1", PORT)) {
+                match tiny_http::Server::http(("127.0.0.1", port())) {
                     Ok(s) => break s,
                     Err(_) if tries < 60 => {
                         if tries == 0 {
-                            eprintln!("[ext] port {PORT} is busy — waiting for it to free up");
+                            eprintln!("[ext] port {} is busy — waiting for it to free up", port());
                         }
                         tries += 1;
                         std::thread::sleep(Duration::from_secs(5));
                     }
                     Err(_) => {
-                        eprintln!("[ext] port {PORT} stayed busy — browser extension bridge off");
+                        eprintln!("[ext] port {} stayed busy — browser extension bridge off", port());
                         return;
                     }
                 }
@@ -1374,6 +1380,16 @@ fn host_of(url: &str) -> String {
 pub fn ai_chat_url(url: &str) -> bool {
     let host = host_of(url);
     AI_SITES.iter().any(|(_, hosts)| hosts.contains(&host.as_str()))
+}
+
+/// The AI site the person already has open in their browser (the most
+/// recently used one), if any: where they're most likely signed in.
+pub fn open_ai_site() -> Option<String> {
+    let v = request("ai_tabs", json!({}), Duration::from_secs(3)).ok()?;
+    v.as_array()?.iter().filter_map(|u| u.as_str()).find_map(|url| {
+        let host = host_of(url);
+        AI_SITES.iter().find(|(_, hosts)| hosts.contains(&host.as_str())).map(|(name, _)| name.to_string())
+    })
 }
 
 /// Another AI site's whole answer.

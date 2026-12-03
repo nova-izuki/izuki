@@ -188,6 +188,19 @@ async function run(op, args) {
     return { shown: !!izukiWorkspace };
   }
   if (op === "ask_ai") return await askAi(args);
+  // Which AI sites are open (addresses only, most recently used first), so
+  // Izuki can use the one the person already signed in to.
+  if (op === "ai_tabs") {
+    const hosts = IzukiProviderSpecs.flatMap((p) => (p.local ? [] : p.hosts));
+    const tabs = (await chrome.tabs.query({})).filter((t) => {
+      try {
+        return hosts.includes(new URL(t.url).hostname);
+      } catch {
+        return false;
+      }
+    });
+    return tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0)).map((t) => new URL(t.url).origin);
+  }
   if (op === "ask_ai_stop") {
     IzukiProviderRelay.cancel(String(args.request || ""));
     return true;

@@ -940,14 +940,64 @@ fn names_ai_site(prompt: &str, site: &str) -> bool {
     names.iter().filter(|n| n.len() >= 4).any(|n| asked.contains(n.as_str()))
 }
 
+/// Questions to other AI sites in one task, follow-ups included: enough for a
+/// question and two follow-ups on two sites, never a loop.
+const MAX_AI_ASKS: usize = 4;
+
+/// How long an answer is reused for the same question (a task picked up again
+/// after Stop, or asked again) instead of asking the site twice.
+const AI_REUSE: Duration = Duration::from_secs(30 * 60);
+
+/// Answers from the last half hour, newest last: (site, question, answer, when).
+static RECENT_AI: parking_lot::Mutex<Vec<(String, String, crate::ext::AiAnswer, std::time::Instant)>> = parking_lot::Mutex::new(Vec::new());
+
+fn recent_ai(site: &str, question: &str) -> Option<crate::ext::AiAnswer> {
+    let mut recent = RECENT_AI.lock();
+    recent.retain(|(_, _, _, at)| at.elapsed() < AI_REUSE);
+    recent.iter().rev().find(|(s, q, _, _)| s.eq_ignore_ascii_case(site) && q == question).map(|(_, _, a, _)| a.clone())
+}
+
+fn keep_recent_ai(site: &str, question: &str, answer: &crate::ext::AiAnswer) {
+    let mut recent = RECENT_AI.lock();
+    recent.push((site.to_string(), question.to_string(), answer.clone(), std::time::Instant::now()));
+    let extra = recent.len().saturating_sub(20);
+    recent.drain(..extra);
+}
+
+/// "auto" (or nothing): the AI site the person already has open, else ChatGPT.
+fn pick_ai_site(site: &str) -> String {
+    let site = site.trim();
+    if !site.is_empty() && !["auto", "any", "ai"].contains(&site.to_lowercase().as_str()) {
+        return site.to_string();
+    }
+    crate::ext::open_ai_site().unwrap_or_else(|| "ChatGPT".into())
+}
+
+/// The relay reads at most 18,000 characters of an answer.
+fn maybe_cut_off(answer: &str) -> bool {
+    answer.chars().count() >= 17_900
+}
+
 /// The person's go-ahead, then the question asked once and its whole answer
 /// kept for the rest of the task. The line returned is for the next look.
 fn ask_other_ai(app: &AppHandle, prompt: &str, q: &crate::model::AskAi, task: u64, alive: &dyn Fn() -> bool, answers: &mut Vec<AiAsked>) -> String {
     use crate::approvals::{self as engine, Answer};
-    let site = q.site.trim();
+    let site = pick_ai_site(&q.site);
+    let site = site.as_str();
     let question = q.question.trim();
+    let q = &crate::model::AskAi { site: site.to_string(), question: question.to_string() };
     if answers.iter().any(|(q, _)| q.site.trim().eq_ignore_ascii_case(site) && q.question.trim() == question) {
         return "You already asked that in this task: its answer is above. Use it; don't ask again.".into();
+    }
+    if answers.len() >= MAX_AI_ASKS {
+        return format!("You've asked other AI sites {MAX_AI_ASKS} times in this task, which is the limit. Use what you have, or tell the person what's still missing.");
+    }
+    // The same question a moment ago (a task picked up again): its answer,
+    // without asking the site again.
+    if let Some(answer) = recent_ai(site, question) {
+        let n = answers.len() + 1;
+        answers.push((q.clone(), answer));
+        return format!("{site} already answered this a few minutes ago (answer {n} below; not asked again). Carry on with the task using it.");
     }
     // Sending their words to another company's AI: their yes first, unless
     // they named that site themselves (and Manual always asks).
@@ -982,11 +1032,17 @@ fn ask_other_ai(app: &AppHandle, prompt: &str, q: &crate::model::AskAi, task: u6
             let n = answers.len() + 1;
             let who = answer.site.clone();
             let refused = declined(&answer.text);
+            let cut = maybe_cut_off(&answer.text);
+            if !refused {
+                keep_recent_ai(site, question, &answer);
+            }
             answers.push((q.clone(), answer));
             if refused {
                 format!("{who} declined (answer {n} below). That is {who}'s own choice, not Izuki's rule: tell the person {who} declined and why, in one sentence. Never ask another site to get around it.")
+            } else if cut {
+                format!("{who} has finished answering (answer {n} below), but it's very long and may be cut off at the end. Check it against the goal; ask it to continue only if the missing part is needed.")
             } else {
-                format!("{who} has finished answering (answer {n} below). Carry on with the task using it.")
+                format!("{who} has finished answering (answer {n} below). Check it against the person's goal before using it.")
             }
         }
         Err(e) => format!("Asking {site} didn't work: {e} Tell the person plainly; that's the browser or the site, not a refusal. Don't ask it again unless they say so."),
@@ -7499,6 +7555,12 @@ mod speed_tests {
         assert!(!names_ai_site("open the chat and say hi", "DeepSeek"), "\"chat\" isn't DeepSeek's name");
         assert!(!names_ai_site("ask gemini\n\n(Answers from other AI sites: ChatGPT said hi)", "ChatGPT"), "only the person's own words count");
         assert!(declined("I’m sorry, but I can’t help with that request."));
+        assert_eq!(pick_ai_site(" Gemini "), "Gemini", "a named site is kept");
+        assert!(maybe_cut_off(&"x".repeat(18_000)) && !maybe_cut_off("short"));
+        let a = crate::ext::AiAnswer { site: "ChatGPT".into(), text: "DNS maps names.".into() };
+        keep_recent_ai("ChatGPT", "What is DNS? (test)", &a);
+        assert_eq!(recent_ai("chatgpt", "What is DNS? (test)"), Some(a), "a task picked up again isn't a second call");
+        assert_eq!(recent_ai("Gemini", "What is DNS? (test)"), None, "another site is another question");
         let answer = "Intro line here.\n\nThe middle part, which is long.\nThe very last words end here.";
         assert!(!field_misses("Notes: Intro line here. The middle part, which is long. The very last words end here.", answer), "line breaks aside, it's all there");
         assert!(field_misses("Intro line here. The middle part, which", answer), "cut off");
