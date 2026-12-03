@@ -163,6 +163,12 @@ impl Store {
                 next.discord_user_id = current.discord_user_id.clone();
             }
         }
+        // A test copy never turns on the microphone or autostart (instance.rs),
+        // saved from its settings screen or not.
+        if !crate::instance::owns_desktop() {
+            next.voice_wake_enabled = false;
+            next.start_with_windows = false;
+        }
         next.heal();
         *guard = next.clone();
         drop(guard);

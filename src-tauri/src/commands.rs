@@ -2209,6 +2209,11 @@ pub fn boost_live() -> crate::boost::Live {
 
 /// Air or Eye control may act (nothing stopped or paused, airsafe.rs).
 fn air_gate() -> R<()> {
+    // A test copy has no emergency stop or watchdog: it never drives the
+    // person's real pointer and keys (instance.rs).
+    if !crate::instance::owns_desktop() {
+        return Err("Air control is off in a test copy of Izuki".into());
+    }
     crate::airsafe::touch();
     if crate::airsafe::allowed() {
         Ok(())

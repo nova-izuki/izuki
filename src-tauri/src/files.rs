@@ -615,12 +615,15 @@ pub fn files_it_makes(command: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (k, w) in words.iter().enumerate() {
         let lw = w.to_lowercase();
-        let inline = lw.trim_start_matches('>');
-        if lw.starts_with('>') && !inline.is_empty() {
-            out.extend(absolute(inline).then(|| w.trim_start_matches('>').to_string()));
-            continue;
+        // A redirect anywhere in the word: "hi>C:\x.txt", ">>C:\x", "2>C:\log".
+        if let Some(k) = w.find('>') {
+            let inline = w[k..].trim_start_matches('>');
+            if !inline.is_empty() {
+                out.extend(absolute(inline).then(|| inline.to_string()));
+                continue;
+            }
         }
-        let writes = lw.starts_with('>') || ["out-file", "set-content", "add-content", "new-item", "ni", "mkdir", "md"].contains(&lw.as_str());
+        let writes = lw.ends_with('>') || ["out-file", "set-content", "add-content", "new-item", "ni", "mkdir", "md"].contains(&lw.as_str());
         if writes {
             let target = words[k + 1..].iter().take_while(|n| !matches!(n.as_str(), ";" | "|" | "&&" | "&" | "||")).find(|n| absolute(n));
             out.extend(target.cloned());
@@ -818,6 +821,8 @@ mod tests {
     fn files_a_command_writes_are_found() {
         assert_eq!(files_it_makes(r#"echo hi > "C:\Users\Ada Lovelace\n.txt""#), [r"C:\Users\Ada Lovelace\n.txt"]);
         assert_eq!(files_it_makes(r"echo hi >>C:\a.txt"), [r"C:\a.txt"]);
+        assert_eq!(files_it_makes(r"echo hi>C:\b.txt"), [r"C:\b.txt"], "no space before the redirect");
+        assert_eq!(files_it_makes(r"dir 2> C:\log.txt"), [r"C:\log.txt"]);
         assert_eq!(files_it_makes(r#"New-Item -ItemType File -Path "D:\x y\z.md" -Force; mkdir C:\new"#), [r"C:\new", r"D:\x y\z.md"]);
         assert!(files_it_makes(r"dir C:\Windows 2>nul").is_empty(), "reading writes nothing");
         assert!(files_it_makes(r"echo hi > notes.txt").is_empty(), "a relative path can't be checked");

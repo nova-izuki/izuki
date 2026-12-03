@@ -27,6 +27,11 @@ static NAME: OnceLock<Option<String>> = OnceLock::new();
 /// The instance name from `IZUKI_INSTANCE` (or "dev" for a debug build):
 /// letters, digits and dashes only, at most 24. `None`: the real app.
 fn name_from(env: Option<&str>, debug: bool) -> Option<String> {
+    // Asked for a test copy but the name has nothing usable ("!!!"): still
+    // a test copy, never the person's own Izuki.
+    if env.is_some_and(|e| !e.trim().is_empty()) && !env.unwrap_or("").chars().any(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Some("test".into());
+    }
     let clean: String = env
         .unwrap_or("")
         .trim()
@@ -77,15 +82,18 @@ pub fn identifier(base: &str) -> String {
 }
 
 /// A local port: the real one, or one moved by a step of its own per name
-/// (`base + 1000 + 10 × (0..50)`), so two test copies don't share one either.
+/// (`base + 1000 + 2 × (0..1000)`). The bridge (47615, odd) and the phone
+/// link (47616, even) keep their parity, so one copy's bridge never takes
+/// another's link; two names share a pair only 1 time in 1000, and a busy
+/// port is logged and waited for (ext.rs, link.rs).
 pub fn port(base: u16) -> u16 {
     port_for(base, name())
 }
 
 fn port_for(base: u16, name: Option<&str>) -> u16 {
     let Some(n) = name else { return base };
-    let step = n.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 50;
-    base + 1000 + (step as u16) * 10
+    let step = n.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 1000;
+    base + 1000 + (step as u16) * 2
 }
 
 /// "Izuki" in a window title: a test copy says which one it is.
@@ -104,6 +112,7 @@ mod tests {
         assert_eq!(name_from(None, true).as_deref(), Some("dev"), "every debug build is a test copy");
         assert_eq!(name_from(Some("QA 2/../x"), false).as_deref(), Some("qa2x"), "only a safe folder name");
         assert_eq!(name_from(Some("freebuff-qa"), true).as_deref(), Some("freebuff-qa"));
+        assert_eq!(name_from(Some("!!!"), false).as_deref(), Some("test"), "never the real app by a bad name");
     }
 
     #[test]
@@ -113,10 +122,14 @@ mod tests {
         assert_eq!(port_for(47615, None), 47615);
         for n in ["dev", "qa", "freebuff-qa", "claude"] {
             let p = port_for(47615, Some(n));
-            assert!((48615..49115).contains(&p), "{n}: {p}");
+            assert!((48615..50615).contains(&p), "{n}: {p}");
             assert_ne!(port_for(47616, Some(n)), p, "the bridge and the phone link never share one");
             assert_ne!(port_for(47616, Some(n)), 47616);
         }
         assert_ne!(port_for(47615, Some("dev")), port_for(47615, Some("qa")));
+        assert_ne!(port_for(47615, Some("qa")), port_for(47615, Some("qa2")), "CodeRabbit's pair");
+        for (a, b) in [("qa", "qa2"), ("dev", "freebuff-qa"), ("claude", "qa")] {
+            assert_ne!(port_for(47615, Some(a)), port_for(47616, Some(b)), "a bridge never takes a link");
+        }
     }
 }

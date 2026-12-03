@@ -372,18 +372,25 @@ export function Island({
   useEffect(() => {
     let alive = true;
     let timer = 0;
-    const look = async () => {
-      if (!document.hidden) {
-        const s = await api.islandStatus().catch(() => null);
-        if (alive && s) setStatus((prev) => (same(prev, s) ? prev : s));
+    // The poll and the approvals event both ask: only the newest asked is
+    // kept, so an older answer never brings back an approval just answered.
+    let asked = 0;
+    let shown = 0;
+    const fetchStatus = async () => {
+      const mine = ++asked;
+      const s = await api.islandStatus().catch(() => null);
+      if (alive && s && mine > shown) {
+        shown = mine;
+        setStatus((prev) => (same(prev, s) ? prev : s));
       }
+    };
+    const look = async () => {
+      if (!document.hidden) await fetchStatus();
       if (alive) timer = window.setTimeout(look, openRef.current ? 1000 : 2000);
     };
     void look();
     // An approval asked or answered shows at once, not at the next look.
-    const off = on<unknown>(EV.approvals, () => {
-      void api.islandStatus().then((s) => alive && setStatus((prev) => (same(prev, s) ? prev : s))).catch(() => undefined);
-    });
+    const off = on<unknown>(EV.approvals, () => void fetchStatus());
     return () => {
       alive = false;
       clearTimeout(timer);

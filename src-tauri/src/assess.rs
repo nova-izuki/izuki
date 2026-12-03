@@ -92,6 +92,15 @@ pub fn names_a_quiz(title: &str, url: &str) -> bool {
     QUIZ_WORDS.iter().any(|w| says_word(&page, w))
 }
 
+/// A short line of the page that names a quiz or test, like a heading:
+/// "Quiz", "Unit 3 Test" (not "a test environment for your builds").
+fn heads_a_quiz(text: &str) -> bool {
+    text.lines().take(400).any(|l| {
+        let l = l.trim().to_lowercase();
+        !l.is_empty() && l.split_whitespace().count() <= 4 && QUIZ_WORDS.iter().any(|w| says_word(&format!(" {l} "), w))
+    })
+}
+
 /// `word` on its own, not inside another word ("test" in "a test", not in
 /// "testing"). Word characters as in JavaScript's \b: ASCII letters, digits, _.
 fn says_word(text: &str, word: &str) -> bool {
@@ -142,7 +151,8 @@ fn counted(words: &str, word: &str) -> bool {
     words.match_indices(word).any(|(i, _)| {
         let rest = words[i + word.len()..].trim_start_matches(|c: char| c.is_ascii_whitespace());
         let after = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-        after.len() < rest.len() && after.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with("of")
+        let of = after.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        after.len() < rest.len() && of.starts_with("of") && !of[2..].starts_with(|c: char| c.is_ascii_alphanumeric())
     })
 }
 
@@ -191,7 +201,7 @@ pub fn kind(title: &str, url: &str, text: &str) -> Kind {
     // shortcut: an article named after a test that asks a question ("Turing
     // test": "Can machines think?") still reads as one; its screen has no
     // answer choices, so only typing on that page is held back.
-    let quiz_named = (QUIZ_WORDS.iter().any(|w| says_word(&words, w)) && asks) || (names_a_quiz(title, url) && text.contains('?'));
+    let quiz_named = (QUIZ_WORDS.iter().any(|w| says_word(&words, w)) && asks) || ((names_a_quiz(title, url) || heads_a_quiz(text)) && text.contains('?'));
     // Grading evidence is looked at before deciding it's no quiz at all: an
     // "Exercise 4" worth "1 point" is graded though it never says quiz.
     let quiz_like = quiz_named
@@ -255,6 +265,7 @@ mod tests {
         for yes in ["attempt 3 of 3", "attempt 12of 12", "attempt\n2 of 5"] {
             assert!(shows_attempt(yes), "{yes}");
         }
+        assert!(counted("question 1 of 5", "question") && !counted("question 1 often comes up", "question"), "\"of\" as a word");
         for no in ["attempt to log in", "attempts of 3", "an attempt of"] {
             assert!(!shows_attempt(no), "{no}");
         }

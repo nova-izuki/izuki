@@ -1369,7 +1369,7 @@ pub const AI_SITES: &[(&str, &[&str])] = &[
 ];
 
 /// The host of a web address, lower case, without "www." or a sign-in part.
-fn host_of(url: &str) -> String {
+pub fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or("", |(_, r)| r);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = authority.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").to_ascii_lowercase();
@@ -1406,7 +1406,16 @@ fn ai_request_id(task: u64, site: &str, question: &str) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (site.trim().to_lowercase(), question.trim()).hash(&mut h);
-    format!("ai-{task}-{:016x}", h.finish())
+    format!("ai-{}-{:016x}", run_task(task), h.finish())
+}
+
+/// A task as the browser knows it: its number with this run's own mark, so
+/// task 5 after a restart (an update) never reuses the last run's task 5 tab
+/// or answer while the browser stays open.
+fn run_task(task: u64) -> String {
+    static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let run = RUN.get_or_init(|| uuid::Uuid::new_v4().simple().to_string()[..8].to_string());
+    format!("{run}-{task}")
 }
 
 /// Asks an AI site (a name from [`AI_SITES`], or any chat site's address) in
@@ -1420,7 +1429,7 @@ pub fn ask_ai(site: &str, question: &str, task: u64, alive: &dyn Fn() -> bool) -
         return Err(anyhow!("Your Izuki browser extension is too old to ask other AI sites. Update it in Settings, Browser extension, then ask me again."));
     }
     let id = ai_request_id(task, site, question);
-    let args = json!({ "site": site, "text": question, "task": task, "request": id });
+    let args = json!({ "site": site, "text": question, "task": run_task(task), "request": id });
     let (tx, rx) = channel();
     // The relay gives up after 2.5 minutes, plus a page that's slow to load.
     std::thread::spawn(move || {

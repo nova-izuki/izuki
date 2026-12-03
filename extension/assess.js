@@ -52,7 +52,7 @@
   const POINTS=/[0-9][ \t\n\r\f]*(?:point|pt)s?(?![a-z])/;
   // "Attempt 3 of 3" (any number), and a numbered question ("question 1",
   // "question #1", "question no. 1", "question number 1", "question nº 1").
-  const ATTEMPT=/attempt[ \t\n\r\f]*[0-9]+[ \t\n\r\f]*of/,QUESTION_OF=/question[ \t\n\r\f]*[0-9]+[ \t\n\r\f]*of/,NUMBERED_QUESTION=/question[ \t\n\r\f]*(?:number|no\.|nº|no|#)?[ \t\n\r\f]*[0-9]/;
+  const ATTEMPT=/attempt[ \t\n\r\f]*[0-9]+[ \t\n\r\f]*of(?![a-z0-9])/,QUESTION_OF=/question[ \t\n\r\f]*[0-9]+[ \t\n\r\f]*of(?![a-z0-9])/,NUMBERED_QUESTION=/question[ \t\n\r\f]*(?:number|no\.|nº|no|#)?[ \t\n\r\f]*[0-9]/;
 
   function kind(title,url,text) {
     // The page itself: title (plus its main heading, in the extension) and
@@ -71,7 +71,9 @@
     // ("Blood test - Wikipedia"); the desktop app also looks at the screen.
     const asks=numbered||questionOf||points||attempt||gradedSign||QUESTION_SIGNS.some(has);
     // A page named a test that asks a question ("?") is one too.
-    const quizNamed=(QUIZ_WORD.test(words)&&asks)||(QUIZ_WORD.test(page)&&String(text||"").includes("?"));
+    // A short line naming a quiz ("Quiz", "Unit 3 Test") is a heading, like a title.
+    const heads=String(text||"").split("\n").slice(0,400).some((l)=>{l=l.trim().toLowerCase();return l&&l.split(/\s+/).length<=4&&QUIZ_WORD.test(l);});
+    const quizNamed=(QUIZ_WORD.test(words)&&asks)||((QUIZ_WORD.test(page)||heads)&&String(text||"").includes("?"));
     // Grading evidence before "no quiz at all": "Exercise 4" + "1 point" is graded.
     const quizLike=quizNamed||questionOf||named||says
       ||ASSESSMENT_ONLY.some(w=>saidUngraded.includes(w))||attempt||(points&&school);

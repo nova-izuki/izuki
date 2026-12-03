@@ -1,13 +1,12 @@
 //! Independent QA for the approval engine (issue #221) — Freebuff.
 //!
-//! These tests state what #221 requires, not what today's code does. Each is
-//! `#[ignore]`d with its finding so a normal `cargo test` stays green; run
-//! them to see the gaps:
+//! These tests state what #221 requires. They found four gaps, the engine
+//! fixed them, and they now run in every `cargo test` to keep them fixed:
 //!
-//!     cargo test --lib -- approval_qa -- --ignored
+//!     cargo test --lib approval_qa
 //!
-//! When Claude's engine lands, delete the matching `#[ignore]` and keep the
-//! test. The only shared file is one test-only line in `lib.rs`.
+//! They hold `approvals::TEST_TURN`, as every test of the approval list
+//! does. The only shared file is one test-only line in `lib.rs`.
 
 use serde_json::json;
 

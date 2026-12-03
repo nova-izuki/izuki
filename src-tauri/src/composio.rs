@@ -648,7 +648,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             // Reading Gmail with no account named: every linked account, each
             // result labelled with its address (Composio alone reads only
             // its default account).
-            let everywhere = change_key.is_none() && tool.starts_with("GMAIL_") && step["run"]["account"].as_str().is_none();
+            let everywhere = !changes(tool) && tool.starts_with("GMAIL_") && step["run"]["account"].as_str().is_none();
             // A tool for one email or thread by its id belongs to one account:
             // it's tried account by account until the one that has it answers.
             let by_id = tool.contains("_BY_") || tool.contains("_MESSAGE_BY") || tool.contains("_THREAD") || tool.contains("ATTACHMENT");
