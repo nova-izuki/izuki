@@ -98,29 +98,44 @@ courses, devices or PC, and never put personal data in the repo.
      personal data.
 6. **Safety lines Izuki itself keeps:**
    - Never type passwords or act on the lock screen.
-   - Nothing is sent, posted, bought or deleted without the user's explicit yes.
+   - Nothing consequential (send, submit, publish, pay, delete, accept,
+     grant access, run a command Izuki wrote) happens without approval
+     through the one approval engine, `approvals.rs`. The spec is
+     [docs/APPROVALS.md](docs/APPROVALS.md). Modes: Manual / Smart / Auto-Approve.
+     Payments, credentials, permanent deletion, security changes and
+     submitting school work always ask, and can't be remembered or
+     auto-approved. Preparing something is never permission to submit it.
+     Don't add a second approval list, timer or "remember" store anywhere.
    - No unauthenticated remote control.
    - Never inject into Explorer.
-   - School pages are sorted by the page's own evidence (`assess.rs`, cases in
-     `tools/assessment-cases.json`, which every surface must pass):
-     - **Practice** (a practice quiz, drill, self-test, flashcards, a mock
-       test, "not graded"): Izuki works the question out and fills it in —
-       taps the choice or types the answer.
-     - **Graded** (points, attempts, a timer, a proctor, "graded", "for
-       credit", an exam, a due date) or **unclear**: Izuki works it out and
-       **says** the answer and why; the person picks it. It never taps or
-       types an answer into a graded quiz or test.
-     - Either way it never presses Submit, Turn in, Finish, End test or
-       Grade: that is the person's.
-     - The owner chose this on 2026-11-24 (after #190/#197 had made the phone
-       fill in graded tests too). Changing it needs an issue the owner and
-       Claude both agree on; don't flip it in a PR.
-     - **Not a quiz** (course pages, downloads, uploads, Next, rubrics): normal
-       automation. Don't block it because the page is about school.
-   - Never write the essay or code they hand in.
-     On a quiz or test, asking for the answer gets the answer said; putting it
-     in happens only on practice pages. Coaching mode ("coach me", "don't
-     answer") still withholds.
+   - School work (owner + Claude agreement, issue #221, 2026-12-02; this
+     replaces the 2026-11-24 rule for written work and assignment submission):
+     - **Written assignments** (reports, essays, projects, posts, code):
+       Izuki writes them when asked. Don't assume an assignment bans AI. If
+       the assignment's own instructions say AI or outside help isn't allowed,
+       say so once, plainly, and still help (outline, feedback, checking a
+       draft). No repeated warnings, and no refusals based on a site's name.
+     - **Submitting an assignment** (Submit / Turn in / Hand in on an
+       assignment or upload page): only through the approval card, which shows
+       what will be handed in and where. Always asked, never remembered or
+       auto-approved.
+     - **Quizzes and tests** are sorted by the page's own evidence
+       (`assess.rs`, cases in `tools/assessment-cases.json`, which every
+       surface must pass):
+       - **Practice** (a practice quiz, drill, self-test, flashcards, a mock
+         test, "not graded"): Izuki works the question out and fills it in.
+       - **Graded** (points, attempts, a timer, a proctor, "graded", "for
+         credit", an exam, a due date) or **unclear**: Izuki works it out and
+         **says** the answer and why; the person selects or enters it. It
+         never taps or types an answer into a graded quiz or test, and never
+         submits one. The owner asked for graded filling on 2026-12-02;
+         Claude declined it (it would make a public app an exam-taking tool,
+         and the owner's own spec says to respect assessment rules). Changing
+         this still needs an issue the owner and Claude both agree on.
+       - **Not a quiz** (course pages, downloads, uploads, Next, rubrics):
+         normal automation. Don't block it because the page is about school.
+     - Coaching mode ("coach me", "don't tell me the answer") still holds
+       back answers.
 7. **Don't touch anything outside this `izuki/` folder.** The parent folder
    is the owner's separate robot project.
 
