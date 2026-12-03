@@ -1,6 +1,6 @@
 // Izuki VR's Meta Horizon Store pictures, made from the app itself:
 //   - the branded art (hero, covers, mini, logo, icon, spatialized icon) with
-//     the room's real orb shader and the exact title, IZUKI NOVA;
+//     the room's real companion model and the exact title, IZUKI NOVA;
 //   - five screenshots of the real 3D room (docs/app, the flat preview), with a
 //     pretend PC on this machine for the PC scenes (it shows izukinova.ai).
 // Sizes and rules: docs/QUEST-STORE.md. Uses the installed Edge; no downloads,
@@ -25,16 +25,12 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // The pretend PC's pairing pass: it exists only inside this run's local server.
 const PASS = "store-art-" + Math.random().toString(36).slice(2);
 
-// ---- the orb's own code, from the room --------------------------------------
-function orbBundle() {
-  const src = fs.readFileSync(path.join(docs, "app", "vr-scene.src.js"), "utf8");
-  const grab = (name) => {
-    const m = src.match(new RegExp("^const " + name + " = (?:`[^`]*`|\\[[\\s\\S]*?\\n\\]);", "m"));
-    if (!m) throw new Error("vr-scene.src.js no longer has " + name + ": update tools/quest-store-art.cjs");
-    return m[0];
-  };
-  const entry = [fs.readFileSync(path.join(__dirname, "quest-store", "orb.js"), "utf8"), grab("NOISE"), grab("ORB_VERT"), grab("ORB_FRAG"), grab("THEMES")].join("\n");
-  return require("esbuild").buildSync({ stdin: { contents: entry, resolveDir: root, loader: "js" }, bundle: true, format: "esm", write: false, logLevel: "warning" }).outputFiles[0].text;
+// Bundle the same model the room uses. Screenshot-only runs do not need it.
+function companionBundle() {
+  return require("esbuild").buildSync({
+    entryPoints: [path.join(__dirname, "quest-store", "orb.js")],
+    bundle: true, format: "esm", write: false, logLevel: "warning",
+  }).outputFiles[0].text;
 }
 
 // ---- PNG: Meta wants 24-bit (RGB) for everything but the logo and the spatial foreground
@@ -112,7 +108,7 @@ function server(bundle) {
     const url = new URL(req.url, "http://localhost");
     const p = decodeURIComponent(url.pathname);
     const send = (code, type, body) => { res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" }); res.end(body); };
-    if (p === "/store/orb.js") return send(200, "text/javascript", bundle);
+    if (p === "/store/orb.js" && bundle) return send(200, "text/javascript", bundle);
     if (p === "/store/art.html") return send(200, "text/html", fs.readFileSync(path.join(__dirname, "quest-store", "art.html")));
     // The PC's picture as a look shows it (the room's look panel takes an address).
     if (p === "/pc-shot.jpg" && pcScreen.image) return send(200, "image/jpeg", pcScreen.image);
@@ -179,7 +175,7 @@ async function openBrowser() {
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
-  const srv = server(orbBundle());
+  const srv = server(only === "shots" ? null : companionBundle());
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
   const origin = `http://127.0.0.1:${srv.address().port}`;
   let b;
@@ -309,6 +305,18 @@ async function shots(b, size, go, shoot, origin) {
     })()`);
     await go("/app/?vr", "[...document.querySelectorAll('button')].some((x) => /3D preview/i.test(x.textContent))");
     await b.evaluate("[...document.querySelectorAll('button')].find((x) => /3D preview/i.test(x.textContent)).click()");
+    // Some entry paths show a one-time guide before opening the flat room.
+    for (let i = 0; i < 40; i++) {
+      const step = await b.evaluate(`(() => {
+        if (window.IzukiVr?.scene) return "open";
+        const guide = document.querySelector('[aria-labelledby="guide-title"]:not([hidden])');
+        const enter = guide && [...guide.querySelectorAll("button")].find(x => x.textContent.trim() === "Open the 3D preview");
+        if (!enter) return "wait";
+        enter.click(); return "entered";
+      })()`);
+      if (step !== "wait") break;
+      await pause(100);
+    }
     let open = false;
     for (let i = 0; i < 150 && !open; i++) { open = await b.evaluate("!!(window.IzukiVr && IzukiVr.scene)"); if (!open) await pause(200); }
     if (!open) throw Error("the room didn't open: " + b.errors.slice(-3).join(" | "));

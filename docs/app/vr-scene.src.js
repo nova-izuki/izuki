@@ -128,6 +128,20 @@ function novaBodyGeometry() {
   }
   return g;
 }
+// Shared by the room and the Meta store art, so the silhouette cannot drift.
+export function makeNovaCompanion(accent = 0x7dd3fc) {
+  const material = new ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 }, uEnergy: { value: 0 }, uState: { value: 0 },
+      uAccent: { value: new Color(accent) },
+    },
+    vertexShader: NOVA_BODY_VERT, fragmentShader: NOVA_BODY_FRAG,
+  });
+  const orb = new Mesh(novaBodyGeometry(), material);
+  orb.rotation.set(0.10, -0.18, 0);
+  return orb;
+}
+
 // ---------------------------------------------------------------------------
 // Cards: a canvas drawn in 2D, shown on a flat panel in the room.
 function card(wM, hM, px = 2400) {
@@ -328,15 +342,9 @@ export async function start({ mode, session, api, tint }) {
   rig.visible = false;
   scene.add(rig);
 
-  const orbMat = track(new ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 }, uEnergy: { value: 0 }, uState: { value: 0 },
-      uAccent: { value: new Color(0x7dd3fc) },
-    },
-    vertexShader: NOVA_BODY_VERT, fragmentShader: NOVA_BODY_FRAG,
-  }));
-  const orb = new Mesh(track(novaBodyGeometry()), orbMat);
-  orb.rotation.set(0.10, -0.18, 0);
+  const orb = makeNovaCompanion();
+  const orbMat = track(orb.material);
+  track(orb.geometry);
   rig.add(orb);
 
   const caption = card(0.56, 0.19);
@@ -3291,7 +3299,7 @@ function addSpace(scene, floorY) {
 // space rather than your room, its sky (low/mid/top), the horizon glow, stars
 // and the floor's tint. Calm, dark and low in saturation: the orb carries the
 // colour. Picked with the Style button or "change your look".
-const THEMES = [
+export const THEMES = [
   { name: "Nova", halo: 0x7dd3fc,
     low: [0.008, 0.01, 0.014], mid: [0.03, 0.036, 0.05], top: [0.012, 0.014, 0.022], band: [0.08, 0.2, 0.2], bandAmt: 0.55, stars: 0.5, floor: [0.6, 1, 0.95] },
   { name: "Midnight", halo: 0x93c5fd,

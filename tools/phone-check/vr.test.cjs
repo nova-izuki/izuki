@@ -699,6 +699,14 @@ test("vr-scene.js is built from vr-scene.src.js (run node tools/build-vr.cjs)", 
   assert.match(built, /Permission is hereby granted, free of charge/, "three.js's MIT notice is in the bundle");
 });
 
+test("Quest store art bundles the current room companion", () => {
+  const bundle = require("esbuild").buildSync({
+    entryPoints: [path.join(root, "tools/quest-store/orb.js")],
+    bundle: true, format: "esm", write: false, logLevel: "silent", metafile: true,
+  });
+  assert.ok(Object.keys(bundle.metafile.inputs).some((p) => /vr-scene\.src\.js$/.test(p)), "store art uses the room model");
+});
+
 test("\"show me where\": Izuki points and numbers the steps instead of doing it", () => {
   for (const s of ["where do I click to save this", "Hey Nova, where should I click?", "where's the share button", "where is the settings icon",
     "show me where the wifi settings are", "which button do I press to send it", "what menu should I use", "point at the save button",

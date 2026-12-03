@@ -6,7 +6,7 @@ Everything for the store page of the Quest app (`com.novaizuki.vr`, Meta app ID 
 
 `node tools/quest-store-art.cjs` makes all of them in `quest/store-art/` (git-ignored, about a minute; it uses the installed Edge and asks no AI). Run it again after the room changes, so the screenshots stay true.
 
-- The branded art uses the room's own orb shader and the exact title, **IZUKI NOVA**, with no other text (Meta: the title must match exactly, no taglines, badges or prices).
+- The branded art uses the room's own graphite companion model and the exact title, **IZUKI NOVA**, with no other text (Meta: the title must match exactly, no taglines, badges or prices).
 - The five screenshots are the real 3D room (the flat preview, its helper toolbar hidden), with a pretend PC on the same machine showing izukinova.ai. The PC, notes and look answers come from the app's own code. The two conversations in screenshots 2 and 5 (salmon, eggs, train) are example lines typed into the caption, not live AI answers.
 
 | Store field | File | Size, format |
@@ -18,7 +18,7 @@ Everything for the store page of the Quest app (`com.novaizuki.vr`, Meta app ID 
 | Mini landscape | `mini-landscape-1080x360.png` | 1080×360, 24-bit |
 | Logo (transparent) | `logo-transparent-3600x720.png` | 3600×720, 32-bit, transparent |
 | Icon | `icon-512x512.png` | 512×512, 24-bit, square corners, solid |
-| Spatialized tile | `spatial-tile-background-512x512.png` + `spatial-tile-foreground-512x512.png` (and the optional 180×180 pair, `spatial-icon-…`) | 512×512 each; the back is solid, the front transparent with the orb inside the 392 px safe area and fully solid (the dashboard refuses a front layer with no solid pixels) |
+| Spatialized tile | `spatial-tile-background-512x512.png` + `spatial-tile-foreground-512x512.png` (and the optional 180×180 pair, `spatial-icon-…`) | 512×512 each; the back is solid, the front transparent with the companion inside the 392 px safe area and fully solid (the dashboard refuses a front layer with no solid pixels) |
 | Screenshots (5) | `screenshot-1-…` to `screenshot-5-…` | 2560×1440, 24-bit |
 | Trailer cover | `trailer-cover-2560x1440.png` | 2560×1440, 24-bit |
 
@@ -36,7 +36,7 @@ Sizes and rules from Meta's [asset guidelines](https://developers.meta.com/horiz
 
 > IZUKI NOVA is a free AI that lives with you: on your PC, on your phone, and now in your headset.
 >
-> Just talk. Say "Hey Nova", ask a question out loud, or hold a button to talk. It answers in a natural voice and shows its words under the orb. Grab the orb with your hand and put it anywhere.
+> Just talk. Say "Hey Nova", ask a question out loud, or hold a button to talk. It answers in a natural voice and shows its words under Nova. Grab the companion with your hand and put it anywhere.
 >
 > Learn in 3D. Ask it to teach you something and it builds a hologram in your room: models, maps, steps, timelines and charts you walk through with "next".
 >
@@ -120,7 +120,7 @@ Nobody can buy or promise the top spot. What moves an app up in the store's sear
 - **Ratings and reviews.** Ask the first people who like it to rate it, from the app's own pages and izukinova.ai (never with rewards: Meta forbids that).
 - **People who keep using it.** First-visit suggestions and the spoken tour are there for this.
 - **The words people search.** "AI assistant", "AI companion" and "voice assistant" appear in the first lines of the descriptions.
-- **The first look.** One clear subject (the orb), the exact title, and five screenshots that each show something different.
+- **The first look.** One clear subject (the companion), the exact title, and five screenshots that each show something different.
 - **A trailer.** Listings with one tend to convert better; make it from the 3D room when there's time.
 - **Telling people.** A "Get it on Meta Quest" link at izukinova.ai/vr and the phone app once it's live, and a post in the Quest communities.
 - **Updates.** Each update with notes keeps the listing fresh.
