@@ -3120,6 +3120,14 @@ where F: FnOnce() + Send + 'static,
 /// then only that one, then the rest. A no, Stop, or a graded quiz's hand-in
 /// ends it there and says so. `prompt` is what the person asked ("" for a
 /// replay: nothing in it counts as their yes).
+/// The first step that would enter an answer on a graded or unclear quiz.
+fn first_quiz_answer(steps: &[ActionStep], look: &Look) -> Option<usize> {
+    if look.test_page { steps.iter().position(|s| enters_quiz_answer(s, look)) } else { None }
+}
+
+/// What a replay says when its next step would enter a graded quiz's answer.
+const QUIZ_ANSWER_REFUSED: &str = "Stopped before entering an answer: this is a graded or unclear quiz, so you pick or type the answer yourself. I can explain it.";
+
 fn run_gated(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep], prompt: &str, task: u64) -> bool {
     let alive = || task_alive(task);
     let mut rest = steps;
@@ -3127,8 +3135,19 @@ fn run_gated(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep], prompt: 
     loop {
         // A fresh look each time (the steps before may have opened a quiz):
         // this worker has no look of its own.
-        let gate = find_gate(rest, prompt, &look_now(), crate::approvals::mode(), &uia::front_app(), false);
+        let look = look_now();
+        let gate = find_gate(rest, prompt, &look, crate::approvals::mode(), &uia::front_app(), false);
+        // On a graded or unclear quiz no step enters an answer, the ones
+        // before a card included: the same rule an agent plan gets from
+        // `guard_steps_with`. A practice quiz isn't a test page.
+        let answer_at = first_quiz_answer(rest, &look);
+        if answer_at == Some(0) {
+            STEP_SNAG.lock().take();
+            let _ = app.emit(events::STATUS, StatusEvent::info(QUIZ_ANSWER_REFUSED));
+            return false;
+        }
         let upto = gate.as_ref().map_or(rest.len(), |(i, _)| *i);
+        let upto = answer_at.map_or(upto, |a| a.min(upto));
         if upto > 0 {
             let (finished, ran, _) = run_steps_blocking(app, store, &rest[..upto], &alive);
             done.extend_from_slice(&rest[..ran.min(upto)]);
@@ -6383,6 +6402,30 @@ fn recoverable_step_snag(why: &str) -> bool {
         || why.starts_with("password_box:")
         || why.contains("pc is locked")
         || why.contains("password box"))
+}
+
+#[cfg(test)]
+mod fixed_plan_quiz_tests {
+    use super::*;
+
+    fn step(v: serde_json::Value) -> ActionStep {
+        serde_json::from_value(v).unwrap()
+    }
+
+    /// CodeRabbit on #222: a saved plan typed "42" into a graded quiz before
+    /// the Submit card was reached. The answer step itself is refused now.
+    #[test]
+    fn a_fixed_plan_never_types_a_graded_quiz_answer() {
+        let plan = vec![
+            step(serde_json::json!({"action": "scroll", "x": 1, "y": 1})),
+            step(serde_json::json!({"action": "type", "x": 1, "y": 1, "text_to_type": "42"})),
+            step(serde_json::json!({"action": "click", "x": 1, "y": 1, "snapped_to": "Submit"})),
+        ];
+        let graded = Look { test_page: true, ..Default::default() };
+        assert_eq!(first_quiz_answer(&plan, &graded), Some(1), "stops right before the answer");
+        let practice = Look { test_page: false, ..Default::default() };
+        assert_eq!(first_quiz_answer(&plan, &practice), None, "practice answers stay allowed");
+    }
 }
 
 #[cfg(test)]

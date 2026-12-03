@@ -67,7 +67,8 @@ export function PermissionsCard() {
         setWhere("");
         refresh();
       })
-      .catch((e) => setError(String(e)));
+      // Not saved, but allowed for now: the list shows it, the error says why.
+      .catch((e) => (setError(String(e)), refresh()));
   };
 
   const mode = settings.approval_mode ?? "smart";
@@ -102,7 +103,7 @@ export function PermissionsCard() {
                 {kindName(g.kind)}
                 {g.app || g.site ? <> in <b>{g.site || g.app}</b></> : null} <span className="text-izk-muted">· {scopeText(g)}{g.uses ? ` · used ${g.uses}×` : ""}</span>
               </span>
-              <button type="button" aria-label="Remove this permission" className="izk-pill p-1.5" onClick={() => void api.approvalRevoke(g.id).then(() => (setError(""), refresh()), (e) => setError(String(e)))}>
+              <button type="button" aria-label="Remove this permission" className="izk-pill p-1.5" onClick={() => void api.approvalRevoke(g.id).then(() => (setError(""), refresh()), (e) => (setError(String(e)), refresh()))}>
                 <Trash2 size={12} />
               </button>
             </li>
@@ -132,7 +133,7 @@ export function PermissionsCard() {
       )}
       {error && <p role="alert" className="mt-1 text-[11px] text-izk-danger">{error}</p>}
       {grants.length > 0 && (
-        <button type="button" className="izk-pill mt-2 px-2 py-1 text-[11.5px]" onClick={() => void api.approvalReset().then(() => (setError(""), refresh()), (e) => setError(String(e)))}>
+        <button type="button" className="izk-pill mt-2 px-2 py-1 text-[11.5px]" onClick={() => void api.approvalReset().then(() => (setError(""), refresh()), (e) => (setError(String(e)), refresh()))}>
           Reset all permissions
         </button>
       )}

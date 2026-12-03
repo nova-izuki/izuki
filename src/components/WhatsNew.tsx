@@ -23,6 +23,9 @@ interface Item {
 }
 
 const ITEMS: Item[] = [
+  { icon: "✅", title: "One card before anything that matters", how: "Before Izuki sends, posts, pays, deletes or runs a command it wrote, it does the work first, then stops at that one step and shows you exactly what it will do. Yes does only that step; No keeps everything else. Stop cancels anything waiting. Choose Manual, Smart or Auto-Approve in Settings.", try: { label: "Open permissions", tab: "settings", id: "settings-permissions" } },
+  { icon: "🤝", title: "Izuki asks other AIs for you", how: "Say “ask ChatGPT to outline my report and put it in Word” (or Gemini, Claude, Copilot, Perplexity…). Izuki asks in a browser tab of its own, waits for the whole answer, checks it and types it in where it belongs. Needs the browser extension 1.6.6." },
+  { icon: "🎙️", title: "Teaching Izuki your voice works again", how: "Each take now listens until you finish the phrase instead of cutting off after 4 seconds. If two takes still disagree, it starts over instead of getting stuck." },
   { icon: "🏝️", title: "A shorter, smarter Island", how: "The Island is a quarter shorter: one row of shortcuts with More for the rest, which now include Brief me, Summarize the page and Translate what's on screen. The camera sits in the note box." },
   { icon: "💬", title: "Chat that follows you", how: "Send half a sentence, then the rest (“remind me to” … “call mum at 6”): Izuki reads it as one request in Chat, the Island chat and on the phone. A free AI that no longer exists is skipped for hours instead of slowing every answer.", try: { label: "Open Chat", tab: "chat" } },
   { icon: "🎙️", title: "“Hey Nova” waits for you", how: "On the phone, a pause before your question no longer gets lost: Izuki keeps listening for about 8 seconds instead of 2. With voice match on, a Samsung phone now says plainly why it can't check “Hey Nova”, and how to fix it." },

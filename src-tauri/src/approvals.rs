@@ -430,14 +430,17 @@ pub fn grants() -> Vec<Grant> {
     })
 }
 
-pub fn add_grant(g: Grant) -> Grant {
-    with_grants(|l| {
+/// Added now; an error if an "always" permission couldn't be saved (it would
+/// be gone after a restart). "This session" ones are never saved.
+pub fn add_grant(g: Grant) -> anyhow::Result<Grant> {
+    let saved = with_grants(|l| {
         l.retain(|x| !(x.kind == g.kind && x.app == g.app && x.site == g.site));
         l.push(g.clone());
-        let _ = save_grants(l);
+        if g.scope == Scope::Session { Ok(()) } else { save_grants(l) }
     });
     history(&Entry::grant("permission added", &g));
-    g
+    saved.map_err(|e| anyhow::anyhow!("Allowed for now, but it couldn't be saved ({e}), so it may be gone after a restart."))?;
+    Ok(g)
 }
 
 /// Removed now; an error if it couldn't be saved (it would come back on restart).
@@ -698,6 +701,14 @@ fn insert_into(list: &mut Vec<Approval>, a: Approval) -> String {
     id
 }
 
+impl Approval {
+    /// How long this card has been up, on the monotonic clock (a change to
+    /// the PC's clock can't make it look newer than a later question).
+    pub fn age(&self) -> Option<std::time::Duration> {
+        self.made.map(|m| m.elapsed())
+    }
+}
+
 fn request_from(a: &Action, tool: &str, args: &Value, account: Option<&str>) -> Approval {
     Approval {
         id: new_id(),
@@ -953,7 +964,11 @@ fn remember_for(r: &Approval) {
     }
     let (app, site) = if r.site.trim().is_empty() { (Some(r.app.as_str()), None) } else { (None, Some(r.site.as_str())) };
     if let Ok(g) = Grant::new(Some(r.kind), app, site, Scope::Always, None) {
-        add_grant(g);
+        // The yes still stands; the list of decisions says the "don't ask
+        // again" may not survive a restart.
+        if let Err(e) = add_grant(g) {
+            history(&Entry::note(&e.to_string()));
+        }
     }
 }
 
@@ -1219,8 +1234,8 @@ mod tests {
     fn a6_restart_keeps_saved_permissions_and_forgets_session_ones() {
         let _turn = TURN.lock();
         reset().unwrap();
-        let kept = add_grant(Grant::new(Some(Kind::Send), Some("outlook"), None, Scope::Always, None).unwrap());
-        add_grant(Grant::new(Some(Kind::Publish), Some("chrome"), None, Scope::Session, None).unwrap());
+        let kept = add_grant(Grant::new(Some(Kind::Send), Some("outlook"), None, Scope::Always, None).unwrap()).unwrap();
+        add_grant(Grant::new(Some(Kind::Publish), Some("chrome"), None, Scope::Session, None).unwrap()).unwrap();
         assert_eq!(grants().len(), 2);
         *GRANTS.lock() = None; // what a restart sees: only the file
         let after: Vec<String> = grants().into_iter().map(|g| g.id).collect();
