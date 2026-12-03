@@ -77,12 +77,15 @@ export const PROVIDER_PAGES: Partial<Record<ProviderId, { url: string; label: st
   "9router": { url: "https://github.com/diegosouzapw/OmniRoute", label: "Get OmniRoute" },
 };
 
+/** Brains whose copied key Izuki picks up by itself (keys.rs knows its shape). */
+export const catchesKey = (id: ProviderId) => id in PROVIDER_OF || id === "groq";
+
 /** Open the page for this brain's key; a key copied there is saved by itself when Izuki's window is back (KeyCatcher). */
 export function getProviderKey(id: ProviderId) {
   const page = PROVIDER_PAGES[id];
   if (!page) return;
   // Only the kinds keys.rs recognises on the clipboard (Mistral and Meta keys have no telltale prefix).
-  if (id in PROVIDER_OF || id === "groq") expectKey(id as FoundKey["kind"]);
+  if (catchesKey(id)) expectKey(id as FoundKey["kind"]);
   void openLink(page.url);
 }
 

@@ -40,7 +40,7 @@ import { AutonomousCard } from "../AutonomousCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
-import { brainReady, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
+import { brainReady, catchesKey, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { JumpBar, jumpTo } from "../JumpBar";
@@ -352,7 +352,13 @@ export function SettingsTab() {
                           type="button"
                           onClick={() => getProviderKey(p.id)}
                           className="izk-pill izk-no-drag h-[30px] shrink-0 px-3 text-[11.5px]"
-                          title="Opens the page in your browser. Copy the key there, come back, and Izuki saves it by itself."
+                          title={
+                            LOCAL_PROVIDERS.includes(p.id) || p.id === "9router"
+                              ? "Opens the download page in your browser."
+                              : catchesKey(p.id)
+                                ? "Opens the page in your browser. Copy the key there, come back, and Izuki saves it by itself."
+                                : "Opens the page in your browser. Copy the key there and paste it into the box above."
+                          }
                         >
                           <ExternalLink size={12} strokeWidth={2.4} />
                           {PROVIDER_PAGES[p.id]!.label}

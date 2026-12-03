@@ -253,6 +253,10 @@ pub struct Log {
     #[serde(default)]
     pub root: String,
     pub moves: Vec<LogEntry>,
+    /// Folders this organization made, so Undo removes those and never one
+    /// of the person's own.
+    #[serde(default)]
+    pub made: Vec<String>,
 }
 
 /// `name.ext` → `name_1.ext` for the first free `n`.
@@ -462,11 +466,16 @@ fn write_log(dir: &Path, log: &Log) -> Result<PathBuf, String> {
         path = dir.join(format!("undo_log_{stamp}-{n}.json"));
         n += 1;
     }
+    save_log(&path, log)?;
+    Ok(path)
+}
+
+/// Write the log whole, or not at all (a half-written log can't be undone).
+fn save_log(path: &Path, log: &Log) -> Result<(), String> {
     let text = serde_json::to_string_pretty(log).map_err(|e| e.to_string())?;
     let temp = path.with_extension("json.part");
     fs::write(&temp, text).map_err(|e| format!("I couldn't write the undo log: {e}"))?;
-    fs::rename(&temp, &path).map_err(|e| format!("I couldn't write the undo log: {e}"))?;
-    Ok(path)
+    fs::rename(&temp, path).map_err(|e| format!("I couldn't write the undo log: {e}"))
 }
 
 /// Do exactly what the preview said, and remember it.
@@ -477,7 +486,8 @@ pub fn apply(plan: &Plan, logs: &Path) -> Result<Done, String> {
     // The preview may be minutes old, so names are settled again here: nothing
     // is ever written over.
     let mut taken = BTreeSet::new();
-    let mut log = Log { version: 2, at: chrono::Local::now().to_rfc3339(), root: String::new(), moves: Vec::new() };
+    let mut log =
+        Log { version: 2, at: chrono::Local::now().to_rfc3339(), root: String::new(), moves: Vec::new(), made: Vec::new() };
     for m in &plan.moves {
         let from = PathBuf::from(&m.from);
         if !from.is_file() {
@@ -495,9 +505,17 @@ pub fn apply(plan: &Plan, logs: &Path) -> Result<Done, String> {
     if log.moves.is_empty() {
         return Ok(Done { moved: 0, bytes: 0, undo_log: String::new(), problems: Vec::new() });
     }
+    let made: BTreeSet<String> = log
+        .moves
+        .iter()
+        .filter_map(|e| Path::new(&e.to).parent())
+        .filter(|dir| !dir.exists())
+        .map(|dir| dir.display().to_string())
+        .collect();
+    log.made = made.into_iter().collect();
 
     let log_path = write_log(logs, &log)?;
-    let mut moved = 0usize;
+    let mut kept: Vec<LogEntry> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     let mut bytes = 0u64;
 
@@ -514,15 +532,23 @@ pub fn apply(plan: &Plan, logs: &Path) -> Result<Done, String> {
             continue;
         }
         bytes += meta.len();
-        moved += 1;
+        kept.push(entry.clone());
     }
-    if moved == 0 {
+    // A folder made for a file that then couldn't move is empty: take it away.
+    log.made.retain(|dir| fs::remove_dir(dir).is_err());
+    if kept.is_empty() {
         // Nothing moved: no Undo to offer.
         let _ = fs::remove_file(&log_path);
         return Err(problems.join(" "));
     }
+    if kept.len() < log.moves.len() {
+        // Only what really moved may be undone: a file that stayed must never
+        // let Undo move something else that later took its new name.
+        log.moves = kept;
+        save_log(&log_path, &log)?;
+    }
 
-    Ok(Done { moved, bytes, undo_log: log_path.display().to_string(), problems })
+    Ok(Done { moved: log.moves.len(), bytes, undo_log: log_path.display().to_string(), problems })
 }
 
 /// Sort the owner's Desktop and Downloads, after they approved the preview.
@@ -617,13 +643,16 @@ pub fn undo(logs: &Path) -> Result<Restored, String> {
     if !stopped {
         // The folders Izuki made, if they're empty now (remove_dir never
         // removes a folder with anything in it).
-        let made: BTreeSet<PathBuf> =
-            log.moves.iter().filter_map(|e| Path::new(&e.to).parent().map(Path::to_path_buf)).collect();
-        for dir in &made {
+        for dir in &log.made {
             let _ = fs::remove_dir(dir);
         }
         if !log.root.is_empty() {
-            let _ = fs::remove_dir(PathBuf::from(&log.root));
+            // 1.0.228 made all of its folders up front, used or not.
+            let root = PathBuf::from(&log.root);
+            for folder in FOLDERS {
+                let _ = fs::remove_dir(root.join(folder));
+            }
+            let _ = fs::remove_dir(&root);
         }
         let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "undo_log".into());
         let _ = fs::rename(&path, path.with_file_name(format!("{stem}.undone.json")));
@@ -858,6 +887,9 @@ mod tests {
         fs::write(desk.join("MyGame").join("Cargo.toml"), b"[package]").unwrap();
         fs::write(desk.join(".env"), b"KEY=1").unwrap();
 
+        // The person's own empty folder that happens to share a name.
+        fs::create_dir_all(down.join(MEDIA)).unwrap();
+
         let plan = scan(&[desk.clone(), down.clone()]);
         assert_eq!(plan.moves.len(), 5, "{:?}", plan.moves);
         assert!(plan.skipped.iter().any(|s| s.path.ends_with("MyGame") && s.why.contains("project")));
@@ -892,6 +924,7 @@ mod tests {
         assert!(down.join("shot.png").exists());
         assert!(!desk.join(MUSIC).exists(), "the folders Izuki made go too");
         assert!(!down.join(INSTALLERS).exists());
+        assert!(down.join(MEDIA).is_dir(), "a folder that was there before stays, even empty");
         assert!(latest_log(&logs).is_none(), "an undone log is not offered again");
         let _ = fs::remove_dir_all(&base);
     }
@@ -949,6 +982,7 @@ mod tests {
         let logs = base.join("logs");
         fs::create_dir_all(&down).unwrap();
         fs::create_dir_all(root.join(INSTALLERS)).unwrap();
+        fs::create_dir_all(root.join(MUSIC)).unwrap(); // 1.0.228 made every folder, used or not
         fs::write(root.join(INSTALLERS).join("setup.exe"), b"exe").unwrap();
         let from = down.join("setup.exe").display().to_string();
         let to = root.join(INSTALLERS).join("setup.exe").display().to_string();
@@ -988,7 +1022,7 @@ mod tests {
         assert!(src.join("open.exe").exists(), "the open file stays");
         assert!(src.join(DOCUMENTS).join("notes.md").exists(), "the rest still moves");
         assert!(done.problems.iter().any(|p| p.contains("open.exe")));
-        assert_eq!(undo(&logs).unwrap().restored, 2, "undo counts the one that never left as back");
+        assert_eq!(undo(&logs).unwrap().restored, 1, "only what really moved is in the log");
         assert!(src.join("notes.md").exists());
         let _ = fs::remove_dir_all(&base);
     }

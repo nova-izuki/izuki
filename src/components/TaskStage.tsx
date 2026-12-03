@@ -82,6 +82,8 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
   const lastNumber = useRef(0);
   const lastTotal = useRef(0);
   const liveRef = useRef(false);
+  // The person pressed Stop: once the task says it stopped, the stage goes.
+  const stopAsked = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -232,6 +234,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
   useEffect(() => {
     if (!status) {
       liveRef.current = false;
+      stopAsked.current = false;
       setDismissed(false);
       return;
     }
@@ -251,10 +254,12 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
 
   useEffect(() => {
     if (!finished) return;
+    // A finished task stays to show its result; one you stopped just goes.
     const timer = window.setTimeout(() => {
+      stopAsked.current = false;
       setDismissed(true);
       setStatus(null);
-    }, 30_000);
+    }, stopAsked.current ? 900 : 30_000);
     return () => window.clearTimeout(timer);
   }, [finished, status]);
 
@@ -517,7 +522,10 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
                   data-izk-hit
                   className="izk-task-button danger"
                   disabled={pending === "stop"}
-                  onClick={() => run("stop", () => api.cancelTask())}
+                  onClick={() => {
+                    stopAsked.current = true;
+                    run("stop", () => api.cancelTask());
+                  }}
                   title="Stop this task and take the mouse yourself"
                 >
                   <Square size={10} fill="currentColor" /> {pending === "stop" ? "Stopping…" : "Stop"}
