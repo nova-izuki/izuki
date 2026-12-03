@@ -659,7 +659,16 @@ fn lean(req: &VisionRequest) -> VisionRequest {
     r.controls.sort_by_key(|c| c.below || c.hidden);
     r.controls.truncate(60.max(visible));
     r.page_text = r.page_text.chars().take(1500).collect();
-    r.memory = r.memory.chars().take(800).collect();
+    // Whole lines, about 800 bytes, and always the first line: the quiz or
+    // answer rule leads (brain.rs) and must never be cut short.
+    let mut kept = 0;
+    for (i, line) in r.memory.split_inclusive('\n').enumerate() {
+        if i > 0 && kept + line.len() > 800 {
+            break;
+        }
+        kept += line.len();
+    }
+    r.memory.truncate(kept);
     r.windows.truncate(6);
     r
 }
@@ -2152,6 +2161,21 @@ Safety Categories: PII/Privacy"));
     }
 
     const QUIZ_RULE_STAND_IN: &str = "GRADED QUIZ: never choose or type an answer; explain it and let the student pick.\n";
+
+    #[test]
+    fn a_tight_budget_never_cuts_the_leading_rule() {
+        // A one-line rule longer than the memory allowance, then many facts.
+        let rule = format!("RULE: {} do not select, click, type or submit answers.\n", "explain it. ".repeat(80));
+        let mut req = request((1280, 720), Rect { x: 0, y: 0, w: 1280, h: 720 });
+        req.memory = format!("{rule}{}", "- a remembered fact about the user\n".repeat(100));
+        let slim = lean(&req).memory;
+        assert!(slim.starts_with(&rule), "the whole rule is kept");
+        assert!(slim.ends_with('\n') && slim.len() < req.memory.len(), "facts are cut at a line, not mid-way");
+        // With a short rule, facts fill the rest of the allowance.
+        req.memory = format!("RULE.\n{}", "- a remembered fact about the user\n".repeat(100));
+        let slim = lean(&req).memory;
+        assert!(slim.starts_with("RULE.\n") && slim.len() > 700 && slim.len() <= 800);
+    }
 
     #[test]
     fn zoom_maps_to_the_desktop() {
