@@ -105,6 +105,8 @@ pub mod execution;
 pub mod mission_journal;
 pub mod awake;
 pub mod approvals;
+#[cfg(test)]
+mod approval_qa;
 pub mod touch;
 pub mod vitals;
 pub mod dawctl;
