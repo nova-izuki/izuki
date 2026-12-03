@@ -167,6 +167,7 @@ export function CaptionBox({
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
+            data-izk-task
             onClick={onDone}
             aria-label="Hide caption"
             className="flex h-[18px] w-[18px] items-center justify-center rounded-full text-izk-muted transition-colors hover:bg-white/10 hover:text-izk-ink"

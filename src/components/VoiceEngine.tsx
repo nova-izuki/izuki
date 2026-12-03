@@ -9,7 +9,7 @@ import { autoFacts, matchLocalCommand, type LocalCommand } from "../lib/voiceCom
 import { answerOnScreenPrompt, answersInBackground, cancelChat, chatLane, directionsTask, forcedDoIt, looksLikeDirections, MISSION_ADD, needsApps, needsScreen, recentHistory, remember, TUTOR_START, wantsBackground, wantsDirectAnswer, wantsToWatch, type LaneResult } from "../lib/conversation";
 import { speakable } from "../lib/speakable";
 import { parseInstant, type Instant } from "../lib/instant";
-import { isEcho, noteSaid, noteStillSaying } from "../lib/echo";
+import { isEcho, lastLineAsks, noteSaid, noteStillSaying } from "../lib/echo";
 import { onSystemSpeaking, speak, stopSpeaking, systemIsSpeaking, systemVoiceLevel } from "../lib/speak";
 import {
   lastCloudError,
@@ -333,7 +333,10 @@ async function speakLine(raw: string, settings: Settings, mood: string | null | 
  * — your choice in settings (5 s … 30 min); "that's all" closes it at once.
  */
 function followUpMs() {
-  const secs = useIzuki.getState().settings.follow_up_secs || 1800;
+  const { stay_listening, follow_up_secs } = useIzuki.getState().settings;
+  // Off: it only stays to hear the answer to its own question.
+  if (!stay_listening) return 30_000;
+  const secs = follow_up_secs || 1800;
   return Math.min(1800, Math.max(5, secs)) * 1000;
 }
 
@@ -918,10 +921,19 @@ export function VoiceEngine() {
       return;
     }
     if (session.current.voice) {
+      // "Keep listening after Izuki answers" off (the default): answered,
+      // done, so talking to someone else is never taken as talking to Izuki.
+      // Unless Izuki just asked you something, or a task waits on your answer.
+      const stay = !!useIzuki.getState().settings.stay_listening;
       // Already listening since the request went off — that listen carries on.
-      if (listeningThrough && listeningNow.current) return;
+      if (stay && listeningThrough && listeningNow.current) return;
       if (!(await untilQuiet())) return;
       if (requestSeq !== at || !session.current.on) return;
+      if (!stay && !helpPending && !lastLineAsks()) {
+        endSession("answered (say Hey Nova to talk again)");
+        return;
+      }
+      if (listeningThrough && listeningNow.current) return;
       orb("listening");
       listenAgain.current();
       return;

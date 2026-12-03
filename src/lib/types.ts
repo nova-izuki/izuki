@@ -581,6 +581,8 @@ export interface Settings {
   heads_up_school: boolean;
   /** How long a conversation waits for you before closing (seconds, 5…1800). */
   follow_up_secs: number;
+  /** After answering, keep listening for the next thing (off: say "Hey Nova" again). */
+  stay_listening?: boolean;
   /** Chat/caption look: matched to the screen, or fixed. */
   chat_style: "auto" | "dark" | "light" | "gradient" | "custom";
   /** Text colour for `chat_style: "custom"`. */

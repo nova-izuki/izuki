@@ -277,6 +277,42 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
   is("the 45 s screen budget is gone", /from_secs(45)/.test(brain), false);
 }
 
+// "Hey Nova" ends once Izuki has answered (Keep listening off, the
+// default), unless Izuki's last line asked you something: then it waits for
+// that answer. The owner, 2026-12-03: talking to someone else afterwards was
+// taken as talking to Izuki.
+{
+  const echoTs = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "echo.ts"), "utf8");
+  const echoJs = ts.transpileModule(echoTs, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const m = { exports: {} };
+  new Function("exports", "module", echoJs)(m.exports, m);
+  const { asksBack, noteSaid, lastLineAsks } = m.exports;
+  is("a question asks back", asksBack("Which account should I use?"), true);
+  is("a quoted question asks back", asksBack('Did you mean "Mum"?"'), true);
+  is("a plain answer doesn't", asksBack("It's 24 degrees in Lagos."), false);
+  is("a question mid-line doesn't", asksBack("Why? Because it rained. Done."), false);
+  noteSaid("Want me to send it?");
+  is("the last line asked", lastLineAsks(), true);
+  noteSaid("Sent.");
+  is("the last line didn't ask", lastLineAsks(), false);
+  const voice = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceEngine.tsx"), "utf8");
+  is("an answered voice turn ends unless asked or kept", voice.includes("if (!stay && !helpPending && !lastLineAsks()) {"), true);
+  const rs = fs.readFileSync(path.join(__dirname, "..", "src-tauri", "src", "settings.rs"), "utf8");
+  is("keep listening is off by default", /stay_listening: false,/.test(rs), true);
+}
+
+// The character's ✕ (the owner, 2026-12-03: "it shows but it's not working"):
+// the top-right resize corner sat over it, and while Izuki worked the screen
+// only the Task Stage took clicks.
+{
+  const buddy = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Buddy.tsx"), "utf8");
+  is("the character's buttons sit above its resize corners", /data-izk-task className=\{`absolute -top-1 right-0 z-10 /.test(buddy), true);
+  const floating = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "floating.ts"), "utf8");
+  is("the resize corners are still below z-10", /zIndex: 2,/.test(floating), true);
+  const sphere = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceSphere.tsx"), "utf8");
+  is("the orb's dismiss works while Izuki acts", /data-izk-task\s+aria-label="Dismiss"/.test(sphere), true);
+}
+
 console.log("");
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

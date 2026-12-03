@@ -360,6 +360,7 @@ export const MOCK_SETTINGS: Settings = {
   adult_ok: false,
   chat_auto_run: false,
   follow_up_secs: 1800,
+  stay_listening: false,
   chat_style: "auto",
   chat_color: "#7dd3fc",
 };

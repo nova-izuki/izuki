@@ -121,6 +121,7 @@ export function Buddy({
           </button>
           <button
             type="button"
+            data-izk-task
             aria-label="Stop"
             title="Stop"
             onClick={() => void emit(EV.stopSpeaking)}
@@ -144,7 +145,13 @@ export function Buddy({
           onWheel={onWheel}
         >
           <Stage id={id} state={state} doing={doing} music={music} pet={pet} retro={retro} box={box} setBox={setBox} />
-          <div className="absolute -top-1 right-0 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+          {/* z-10: above the resize handles, whose top-right corner otherwise
+              sat over most of the ✕ and turned a click on it into a resize.
+              data-izk-task: these stay clickable while Izuki works the screen
+              (its other widgets let clicks through then), like the Task Stage's
+              Stop; and they show without hovering, since hover can't reach the
+              character while it's working. */}
+          <div data-izk-task className={`absolute -top-1 right-0 z-10 flex gap-1 transition-opacity duration-150 group-hover:opacity-100 ${doing || state === "thinking" ? "opacity-100" : "opacity-0"}`}>
             <button
               type="button"
               aria-label="Make it small"

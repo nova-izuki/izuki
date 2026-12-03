@@ -756,6 +756,11 @@ pub struct Settings {
     /// orb closes, in seconds (5 s … 30 min). "That's all" closes it at once.
     #[serde(default = "default_follow_up")]
     pub follow_up_secs: u32,
+    /// After answering, keep listening for the next thing. Off (the default):
+    /// the conversation closes once Izuki has answered, unless it asked you
+    /// something; say "Hey Nova" again for the next thing.
+    #[serde(default)]
+    pub stay_listening: bool,
     /// How the chat, captions and your words look: "auto" (matched to the
     /// screen behind them), "dark", "light", "gradient" or "custom".
     #[serde(default = "default_chat_style")]
@@ -1429,6 +1434,7 @@ impl Default for Settings {
             school_feeds: Vec::new(),
             heads_up_school: true,
             follow_up_secs: default_follow_up(),
+            stay_listening: false,
             chat_style: default_chat_style(),
             chat_color: default_chat_color(),
         }

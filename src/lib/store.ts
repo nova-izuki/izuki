@@ -123,7 +123,8 @@ export const useIzuki = create<IzukiState>((set, get) => ({
     const offs = await Promise.all([
       on<StatusEvent>(EV.status, (s) => {
         set({ status: s });
-        if (s.kind === "success" || s.kind === "error") {
+        // A task's last line ("Done.", "Stopped.", "Ended: …") goes by itself.
+        if (s.kind === "success" || s.kind === "error" || /^(stopped|ended)\b/i.test(s.message.trim())) {
           setTimeout(() => {
             if (get().status === s) set({ status: null });
           }, 4200);

@@ -53,7 +53,7 @@ function ended(status: StatusEvent): boolean {
   return (
     status.kind === "success" ||
     status.kind === "error" ||
-    /^(stopped|nothing|no active|you took over)\b/i.test(status.message.trim())
+    /^(stopped|ended|nothing|no active|you took over)\b/i.test(status.message.trim())
   );
 }
 

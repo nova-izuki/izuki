@@ -5994,10 +5994,26 @@ fn submit_task(
         }
     }
     if !alive() { plan.outcome = crate::model::TaskOutcome::Cancelled; }
+    // The task is over: say so. Its last status was a "working" one ("checking
+    // the screen…"), so without this the Task Stage and the status card kept
+    // showing it live, with Pause and Resume, after it had finished.
+    let _ = app.emit(events::STATUS, task_end_status(plan.outcome));
     // The task is over: the chips its last look pointed at come down, so a
     // stale “Save button” never outlives the conversation.
     let _ = app.emit(events::CALLOUTS, serde_json::json!([]));
     plan
+}
+
+/// The last status of a screen task: what the Task Stage and the status card
+/// read as "finished" (a success, or a line starting "Stopped" / "Ended").
+fn task_end_status(outcome: crate::model::TaskOutcome) -> StatusEvent {
+    use crate::model::TaskOutcome::*;
+    match outcome {
+        Verified => StatusEvent::success("Done."),
+        Cancelled => StatusEvent::info("Stopped."),
+        NeedsUser => StatusEvent::info("Ended: Izuki needs your answer to carry on."),
+        _ => StatusEvent::info("Ended: check the result, Izuki couldn't confirm every step."),
+    }
 }
 
 /// The clause saying it was already said ("I already broke that down for
@@ -6358,6 +6374,29 @@ fn recoverable_step_snag(why: &str) -> bool {
         || why.starts_with("password_box:")
         || why.contains("pc is locked")
         || why.contains("password box"))
+}
+
+#[cfg(test)]
+mod task_end_tests {
+    use super::*;
+    use crate::model::TaskOutcome::*;
+
+    /// The owner, 2026-12-03: a finished task still showed Pause and Resume.
+    /// Every way a task ends must read as finished to the Task Stage
+    /// (TaskStage.tsx `ended`): a success, or a line starting Stopped / Ended.
+    #[test]
+    fn every_task_end_reads_as_finished() {
+        for outcome in [Unverified, Verified, Partial, NeedsUser, Blocked, Failed, Cancelled] {
+            let s = task_end_status(outcome);
+            let m = s.message.to_lowercase();
+            assert!(s.kind == "success" || m.starts_with("stopped") || m.starts_with("ended"), "{outcome:?}: {}", s.message);
+            assert_ne!(s.kind, "working", "{outcome:?} must not look live");
+        }
+        assert_eq!(task_end_status(Verified).kind, "success");
+        assert_eq!(task_end_status(Cancelled).message, "Stopped.");
+        let stage = include_str!("../../src/components/TaskStage.tsx");
+        assert!(stage.contains("(stopped|ended|nothing|no active|you took over)"), "the Task Stage reads Ended as finished");
+    }
 }
 
 #[cfg(test)]

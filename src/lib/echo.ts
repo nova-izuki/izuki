@@ -16,6 +16,7 @@ const wordsOf = (text: string) => text.toLowerCase().match(/[a-z0-9']+/g) ?? [];
 /** Every line Izuki speaks goes through here (VoiceEngine's speakLine). */
 export function noteSaid(text: string) {
   const now = Date.now();
+  lastLine = text;
   said.push({ words: new Set(wordsOf(text)), at: now });
   while (said.length && now - said[0].at > 60_000) said.shift();
 }
@@ -38,3 +39,12 @@ export function isEcho(heard: string): boolean {
   // A couple of words: all of them must match; longer: most of them.
   return words.length <= 2 ? hits === words.length : hits / words.length >= 0.6;
 }
+
+/** The last line Izuki said, so a conversation can tell it asked you something. */
+let lastLine = "";
+
+/** Whether a line ends by asking the person something ("Which one?"). */
+export const asksBack = (line: string) => /\?[\s"'”’)\]]*$/.test(line.trim());
+
+/** Whether Izuki's last spoken line was a question waiting for an answer. */
+export const lastLineAsks = () => asksBack(lastLine);

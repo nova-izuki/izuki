@@ -156,11 +156,12 @@ export function VoiceSphere({
           <SphereCanvas state={state as Exclude<OrbState, "hidden">} demo={demo} size={size} style={style} response={response} face={face ? { ...face, poke } : null} />
           <button
             type="button"
+            data-izk-task
             aria-label="Dismiss"
             title="Dismiss"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => void emit(EV.stopSpeaking)}
-            className="absolute right-[19%] top-[19%] flex h-[22px] w-[22px] items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/80 opacity-0 transition-opacity duration-150 hover:text-white group-hover:opacity-100"
+            className={`absolute right-[19%] top-[19%] flex h-[22px] w-[22px] items-center justify-center rounded-full border border-white/20 bg-black/45 text-white/80 transition-opacity duration-150 hover:text-white group-hover:opacity-100 ${state === "thinking" ? "opacity-100" : "opacity-0"}`}
           >
             <X size={12} strokeWidth={2.6} />
           </button>

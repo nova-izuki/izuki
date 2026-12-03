@@ -549,7 +549,18 @@ export function TalkToIzuki() {
 
         <div className="izk-divider" />
 
-        <FollowUpPicker />
+        <Row
+          label="Keep listening after Izuki answers"
+          hint={
+            settings.stay_listening
+              ? "On: the conversation stays open for your next thing, without saying “Hey Nova” again."
+              : "Off: once Izuki has answered, it goes away, so talking to someone else (or using your mic in another app) isn't taken as talking to Izuki. Say “Hey Nova” for the next thing. If Izuki asked you something, it waits for your answer first."
+          }
+          icon={<Timer size={14} strokeWidth={2.3} />}
+        >
+          <Toggle checked={!!settings.stay_listening} onChange={(v) => patch({ stay_listening: v })} />
+        </Row>
+        {settings.stay_listening && <FollowUpPicker />}
 
         <div className="izk-divider" />
 
@@ -649,7 +660,7 @@ function FollowUpPicker() {
   return (
     <div className="py-1">
       <Row
-        label="Keep listening after I stop talking"
+        label="For how long"
         hint={`The conversation stays open ${label} after Izuki answers, waiting for you — say “that's all” to close it sooner. Up to 30 minutes.`}
         icon={<Timer size={14} strokeWidth={2.3} />}
       >
