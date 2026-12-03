@@ -70,6 +70,7 @@
 <script src="native.js"></script>
 <script src="readiness.js"></script>
 <script src="connect.js"></script>
+<script src="ears.js"></script>
 <script src="voicematch.js"></script>
 <script src="pairing.js"></script>
 <script src="orb.js"></script>
@@ -1158,7 +1159,10 @@
   // (starterBrain), so nobody has to set anything up to start talking.
   const ready = () => true;
   /** Can Izuki turn a recording into words (Gemini hears it; Groq's Whisper does too)? */
-  const canHear = () => !!key || !!brainKeys.groq;
+  const canHear = () => !!key || !!brainKeys.groq || earsHere();
+  /** Hearing on this device with no key (ears.js), where the browser can't
+   *  hear by itself: a headset (?vr), or a browser with no recognizer. */
+  const earsHere = () => !!window.IzukiEars && (/[?&]vr\b/.test(location.search) || !(window.SpeechRecognition || window.webkitSpeechRecognition));
   let pc = store.get("pc", "");
   let thinkPc = store.get("thinkPc", false);
   let history = store.get("history", []);   // [{role:"user"|"model", text}]
@@ -5357,9 +5361,27 @@
 
   /** Hear a recorded clip: its words (Groq's Whisper, else Gemini). */
   async function hearClip(audio) {
-    if (brainKeys.groq) return groqHear(audio);
-    return gemini([{ role: "user", parts: [{ inline_data: { mime_type: audio.type, data: audio.b64 } }] }], null, LITE, true,
-      "Transcribe only the words spoken to the assistant. The speaker uses " + hearing().words + ". Return just the transcript, or nothing if nobody speaks.");
+    // A key's hearing first; when it fails (wrong, deleted or used up), the
+    // next way, ending with hearing on this device, so a dead key never
+    // leaves a headset deaf (Meta's Quest review).
+    let first;
+    if (brainKeys.groq) {
+      try { return await groqHear(audio); } catch (e) { first = e; note(`hearing: groq failed (${e.message})`); }
+    }
+    if (key) {
+      try {
+        return await gemini([{ role: "user", parts: [{ inline_data: { mime_type: audio.type, data: audio.b64 } }] }], null, LITE, true,
+          "Transcribe only the words spoken to the assistant. The speaker uses " + hearing().words + ". Return just the transcript, or nothing if nobody speaks.");
+      } catch (e) {
+        if (e.message === "stopped") throw e;
+        first = first || e;
+        note(`hearing: gemini failed (${e.message})`);
+      }
+    }
+    if (!earsHere()) throw first || new Error("To talk out loud here, add a free Gemini or Groq key in Settings — or type instead.");
+    if (first) note("hearing: on this device instead");
+    if (!window.IzukiEars.ready()) stage("Getting my ears ready on this device (first time only)…");
+    return window.IzukiEars.hear(audio);
   }
 
   /**
@@ -5474,6 +5496,9 @@
     busy: () => busy,
     ready: () => ready(),
     canHear: () => canHear(),
+    /** With no key that hears, fetch the on-device hearing now (ears.js),
+     *  so the first words in the headset aren't a long wait. */
+    warmEars: () => { if (!key && !brainKeys.groq && earsHere()) void window.IzukiEars.warm(); },
     applySetup,
     name: () => person().name,
     setReadAloud: (on) => { readAloud = !!on; store.set("readAloud", readAloud); },
