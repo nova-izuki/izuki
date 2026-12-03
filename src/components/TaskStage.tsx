@@ -393,7 +393,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
               <span className="izk-task-mark" aria-hidden><i /><i /><i /></span>
               <div className="izk-task-heading">
                 <b>Task Stage</b>
-                <span>{finished ? (complete ? "Finished on your desktop" : "This task ended") : pausing ? "Pausing after this step" : paused ? "Holding after this step" : step ? (step.before ? `Ready for step ${step.current}` : "Working on your desktop") : "Getting the first step ready"}</span>
+                <span>{finished ? (complete ? "Finished on your desktop" : "This task ended") : pausing ? "Pausing after this step" : paused ? "Paused. Press Resume to carry on" : step ? (step.before ? `Ready for step ${step.current}` : "Working on your desktop") : "Getting the first step ready"}</span>
               </div>
               <span className="izk-task-state" data-paused={paused || pausing ? "true" : undefined} data-finished={finished ? "true" : undefined} data-ended={finished && !complete ? "true" : undefined}>
                 <i aria-hidden />
@@ -512,8 +512,9 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
                   className="izk-task-button primary"
                   disabled={pausing || pending !== null}
                   onClick={() => run("pause", () => api.pauseTask())}
+                  title="Izuki finishes the step it's on, then waits for you. Press Resume to carry on."
                 >
-                  <Pause size={11} fill="currentColor" /> {pausing || pending === "pause" ? "Pausing…" : "Pause after step"}
+                  <Pause size={11} fill="currentColor" /> {pausing || pending === "pause" ? "Pausing…" : "Pause"}
                 </button>
               )}
               {!finished && (
@@ -533,7 +534,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
               )}
             </div>
 
-            <p className="izk-task-foot">{finished ? "The stage closes on its own in 30 seconds. Your desktop is yours again." : "A view of the real task — move your mouse to take over, or Stop to end it. This is not a hidden desktop."}</p>
+            <p className="izk-task-foot">{finished ? "This closes by itself in 30 seconds." : "Move your mouse anytime to take over. Drag the top to move this, or the corner to resize it."}</p>
           </motion.section>
         )}
       </AnimatePresence>
