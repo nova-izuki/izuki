@@ -311,10 +311,13 @@ export function FloatingChat() {
       >
         <MessageCircle size={19} strokeWidth={2} />
       </button>
-      {/* Air control, one tap — tucked on the bubble's shoulder. */}
-      <div className="pointer-events-auto fixed z-50" style={{ left: bubble.box.x + BUBBLE - 16, top: bubble.box.y - 8 }}>
-        <AirToggle variant="mini" />
-      </div>
+      {/* Air control, one tap — tucked on the bubble's shoulder. Hidden while
+          the chat is open: the bar has its own, and two looked like a glitch. */}
+      {!open && (
+        <div className="pointer-events-auto fixed z-50" style={{ left: bubble.box.x + BUBBLE - 16, top: bubble.box.y - 8 }}>
+          <AirToggle variant="mini" />
+        </div>
+      )}
     </>
   );
 }
