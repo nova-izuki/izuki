@@ -503,7 +503,8 @@ enum Style {
 
 impl Style {
     fn of(cfg: &ProviderConfig) -> Style {
-        if crate::easy::is_small(cfg) {
+        // The full rulebook alone is twice a capped AI's whole limit.
+        if crate::easy::is_small(cfg) || char_limit(cfg).is_some() {
             Style::Easy
         } else {
             Style::Full
@@ -663,11 +664,77 @@ fn lean(req: &VisionRequest) -> VisionRequest {
     r
 }
 
+/// The most characters one request may carry, for an AI that caps it.
+/// Pollinations' free API (Izuki's no-key starter brain) refuses anything
+/// over 16,000, counting every message and a picture's data too (live,
+/// 2026-12-03: 413 "Prompt too long … 16,000 characters max"), so the full
+/// 32k rulebook plus a screenshot failed every screen task before the first
+/// look.
+pub fn char_limit(cfg: &ProviderConfig) -> Option<usize> {
+    let host = crate::siteaccess::host_of(&cfg.base_url);
+    (host == "pollinations.ai" || host.ends_with(".pollinations.ai")).then_some(16_000)
+}
+
+/// Room left for the screen details once the instructions are in, with
+/// headroom for the request's own wrapping.
+fn room_for_screen(style: Style, limit: usize) -> usize {
+    limit.saturating_sub(style.system().len() + style.no_picture().len() + 600)
+}
+
+/// A request that fits in `room` characters of screen details, for an AI
+/// with a character limit. The picture goes (its data alone is far over);
+/// the instructions, the ask, the app and what Izuki remembers (quiz and
+/// teaching rules ride there) are never cut. Then, least useful first:
+/// off-screen controls, the page text, the marked-area text, other windows,
+/// long field values, and last the on-screen controls the ask doesn't name.
+/// None when even the essentials don't fit.
+fn fitted(req: &VisionRequest, room: usize) -> Option<VisionRequest> {
+    let mut r = req.clone();
+    r.image_jpeg.clear();
+    let over = |r: &VisionRequest| crate::easy::user_text(r).len().saturating_sub(room);
+    let cut = |text: &mut String, by: usize| {
+        let keep = text.chars().count().saturating_sub(by);
+        *text = text.chars().take(keep).collect();
+    };
+    let ask = req.user_prompt.to_lowercase();
+    let wanted = |c: &crate::uia::Control| c.focused || (c.name.chars().count() > 1 && ask.contains(&c.name.to_lowercase()));
+    while over(&r) > 0 {
+        let by = over(&r);
+        if let Some(i) = r.controls.iter().rposition(|c| (c.below || c.hidden) && !wanted(c)) {
+            r.controls.remove(i);
+        } else if !r.page_text.is_empty() {
+            cut(&mut r.page_text, by);
+        } else if !r.ocr_text.is_empty() {
+            cut(&mut r.ocr_text, by);
+        } else if !r.windows.is_empty() {
+            r.windows.clear();
+        } else if let Some(c) = r.controls.iter_mut().filter(|c| c.value.chars().count() > 80).max_by_key(|c| c.value.len()) {
+            // 79 + "…" = 80, so a cut value is never picked again.
+            c.value = c.value.chars().take(79).collect::<String>() + "…";
+        } else if let Some(i) = r.controls.iter().rposition(|c| !wanted(c)) {
+            r.controls.remove(i);
+        } else {
+            return None;
+        }
+    }
+    Some(r)
+}
+
 pub fn ask(cfg: &ProviderConfig, req: &VisionRequest) -> Result<VisionPlan> {
     // A key never crosses the network unencrypted (transport.rs).
     crate::transport::check_key_route(cfg)?;
     let started = Instant::now();
     let style = Style::of(cfg);
+    let fit;
+    let req = match char_limit(cfg) {
+        Some(limit) => {
+            fit = fitted(req, room_for_screen(style, limit)).ok_or_else(|| {
+                anyhow!("{} takes at most {limit} characters per request, and this one is longer even at its shortest. A shorter request, or a free key in Settings › AI, will work.", cfg.label)
+            })?;
+            &fit
+        }
+        None => req,
+    };
     // Within this AI's per-minute allowance (budget.rs): leaner when tight,
     // skipped (with how long to wait) when it would only refuse.
     // (Not Gemini: its free limits count requests, and it swaps to its Lite model itself.)
@@ -1411,6 +1478,23 @@ fn smaller_output_budget(status: u16, value: &Value, current: u32) -> Option<u32
     (reduced >= 128 && reduced < current).then_some(reduced)
 }
 
+/// The messages of an OpenAI-style screen request, exactly as sent.
+fn openai_messages(style: Style, text: &str, image: Option<&str>) -> Value {
+    let user = match image {
+        Some(image) => json!([
+            { "type": "text", "text": text },
+            { "type": "image_url", "image_url": { "url": image } }
+        ]),
+        // A text-only chat model can't see the screenshot — but with the
+        // numbered controls list it can still act precisely by id.
+        None => json!(format!("{text}\n{}", style.no_picture())),
+    };
+    json!([
+        { "role": "system", "content": style.system() },
+        { "role": "user", "content": user }
+    ])
+}
+
 fn ask_openai_compatible(cfg: &ProviderConfig, req: &VisionRequest, style: Style) -> Result<String> {
     let base = cfg.base_url.trim_end_matches('/');
     let client = client_for(&cfg.base_url)?;
@@ -1418,24 +1502,11 @@ fn ask_openai_compatible(cfg: &ProviderConfig, req: &VisionRequest, style: Style
     let text = style.user(req);
 
     let send = |json_mode: bool, with_image: bool, budget: u32| -> Result<(reqwest::StatusCode, Value)> {
-        let user = if with_image {
-            json!([
-                { "type": "text", "text": text },
-                { "type": "image_url", "image_url": { "url": image } }
-            ])
-        } else {
-            // A text-only chat model can't see the screenshot — but with the
-            // numbered controls list it can still act precisely by id.
-            json!(format!("{text}\n{}", style.no_picture()))
-        };
         let mut body = json!({
             "model": cfg.model,
             "temperature": 0.1,
             "max_tokens": budget,
-            "messages": [
-                { "role": "system", "content": style.system() },
-                { "role": "user", "content": user }
-            ]
+            "messages": openai_messages(style, &text, with_image.then_some(image.as_str()))
         });
         if json_mode {
             body["response_format"] = json!({ "type": "json_object" });
@@ -2013,6 +2084,74 @@ Safety Categories: PII/Privacy"));
             think: false,
         }
     }
+
+    /// Everything the free starter brain is sent, in characters, as the wire
+    /// carries it (escapes included, so a little more than Pollinations counts).
+    fn starter_request_len(req: &VisionRequest) -> usize {
+        let cfg = crate::brain::starter_brain();
+        let style = Style::of(&cfg);
+        let fit = fitted(req, room_for_screen(style, char_limit(&cfg).unwrap())).expect("fits");
+        assert!(fit.image_jpeg.is_empty(), "a picture's data counts toward the limit");
+        openai_messages(style, &style.user(&fit), None).to_string().len()
+    }
+
+    #[test]
+    fn the_free_starter_brain_gets_a_request_that_fits_its_limit() {
+        let starter = crate::brain::starter_brain();
+        assert_eq!(char_limit(&starter), Some(16_000));
+        assert_eq!(Style::of(&starter), Style::Easy, "the 32k rulebook can't fit 16k");
+        assert!(SYSTEM_PROMPT.len() > 16_000, "if the full prompt ever fits, this budget can be revisited");
+        let mut keyed = starter.clone();
+        keyed.base_url = "https://api.openai.com/v1".into();
+        assert_eq!((char_limit(&keyed), Style::of(&keyed)), (None, Style::Full), "OpenAI itself keeps the full rulebook");
+
+        // An ordinary look: nothing needs to go.
+        let mut small = request((1280, 720), Rect { x: 0, y: 0, w: 2560, h: 1440 });
+        small.image_jpeg = vec![7; 200_000];
+        small.user_prompt = "open settings".into();
+        small.controls = (1..=20).map(|i| control(i, 10 * i as i32, 10)).collect();
+        small.page_text = "Welcome back".into();
+        let room = room_for_screen(Style::Easy, 16_000);
+        let fit = fitted(&small, room).unwrap();
+        assert_eq!((fit.controls.len(), fit.page_text.as_str()), (20, "Welcome back"));
+        assert!(starter_request_len(&small) < 16_000);
+
+        // The worst a busy screen gives: every list full, long values, and the
+        // quiz and teaching rules riding in the memory block.
+        let rules = format!("{QUIZ_RULE_STAND_IN}{}", "- User likes short answers and uses the Louis profile in Chrome.\n".repeat(60));
+        let mut busy = small.clone();
+        busy.user_prompt = "click Submit assignment on the Week 3 page".into();
+        busy.memory = rules.clone();
+        busy.page_text = "Lorem ipsum dolor sit amet. ".repeat(500);
+        busy.ocr_text = "marked words ".repeat(300);
+        busy.windows = (0..14).map(|i| format!("A window with a long title number {i} — Google Chrome")).collect();
+        busy.controls = (1..=150)
+            .map(|i| Control {
+                name: format!("A rather long control name for item number {i} in a busy web page"),
+                value: if i % 10 == 0 { "typed text ".repeat(100) } else { String::new() },
+                below: i > 100,
+                focused: i == 140,
+                ..control(i, 10, 10)
+            })
+            .collect();
+        busy.controls[120].name = "Submit assignment".into();
+        busy.controls[120].below = true;
+        let fit = fitted(&busy, room).unwrap();
+        assert_eq!(fit.memory, rules, "instructions and memories are never cut");
+        assert_eq!(fit.user_prompt, busy.user_prompt);
+        assert!(fit.controls.iter().any(|c| c.name == "Submit assignment"), "the control the ask names stays, even off screen");
+        assert!(fit.controls.iter().any(|c| c.focused), "where typing goes stays");
+        assert!(fit.controls.len() > 20, "{} controls left", fit.controls.len());
+        assert!(fit.controls.windows(2).all(|w| w[0].id < w[1].id), "the list keeps its order and numbers");
+        assert!(starter_request_len(&busy) < 16_000, "{}", starter_request_len(&busy));
+
+        // Even at its shortest it can't fit: a clear no, not a 413.
+        let mut huge = small.clone();
+        huge.user_prompt = "x".repeat(20_000);
+        assert!(fitted(&huge, room).is_none());
+    }
+
+    const QUIZ_RULE_STAND_IN: &str = "GRADED QUIZ: never choose or type an answer; explain it and let the student pick.\n";
 
     #[test]
     fn zoom_maps_to_the_desktop() {
