@@ -7,7 +7,7 @@
 //!     cargo test --lib -- approval_qa -- --ignored
 //!
 //! When Claude's engine lands, delete the matching `#[ignore]` and keep the
-//! test. Files: this test only. Nothing Claude owns is edited.
+//! test. The only shared file is one test-only line in `lib.rs`.
 
 use serde_json::json;
 
