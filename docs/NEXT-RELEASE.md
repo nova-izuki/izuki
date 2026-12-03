@@ -14,3 +14,5 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - In the browser side panel, select dropdown options by their visible names and check that the page kept the selection. Set checkboxes to an explicit state instead of blindly toggling them.
 
 - Choose a desktop wake-word model directly, even if it is old or outside Downloads. The Downloads scan recognises recently copied files.
+
+- Edit the display names of custom wake words, or remove a model and undo the removal from the same screen.

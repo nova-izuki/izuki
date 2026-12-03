@@ -2687,6 +2687,11 @@ pub struct WakewordImport {
     pub tflite: Vec<String>,
 }
 
+#[tauri::command]
+pub async fn move_wakeword_model(name: String, restore: bool) -> R<()> {
+    blocking(move || crate::wakeword_files::move_custom(&crate::models::wakewords_dir(), &name, restore)).await?
+}
+
 /// Open an explicit file picker rather than guessing which download to use.
 #[cfg(windows)]
 #[tauri::command]

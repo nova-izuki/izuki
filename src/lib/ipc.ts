@@ -1295,6 +1295,7 @@ export const api = {
   /** The wake-word models installed (file names) — the user's own. */
   listWakewords: () => call<string[]>("list_wakewords", {}, () => []),
   openWakewordsFolder: () => call<void>("open_wakewords_folder", {}, () => undefined),
+  moveWakewordModel: (name: string, restore: boolean) => call<void>("move_wakeword_model", { name, restore }, () => { throw new Error("Wake-word changes require the desktop app."); }),
   pickWakewordModel: () => call<string | null>("pick_wakeword_model", {}, () => null),
   /** Copy freshly downloaded wake-word models in from Downloads; returns what was added. */
   importWakewords: () =>
