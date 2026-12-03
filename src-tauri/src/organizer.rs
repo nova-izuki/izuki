@@ -24,8 +24,8 @@
 //! - anything already inside the sorted folders.
 //!
 //! Nothing is ever overwritten: a name already taken becomes `name_1.ext`,
-//! `name_2.ext`, and so on. If any move fails, the ones already made are put
-//! back before the error is returned.
+//! `name_2.ext`, and so on. A file that can't move (open in an app, say)
+//! stays where it is and the result says so; the rest still move.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -350,7 +350,7 @@ fn leave_alone(path: &Path, meta: &fs::Metadata, now: SystemTime) -> Option<Stri
     if UNFINISHED.contains(&ext.as_str()) {
         return Some("still downloading".into());
     }
-    if ext == "lnk" || ext == "url" {
+    if matches!(ext.as_str(), "lnk" | "url" | "appref-ms" | "website") {
         return Some("a shortcut (it stays where you put it)".into());
     }
     if hidden_by_windows(meta) {
@@ -497,45 +497,32 @@ pub fn apply(plan: &Plan, logs: &Path) -> Result<Done, String> {
     }
 
     let log_path = write_log(logs, &log)?;
-    let mut done: Vec<usize> = Vec::new();
+    let mut moved = 0usize;
     let mut problems: Vec<String> = Vec::new();
     let mut bytes = 0u64;
 
-    for (i, entry) in log.moves.iter().enumerate() {
+    for entry in &log.moves {
         let from = PathBuf::from(&entry.from);
-        let to = PathBuf::from(&entry.to);
-        match fs::metadata(&from) {
-            Ok(meta) => bytes += meta.len(),
-            Err(_) => {
-                problems.push(format!("{} was gone before it moved.", entry.from));
-                continue;
-            }
+        let Ok(meta) = fs::metadata(&from) else {
+            problems.push(format!("{} was gone before it moved.", entry.from));
+            continue;
+        };
+        // One file that's open in an app, or a name that's taken, stays where it
+        // is; the rest still move. Undo skips log lines whose file never moved.
+        if let Err(e) = move_file(&from, Path::new(&entry.to)) {
+            problems.push(format!("{} stayed where it is: {e}", entry.from));
+            continue;
         }
-        if let Err(e) = move_file(&from, &to) {
-            problems.push(format!("{} couldn't move: {e}", entry.from));
-            // Put back what already went, newest first, so nothing is left
-            // half organized. If even that fails, the log stays for Undo.
-            let mut stuck = 0usize;
-            for j in done.iter().rev() {
-                let back_from = PathBuf::from(&log.moves[*j].to);
-                let back_to = PathBuf::from(&log.moves[*j].from);
-                if move_file(&back_from, &back_to).is_err() {
-                    stuck += 1;
-                }
-            }
-            if stuck == 0 {
-                let _ = fs::remove_file(&log_path);
-            } else {
-                problems.push(format!(
-                    "{stuck} file(s) are still in their new folders — press Undo Last Organization to put them back."
-                ));
-            }
-            return Err(problems.join(" "));
-        }
-        done.push(i);
+        bytes += meta.len();
+        moved += 1;
+    }
+    if moved == 0 {
+        // Nothing moved: no Undo to offer.
+        let _ = fs::remove_file(&log_path);
+        return Err(problems.join(" "));
     }
 
-    Ok(Done { moved: done.len(), bytes, undo_log: log_path.display().to_string(), problems })
+    Ok(Done { moved, bytes, undo_log: log_path.display().to_string(), problems })
 }
 
 /// Sort the owner's Desktop and Downloads, after they approved the preview.
@@ -807,7 +794,7 @@ mod tests {
         let base = scratch("hidden");
         let src = base.join("Desktop");
         fs::create_dir_all(&src).unwrap();
-        for name in ["notes.txt", ".env", "desktop.ini", "movie.mp4.crdownload", "big.zip.part", "Chrome.lnk", "Site.url"] {
+        for name in ["notes.txt", ".env", "desktop.ini", "movie.mp4.crdownload", "big.zip.part", "Chrome.lnk", "Site.url", "App.appref-ms", "Pinned.website"] {
             fs::write(src.join(name), b"x").unwrap();
             settle(&src.join(name));
         }
@@ -977,6 +964,32 @@ mod tests {
         assert_eq!(undo(&logs).unwrap().restored, 1);
         assert!(down.join("setup.exe").exists());
         assert!(!root.exists(), "the old Izuki_Organized folder goes once it's empty");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_open_in_an_app_stays_and_the_rest_still_move() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = scratch("locked");
+        let src = base.join("Downloads");
+        fs::create_dir_all(&src).unwrap();
+        let logs = base.join("logs");
+        for name in ["open.exe", "notes.md"] {
+            fs::write(src.join(name), b"x").unwrap();
+            settle(&src.join(name));
+        }
+        let plan = scan(std::slice::from_ref(&src));
+        // Like a running program: Windows won't let it be renamed or deleted.
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(src.join("open.exe")).unwrap();
+        let done = apply(&plan, &logs).unwrap();
+        drop(lock);
+        assert_eq!(done.moved, 1);
+        assert!(src.join("open.exe").exists(), "the open file stays");
+        assert!(src.join(DOCUMENTS).join("notes.md").exists(), "the rest still moves");
+        assert!(done.problems.iter().any(|p| p.contains("open.exe")));
+        assert_eq!(undo(&logs).unwrap().restored, 2, "undo counts the one that never left as back");
+        assert!(src.join("notes.md").exists());
         let _ = fs::remove_dir_all(&base);
     }
 }
