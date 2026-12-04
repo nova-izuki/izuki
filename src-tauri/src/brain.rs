@@ -635,6 +635,18 @@ const ANSWER_ON_PAGE_PROMPT: &str = "This page is practice: click the right choi
 
 const DIRECT_ANSWER_PROMPT: &str = "The user explicitly asked for the answer. Answer the visible factual question directly: answer first, with the option label only when clearly visible, then a short explanation. Do not refuse to name a factual answer or turn this into a walkthrough. Do not guess unreadable choices. If you are not certain of the fact, say which part you are unsure about instead of stating it confidently — being wrong costs them marks, and saying it is probably B but they should check whether X applies is far more use than a confident wrong letter. This is an explanation-only request: do not select, click, type or submit answers. Do not offer to save Notes.\n";
 
+#[cfg(test)]
+mod answer_rule_tests {
+    // vision::lean keeps the first line of `memory` whole, and that is where
+    // these go: each must stay one line.
+    #[test]
+    fn each_answer_rule_is_one_line() {
+        for rule in [super::QUIZ_PROMPT, super::DIRECT_ANSWER_PROMPT, super::ANSWER_ON_PAGE_PROMPT] {
+            assert!(rule.ends_with('\n') && !rule.trim_end().contains('\n'), "{rule}");
+        }
+    }
+}
+
 /// On a quiz or test page: what Izuki says never names the right choice and
 /// its pen never marks one — the same rule Quiz coach follows (coach.rs),
 /// whatever the request was. Sentences naming a choice are left out; marks
@@ -1603,7 +1615,17 @@ fn ask_model(
         // Izuki's "hands": the real controls on screen, numbered, so the
         // model can say "click #7" instead of guessing pixels.
         controls,
-        memory: crate::memory::prompt_block()
+        // The quiz/answer rule goes first, as one line: a tight budget
+        // (vision::lean) keeps the first line whole and cuts the rest.
+        memory: String::from(match (on_a_test, direct_answer_requested(&session.prompt)) {
+            (true, true) => DIRECT_ANSWER_PROMPT,
+            (true, false) => QUIZ_PROMPT,
+            // Practice: answered on the page. Anywhere else, "answer this"
+            // is still a factual answer: say it, don't act on the page.
+            (false, _) if on_practice => ANSWER_ON_PAGE_PROMPT,
+            (false, true) => DIRECT_ANSWER_PROMPT,
+            _ => "",
+        }) + &crate::memory::prompt_block()
             + &crate::reminders::prompt_block()
             + &crate::voices::prompt_block()
             + &crate::lessons::prompt_block(&uia::foreground_app(), crate::ext::snapshot_url_cached().as_deref())
@@ -1611,15 +1633,6 @@ fn ask_model(
             // maker apps, and where a setting like a charge limit really lives.
             + &crate::hardware::prompt_block(&session.prompt)
             + crate::selfknow::PROMPT
-            + match (on_a_test, direct_answer_requested(&session.prompt)) {
-                (true, true) => DIRECT_ANSWER_PROMPT,
-                (true, false) => QUIZ_PROMPT,
-                // Practice: answered on the page. Anywhere else, "answer this"
-                // is still a factual answer: say it, don't act on the page.
-                (false, _) if on_practice => ANSWER_ON_PAGE_PROMPT,
-                (false, true) => DIRECT_ANSWER_PROMPT,
-                _ => "",
-            }
             + if wants_pointing(&session.prompt) { POINTING_PROMPT } else { "" }
             + crate::practical::prompt_block(),
         windows: uia::open_windows(14),
