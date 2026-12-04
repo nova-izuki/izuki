@@ -347,6 +347,7 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 (end the text with ⏎ to press Enter).\n\
 [UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
 person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
+A click that downloads a file says \"Downloaded: the path\": that file is on this PC now, ready for [OPEN:] or [UPLOAD:].\n\
 [IZUKI: ability | details] — Izuki's own abilities, which read the user's real data. Name the ability and fill in \
 the details: due | today, tomorrow, week or all (what's due, from their Blackboard or school calendar) · overdue · \
 left (what isn't handed in yet, and what is) · first (what to do first) · grades | a course, or empty for all · announcements | a course or empty · materials | a \

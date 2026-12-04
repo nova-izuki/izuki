@@ -47,8 +47,66 @@ fn window() -> Result<WebviewWindow> {
         .visible(false)
         .focused(false)
         .initialization_script(include_str!("browser-page.js"))
+        .on_download(|_, event| on_download(event))
         .build()?;
     Ok(w)
+}
+
+/// A download the browser started: where it goes, and how it ended (None: still going).
+struct Got {
+    url: String,
+    path: std::path::PathBuf,
+    done: Option<bool>,
+    at: Instant,
+}
+static DOWNLOADS: parking_lot::Mutex<Vec<Got>> = parking_lot::Mutex::new(Vec::new());
+
+/// Every download goes where Windows would put it (the Downloads folder),
+/// and is noted so the step that started it can say where it went.
+fn on_download(event: tauri::webview::DownloadEvent<'_>) -> bool {
+    use tauri::webview::DownloadEvent;
+    let mut list = DOWNLOADS.lock();
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            list.push(Got { url: url.to_string(), path: destination.clone(), done: None, at: Instant::now() });
+            let n = list.len();
+            list.drain(..n.saturating_sub(20));
+        }
+        DownloadEvent::Finished { url, path, success } => {
+            if let Some(g) = list.iter_mut().rev().find(|g| g.url == url.as_str() && g.done.is_none()) {
+                g.path = path.unwrap_or(std::mem::take(&mut g.path));
+                g.done = Some(success);
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+/// The downloads a step started (since `since`), once they end (a minute at
+/// most): "Downloaded: C:\…\report.pdf (120 KB)", so the next step can open
+/// or attach that file. Empty when the step started none.
+fn download_line(since: Instant) -> String {
+    let started = Instant::now();
+    loop {
+        let list = DOWNLOADS.lock();
+        let mine: Vec<&Got> = list.iter().filter(|g| g.at >= since).collect();
+        if mine.is_empty() {
+            return String::new();
+        }
+        if mine.iter().all(|g| g.done.is_some()) || started.elapsed() > Duration::from_secs(60) {
+            return mine.iter().map(|g| match g.done {
+                Some(true) => {
+                    let kb = std::fs::metadata(&g.path).map(|m| m.len().div_ceil(1024)).unwrap_or(0);
+                    format!("\nDownloaded: {} ({kb} KB)", g.path.display())
+                }
+                Some(false) => format!("\nThe download of {} failed.", g.url),
+                None => format!("\nStill downloading {} into {}: check again in a moment.", g.url, g.path.display()),
+            }).collect();
+        }
+        drop(list);
+        std::thread::sleep(Duration::from_millis(250));
+    }
 }
 
 /// Show it so the user can sign in (Apps tab → "Open the Izuki browser").
@@ -130,6 +188,7 @@ pub fn browse(url: &str) -> Result<String> {
 
 /// Click thing number `n` from the last look, then read what's there now.
 pub fn click(n: u32) -> Result<String> {
+    let since = Instant::now();
     let _one = BUSY.lock();
     let w = window()?;
     if let Some(no) = gate(&w, n, false) {
@@ -151,7 +210,10 @@ pub fn click(n: u32) -> Result<String> {
     }
     let page = snapshot(&w)?;
     let unchanged = outcome == "unchanged";
-    let did = did_line(&format!("click the {what}"), unchanged) + &change_line(&w);
+    // A download changes nothing on the page: it isn't "unchanged" when it went to a file.
+    let got = download_line(since);
+    let unchanged = unchanged && got.is_empty();
+    let did = did_line(&format!("click the {what}"), unchanged) + &change_line(&w) + &got;
     Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
@@ -533,6 +595,29 @@ fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A click that downloads says where the file went once it's there, and says so when it failed.
+    #[test]
+    fn a_download_is_reported_where_it_landed() {
+        use tauri::webview::DownloadEvent;
+        let since = Instant::now();
+        assert_eq!(download_line(since), "", "no download, no line");
+        let dir = std::env::temp_dir().join(format!("izuki-download-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (good, bad): (tauri::Url, tauri::Url) = ("https://example.com/report.pdf".parse().unwrap(), "https://example.com/gone.zip".parse().unwrap());
+        let mut to = dir.join("report.pdf");
+        assert!(on_download(DownloadEvent::Requested { url: good.clone(), destination: &mut to }));
+        let mut other = dir.join("gone.zip");
+        on_download(DownloadEvent::Requested { url: bad.clone(), destination: &mut other });
+        // Saved under a new name (a file of that name was already there).
+        std::fs::write(dir.join("report (1).pdf"), vec![0u8; 2000]).unwrap();
+        on_download(DownloadEvent::Finished { url: good, path: Some(dir.join("report (1).pdf")), success: true });
+        on_download(DownloadEvent::Finished { url: bad, path: None, success: false });
+        let line = download_line(since);
+        assert!(line.contains(&format!("Downloaded: {} (2 KB)", dir.join("report (1).pdf").display())), "{line}");
+        assert!(line.contains("The download of https://example.com/gone.zip failed."), "{line}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// An upload takes an ordinary file, never Izuki's own data or a file of keys or sign-ins.
     #[test]
