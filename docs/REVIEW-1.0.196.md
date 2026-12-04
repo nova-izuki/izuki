@@ -196,3 +196,15 @@ Local review follow-ups repaired: paragraph browser regression failed as draft b
 ## 1.0.225 pre-release audit (Codex, 2026-11-25)
 
 Local CodeRabbit completed the committed v1.0.224..06a5a08 scope with 22 findings (major/minor). Claimed for verification: phone agent findings 1–3 (Codex); handoff/release wording 4–6 (Codex); live graphics 7–9 and 21–22 (live_field_review); VR 10–15 (vr_review); native assessment/provider selection 16–20 (rust_review). Findings against superseded intermediate commits are checked against the final source, not applied blindly. Publication is held until confirmed bugs are repaired and checked. Browser regression also exposed a stale test that tried to render the phone Orb Studio while its settings section was collapsed; the check must open that section through its real heading control.
+
+## CodeRabbit on PR #246 (duplicate actions, #228): 2026-12-04
+
+Five findings, all in Claude's `drop_repeats` (vision.rs). Claude claims all five.
+
+| # | Sev. | Finding | Claimed by | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Minor | Runs after `finish_searches`, so a search typed twice gets an Enter between its copies and is kept | Claude | fixed: repeats are dropped first, in both plan paths |
+| 2 | Major | Repeat words matched inside words ("teacher" has "each") | Claude | fixed: whole words; test "open the teacher portal" |
+| 3 | Minor | Untargeted clicks 6 px apart counted as one | Claude | fixed: exact same point only; test with dots 6 px apart |
+| 4 | Major | "double click" in the request doubled every repeated click | Claude | fixed: only the control named after "double click", up to the next part of the request; test "click Folder, then double click Report" |
+| 5 | Major | Three clicks for a double-click left a double-click and a click | Claude | fixed: the whole run is judged once; test |

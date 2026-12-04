@@ -820,8 +820,10 @@ fn finish_plan(cfg: &ProviderConfig, req: &VisionRequest, style: Style, raw: Str
     let had_point: Vec<bool> = steps.iter().map(|s| s.x != 0 || s.y != 0).collect();
     rescale(&mut steps, req);
     resolve_targets(&mut steps, &req.controls, &had_point);
-    finish_searches(&mut steps, &req.controls);
+    // Repeats first: a search typed twice would otherwise get two Enters
+    // between its copies and no longer read as a repeat.
     drop_repeats(&mut steps, &req.controls, &req.user_prompt);
+    finish_searches(&mut steps, &req.controls);
 
     Ok(VisionPlan {
         steps,
@@ -882,12 +884,27 @@ fn finish_searches(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control]
 /// asked for, become that double-click. Returns how many were dropped.
 pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control], prompt: &str) -> usize {
     let asked = prompt.to_lowercase();
-    let wants_repeat = ["twice", "times", "again", "repeat", "each", "every", "increase", "decrease", "increment", "decrement", "keep "]
+    let words = |t: &str| t.split(|ch: char| !ch.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    // Whole words: "teacher" isn't "each".
+    let wants_repeat = words(&asked).iter().any(|w| {
+        ["twice", "thrice", "times", "again", "repeat", "repeatedly", "each", "every", "increase", "decrease", "increment", "decrement", "keep"].contains(&w.as_str())
+    });
+    let name_of = |s: &ActionStep| s.target.and_then(|id| controls.iter().find(|c| c.id == id)).map(|c| c.name.trim().to_lowercase()).unwrap_or_default();
+    // A double-click asked for this control: its name comes after "double
+    // click", before the next part of the request ("click Folder, then double
+    // click Report" doubles Report only). A control with no name: any.
+    let tails: Vec<&str> = ["double click", "double-click", "doubleclick", "double tap", "double-tap"]
         .iter()
-        .any(|w| asked.contains(w));
-    let wants_double = ["double click", "double-click", "doubleclick", "double tap", "double-tap"].iter().any(|w| asked.contains(w));
+        .flat_map(|p| asked.match_indices(p).map(|(k, _)| &asked[k + p.len()..]))
+        .map(|t| t.split([',', ';', '.']).next().unwrap_or("").split(" then ").next().unwrap_or(""))
+        .collect();
+    let double_on = |s: &ActionStep| {
+        let name = name_of(s);
+        !tails.is_empty()
+            && (name.is_empty() || tails.iter().any(|t| t.contains(&name) || words(&name).iter().any(|w| w.chars().count() >= 3 && words(t).contains(w))))
+    };
     let pressed_again = |s: &ActionStep| {
-        let name = s.target.and_then(|id| controls.iter().find(|c| c.id == id)).map(|c| c.name.trim().to_lowercase()).unwrap_or_default();
+        let name = name_of(s);
         matches!(name.as_str(), "+" | "-" | "−" | "▲" | "▼" | ">" | "<" | "›" | "‹" | "»" | "«" | "up" | "down" | "more" | "less" | "add" | "back" | "forward" | "undo" | "redo")
             || ["next", "previous", "increase", "decrease", "increment", "decrement", "zoom in", "zoom out", "step up", "step down", "show more", "load more"]
                 .iter()
@@ -896,7 +913,7 @@ pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::
     let same = |a: &ActionStep, b: &ActionStep| {
         a.action == b.action
             && a.target == b.target
-            && (a.target.is_some() || ((a.x - b.x).abs() <= 6 && (a.y - b.y).abs() <= 6))
+            && (a.target.is_some() || (a.x == b.x && a.y == b.y))
             && a.text_to_type == b.text_to_type
             && a.key == b.key
             && a.target2 == b.target2
@@ -904,24 +921,23 @@ pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::
             && a.y2 == b.y2
     };
     let mut dropped = 0;
-    let mut i = 1;
+    let mut i = 0;
     while i < steps.len() {
-        let (a, b) = (&steps[i - 1], &steps[i]);
-        let repeats_by_nature = matches!(b.action, Intent::Key | Intent::Scroll | Intent::Draw | Intent::Stroke | Intent::Point | Intent::Watch);
-        let (repeat, again, click, what) = (same(a, b) && !repeats_by_nature, pressed_again(b), b.action == Intent::Click, b.action.as_str());
-        if !repeat {
-            i += 1;
-            continue;
+        // The whole run of one action, judged once (three clicks for a
+        // double-click are one double-click, not a double-click and a click).
+        let run = steps[i..].iter().take_while(|s| same(&steps[i], s)).count();
+        let s = &steps[i];
+        let by_nature = matches!(s.action, Intent::Key | Intent::Scroll | Intent::Draw | Intent::Stroke | Intent::Point | Intent::Watch);
+        let double = s.action == Intent::Click && double_on(s);
+        if run > 1 && !by_nature && (double || !(wants_repeat || pressed_again(s))) {
+            eprintln!("[vision] dropped {} repeated {} the AI planned in a row", run - 1, s.action.as_str());
+            if double {
+                steps[i].action = Intent::DoubleClick;
+            }
+            steps.drain(i + 1..i + run);
+            dropped += run - 1;
         }
-        if click && wants_double {
-            steps[i - 1].action = Intent::DoubleClick;
-        } else if wants_repeat || again {
-            i += 1;
-            continue;
-        }
-        eprintln!("[vision] dropped a repeated {what} the AI planned twice in a row");
-        steps.remove(i);
-        dropped += 1;
+        i += 1;
     }
     dropped
 }
@@ -933,8 +949,10 @@ fn plan_from_lines(cfg: &ProviderConfig, req: &VisionRequest, reply: crate::easy
     let had_point: Vec<bool> = steps.iter().map(|s| s.x != 0 || s.y != 0).collect();
     rescale(&mut steps, req);
     resolve_targets(&mut steps, &req.controls, &had_point);
-    finish_searches(&mut steps, &req.controls);
+    // Repeats first: a search typed twice would otherwise get two Enters
+    // between its copies and no longer read as a repeat.
     drop_repeats(&mut steps, &req.controls, &req.user_prompt);
+    finish_searches(&mut steps, &req.controls);
     let summary = reply.say.unwrap_or_else(|| {
         if !steps.is_empty() {
             "On it.".to_string()
@@ -2147,6 +2165,26 @@ Safety Categories: PII/Privacy"));
         // Three in a row, nothing asked: one.
         let mut steps = vec![click(45), click(45), click(45)];
         assert_eq!((drop_repeats(&mut steps, &controls, "open grades"), steps.len()), (2, 1));
+        // CodeRabbit on #246. "teacher" isn't "each":
+        let mut steps = vec![click(45), click(45)];
+        assert_eq!(drop_repeats(&mut steps, &controls, "open the teacher portal"), 1);
+        // Three clicks for a double-click: one double-click.
+        let mut steps = vec![click(45), click(45), click(45)];
+        drop_repeats(&mut steps, &controls, "double click grades");
+        assert_eq!(steps.iter().map(|s| s.action).collect::<Vec<_>>(), vec![Intent::DoubleClick]);
+        // Only the control the double-click is for: Folder stays one click.
+        let mut folder = control(47, 300, 100);
+        folder.name = "Folder".into();
+        let mut report = control(48, 400, 100);
+        report.name = "Report".into();
+        let both = [folder, report];
+        let mut steps = vec![click(47), click(47), click(48), click(48)];
+        drop_repeats(&mut steps, &both, "click Folder, then double click Report");
+        assert_eq!(steps.iter().map(|s| (s.target, s.action)).collect::<Vec<_>>(), vec![(Some(47), Intent::Click), (Some(48), Intent::DoubleClick)]);
+        // Two dots 6 px apart are two places, not a repeat.
+        let at = |x: i32| step(json!({"action": "click", "x": x, "y": 100, "confidence": 0.9, "reasoning": "x"}));
+        let mut steps = vec![at(100), at(106), at(106)];
+        assert_eq!((drop_repeats(&mut steps, &[], "put dots there"), steps.len()), (1, 2));
     }
 
     fn control(id: u32, x: i32, y: i32) -> Control {
