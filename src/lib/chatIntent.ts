@@ -79,12 +79,19 @@ export function friendlyProviderError(text: string): string {
   const raw = String(text ?? "").replace(/\s+/g, " ").trim();
   if (!raw) return "The AI service didn't return an answer. Try again in a minute.";
   const t = raw.toLowerCase();
+  // The free starter's daily cap is not a per-minute limit: "try again in a
+  // minute" is wrong for the rest of the day. Pollinations names the reset.
+  const dailyFree = /free[_ -]?limit|replies a day|\b100 replies\b/.test(t);
   const rate = /\b429\b|rate[- ]?limit|too many requests/.test(t);
   const credits = /no credits|insufficient[_ ]quota|credit balance|out of credits/.test(t);
   const retired = /\b410\b|\bend of life\b|has been retired/.test(t);
   const unreachable = /error sending request|failed to fetch|connection (?:refused|reset)|network error|timed? out|offline/.test(t);
   const crowded =
     "All available AI services are rate-limited or unavailable right now. Try again in a minute, or check Settings → Izuki's brain.";
+  if (dailyFree) {
+    const reset = /resets? at ([^.;]+?)(?:[.;]|$)/i.exec(raw)?.[1]?.trim();
+    return `The free AI has used its free replies for today${reset ? ` \u2014 it resets at ${reset}` : ""}. Add a free key in Settings \u2192 Izuki's brain to keep going now.`;
+  }
   if (credits && rate) return crowded;
   if (retired && (rate || credits)) return crowded;
   if (rate) return "The AI service is rate-limited right now. Try again in a minute.";
