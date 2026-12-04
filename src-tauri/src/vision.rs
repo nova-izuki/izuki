@@ -239,8 +239,8 @@ downscaled screenshot is what makes marks land badly. ",
     "turn it into a great search from what you know about them, and play the best result.\n",
     "ACCOUNT AND PROFILE PICKERS — Chrome's \"Who's using Chrome?\", Google's \"Choose an account\", ",
     "Netflix/YouTube/Microsoft profiles: never just stop there. If you remember which one they use ",
-    "(\"User uses the Louis profile\"), or there's only one, click it right away. Otherwise set \"ask\" ",
-    "naming the ones you can see (\"Which one — Louis or Work?\"); when they answer, click that one AND ",
+    "(\"User uses the Alex profile\"), or there's only one, click it right away. Otherwise set \"ask\" ",
+    "naming the ones you can see (\"Which one — Alex or Work?\"); when they answer, click that one AND ",
     "add to `remember` which one they use there, so next time you just click it. Clicking an account ",
     "that's already on the PC isn't signing in — but if it then asks for a password, stop and say so.\n",
     "`ask` is ONLY for: something final or hard to undo (below); a choice that's costly if wrong ",
@@ -2282,7 +2282,7 @@ Safety Categories: PII/Privacy"));
 
         // The worst a busy screen gives: every list full, long values, and the
         // quiz and teaching rules riding in the memory block.
-        let rules = format!("{QUIZ_RULE_STAND_IN}{}", "- User likes short answers and uses the Louis profile in Chrome.\n".repeat(60));
+        let rules = format!("{QUIZ_RULE_STAND_IN}{}", "- User likes short answers and uses the Alex profile in Chrome.\n".repeat(60));
         let mut busy = small.clone();
         busy.user_prompt = "click Submit assignment on the Week 3 page".into();
         busy.memory = rules.clone();
