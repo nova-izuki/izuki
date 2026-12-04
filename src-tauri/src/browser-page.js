@@ -167,6 +167,8 @@
         text: (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').slice(0, 9000), items,
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
+    // Item n as the person reads it ("button “Add box”"): numbers change with the page, names don't.
+    named(n) { const t = targets.get(n); return t ? `${kindOf(t.el)} \u201C${t.label || '(empty)'}\u201D` : ''; },
     click(n) {
       try {
         const el = resolve(n);

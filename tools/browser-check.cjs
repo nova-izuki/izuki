@@ -154,6 +154,9 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   await navigate('/operate', '!!window.__izukiPage');
   let items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
   const at = (re) => { const line = items.find((l) => re.test(l)); assert(line, String(re) + ' in ' + items.join(' | ')); return Number(line.split('.')[0]); };
+  // A step is recorded by its control's name (kept with the chat for "keep going").
+  assert.equal(await evaluate(`window.__izukiPage.named(${at(/Load limit/)})`), 'slider “Load limit”');
+  assert.equal(await evaluate('window.__izukiPage.named(999)'), '', 'an unknown number names nothing');
   const clickVerified = async (re) => {
     const r = await evaluate(`window.__izukiPage.click(${at(re)})`);
     if (r !== 'ok') return r;

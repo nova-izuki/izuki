@@ -921,12 +921,14 @@ impl Tool {
     /// The Allow / No card for a change, if this is one.
     /// This tool, once run, as a card for the chat (Claude Code style).
     fn as_call(&self, output: &str, made: Option<&std::path::Path>) -> ToolCall {
+        // A click or typing names its control (browser.rs DID): that's the record kept.
+        let did = || output.lines().next().and_then(|l| l.strip_prefix(crate::browser::DID)).map(str::to_string);
         let (name, input) = match self {
             Tool::Search(q) => ("Web search", q.clone()),
             Tool::Read(u) => ("Read page", u.clone()),
             Tool::Browse(u) => ("Browser", u.clone()),
-            Tool::Click(n) => ("Click", format!("item {n}")),
-            Tool::Type(n, t, _) => ("Type", format!("item {n}: {t}")),
+            Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
+            Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Find(w) => ("Find files", w.clone()),
             Tool::Files(p) => ("Folder", p.clone()),
             Tool::Open(p) => ("Read file", p.clone()),
@@ -2332,6 +2334,11 @@ mod tool_tests {
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
+        // A click is kept by its control's name (numbers mean nothing on a reloaded page).
+        let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
+        assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));
+        assert_eq!(Tool::Click(4).as_call("That didn't work: The page changed. Read it again before acting.", None).input, "item 4");
+        assert_eq!(Tool::Type(3, "Leeds".into(), false).as_call("Did: enter “Leeds” in the field “City”\n…", None).input, "enter “Leeds” in the field “City”");
         assert_eq!(parse_tool("[SEARCH: x] and some words"), None);
         assert_eq!(parse_tool("Here you go"), None);
         assert_eq!(parse_tool("[SCREEN]"), None);
