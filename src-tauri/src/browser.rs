@@ -136,8 +136,22 @@ pub fn click(n: u32) -> Result<String> {
     let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
-    snapshot(&w)
+    // Found is not done: the control's own state (or the page) must show the
+    // click. A page that went somewhere new answers "ok" (nothing pending).
+    let verify = |w: &WebviewWindow| run(w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
+    let mut outcome = verify(&w);
+    if outcome == "retry" {
+        let _ = run(&w, "window.__izukiPage.press()");
+        settle(&w);
+        outcome = verify(&w);
+    }
+    let page = snapshot(&w)?;
+    Ok(if outcome == "unchanged" { format!("{UNCHANGED}\n{page}") } else { page })
 }
+
+/// A click nothing showed: not a failure to retry, an outcome to check.
+const UNCHANGED: &str = "(Clicked it, but nothing on the page changed, so it may not have worked. \
+    Look at the page below before trying again; don't repeat the click blindly.)";
 
 /// Type into the exact field from the last snapshot.
 pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
@@ -148,7 +162,11 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
-    snapshot(&w)
+    // A choice picked from a custom drop-down is checked like a click (a
+    // field typed into has nothing pending: "ok").
+    let outcome = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
+    let page = snapshot(&w)?;
+    Ok(if outcome == "ok" { page } else { format!("{UNCHANGED}\n{page}") })
 }
 
 /// Control the largest visible video and return its measured state.
@@ -217,7 +235,10 @@ fn snapshot(w: &WebviewWindow) -> Result<String> {
     let snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
     let mut s = format!("Page: {} ({})\n{}\n", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS));
     if !snap.items.is_empty() {
-        s.push_str("\nThings on the page (use with [CLICK: n] or [TYPE: n | text]):\n");
+        s.push_str(
+            "\nThings on the page (use with [CLICK: n] or [TYPE: n | text]; a slider takes [TYPE: n | number], \
+             a list or drop-down [TYPE: n | the choice's name]):\n",
+        );
         s.push_str(&snap.items.join("\n"));
         s.push('\n');
     }

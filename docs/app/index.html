@@ -331,6 +331,22 @@
   .live-top span { color: var(--muted); font-size: 13.5px; }
   /* the height cap keeps the buttons on screen when the keyboard is up */
   #live-orb { width: min(78vw, 330px, 46vh); aspect-ratio: 1; border: 0; padding: 0; background: none; border-radius: 50%; }
+  /* Izuki's current: the measured voice, drawn as a flowing ribbon rather
+     than a row of copied equalizer bars. It shares the orb's level engine. */
+  .live-wave { width: min(84vw, 440px); height: 46px; margin: -6px 0 0; opacity: .9; }
+  .live-wave canvas { display: block; width: 100%; height: 100%; }
+  /* The chat's own current: it opens out of the composer while a voice turn
+     runs, so the conversation feels alive without the full-screen call. */
+  .chat-wave { width: 100%; max-width: 560px; align-self: center; height: 0; margin: 0; opacity: 0; overflow: hidden; pointer-events: none;
+    transition: height .3s cubic-bezier(.2,.8,.2,1), margin .3s cubic-bezier(.2,.8,.2,1), opacity .24s ease; }
+  .chat-wave.live { height: 42px; margin: 4px 0 8px; opacity: .97; }
+  .chat-wave canvas { display: block; width: 100%; height: 100%;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
+    filter: drop-shadow(0 0 9px rgba(63, 215, 201, .22)); }
+  @media (max-height: 680px) { .chat-wave.live { height: 26px; margin: 0 0 4px; } }
+  @media (max-height: 680px) { .live-wave { height: 32px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
+  @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
   #live-status { color: var(--muted); font-size: 14.5px; min-height: 1.4em; }
   #live-heard { font-size: 20px; line-height: 1.35; color: var(--ink); font-weight: 600; }
@@ -342,6 +358,26 @@
   .round svg { width: 25px; height: 25px; }
   .round[aria-pressed="true"] i { background: #fff; color: #111; }
   .round.end i { background: #ff4d6a; border-color: transparent; color: #fff; width: 72px; height: 72px; }
+  /* A short screen — landscape, or a phone with the keyboard up — cannot hold
+     the tall call layout. Size every panel to the height that is really there
+     and centre the stack, so the orb, the ribbon, the words and the buttons
+     never share a pixel. These rules come after the base ones on purpose. */
+  @media (max-height: 560px) {
+    #live { justify-content: center; gap: clamp(3px, 1.6vh, 10px); padding: calc(var(--safe-top) + 8px) 16px calc(var(--safe-bottom) + 8px); }
+    .live-top b { font-size: 16px; }
+    .live-top span { font-size: 11.5px; }
+    #live-orb { width: min(30vh, 34vw, 150px); }
+    .live-wave { width: min(58vw, 320px); height: 22px; margin: 0; }
+    .lines { min-height: 0; gap: 3px; }
+    #live-status { font-size: 11.5px; min-height: 1.1em; }
+    #live-heard { font-size: 14px; }
+    #live-said { font-size: 12.5px; max-height: 2.6em; }
+    .live-bar { padding-top: 0; gap: 18px; }
+    .round { font-size: 11px; gap: 3px; }
+    .round i { width: 44px; height: 44px; }
+    .round.end i { width: 50px; height: 50px; }
+    .round svg { width: 19px; height: 19px; }
+  }
 
   /* settings */
   .sheet { position: fixed; inset: 0; background: rgba(8, 8, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
@@ -376,6 +412,71 @@
 <link rel="stylesheet" href="cockpit.css">
 <link rel="stylesheet" href="pilot.css">
 <link rel="stylesheet" href="izuki-os.css">
+
+  <style id="izuki-mobile-shell">
+    /* IZUKI's own mobile shell: one calm row for the person, the chats and the
+       call, plus a left-hand history drawer. This style is last on purpose:
+       the Android glass and IZUKI OS skins both dress the same header. */
+    /* The chats control is one of the toolbar's six buttons, so it needs no
+       separate show/hide rule on the web page or on a phone shell. */
+    .history-sheet { position: fixed; inset: 0; z-index: 40; display: flex; background: rgba(3, 4, 10, 0.62); }
+    .history-sheet[hidden] { display: none; }
+    .history-panel { width: min(88vw, 360px); height: 100%; padding: calc(18px + var(--safe-top)) 16px calc(18px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 14px; overflow: hidden;
+      background: radial-gradient(100% 55% at 0% 0%, rgba(139, 108, 255, 0.22), transparent 68%), radial-gradient(90% 50% at 100% 100%, rgba(63, 215, 201, 0.12), transparent 70%), #0b0a14;
+      border-right: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 22px 0 60px rgba(0, 0, 0, 0.45);
+      animation: izuki-drawer-in 240ms cubic-bezier(.16, 1, .3, 1); }
+    @keyframes izuki-drawer-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+    .history-head { display: flex; align-items: center; gap: 10px; }
+    .history-mark { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #08111a;
+      background: var(--grad); box-shadow: 0 8px 22px rgba(63, 215, 201, 0.22); }
+    .history-mark svg { width: 24px; height: 24px; }
+    .history-heading { flex: 1; min-width: 0; }
+    .history-heading .eyebrow { display: block; color: var(--teal); font-size: 9.5px; font-weight: 800; letter-spacing: 0.16em; }
+    .history-heading h2 { margin: 0; font-size: 23px; line-height: 1.1; letter-spacing: -0.02em; }
+    .history-close { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
+    .history-close svg { width: 18px; height: 18px; }
+    .history-new { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1px solid rgba(63, 215, 201, 0.35); border-radius: 16px; background: rgba(63, 215, 201, 0.08); color: var(--ink); font-weight: 700; }
+    .history-new span { color: var(--teal); font-size: 19px; line-height: 1; }
+    .history-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 1px; scrollbar-width: thin; }
+    .history-item { display: flex; align-items: stretch; gap: 5px; }
+    .history-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 11px 10px 11px 12px; border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.075); background: rgba(255, 255, 255, 0.04); color: var(--ink); }
+    .history-open:active { transform: scale(0.99); background: rgba(255, 255, 255, 0.08); }
+    .history-copy { flex: 1; min-width: 0; }
+    .history-copy b { display: block; font-size: 14px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .history-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; }
+    .history-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
+    .history-current .history-dot { background: var(--teal); box-shadow: 0 0 0 4px rgba(63, 215, 201, 0.1); }
+    .history-current .history-open { border-color: rgba(63, 215, 201, 0.3); background: rgba(63, 215, 201, 0.075); }
+    .history-del { width: 40px; flex: none; border: 1px solid rgba(255, 255, 255, 0.075); border-radius: 15px; background: rgba(255, 255, 255, 0.035); color: var(--muted); font-size: 18px; line-height: 1; }
+    .history-empty { margin: auto 0; padding: 22px 14px; border: 1px dashed rgba(255, 255, 255, 0.14); border-radius: 18px; color: var(--muted); font-size: 14px; line-height: 1.55; text-align: center; }
+    .history-empty[hidden] { display: none; }
+    .history-foot { margin: auto 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; opacity: 0.8; }
+    .history-foot span { color: var(--teal); margin-right: 4px; }
+    .tools-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -3px 0 12px; }
+    .tools-quick button { border: 1px solid rgba(255, 255, 255, 0.13); background: rgba(255, 255, 255, 0.045); color: var(--ink); border-radius: 999px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; }
+    .tools-quick button:active { background: rgba(255, 255, 255, 0.11); transform: scale(0.98); }
+    @media (min-width: 621px) {
+      html:not([data-os]) .app > header .tools { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+    }
+    /* Six controls on every phone, each a 44 px target: the row takes a second
+       line only under 350 px, where the person and the tools cannot share one. */
+    @media (max-width: 620px) {
+      .app > header, html.izos .app > header, html[data-os] .app > header { display: flex !important; flex-wrap: wrap !important; align-items: center !important; gap: 6px !important; padding: 8px 10px !important; margin: 6px 0 4px !important; }
+      .app > header .who, html.izos .app > header .who, html[data-os] .app > header .who { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; padding: 2px 0 !important; gap: 8px !important; }
+      .app > header .tools, html.izos .app > header .tools, html[data-os] .app > header .tools { display: flex !important; flex: 1 1 auto !important; width: auto !important; gap: 4px !important; justify-content: flex-end !important; overflow: visible !important; padding: 0 !important; grid-template-columns: none !important; }
+      .app > header .tools > *, html.izos .app > header .tools > *, html[data-os] .app > header .tools > * { flex: none !important; }
+      .app > header .tools > button { width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; padding: 0 !important; }
+      .app > header .tools > button svg { width: 18px !important; min-width: 18px !important; height: 18px !important; }
+      .app > header .tools > .compact-action span { display: none !important; }
+      .app > header .tools > .call-btn { width: 44px !important; min-width: 44px !important; padding: 0 !important; gap: 0 !important; font-size: 0 !important; }
+      .app > header .avatar { width: 34px !important; height: 34px !important; }
+      .app > header .who-text b { font-size: 15.5px !important; }
+      .app > header .who-text span { display: none !important; }
+    }
+    @media (max-width: 430px) { .app > header .who-text { display: none !important; } }
+    @media (max-width: 349px) { .app > header .tools { flex: 1 1 100% !important; justify-content: space-between !important; } }
+    @media (prefers-reduced-motion: reduce) { .history-panel { animation: none; } }
+  </style>
 </head>
 <body>
 <h1 class="sr">Izuki — free AI companion for your phone</h1>
@@ -386,14 +487,18 @@
       <span class="who-text"><b id="who-name">Nova</b><span id="who-sub">your Izuki</span></span>
     </button>
     <span class="tools">
+      <button class="icon-btn history-btn" id="open-history" type="button" aria-label="Open your chats" title="Your chats" aria-haspopup="dialog" aria-controls="history-sheet" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.1 9.2A8.3 8.3 0 0 1 19.9 10"/>
+          <path d="M19.9 14.8A8.3 8.3 0 0 1 4.1 14"/>
+          <path d="m12 7.2 1.2 3.4 3.4 1.2-3.4 1.2L12 16.4l-1.2-3.4L7.4 11.8l3.4-1.2Z" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
       <button class="icon-btn" id="more-tools" type="button" aria-label="More tools" title="More tools" aria-haspopup="dialog" aria-controls="tools-sheet">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
       </button>
       <button class="icon-btn compact-action" id="go-home" type="button" aria-label="Go to companion home" title="Home">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-6h6v6"/></svg><span>Home</span>
-      </button>
-      <button class="icon-btn compact-action" id="new-chat" type="button" aria-label="Start a new chat" title="New chat">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg><span>New</span>
       </button>
       <button class="icon-btn" id="read-aloud" type="button" aria-label="Read replies aloud" title="Read replies aloud">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
@@ -408,6 +513,30 @@
     </span>
   </header>
 
+  <div class="history-sheet" id="history-sheet" hidden>
+    <div class="history-panel" role="dialog" aria-modal="true" aria-labelledby="history-title">
+      <div class="history-head">
+        <span class="history-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.1 9.2A8.3 8.3 0 0 1 19.9 10"/>
+            <path d="M19.9 14.8A8.3 8.3 0 0 1 4.1 14"/>
+            <path d="m12 7.2 1.2 3.4 3.4 1.2-3.4 1.2L12 16.4l-1.2-3.4L7.4 11.8l3.4-1.2Z" fill="currentColor" stroke="none"/>
+          </svg>
+        </span>
+        <div class="history-heading"><span class="eyebrow">YOUR SPACE</span><h2 id="history-title">Chats</h2></div>
+        <button class="history-close" id="close-history" type="button" aria-label="Close your chats">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <button class="history-new" id="new-chat" type="button" aria-label="Start a new chat">
+        <span aria-hidden="true">＋</span> Start a new chat
+      </button>
+      <div class="history-list" id="history-list"></div>
+      <p class="history-empty" id="history-empty" hidden>No saved chats yet. Start talking and your chats will wait here, on this phone.</p>
+      <p class="history-foot"><span aria-hidden="true">◌</span> Chats stay on this phone unless you send one to your PC.</p>
+    </div>
+  </div>
+
   <div class="tools-sheet" id="tools-sheet" hidden>
     <div class="tools-panel" role="dialog" aria-modal="true" aria-labelledby="tools-title">
       <div class="tools-head">
@@ -415,6 +544,13 @@
         <button class="tools-close" id="close-tools" type="button" aria-label="Close tools">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
+      </div>
+      <div class="tools-quick" aria-label="Chat actions">
+        <button type="button" data-quick="home">Home</button>
+        <button type="button" data-quick="history">Your chats</button>
+        <button type="button" data-quick="new">New chat</button>
+        <button type="button" data-quick="read">Read replies</button>
+        <button type="button" data-quick="settings">Settings</button>
       </div>
       <div class="tools-grid">
         <button class="tool-card" id="go-drive" type="button" data-close-tools aria-label="Drive mode — Izuki as your co-pilot">
@@ -470,6 +606,7 @@
       <button type="button" class="depth-opt" data-depth="deep" aria-pressed="false" title="Worked through, step by step">Deep</button>
     </div>
     <div id="attached"></div>
+    <div class="chat-wave" id="chat-wave" aria-hidden="true"><canvas id="chat-wave-canvas"></canvas></div>
     <form class="composer" id="form" autocomplete="off">
       <button id="clip" type="button" aria-label="Add a photo, screenshot or file" title="Add a photo, screenshot or file">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -491,6 +628,7 @@
 <div id="live" hidden role="dialog" aria-modal="true" aria-label="Talking with Izuki">
   <div class="live-top"><b id="live-name">Nova</b><span id="live-time">Calling…</span><span id="live-style" class="sr"></span></div>
   <button id="live-orb" type="button" aria-label="Tap to cut in, or to say you're done"><canvas id="live-canvas" aria-hidden="true"></canvas></button>
+  <div class="live-wave" aria-hidden="true"><canvas id="live-wave"></canvas></div>
   <div class="lines"><div id="live-status">Starting…</div><div id="live-heard"></div><div id="live-said"></div><div id="live-audio-recovery" aria-live="polite"></div><div id="live-muted" hidden>Replies are muted. Tap Unmute below to hear Izuki.</div></div>
   <div class="live-bar">
     <button class="round" id="live-mute" type="button" aria-pressed="false">
@@ -1158,7 +1296,8 @@
     if (!history.some((m) => m.role === "user")) return;
     const first = history.find((m) => m.role === "user")?.text || "Chat";
     const title = first.replace(/\s+/g, " ").trim().slice(0, 60);
-    chats = [{ id: Date.now().toString(36), title, at: Date.now(), history: history.slice(-40) }, ...chats].slice(0, 20);
+    const last = history[history.length - 1]?.text || "";
+    chats = [{ id: Date.now().toString(36), title, at: Date.now(), history: history.slice(-40) }, ...chats.filter((c) => !(c.title === title && (c.history?.[c.history.length - 1]?.text || "") === last))].slice(0, 20);
     store.set("chats", chats);
   }
   // Gemini voices that are men's — the 3D face's "auto" follows the voice.
@@ -1181,8 +1320,28 @@
   const log = $("log"), status = $("status"), orb = $("orb"), text = $("text"), send = $("send");
   IzukiOrb.add($("orb-canvas"));
   IzukiOrb.add($("live-canvas"));
+  IzukiOrb.wave($("live-wave"));
+  IzukiOrb.wave($("chat-wave-canvas"));
   /** What Izuki is doing: "", "listening", "thinking" or "speaking". */
   let orbState = "";
+  /**
+   * Android's real microphone/TTS levels are only sent while the page can use
+   * them: one source at a time, and never a hidden page's animation loop. The
+   * listener lives for the life of the page; the native switch is what saves
+   * battery when nothing is on screen.
+   */
+  function syncNativeLevelWatch() {
+    const native = window.IzukiNative;
+    if (!native?.watchVoiceLevel) return;
+    const live = !document.hidden && (orbState === "listening" || orbState === "speaking");
+    void Promise.resolve(native.watchVoiceLevel(live)).catch(() => undefined);
+  }
+  document.addEventListener("visibilitychange", syncNativeLevelWatch);
+  void Promise.resolve(window.IzukiNative?.onVoiceLevel?.((level, source) => {
+    if (!Number.isFinite(level)) return;
+    if (source === "mic" && orbState === "listening") IzukiOrb.level(level, "mic");
+    else if (source === "voice" && orbState === "speaking") IzukiOrb.level(level, "voice");
+  })).catch(() => undefined);
   const LIVE_LABEL = { listening: "Listening…", thinking: "Thinking…", speaking: "Tap the orb to cut in" };
   const setStatus = (s) => {
     status.textContent = s || "";
@@ -1280,9 +1439,36 @@
     orb.className = orbState;
     refreshIsland();
     IzukiOrb.mode(orbState || "idle");
+    syncNativeLevelWatch();
     syncNativeOrb();
     if (!status.textContent) $("live-status").textContent = LIVE_LABEL[orbState] || "";
+    syncChatWave();
   };
+  /** The composer's ribbon: real measured voice, shown while a chat voice turn runs. */
+  const chatWave = $("chat-wave");
+  const syncChatWave = () => {
+    const callOpen = !$("live").hidden;
+    chatWave.classList.toggle("live", !callOpen && (orbState === "listening" || orbState === "speaking"));
+  };
+  // Development-only audio diagnostics (?audio-debug): the same measured state
+  // the waveform uses, so capture, event rate and animation can be checked on a
+  // phone or in emulation. Nothing is recorded or sent anywhere.
+  const AUDIO_DEBUG = new URLSearchParams(location.search).has("audio-debug");
+  if (AUDIO_DEBUG) {
+    window.__izukiAudioDebug = {
+      setOrb,
+      level: (value, source = "mic") => IzukiOrb.level(value, source),
+      state: () => ({
+        ...IzukiOrb.state(),
+        callOpen: !$("live").hidden,
+        chatWave: {
+          live: chatWave.classList.contains("live"),
+          height: chatWave.getBoundingClientRect().height,
+          canvas: { width: $("chat-wave-canvas").width, height: $("chat-wave-canvas").height },
+        },
+      }),
+    };
+  }
   const liveHeard = (t) => { $("live-heard").textContent = t || ""; toViews("heard", t || ""); };
   const liveSaid = (t) => { $("live-said").textContent = t || ""; toViews("said", t || ""); };
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -1828,6 +2014,93 @@
     return briefText({ weather });
   }
   // ---- end the morning brief ----
+
+
+  // ------------------------------------------------------------- your chats
+  // A left drawer for the conversations kept on this phone. The home screen
+  // still has a short Recent list; this is the full shelf, with the current
+  // conversation marked so nobody has to guess where they are.
+  const historySheet = $("history-sheet");
+  let historyReturnFocus = null;
+  function historyWhen(t) {
+    const d = Date.now() - t;
+    return d < 3600e3 ? Math.max(1, Math.round(d / 60e3)) + " min ago" : d < 86400e3 ? Math.round(d / 3600e3) + " h ago" : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+  function historyLabel(c) { return String(c.title || "Chat").trim() || "Chat"; }
+  function renderHistory() {
+    if (!historySheet) return;
+    const list = $("history-list"), empty = $("history-empty");
+    list.replaceChildren();
+    const activeTitle = history.filter((m) => m.role === "user").map((m) => String(m.text || "")).join(" ").trim();
+    const hasCurrent = !homeView && !!activeTitle;
+    let shown = 0;
+    if (hasCurrent) {
+      const current = el("div", "history-item history-current");
+      const open = el("button", "history-open");
+      open.type = "button";
+      open.setAttribute("aria-current", "true");
+      const dot = el("span", "history-dot"); dot.setAttribute("aria-hidden", "true");
+      const copy = el("span", "history-copy");
+      copy.append(el("b", "", activeTitle.replace(/\s+/g, " ").slice(0, 60)), el("small", "", "Now · this conversation"));
+      open.append(dot, copy);
+      open.onclick = () => closeHistory();
+      current.append(open);
+      list.append(current);
+      shown++;
+    }
+    for (const c of chats) {
+      const row = el("div", "history-item");
+      const open = el("button", "history-open");
+      open.type = "button";
+      const dot = el("span", "history-dot"); dot.setAttribute("aria-hidden", "true");
+      const copy = el("span", "history-copy");
+      copy.append(el("b", "", historyLabel(c)), el("small", "", historyWhen(c.at)));
+      open.append(dot, copy);
+      open.onclick = () => {
+        archiveChat();
+        chats = chats.filter((x) => x.id !== c.id);
+        history = c.history.slice();
+        store.set("chats", chats);
+        saveAll();
+        homeView = false;
+        render();
+        closeHistory();
+      };
+      const del = el("button", "history-del", "×");
+      del.type = "button";
+      del.setAttribute("aria-label", "Delete " + historyLabel(c));
+      del.onclick = () => {
+        chats = chats.filter((x) => x.id !== c.id);
+        store.set("chats", chats);
+        renderHistory();
+      };
+      row.append(open, del);
+      list.append(row);
+      shown++;
+    }
+    empty.hidden = shown > 0;
+  }
+  function openHistory() {
+    if (!historySheet) return;
+    closeTools();
+    historyReturnFocus = document.activeElement;
+    renderHistory();
+    historySheet.hidden = false;
+    $("open-history")?.setAttribute("aria-expanded", "true");
+    document.body.style.overflow = "hidden";
+    $("close-history")?.focus?.();
+  }
+  function closeHistory() {
+    if (!historySheet || historySheet.hidden) return;
+    historySheet.hidden = true;
+    $("open-history")?.setAttribute("aria-expanded", "false");
+    document.body.style.overflow = "";
+    if (historyReturnFocus?.isConnected) historyReturnFocus.focus?.();
+  }
+  historySheet?.addEventListener("click", (e) => { if (e.target === historySheet) closeHistory(); });
+  $("close-history")?.addEventListener("click", closeHistory);
+  $("new-chat")?.addEventListener("click", () => closeHistory());
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && historySheet && !historySheet.hidden) closeHistory(); });
 
   function smartIdeas() {
     const now = new Date(), h = now.getHours(), day = now.getDay();
@@ -5204,7 +5477,7 @@
       // A meter that hears perfect silence is broken, not a quiet room: rebuild it once.
       flat = v === 0 ? flat + 80 : 0;
       if (flat >= 1500 && !rebuilt) { rebuilt = true; flat = 0; buildMeter(); return; }
-      IzukiOrb.level(Math.min(1, v * 9));
+      IzukiOrb.level(Math.min(1, v * 9), "mic");
       toViews("level", Math.min(1, v * 9));
       const now = ends(v, took);
       if (now === "began") liveHeard("…");
@@ -5237,6 +5510,7 @@
     $("live-style").textContent = person().style;
     liveHeard(""); liveSaid("");
     live.hidden = false;
+    syncChatWave();
     showMute();
     callStart = Date.now();
     clearInterval(callClock);
@@ -6747,6 +7021,17 @@
   $("more-tools")?.addEventListener("click", openTools);
   $("close-tools")?.addEventListener("click", closeTools);
   toolsSheet?.addEventListener("click", (event) => {
+    const quick = event.target.closest?.("[data-quick]");
+    if (quick) {
+      const q = quick.dataset.quick;
+      closeTools();
+      if (q === "history") openHistory();
+      else if (q === "home") $("go-home")?.click();
+      else if (q === "new") $("new-chat")?.click();
+      else if (q === "read") $("read-aloud")?.click();
+      else if (q === "settings") $("open-settings")?.click();
+      return;
+    }
     if (event.target === toolsSheet) closeTools();
     if (event.target.closest?.("[data-close-tools]")) setTimeout(closeTools, 0);
   });
@@ -6775,7 +7060,10 @@
     setStatus("Fresh chat. What do you want to do?");
     setTimeout(() => setStatus(""), 2200);
   };
+
+  $("open-history")?.addEventListener("click", openHistory);
   $("close-settings").onclick = closeSettings;
+
   sheet.addEventListener("click", (e) => { if (e.target === sheet) closeSettings(); });
 
   $("paste-key").onclick = () => pasteKey($("key"), $("key-result"));

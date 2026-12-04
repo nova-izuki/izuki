@@ -46,7 +46,7 @@ pub const EASY_PROMPT: &str = concat!(
     "WAIT 3 — let a page load for 3 seconds, then look again\n",
     "SAY words — what to say out loud: an answer, or a few words on what you're doing\n",
     "ASK question — only before sending, buying, deleting or submitting, or when a costly choice is truly theirs\n",
-    "REMEMBER fact — something lasting to remember about them, e.g. REMEMBER User uses the Louis profile in Chrome\n",
+    "REMEMBER fact — something lasting to remember about them, e.g. REMEMBER User uses the Alex profile in Chrome\n",
     "DRAW underline \"total cost\" — teaching with a pen: circle, box, underline or arrow round the WORDS you name ",
     "(Izuki finds them on screen); DRAW circle 7 marks control 7; DRAW note \"x = 4\" writes a short working note ",
     "just under the words you marked last. Nothing is clicked. Explain in SAY lines while you draw.\n",
@@ -63,7 +63,7 @@ pub const EASY_PROMPT: &str = concat!(
     "six times), open the site's menu, try its search box, or KEY ctrl+f and TYPE the words. Never say it isn't ",
     "there after one look.\n",
     "An account or profile picker (\"Who's using Chrome?\", \"Choose an account\"): click the one they use if ",
-    "you know it or there's only one; otherwise ASK Which one — Louis or Work? (the names you see). When they ",
+    "you know it or there's only one; otherwise ASK Which one — Alex or Work? (the names you see). When they ",
     "answer, CLICK it and REMEMBER which one they use.\n",
     "Examples:\n",
     "User: play some chill music\nPLAY chill lofi music\nSAY Putting some chill music on.\n",
@@ -165,7 +165,7 @@ pub struct Reply {
     pub ask: Option<String>,
     pub done: bool,
     pub wait: u32,
-    /// Lasting facts to remember ("User uses the Louis profile in Chrome").
+    /// Lasting facts to remember ("User uses the Alex profile in Chrome").
     pub remember: Vec<String>,
     /// At least one line was a command (otherwise it's plain prose).
     pub any: bool,
@@ -555,12 +555,12 @@ DO open bluetooth settings", &r, false);
 
     #[test]
     fn picks_the_account_and_remembers_it() {
-        let r = req(vec![control(5, "Louis"), control(6, "Work")]);
-        let reply = parse("CLICK \"Louis\"\nREMEMBER User uses the Louis profile in Chrome", &r, true);
+        let r = req(vec![control(5, "Alex"), control(6, "Work")]);
+        let reply = parse("CLICK \"Alex\"\nREMEMBER User uses the Alex profile in Chrome", &r, true);
         assert_eq!(reply.steps[0].target, Some(5));
-        assert_eq!(reply.remember, vec!["User uses the Louis profile in Chrome".to_string()]);
-        let asked = parse("ASK Which one — Louis or Work?", &r, true);
-        assert_eq!(asked.ask.as_deref(), Some("Which one — Louis or Work?"));
+        assert_eq!(reply.remember, vec!["User uses the Alex profile in Chrome".to_string()]);
+        let asked = parse("ASK Which one — Alex or Work?", &r, true);
+        assert_eq!(asked.ask.as_deref(), Some("Which one — Alex or Work?"));
     }
 
     #[test]

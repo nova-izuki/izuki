@@ -45,7 +45,7 @@ static WAKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 /// The newest extension (extension/manifest.json). Older copies don't know
 /// every request Izuki makes (Blackboard, finding your school's tab).
-pub const LATEST: &str = "1.6.6";
+pub const LATEST: &str = "1.6.7";
 /// The connected extension's version; empty: one from before 1.4.1, which
 /// didn't say.
 static VERSION: Mutex<String> = Mutex::new(String::new());
@@ -1109,6 +1109,8 @@ pub struct Element {
     pub name: String,
     pub href: Option<String>,
     pub rect: crate::model::Rect,
+    /// What it is now, as the page says: "checked", "open", "= 40"…
+    pub state: String,
 }
 
 /// The page in front, as the extension sees it: its address, title, words
@@ -1120,6 +1122,16 @@ pub struct Page {
     pub elements: Vec<Element>,
     /// Where the page itself sits on screen (below the tabs and address bar).
     pub viewport: crate::model::Rect,
+    /// Same-site frames shown on the page, each with its own words.
+    pub frames: Vec<Frame>,
+}
+
+/// A same-site frame: judged by its own page when it holds a quiz.
+#[derive(Debug, Clone, Default)]
+pub struct Frame {
+    pub title: String,
+    pub url: String,
+    pub text: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -1241,6 +1253,7 @@ pub fn parse_page(v: &Value) -> Page {
                         kind: e["kind"].as_str().unwrap_or("Button").to_string(),
                         name: e["name"].as_str().unwrap_or("").chars().take(120).collect(),
                         href: e["href"].as_str().map(str::to_string),
+                        state: e["state"].as_str().unwrap_or("").chars().take(80).collect(),
                         rect: crate::model::Rect {
                             x: ((left + x) * dpr).round() as i32,
                             y: ((top + y) * dpr).round() as i32,
@@ -1264,6 +1277,13 @@ pub fn parse_page(v: &Value) -> Page {
         title: v["title"].as_str().unwrap_or("").to_string(),
         text: v["text"].as_str().unwrap_or("").to_string(),
         elements,
+        frames: v["frames"]
+            .as_array()
+            .map(|a| {
+                let s = |f: &Value, k: &str, max: usize| f[k].as_str().unwrap_or("").chars().take(max).collect::<String>();
+                a.iter().take(4).map(|f| Frame { title: s(f, "title", 200), url: s(f, "url", 400), text: s(f, "text", 1500) }).collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -1711,12 +1731,13 @@ mod look_ahead_tests {
     use super::*;
 
     fn el(name: &str, href: &str) -> Element {
-        Element { dom_id: "x".into(), kind: "Link".into(), name: name.into(), href: Some(href.into()), rect: crate::model::Rect { x: 0, y: 0, w: 10, h: 10 } }
+        Element { dom_id: "x".into(), kind: "Link".into(), name: name.into(), href: Some(href.into()), rect: crate::model::Rect { x: 0, y: 0, w: 10, h: 10 }, state: String::new() }
     }
 
     #[test]
     fn reads_the_links_that_matter_and_never_risky_ones() {
         let page = Page {
+            frames: Vec::new(),
             url: "https://school.edu/course/1".into(),
             title: "Course".into(),
             text: String::new(),
