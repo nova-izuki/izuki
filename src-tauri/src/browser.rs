@@ -46,10 +46,50 @@ fn window() -> Result<WebviewWindow> {
         .inner_size(1180.0, 820.0)
         .visible(false)
         .focused(false)
-        .initialization_script(include_str!("browser-page.js"))
+        // Every frame: one from another site (a course tool, a form, a player)
+        // is out of the page's reach, so it's asked itself (add_frames).
+        .initialization_script_for_all_frames(include_str!("browser-page.js"))
         .on_download(|_, event| on_download(event))
         .build()?;
+    watch_frames(&w);
     Ok(w)
+}
+
+/// Item numbers from here up are inside a frame from another site: 1001 is
+/// the first frame's thing 1, 2001 the next frame's.
+const FRAME_BLOCK: u32 = 1000;
+/// The frames the last look listed, in number-block order (WebView2's ids).
+static FRAMES_SEEN: parking_lot::Mutex<Vec<u32>> = parking_lot::Mutex::new(Vec::new());
+/// The frame a step is working in (None: the page itself), while it runs:
+/// every run() of that step, its check included, goes there.
+static IN_FRAME: parking_lot::Mutex<Option<u32>> = parking_lot::Mutex::new(None);
+const PAGE_CHANGED: &str = "The page changed. Read it again before acting.";
+
+/// Thing `n` of the last look: on the page itself, or in a frame from
+/// another site. Until the guard drops, run() talks to that frame; the
+/// number it has there comes back.
+fn enter(n: u32) -> Result<(InFrame, u32)> {
+    if n <= FRAME_BLOCK {
+        return Ok((InFrame, n));
+    }
+    let id = FRAMES_SEEN.lock().get((n / FRAME_BLOCK) as usize - 1).copied().ok_or_else(|| anyhow!(PAGE_CHANGED))?;
+    *IN_FRAME.lock() = Some(id);
+    Ok((InFrame, n % FRAME_BLOCK))
+}
+struct InFrame;
+impl Drop for InFrame {
+    fn drop(&mut self) {
+        *IN_FRAME.lock() = None;
+    }
+}
+
+/// The other thing of a two-thing step (a drag's target): in the same place
+/// as the first, its number there.
+fn same_place(first: u32, other: u32) -> Result<u32> {
+    if first / FRAME_BLOCK != other / FRAME_BLOCK || other % FRAME_BLOCK == 0 {
+        return Err(anyhow!("Those two are in different parts of the page. Pick two in the same part."));
+    }
+    Ok(if other > FRAME_BLOCK { other % FRAME_BLOCK } else { other })
 }
 
 /// A download the browser started: where it goes, and how it ended (None: still going).
@@ -195,6 +235,7 @@ pub fn click(n: u32) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let (_in, n) = enter(n)?;
     let what = named(&w, n);
     let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
@@ -231,6 +272,10 @@ fn change_line(w: &WebviewWindow) -> String {
 /// (approvals.rs: the site gets a copy). Then check the field really holds
 /// it. Handing the form in is a separate step with its own approval.
 pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
+    if n > FRAME_BLOCK {
+        return Err(anyhow!("That upload is inside a part of the page from another site, where Izuki can't hand it a file. \
+                            Open that part on its own ([BROWSE: the address shown for it]) and upload there."));
+    }
     let file = upload_file(path, &crate::store::data_dir())?;
     let name = file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
@@ -363,9 +408,11 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let other = onto.trim().trim_start_matches('#').parse::<u32>().map(|m| same_place(n, m));
+    let (_in, n) = enter(n)?;
     let what = named(&w, n);
-    let (target, place) = match onto.trim().trim_start_matches('#').parse::<u32>() {
-        Ok(m) => (m.to_string(), format!("onto the {}", named(&w, m))),
+    let (target, place) = match other {
+        Ok(m) => { let m = m?; (m.to_string(), format!("onto the {}", named(&w, m))) }
         Err(_) if by_distance(onto) => (serde_json::to_string(onto.trim())?, onto.trim().to_string()),
         Err(_) => (serde_json::to_string(onto.trim())?, format!("onto the place “{}”", onto.trim())),
     };
@@ -414,6 +461,7 @@ pub fn click_with(n: u32, how: &str) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let (_in, n) = enter(n)?;
     let what = named(&w, n);
     let mut result = run(&w, &format!("window.__izukiPage.clickWith({n}, {})", serde_json::to_string(how.trim())?))?;
     if result == "hold" {
@@ -437,6 +485,7 @@ pub fn select(n: u32, text: &str) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let (_in, n) = enter(n)?;
     let value = serde_json::to_string(text)?;
     let result = run(&w, &format!("window.__izukiPage.select({n}, {value})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
@@ -459,6 +508,7 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let (_in, n) = enter(n)?;
     let what = named(&w, n);
     let value = serde_json::to_string(text)?;
     let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
@@ -531,6 +581,9 @@ struct Snap {
     text: String,
     items: Vec<String>,
     password: bool,
+    /// What frames from other sites say (add_frames), with where they're from.
+    #[serde(default)]
+    frames: String,
 }
 
 /// The page as the chat last read it: [CLICK: n] and [TYPE: n] mean its numbers.
@@ -551,11 +604,12 @@ struct Head {
 /// whatever control they touch (an ordering question is answered by dragging).
 fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
     let last = LAST.lock().clone()?;
-    let now = run(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
+    let now = run_top(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
         .ok()
         .and_then(|r| serde_json::from_str::<Head>(&r).ok());
     let snap = match now {
-        Some(h) => Snap { title: h.title, url: h.url, text: h.text, ..last },
+        // A graded quiz inside a frame (a course tool) counts too.
+        Some(h) => Snap { title: h.title, url: h.url, text: format!("{}\n{}", h.text, last.frames), ..last },
         None => last,
     };
     quiz_refusal(&snap, n, answering)
@@ -592,10 +646,11 @@ fn quiz_refusal(snap: &Snap, n: u32, answering: bool) -> Option<&'static str> {
 
 /// The page as the chat reads it: what it says, then everything it can use.
 fn snapshot(w: &WebviewWindow) -> Result<String> {
-    let raw = run(w, SNAPSHOT_JS)?;
-    let snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
+    let raw = run_top(w, SNAPSHOT_JS)?;
+    let mut snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
+    add_frames(w, &mut snap);
     *LAST.lock() = Some(snap.clone());
-    let mut s = format!("Page: {} ({})\n{}\n", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS));
+    let mut s = format!("Page: {} ({})\n{}\n{}", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS), snap.frames);
     if !snap.items.is_empty() {
         s.push_str(
             "\nThings on the page (use with [CLICK: n] or [TYPE: n | text]; a slider takes [TYPE: n | number], \
@@ -615,13 +670,52 @@ fn snapshot(w: &WebviewWindow) -> Result<String> {
 
 const SNAPSHOT_JS: &str = "window.__izukiPage.snapshot()";
 
+/// Frames from other sites (a course tool, a form, a player) are out of the
+/// page's reach: each is asked itself, and what it has joins the look, its
+/// things numbered from 1001, 2001… (enter() takes a step back there).
+fn add_frames(w: &WebviewWindow, snap: &mut Snap) {
+    let mut seen = Vec::new();
+    for id in frame_ids(w) {
+        // shortcut: the first five frames with something in them; a page of ad frames could crowd out a sixth.
+        if seen.len() == 5 {
+            break;
+        }
+        let ask = "window.__izukiPage && window.__izukiPage.outside() ? window.__izukiPage.snapshot() : ''";
+        let Some(f) = run_frame(w, id, ask, Duration::from_secs(3)).ok().and_then(|raw| serde_json::from_str::<Snap>(&raw).ok()) else { continue };
+        if f.items.is_empty() && f.text.trim().is_empty() {
+            continue;
+        }
+        seen.push(id);
+        let base = seen.len() as u32 * FRAME_BLOCK;
+        snap.items.extend(f.items.iter().filter_map(|l| {
+            let (k, rest) = l.split_once(". ")?;
+            let k = k.parse::<u32>().ok().filter(|k| *k < FRAME_BLOCK)?;
+            Some(format!("{}. {rest}", base + k))
+        }));
+        snap.frames.push_str(&format!(
+            "\n[Part of the page from {} ({}), its things numbered from {}:]\n{}\n",
+            f.url, f.title.trim(), base + 1, crate::web::clip(f.text.trim(), 3000)
+        ));
+        snap.password |= f.password;
+    }
+    *FRAMES_SEEN.lock() = seen;
+}
+
 // ---------------------------------------------------------------------------
 // Running a script in the page and getting its answer back
 // ---------------------------------------------------------------------------
 
-/// Run `script` in the page; its value, as text.
-#[cfg(windows)]
+/// Run `script` where the step is working: the frame it entered, else the page.
 fn run(w: &WebviewWindow, script: &str) -> Result<String> {
+    match *IN_FRAME.lock() {
+        Some(id) => run_frame(w, id, script, Duration::from_secs(15)),
+        None => run_top(w, script),
+    }
+}
+
+/// Run `script` in the page itself; its value, as text.
+#[cfg(windows)]
+fn run_top(w: &WebviewWindow, script: &str) -> Result<String> {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
     let script = script.to_string();
@@ -653,7 +747,121 @@ fn run(w: &WebviewWindow, script: &str) -> Result<String> {
 }
 
 #[cfg(not(windows))]
-fn run(_: &WebviewWindow, _: &str) -> Result<String> {
+fn run_top(_: &WebviewWindow, _: &str) -> Result<String> {
+    Err(anyhow!("the Izuki browser needs Windows"))
+}
+
+#[cfg(windows)]
+thread_local! {
+    /// Every frame the browser has made (on its window's thread), so one from
+    /// another site can be asked directly: the page can't reach into it.
+    static FRAMES: std::cell::RefCell<Vec<(u32, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame2)>> = Default::default();
+}
+
+/// Note every frame the browser makes, nested ones too.
+#[cfg(windows)]
+fn watch_frames(w: &WebviewWindow) {
+    let _ = w.with_webview(|pw| unsafe {
+        use webview2_com::{FrameCreatedEventHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_4};
+        use wv2_core::Interface;
+        let Ok(core) = pw.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_4>()) else { return };
+        let handler = FrameCreatedEventHandler::create(Box::new(|_, args| {
+            if let Some(args) = args {
+                keep_frame(args.Frame()?);
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_FrameCreated(&handler, &mut token);
+    });
+}
+
+#[cfg(windows)]
+fn keep_frame(frame: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame) {
+    use webview2_com::{FrameChildFrameCreatedEventHandler, Microsoft::Web::WebView2::Win32::*};
+    use wv2_core::Interface;
+    unsafe {
+        // WebView2 tells the page's own frames; each frame tells its own.
+        if let Ok(parent) = frame.cast::<ICoreWebView2Frame7>() {
+            let child = FrameChildFrameCreatedEventHandler::create(Box::new(|_, args| {
+                if let Some(args) = args {
+                    keep_frame(args.Frame()?);
+                }
+                Ok(())
+            }));
+            let mut token = Default::default();
+            let _ = parent.add_FrameCreated(&child, &mut token);
+        }
+        let id = frame.cast::<ICoreWebView2Frame5>().and_then(|f| { let mut id = 0; f.FrameId(&mut id).map(|_| id) }).unwrap_or(0);
+        if let (Ok(f), true) = (frame.cast::<ICoreWebView2Frame2>(), id != 0) {
+            FRAMES.with(|all| {
+                let mut all = all.borrow_mut();
+                all.retain(|(_, f)| !frame_gone(f));
+                all.push((id, f));
+            });
+        }
+    }
+}
+
+#[cfg(windows)]
+fn frame_gone(f: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame2) -> bool {
+    let mut gone = wv2_core::BOOL(0);
+    unsafe { f.IsDestroyed(&mut gone).is_err() || gone.as_bool() }
+}
+
+/// The frames there are now, oldest first.
+#[cfg(windows)]
+fn frame_ids(w: &WebviewWindow) -> Vec<u32> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = w.with_webview(move |_| {
+        let _ = tx.send(FRAMES.with(|all| {
+            let mut all = all.borrow_mut();
+            all.retain(|(_, f)| !frame_gone(f));
+            all.iter().map(|(id, _)| *id).collect::<Vec<u32>>()
+        }));
+    });
+    if asked.is_err() {
+        return Vec::new();
+    }
+    rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+}
+
+/// Run `script` in frame `id`; its value, as text.
+#[cfg(windows)]
+fn run_frame(w: &WebviewWindow, id: u32, script: &str, wait: Duration) -> Result<String> {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
+    let script = script.to_string();
+    w.with_webview(move |_| unsafe {
+        use webview2_com::{CoTaskMemPWSTR, ExecuteScriptCompletedHandler};
+        let Some(frame) = FRAMES.with(|all| all.borrow().iter().find(|(i, f)| *i == id && !frame_gone(f)).map(|(_, f)| f.clone())) else {
+            let _ = tx.send(Err(PAGE_CHANGED.into()));
+            return;
+        };
+        let text = CoTaskMemPWSTR::from(script.as_str());
+        let done = tx.clone();
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |hr, result| {
+            let _ = done.send(hr.map(|_| result).map_err(|e| e.to_string()));
+            Ok(())
+        }));
+        if let Err(e) = frame.ExecuteScript(*text.as_ref().as_pcwstr(), &handler) {
+            let _ = tx.send(Err(e.to_string()));
+        }
+    })?;
+    let json = rx.recv_timeout(wait).map_err(|_| anyhow!("that part of the page took too long to answer"))?.map_err(|e| anyhow!("{e}"))?;
+    Ok(serde_json::from_str::<String>(&json).unwrap_or(json))
+}
+
+#[cfg(not(windows))]
+fn watch_frames(_: &WebviewWindow) {}
+
+#[cfg(not(windows))]
+fn frame_ids(_: &WebviewWindow) -> Vec<u32> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+fn run_frame(_: &WebviewWindow, _: u32, _: &str, _: Duration) -> Result<String> {
     Err(anyhow!("the Izuki browser needs Windows"))
 }
 
@@ -697,6 +905,27 @@ fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Things in a frame from another site are numbered from 1001: each number
+    /// leads back to its frame, and a two-thing step stays in one place.
+    #[test]
+    fn frame_numbers_lead_back_to_their_frame() {
+        *FRAMES_SEEN.lock() = vec![41, 57];
+        {
+            let (_in, n) = enter(7).unwrap();
+            assert_eq!((n, *IN_FRAME.lock()), (7, None), "the page itself");
+        }
+        {
+            let (_in, n) = enter(2003).unwrap();
+            assert_eq!((n, *IN_FRAME.lock()), (3, Some(57)), "the second frame's thing 3");
+        }
+        assert_eq!(*IN_FRAME.lock(), None, "and back to the page once the step is done");
+        assert!(enter(3001).is_err(), "a frame the last look didn't list");
+        assert_eq!(same_place(1002, 1005).unwrap(), 5);
+        assert_eq!(same_place(2, 5).unwrap(), 5);
+        assert!(same_place(2, 1005).is_err() && same_place(1002, 2000).is_err());
+        FRAMES_SEEN.lock().clear();
+    }
 
     /// A drag by a distance is told apart from a place, and what moved is said in words.
     #[test]
@@ -762,7 +991,7 @@ mod quiz_gate_tests {
     use super::{quiz_refusal, Snap};
 
     fn page(title: &str, url: &str, text: &str, items: &[&str]) -> Snap {
-        Snap { title: title.into(), url: url.into(), text: text.into(), items: items.iter().map(|s| s.to_string()).collect(), password: false }
+        Snap { title: title.into(), url: url.into(), text: text.into(), items: items.iter().map(|s| s.to_string()).collect(), password: false, frames: String::new() }
     }
 
     #[test]

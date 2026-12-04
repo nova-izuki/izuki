@@ -214,6 +214,12 @@
         text: (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').slice(0, 9000), items,
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
+    // A frame the page itself can't read into (another site's, or inside
+    // one): browser.rs asks it directly. The page itself and frames it can
+    // read are false (the page's own look already lists them).
+    outside() {
+      try { for (let w = window; w !== w.top; w = w.parent) void w.parent.document.body; return false; } catch { return true; }
+    },
     // Item n as the person reads it ("button “Add box”"): numbers change with the page, names don't.
     named(n) { const t = targets.get(n); return t ? `${kindOf(t.el)} \u201C${t.label || '(empty)'}\u201D` : ''; },
     click(n) {
@@ -486,5 +492,8 @@
     button('−', 'Collapse toolbar', () => { const collapsed = address.hidden; for (const el of bar.children) if (el !== brand && el !== bar.lastChild) el.hidden = !collapsed; });
     root.append(style, bar); document.body.append(host);
   };
+  // This runs in every frame (browser.rs reaches a frame from another site
+  // through it); the toolbar belongs to the page itself.
+  if (window !== window.top) return;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', toolbar, { once: true }); else toolbar();
 })();
