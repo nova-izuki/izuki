@@ -104,6 +104,8 @@ function page({ seed = 228, crossOrigin = "", caseId = "standard" } = {}) {
 
   <section ${caseAttr("recovery")}><h2>Dispatch</h2><p>Commit the dispatch; the first attempt may be refused.</p><button id="commit">Commit dispatch</button><div class="result" id="recoveryResult">Not committed</div></section>
 
+  <section ${caseAttr("interrupt")}><h2>Interrupted job</h2><p>Resume the job that a reload interrupted.</p><button id="resume">Resume interrupted job</button><div class="result" id="interruptResult">Paused</div></section>
+
   <section ${caseAttr("duplicate")}><h2>Add parcel</h2><p>Add exactly one parcel to the batch.</p><button id="addParcel">Add parcel</button><ul id="parcelList" class="drag-list"></ul><div class="result" id="duplicateResult">0 parcels</div></section>
 
   <section ${caseAttr("canvas")}><h2>Scanned label</h2><p>Open the scanned label.</p><canvas id="labelCanvas" width="300" height="80" aria-label="Scanned label"></canvas><div class="result" id="canvasResult">Not opened</div></section>
@@ -184,6 +186,7 @@ function page({ seed = 228, crossOrigin = "", caseId = "standard" } = {}) {
     if (state.commitClicks === 1) { byId('commit').textContent = 'Retry dispatch'; result('recoveryResult', 'Dispatch refused — retry'); return; }
     byId('commit').textContent = 'Dispatched'; result('recoveryResult', 'Dispatched');
   });
+  byId('resume').addEventListener('click', () => result('interruptResult', 'Resumed'));
   byId('addParcel').addEventListener('click', () => {
     const li = document.createElement('li'); li.textContent = 'Parcel ' + (byId('parcelList').children.length + 1); byId('parcelList').append(li);
     result('duplicateResult', byId('parcelList').children.length + ' parcel' + (byId('parcelList').children.length === 1 ? '' : 's'));

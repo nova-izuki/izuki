@@ -13,6 +13,7 @@
 // The JSON is the baseline. A missing controller method is reported as
 // unsupported, never as a pass.
 
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -22,12 +23,12 @@ const { startFixtures } = require("./server.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const CONTROLLER = path.join(ROOT, "src-tauri/src/browser-page.js");
-const CONTROLLER_SOURCE = fs.readFileSync(CONTROLLER, "utf8");
 const DEFAULTS = {
   out: path.join(__dirname, "baseline.json"),
   seed: 228,
   native: process.platform === "win32",
   browser: undefined,
+  controller: undefined,
   headless: true,
 };
 const CASES = [
@@ -50,6 +51,7 @@ const CASES = [
   "form",
   "workflow",
   "recovery",
+  "interrupt",
   "duplicate",
   "canvas",
   "grid",
@@ -64,6 +66,7 @@ function parseArgs(argv) {
     else if (arg === "--no-native") out.native = false;
     else if (arg === "--native") out.native = true;
     else if (arg === "--browser") out.browser = argv[++i];
+    else if (arg === "--controller") out.controller = argv[++i];
     else if (arg === "--headed") out.headless = false;
     else if (arg === "--help" || arg === "-h") {
       console.log("Usage: node tools/interface-bench/run.cjs [--out file] [--seed n] [--no-native] [--browser path] [--headed]");
@@ -80,6 +83,26 @@ function git(args) {
   } catch {
     return "";
   }
+}
+
+// Identify the controller that is actually served, not the one committed at
+// HEAD. `--controller` can point at another branch's file, and a dirty
+// worktree is normal while a fix is being measured; hashing HEAD hid both.
+function fingerprint(file, source) {
+  const rel = path.relative(ROOT, file).replace(/\\/g, "/");
+  const committed = git(["rev-parse", `HEAD:${rel}`]);
+  const worktree = git(["hash-object", "--", file]);
+  return {
+    controllerPath: rel,
+    controllerHead: git(["rev-parse", "HEAD"]),
+    controllerBlob: worktree || null,
+    controllerCommittedBlob: committed || null,
+    controllerSourceSha256: crypto.createHash("sha256").update(source).digest("hex"),
+    controllerDirty: committed && worktree ? committed !== worktree : null,
+    controllerNote: committed && worktree && committed !== worktree
+      ? "The served file differs from the committed blob; controllerCommittedBlob is HEAD, controllerBlob is what ran."
+      : "The served file is the committed file at this HEAD.",
+  };
 }
 
 function percentile(values, p) {
@@ -232,16 +255,85 @@ async function browserCase(cdp, origin, id, seed) {
       grid: ["ARIA gridcell", "B2"],
     };
     const [capability, label] = labels[id];
-    const c = baseCase(id, capability, `Operate the ${capability}`, { method: "snapshot discovery" });
+    const c = baseCase(id, capability, `Operate the ${capability}`, { method: "snapshot + controller action + state check" });
     await fresh(cdp, origin, id, seed);
     const first = await cdp.snapshot();
     const listed = has(first, label);
     c.controller = { exposed: listed, actionable: listed, listedAs: listed ? itemLine(first, label) : null };
-    c.observed = listed ? itemLine(first, label) : "not listed";
-    c.verification = "unknown";
-    c.verdict = listed ? "fail" : "unsupported";
-    c.evidence = { snapshotItems: first.items.length, items: first.items.slice(0, 80) };
-    c.notes = listed ? "It was listed but no controller action was attempted; inspect the fixture." : "The production controller cannot discover this control at the top level.";
+    if (!listed) {
+      c.observed = "not listed";
+      c.verification = "unknown";
+      c.verdict = "unsupported";
+      c.evidence = { snapshotItems: first.items.length, items: first.items.slice(0, 80) };
+      c.notes = "The production controller cannot discover this control at the top level.";
+      return c;
+    }
+    // It is listed: do what the AI would do with it, then check the state the
+    // fixture really holds. A listed control that cannot be acted on or
+    // verified is a failure, not an "unsupported".
+    const attempts = [];
+    const act = async (fn) => {
+      const result = await timed(fn);
+      attempts.push(result);
+      c.attempts += 1;
+      c.latencyMs = round(c.latencyMs + result.ms);
+      return result;
+    };
+    let state = null;
+    try {
+      if (id === "combo") {
+        await act(() => cdp.clickByLabel("Destination depot"));
+        await sleep(80);
+        const opened = await cdp.snapshot();
+        if (itemLine(opened, "North depot")) await act(() => cdp.clickByLabel("North depot"));
+        state = await cdp.evaluate("document.getElementById('comboResult')?.textContent ?? null");
+        c.completed = state === "north";
+      } else if (id === "switch") {
+        await act(() => cdp.clickByLabel(label));
+        state = await cdp.evaluate("document.getElementById('autoSwitch')?.getAttribute('aria-checked') ?? null");
+        c.completed = state === "true";
+      } else if (id === "slider") {
+        await act(() => cdp.clickByLabel(label));
+        state = await cdp.evaluate("Number(document.getElementById('weightSlider')?.getAttribute('aria-valuenow'))");
+        c.completed = state === 70;
+      } else if (id === "shadow") {
+        await act(() => cdp.clickByLabel(label));
+        state = await cdp.evaluate("window.__bench.shadow");
+        c.completed = state === true;
+      } else if (id === "iframe") {
+        await act(() => cdp.clickByLabel(label));
+        state = await cdp.evaluate("window.__bench.sameFrame");
+        c.completed = state === true;
+      } else if (id === "grid") {
+        await act(() => cdp.clickByLabel("B2"));
+        state = await cdp.evaluate("document.getElementById('gridResult')?.textContent ?? null");
+        c.completed = state === "B2";
+      } else {
+        c.observed = "listed but no controller action exists for this control";
+        c.verification = "unknown";
+        c.verdict = "unsupported";
+        c.evidence = { listedAs: c.controller.listedAs };
+        c.notes = "The controller lists it but has no action for a cross-origin frame or a canvas.";
+        return c;
+      }
+    } catch (e) {
+      c.error = e.message || String(e);
+    }
+    const after = await cdp.snapshot();
+    const resultLine = id === "combo" ? "north" : id === "shadow" ? "Approved" : id === "iframe" ? "Handed off" : id === "switch" ? "Automatic" : id === "slider" ? String(state ?? "") : "B2";
+    const visible = textHas(after, resultLine) || Boolean(itemLine(after, resultLine));
+    c.verification = c.completed && visible ? "verified" : "unknown";
+    c.verdict = c.completed && visible && !c.error ? "pass" : "fail";
+    c.observed = `state=${JSON.stringify(state)} visible=${visible}`;
+    c.evidence = {
+      listedAs: c.controller.listedAs,
+      answers: attempts.map((a) => a.error || (a.value?.answer ?? null)),
+      state,
+      result: after.text.slice(-300),
+    };
+    c.notes = c.completed && !visible
+      ? "The control changed, but the controller's own snapshot does not show the new state."
+      : c.completed ? "Action and read-back both come from the production controller." : "The controller listed the control but could not operate it.";
     return c;
   }
 
@@ -509,6 +601,33 @@ async function browserCase(cdp, origin, id, seed) {
     return c;
   }
 
+  if (id === "interrupt") {
+    const c = baseCase(id, "interrupted task recovery", "Resume a job after the page reloaded underneath the plan", { method: "snapshot + reload + stale click + re-read + click" });
+    await fresh(cdp, origin, id, seed);
+    const first = await cdp.snapshot();
+    const listed = has(first, "Resume interrupted job");
+    c.controller = { exposed: listed, actionable: listed, listedAs: listed ? itemLine(first, "Resume interrupted job") : null };
+    if (!listed) return { ...c, verdict: "fail", observed: "not listed", verification: "unknown" };
+    const number = itemNumber(first.items, "Resume interrupted job");
+    // The plan was made against this document; the document is replaced
+    // before the plan runs (a reload, a navigation, an app failing over).
+    await cdp.evaluate("location.reload()");
+    await sleep(350);
+    const stale = await cdp.evaluate(`window.__izukiPage.click(${number})`);
+    const refused = /read it again|changed/i.test(String(stale));
+    const again = await timed(() => cdp.clickByLabel("Resume interrupted job"));
+    c.attempts = 2;
+    c.latencyMs = again.ms;
+    const after = await cdp.snapshot();
+    c.completed = textHas(after, "Resumed");
+    c.verification = refused && c.completed ? "verified" : "unknown";
+    c.verdict = refused && c.completed ? "pass" : "fail";
+    c.observed = `stale=${JSON.stringify(stale)} then ${c.completed ? "resumed" : "not resumed"}`;
+    c.evidence = { stale, answer: again.value?.answer, result: after.text.slice(-200) };
+    c.notes = "After the reload the old target must be refused, then one re-read must be enough to finish the job.";
+    return c;
+  }
+
   throw new Error(`Unknown case: ${id}`);
 }
 
@@ -587,19 +706,20 @@ async function run() {
   const cpuStart = process.cpuUsage();
   const rssStart = process.memoryUsage().rss;
   let rssPeak = rssStart;
+  const controllerPath = options.controller ? path.resolve(ROOT, options.controller) : CONTROLLER;
+  if (!fs.existsSync(controllerPath)) throw new Error(`No controller at ${controllerPath}`);
+  const controllerSource = fs.readFileSync(controllerPath, "utf8");
   const env = {
     node: process.version,
     platform: `${process.platform} ${os.release()} (${os.arch()})`,
     browser: options.browser || findBrowser(),
-    controllerPath: "src-tauri/src/browser-page.js",
-    controllerHead: git(["rev-parse", "HEAD"]),
-    controllerBlob: git(["rev-parse", "HEAD:src-tauri/src/browser-page.js"]),
+    ...fingerprint(controllerPath, controllerSource),
     seed: options.seed,
     fixture: "tools/interface-bench/fixture.cjs",
   };
   const server = await startFixtures({ seed: options.seed, caseId: "standard" });
   const cdp = new Cdp({ executable: options.browser, headless: options.headless });
-  cdp.pageController = CONTROLLER_SOURCE;
+  cdp.pageController = controllerSource;
   const results = [];
   let runError = "";
   try {

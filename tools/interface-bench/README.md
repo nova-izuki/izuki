@@ -16,18 +16,26 @@ From the repository root:
 ```bash
 node tools/interface-bench/run.cjs --self-test
 node tools/interface-bench/run.cjs \
-  --out tools/interface-bench/baselines/2026-12-03-main.json \
+  --out tools/interface-bench/baselines/2026-12-04-main.json \
   --seed 228
+# Measure another branch's controller without moving your working tree:
+node tools/interface-bench/run.cjs --controller ../browser-page-pr238.js
 ```
 
-Use `--no-native` on a host without Windows UI Automation, or `--browser <path>`
-to choose Edge/Chrome. `--headed` is useful when debugging a failure.
+Use `--no-native` on a host without Windows UI Automation, `--browser <path>`
+to choose Edge/Chrome, and `--controller <file>` to serve a controller from
+outside this checkout. `--headed` is useful when debugging a failure.
 
 The default output is `tools/interface-bench/baseline.json`. The checked-in
-baseline is `baselines/2026-12-03-main.json`. It runs the production controller
-at blob `1750be80b3205ccd545eb91bdcb7c63050871733`, which has not changed between
-runs; the commit a run was made on is recorded in
-`environment.controllerHead`.
+baselines are `baselines/2026-12-03-main.json` (22 cases) and
+`baselines/2026-12-04-main.json` (23 cases, the current one).
+
+`environment` records the controller that actually ran, not just HEAD:
+`controllerBlob` is the git hash of the served **file** (a dirty worktree or an
+outside `--controller` shows its own hash), `controllerCommittedBlob` is the
+blob committed at `controllerHead`, `controllerDirty` says whether they differ
+(`null` when the file is not in this repository), and `controllerSourceSha256`
+hashes the exact bytes handed to the browser.
 
 ## Baseline, 2026-12-03
 
@@ -68,7 +76,23 @@ new timestamp and fresh latency/memory numbers, not a different capability
 verdict. A second run on the rebased branch reproduced the same 8/1/12/0 split;
 only latency, CPU and memory moved.
 
-## What each case checks
+## Baseline, 2026-12-04 (23 cases)
+
+**9 pass, 1 fail, 12 unsupported, 0 blocked.** Action accuracy **0.833**,
+verified task completion **0.435**, verification coverage **0.75**, capability
+coverage **0.391**, recovery **1.0**, duplicate writes **0**, step latency p50
+**1.48 ms** / p95 **4.37 ms**, whole run **6.0 s**.
+
+One case was added — `interrupt` — and the ARIA/custom/frame/grid cases now
+perform the controller action instead of only checking discovery, so a control
+that is listed but cannot be operated is a **fail**, not an "unsupported".
+
+The pass list is the same as the 2026-12-03 run plus `interrupt`: after a
+reload the stale target is refused with "The page changed. Read it again before
+acting.", one re-read is enough to finish the job. `hover` is still the one
+false positive: the controller lists and activates a control at `opacity:0`,
+`pointer-events:none`. Switch, combobox, slider, shadow DOM, same-origin iframe
+and gridcell remain invisible to this controller (the 12 unsupported).
 
 The fixture is `fixture.cjs`; it is served from two local origins by
 `server.cjs`. Sections are shown one at a time with `?case=<id>`. The IDs and
@@ -80,7 +104,12 @@ text.
 - `checkbox`: a normal `<label for>` control at 13×13 px; checks the label and
   checked state are observable, not just that the DOM changed.
 - `switch`, `combo`, `slider`, `grid`, `canvas`: ARIA/custom/canvas controls
-  that are absent from the top-level snapshot.
+  that are absent from the top-level snapshot. If a controller does list one,
+  the case performs the action and checks the real state (`aria-checked`,
+  `aria-valuenow`, the result text, the fixture's own flag) — a listed control
+  that cannot be operated or read back is a failure.
+- `interrupt`: reloads the page after a snapshot and clicks the stale target;
+  the stale click must be refused, then one re-read must finish the job.
 - `hover`: a control that is only visible on hover; checks for a false positive.
 - `shadow`, `iframe`, `cross`: open shadow root, same-origin iframe and a
   separate-origin iframe.
@@ -101,7 +130,7 @@ text.
 `summary.actionAccuracy` is the external postcondition rate over attempted
 cases. `summary.verificationCoverage` counts only verification the controller
 could actually provide (`verified` and `verified_refusal`); backend-only probes
-never enter it. `summary.taskCompletion` is the share of all 22 cases whose
+never enter it. `summary.taskCompletion` is the share of all 23 cases whose
 external task completed, including the checkbox's unobservable success. Read
 those three together — a high outcome with a low verification rate is exactly
 the problem this benchmark exists to expose.
