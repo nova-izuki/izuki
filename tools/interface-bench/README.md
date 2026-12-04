@@ -76,6 +76,21 @@ new timestamp and fresh latency/memory numbers, not a different capability
 verdict. A second run on the rebased branch reproduced the same 8/1/12/0 split;
 only latency, CPU and memory moved.
 
+## A real model's plan
+
+`run.cjs` measures what the controller can do. `plan-run.cjs` measures whether
+a plan a **real model** chose reaches the fixture's postcondition — no model is
+called at run time, so it is deterministic and free:
+
+```bash
+node tools/interface-bench/plan-run.cjs --plan tools/interface-bench/plans/archive.json
+```
+
+`plans/archive.json` was produced by `gpt-6-luna-classic` through the free
+`text.pollinations.ai/openai` endpoint from one JSON-only prompt carrying the
+snapshot and the task. It chose `click "Archive parcel"`; replaying it through
+the production controller clicks item 1 and the page reads `Archived`.
+
 ## Baseline, 2026-12-04 (24 cases)
 
 **10 pass, 1 fail, 12 unsupported, 0 blocked.** Action accuracy **0.846**,
