@@ -343,6 +343,8 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
 person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
 A click that downloads a file says \"Downloaded: the path\": that file is on this PC now, ready for [OPEN:] or [UPLOAD:].\n\
+[CLIPBOARD: read] — what the person copied (\"what I copied\", \"the text on my clipboard\"). [COPY: text] — put exact text on \
+their clipboard (\"copy the tracking number\" is [COPY: 1Z 999 AA1 01 2345 6784]), so they can paste it in any app.\n\
 [IZUKI: ability | details] — Izuki's own abilities, which read the user's real data. Name the ability and fill in \
 the details: due | today, tomorrow, week or all (what's due, from their Blackboard or school calendar) · overdue · \
 left (what isn't handed in yet, and what is) · first (what to do first) · grades | a course, or empty for all · announcements | a course or empty · materials | a \
@@ -896,7 +898,7 @@ fn starter_status(secs: u64) -> String {
 
 const TOOL_ROUNDS: usize = 7;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
-const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
+const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
 
 #[derive(Debug, PartialEq)]
@@ -908,6 +910,10 @@ enum Tool {
     Type(u32, String, bool),
     /// A file into upload item n of the page, after the approval card (browser::upload).
     Upload(u32, String),
+    /// What's on the clipboard now (never a password or code).
+    Clipboard,
+    /// Text put on the clipboard, for the person (or the next app) to paste.
+    Copy(String),
     Find(String),
     Files(String),
     Open(String),
@@ -932,6 +938,8 @@ impl Tool {
             Tool::Click(n) => format!("[CLICK: #{n}]"),
             Tool::Type(n, t, _) => format!("[TYPE: #{n} | {t}]"),
             Tool::Upload(n, f) => format!("[UPLOAD: #{n} | {f}]"),
+            Tool::Clipboard => "[CLIPBOARD: read]".into(),
+            Tool::Copy(t) => format!("[COPY: {t}]"),
             Tool::Find(a) => format!("[FIND: {a}]"),
             Tool::Files(a) => format!("[FILES: {a}]"),
             Tool::Open(a) => format!("[OPEN: {a}]"),
@@ -951,6 +959,8 @@ impl Tool {
             Tool::Browse(_) => "🌐 Opening it in the Izuki browser…",
             Tool::Click(_) | Tool::Type(..) => "🖱️ Working on the page…",
             Tool::Upload(..) => "📎 Attaching the file (check the approval card)…",
+            Tool::Clipboard => "📋 Reading the clipboard…",
+            Tool::Copy(_) => "📋 Copying…",
             Tool::Find(_) => "🗂️ Looking through your files…",
             Tool::Files(_) => "📁 Opening the folder…",
             Tool::Open(_) => "📄 Reading the file…",
@@ -962,7 +972,7 @@ impl Tool {
     }
 
     fn is_files(&self) -> bool {
-        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_))
+        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) | Tool::Clipboard | Tool::Copy(_))
     }
 
     /// The Allow / No card for a change, if this is one.
@@ -977,6 +987,8 @@ impl Tool {
             Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
             Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Upload(n, f) => ("Upload", did().unwrap_or_else(|| format!("item {n}: {f}"))),
+            Tool::Clipboard => ("Clipboard", "read".into()),
+            Tool::Copy(t) => ("Copy", crate::web::clip(t, 600)),
             Tool::Find(w) => ("Find files", w.clone()),
             Tool::Files(p) => ("Folder", p.clone()),
             Tool::Open(p) => ("Read file", p.clone()),
@@ -1013,6 +1025,8 @@ impl Tool {
             Tool::Read(u) | Tool::Browse(u) => format!("🌐 Read {}", clip(u)),
             Tool::Click(_) | Tool::Type(..) => "🖱️ Worked on the page".into(),
             Tool::Upload(_, f) => format!("📎 Attached {}", clip(f)),
+            Tool::Clipboard => "📋 Read the clipboard".into(),
+            Tool::Copy(t) => format!("📋 Copied {}", clip(t)),
             Tool::Find(q) => format!("🗂️ Looked through your files: {}", clip(q)),
             Tool::Files(p) => format!("📁 Opened {}", clip(p)),
             Tool::Open(p) => format!("📄 Read {}", clip(p)),
@@ -1190,7 +1204,7 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     // A one-line tag ends at its first "]": "[BROWSE: url] [discard?]" opened
     // "url]%20%5Bdiscard" (find_tool takes the tag alone). A command, typed text
     // or a flow's words may hold a "]".
-    if arg.contains(']') && !["RUN", "TYPE", "FLOW", "IZUKI"].contains(&word.as_str()) {
+    if arg.contains(']') && !["RUN", "TYPE", "FLOW", "IZUKI", "COPY"].contains(&word.as_str()) {
         return None;
     }
     match word.as_str() {
@@ -1209,6 +1223,19 @@ fn parse_tool(reply: &str) -> Option<Tool> {
             let (name, what) = arg.split_once('|').unwrap_or((arg, ""));
             Some(Tool::Flow(name.trim().to_string(), what.trim().to_string()))
         }
+        // "[CLIPBOARD: NLF-58213-QX]" is a copy (the free AI wrote that, live): only a
+        // bare or "read"-like one reads.
+        "CLIPBOARD" => {
+            let first = arg.split_whitespace().next().unwrap_or("").to_lowercase();
+            let first = first.trim_end_matches([':', ',']);
+            if ["", "read", "get", "show", "check", "see", "look", "what", "what's", "paste"].contains(&first) {
+                Some(Tool::Clipboard)
+            } else {
+                let text = if ["copy", "set", "write", "put"].contains(&first) { arg.split_once(char::is_whitespace).map_or("", |(_, t)| t).trim() } else { arg };
+                (!text.is_empty()).then(|| Tool::Copy(text.trim_start_matches([':', '|']).trim().to_string()))
+            }
+        }
+        "COPY" if !arg.is_empty() => Some(Tool::Copy(arg.to_string())),
         "UPLOAD" => {
             let (n, file) = arg.split_once('|')?;
             let file = file.trim().trim_matches(['"', '“', '”']).trim();
@@ -1237,6 +1264,12 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         Tool::Click(n) => crate::browser::click(*n),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
         Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
+        Tool::Clipboard => crate::automation::read_clipboard().map(|t| clipboard_said(&t)),
+        // Read back: copied is what the clipboard holds now, not what was asked.
+        Tool::Copy(text) => crate::automation::write_clipboard(text).and_then(|_| match crate::automation::read_clipboard() {
+            Ok(now) if now == *text => Ok(format!("Copied to the clipboard ({} characters). The person can paste it anywhere with Ctrl+V.", text.chars().count())),
+            _ => Err(anyhow::anyhow!("the clipboard didn't keep it (another app may be using it)")),
+        }),
         Tool::Find(w) => crate::files::find(w),
         Tool::Files(d) => crate::files::list(d),
         Tool::Open(p) => crate::files::read(p),
@@ -1269,6 +1302,18 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) => Err(anyhow::anyhow!("that needs the user's OK in the Chat tab")),
     };
     r.unwrap_or_else(|e| format!("That didn't work: {e}"))
+}
+
+/// The clipboard for the AI: a password, key or code is not read out (clip.rs).
+fn clipboard_said(text: &str) -> String {
+    let t = text.trim();
+    if t.is_empty() {
+        "The clipboard is empty (or holds a picture or files, not text).".into()
+    } else if crate::clip::is_secret(t) {
+        "The clipboard holds what looks like a password, key or code, so it wasn't read. Ask the person to paste the part they want to share.".into()
+    } else {
+        format!("The clipboard says:\n{}", crate::web::clip(t, 4000))
+    }
 }
 
 /// A whole reply, using tools along the way (the phone, calls, Telegram).
@@ -2474,6 +2519,15 @@ mod tool_tests {
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
         assert_eq!(parse_tool("[UPLOAD: #5 | \"C:\\Users\\sam\\Documents\\essay draft.docx\"]"), Some(Tool::Upload(5, "C:\\Users\\sam\\Documents\\essay draft.docx".into())));
         assert_eq!(parse_tool("[UPLOAD: 5 | ]"), None);
+        assert_eq!(parse_tool("[CLIPBOARD: read]"), Some(Tool::Clipboard));
+        assert_eq!(parse_tool("[CLIPBOARD: what I copied]"), Some(Tool::Clipboard));
+        assert_eq!(parse_tool("[CLIPBOARD: NLF-58213-QX]"), Some(Tool::Copy("NLF-58213-QX".into())));
+        assert_eq!(parse_tool("[CLIPBOARD: copy NLF-58213-QX]"), Some(Tool::Copy("NLF-58213-QX".into())));
+        assert_eq!(parse_tool("[COPY: Order [A-17] ships Friday]"), Some(Tool::Copy("Order [A-17] ships Friday".into())));
+        assert_eq!(parse_tool("[COPY: ]"), None);
+        assert!(clipboard_said("Pick up milk and 2 loaves").contains("Pick up milk"));
+        assert!(!clipboard_said("hunter2Xq9zLm").contains("hunter2"), "a password-like copy is not read out");
+        assert!(clipboard_said("  ").contains("empty"));
         assert_eq!(parse_tool("[UPLOAD: 5]"), None);
         // A whole plan in one reply: the first step runs (it used to be "muddled").
         let plan = "[BROWSE: http://127.0.0.1:5000/]\n[CLICK: 1]\n[CLICK: 1]\n[CLICK: 2]";
