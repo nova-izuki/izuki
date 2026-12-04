@@ -479,6 +479,24 @@ pub struct Look {
     pub choice_rects: Vec<Rect>,
 }
 
+/// How a same-site frame's words follow the page's own in the page text.
+const FRAME_MARK: &str = "\n[Frame: ";
+
+/// The page's own words, then each frame's (title, address, words).
+fn frames_of(page_text: &str) -> (&str, Vec<(&str, &str, &str)>) {
+    let mut parts = page_text.split(FRAME_MARK);
+    let own = parts.next().unwrap_or("");
+    let frames = parts
+        .map(|p| {
+            let (head, text) = p.split_once('\n').unwrap_or((p, ""));
+            let head = head.strip_suffix(']').unwrap_or(head);
+            let (title, url) = head.rsplit_once(" | ").unwrap_or((head, ""));
+            (title, url, text)
+        })
+        .collect();
+    (own, frames)
+}
+
 thread_local! {
     /// What this thread's last look saw. Each task runs on its own thread, so
     /// the guards always judge a plan by the look it was made from — never by
@@ -505,18 +523,30 @@ impl Look {
         }
         // Graded, practice or neither, from the page's own evidence (assess.rs):
         // "practice test" used to be on the graded list.
-        let kind = crate::assess::kind(title, "", page_text);
+        let (own_text, frames) = frames_of(page_text);
+        let kind = crate::assess::kind(title, "", own_text);
         // A page named a quiz or test is one when the screen shows it: answer
         // choices, or a box to answer in on a page with nothing readable yet
         // (assess.rs reads only the words; a name alone is a topic).
         let radios = controls.iter().filter(|c| !c.name.trim().is_empty() && matches!(c.kind.as_str(), "RadioButton" | "CheckBox")).count();
         let a_box = controls.iter().any(|c| matches!(c.kind.as_str(), "Edit" | "TextBox"));
         let unread = page_text.lines().filter(|l| !l.starts_with("Page: ")).map(str::trim).collect::<String>().chars().count() < 40;
-        let kind = if kind == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(title, url) && (radios >= 2 || (a_box && unread)) {
+        let mut kind = if kind == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(title, url) && (radios >= 2 || (a_box && unread)) {
             crate::assess::Kind::Graded
         } else {
             kind
         };
+        // A same-site frame is judged by its own page: a "practice" label on
+        // the page around it never covers a graded or unclear quiz inside it.
+        for (frame_title, frame_url, frame_text) in &frames {
+            let mut own = crate::assess::kind(frame_title, frame_url, frame_text);
+            if own == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(frame_title, frame_url) && radios >= 2 {
+                own = crate::assess::Kind::Graded;
+            }
+            if own == crate::assess::Kind::Graded || (own == crate::assess::Kind::Practice && kind == crate::assess::Kind::NotAQuiz) {
+                kind = own;
+            }
+        }
         let testy = kind != crate::assess::Kind::NotAQuiz;
         // Choices: radio buttons and tick boxes — and, on a quiz, buttons that
         // read as choices ("A. Phishing", "(b) …", "True", "False").
@@ -1261,14 +1291,43 @@ fn is_browser(app: &str) -> bool {
 
 /// The page's elements from the extension, numbered after the window's own
 /// controls; Windows' copies of the same page elements are dropped.
+/// The page's own entry for a screen control: over its middle, with the same
+/// name or nearly the same box. A wrapper the page lists around a frame it
+/// can't read is not the controls inside that frame: an unclear overlap
+/// keeps both.
+fn same_control(c: &uia::Control, e: &crate::ext::Element) -> bool {
+    let (x, y) = c.rect.center();
+    if !e.rect.inflate(2).contains(x, y) {
+        return false;
+    }
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let name = words(&c.name);
+    (!name.is_empty() && name == words(&e.name)) || overlap(&c.rect, &e.rect) >= 0.6
+}
+
+/// How much two boxes are the same box: shared area over the area of both.
+fn overlap(a: &crate::model::Rect, b: &crate::model::Rect) -> f64 {
+    let (l, t) = (a.x.max(b.x) as i64, a.y.max(b.y) as i64);
+    let (r, bottom) = ((a.x + a.w).min(b.x + b.w) as i64, (a.y + a.h).min(b.y + b.h) as i64);
+    let shared = (r - l).max(0) * (bottom - t).max(0);
+    let both = a.w as i64 * a.h as i64 + b.w as i64 * b.h as i64 - shared;
+    if both <= 0 { 0.0 } else { shared as f64 / both as f64 }
+}
+
 fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: crate::ext::Page) {
     if page.elements.is_empty() {
         return;
     }
+    // Only a control the page's own list covers is replaced. One the
+    // extension can't see (inside a frame, a shadow part, past its cap)
+    // stays, so one way of looking never hides what another found
+    // (Freebuff's #228 audit: the merge dropped every control in the page).
     let v = page.viewport;
+    // Only the elements that will be listed below (the first 120).
+    let listing = &page.elements[..page.elements.len().min(120)];
     controls.retain(|c| {
         let (x, y) = c.rect.center();
-        !(x >= v.x && x < v.x + v.w && y >= v.y && y < v.y + v.h)
+        !v.contains(x, y) || !listing.iter().any(|e| same_control(c, e))
     });
     let mut next = controls.iter().map(|c| c.id).max().unwrap_or(0).max(899) + 1;
     let mut listed = Vec::new();
@@ -1285,7 +1344,7 @@ fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: cr
             name,
             rect: e.rect,
             hidden: false,
-            value: String::new(),
+            value: e.state.clone(),
             focused: false,
             below: false,
             section: String::new(),
@@ -1297,6 +1356,9 @@ fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: cr
     if !page.text.trim().is_empty() {
         *page_text = format!("Page: {}
 {}", page.url, page.text.chars().take(PAGE_TEXT_CHARS).collect::<String>());
+    }
+    for f in &page.frames {
+        page_text.push_str(&format!("{FRAME_MARK}{} | {}]\n{}", f.title.replace(['\n', ']'], " "), f.url.replace(['\n', ' '], ""), f.text));
     }
     eprintln!("[ext] the page's own elements: {} (from the browser extension)", controls.len());
 }
@@ -8719,5 +8781,66 @@ mod budget_tests {
         let mut stopped = VisionPlan { summary: "Stopped.".into(), outcome: TaskOutcome::Cancelled, ..Default::default() };
         super::budget_stop(&mut stopped, StopReason::Cancelled);
         assert_eq!((stopped.summary.as_str(), stopped.outcome), ("Stopped.", TaskOutcome::Cancelled), "Stop already explains itself");
+    }
+}
+
+mod merge_page_tests {
+    use crate::model::Rect;
+    use crate::uia::Control;
+
+    fn ctl(id: u32, name: &str, x: i32, y: i32) -> Control {
+        Control { id, kind: "Button".into(), name: name.into(), rect: Rect { x, y, w: 40, h: 20 }, hidden: false, value: String::new(), focused: false, below: false, section: String::new(), identity: None }
+    }
+
+    #[test]
+    fn the_page_list_never_hides_a_control_it_cannot_see() {
+        let mut controls = vec![
+            ctl(1, "Back", 10, 10),             // the browser's own button, above the page
+            ctl(2, "Archive", 200, 300),        // also in the extension's list
+            ctl(3, "Pay in frame", 600, 500),   // inside a frame the extension can't read
+        ];
+        let page = crate::ext::Page {
+            url: "https://example.com".into(),
+            title: "x".into(),
+            text: String::new(),
+            elements: vec![
+                crate::ext::Element { dom_id: "i1".into(), kind: "Button".into(), name: "Archive".into(), href: None, rect: Rect { x: 195, y: 298, w: 60, h: 24 }, state: "pressed".into() },
+                // A clickable wrapper around the frame the extension can't read.
+                crate::ext::Element { dom_id: "i2".into(), kind: "Button".into(), name: "Checkout panel".into(), href: None, rect: Rect { x: 500, y: 450, w: 400, h: 300 }, state: String::new() },
+            ],
+            viewport: Rect { x: 0, y: 100, w: 1200, h: 800 },
+            frames: Vec::new(),
+        };
+        let mut text = String::new();
+        super::merge_page(&mut controls, &mut text, page);
+        let names: Vec<&str> = controls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Back", "Pay in frame", "Archive", "Checkout panel"], "the duplicate is replaced by the page's own; the unseen one stays, even inside a listed wrapper");
+        assert!(controls[2].id >= 900, "page elements keep their own number range");
+        assert_eq!(controls[2].value, "pressed", "the page's state reaches the AI");
+    }
+
+    #[test]
+    fn a_quiz_in_a_frame_is_judged_by_its_own_page() {
+        let radio = |id: u32, name: &str| Control { kind: "RadioButton".into(), ..ctl(id, name, 300, 300 + 30 * id as i32) };
+        let controls = [radio(1, "A. 54"), radio(2, "B. 56"), radio(3, "C. 58")];
+        let practice = "Page: https://school.example/practice\nPractice quiz\nQuestion 1 of 5\nTry it yourself\nCheck your understanding\n";
+        assert!(super::Look::of(&controls, practice, "Practice quiz").practice_page, "the practice page alone is practice");
+        let framed = format!("{practice}{}Quiz | https://school.example/quiz/3]\nQuestion 3 of 10\n2 points\nWhat is 7 x 8?\nSubmit", super::FRAME_MARK);
+        let look = super::Look::of(&controls, &framed, "Practice quiz");
+        assert!(!look.practice_page && look.graded_quiz, "a graded quiz in a frame is graded, whatever the page around it says");
+        assert_eq!(super::frames_of(&framed).1, vec![("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points\nWhat is 7 x 8?\nSubmit")]);
+    }
+
+    #[test]
+    fn only_listed_page_elements_replace_a_screen_control() {
+        let mut controls = vec![ctl(1, "Late", 400, 400)];
+        // 121 elements: the last (the one over "Late") is past the 120 listed.
+        let elements = (0..121)
+            .map(|i| crate::ext::Element { dom_id: format!("i{i}"), kind: "Button".into(), name: if i == 120 { "Late".into() } else { format!("E{i}") }, href: None, rect: if i == 120 { Rect { x: 400, y: 400, w: 40, h: 20 } } else { Rect { x: 10 * i, y: 150, w: 8, h: 8 } }, state: String::new() })
+            .collect();
+        let page = crate::ext::Page { url: "https://example.com".into(), title: "x".into(), text: String::new(), elements, viewport: Rect { x: 0, y: 100, w: 1300, h: 800 }, frames: Vec::new() };
+        let mut text = String::new();
+        super::merge_page(&mut controls, &mut text, page);
+        assert!(controls.iter().any(|c| c.name == "Late" && c.id == 1), "an element that isn't listed doesn't hide the screen's control");
     }
 }
