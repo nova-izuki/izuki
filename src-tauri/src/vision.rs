@@ -821,6 +821,7 @@ fn finish_plan(cfg: &ProviderConfig, req: &VisionRequest, style: Style, raw: Str
     rescale(&mut steps, req);
     resolve_targets(&mut steps, &req.controls, &had_point);
     finish_searches(&mut steps, &req.controls);
+    drop_repeats(&mut steps, &req.controls, &req.user_prompt);
 
     Ok(VisionPlan {
         steps,
@@ -870,6 +871,61 @@ fn finish_searches(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control]
     }
 }
 
+/// One action said twice in a row is a slip, not a plan. Seen 2026-12-04
+/// (Freebuff, #237): the free starter AI returned "Click 45" twice in one
+/// plan, in two real runs out of two: a double navigation, or a double
+/// submit. Dropped here, for every AI and every path that runs a plan,
+/// unless repeating is the point: the request asks for it ("twice", "3
+/// times", "again", "increase"), the control is one people press again and
+/// again ("+", Next, Increase, zoom), or the action repeats by nature (keys,
+/// scrolling, drawing). Two clicks on one control, when a double-click was
+/// asked for, become that double-click. Returns how many were dropped.
+pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control], prompt: &str) -> usize {
+    let asked = prompt.to_lowercase();
+    let wants_repeat = ["twice", "times", "again", "repeat", "each", "every", "increase", "decrease", "increment", "decrement", "keep "]
+        .iter()
+        .any(|w| asked.contains(w));
+    let wants_double = ["double click", "double-click", "doubleclick", "double tap", "double-tap"].iter().any(|w| asked.contains(w));
+    let pressed_again = |s: &ActionStep| {
+        let name = s.target.and_then(|id| controls.iter().find(|c| c.id == id)).map(|c| c.name.trim().to_lowercase()).unwrap_or_default();
+        matches!(name.as_str(), "+" | "-" | "−" | "▲" | "▼" | ">" | "<" | "›" | "‹" | "»" | "«" | "up" | "down" | "more" | "less" | "add" | "back" | "forward" | "undo" | "redo")
+            || ["next", "previous", "increase", "decrease", "increment", "decrement", "zoom in", "zoom out", "step up", "step down", "show more", "load more"]
+                .iter()
+                .any(|w| name.starts_with(w))
+    };
+    let same = |a: &ActionStep, b: &ActionStep| {
+        a.action == b.action
+            && a.target == b.target
+            && (a.target.is_some() || ((a.x - b.x).abs() <= 6 && (a.y - b.y).abs() <= 6))
+            && a.text_to_type == b.text_to_type
+            && a.key == b.key
+            && a.target2 == b.target2
+            && a.x2 == b.x2
+            && a.y2 == b.y2
+    };
+    let mut dropped = 0;
+    let mut i = 1;
+    while i < steps.len() {
+        let (a, b) = (&steps[i - 1], &steps[i]);
+        let repeats_by_nature = matches!(b.action, Intent::Key | Intent::Scroll | Intent::Draw | Intent::Stroke | Intent::Point | Intent::Watch);
+        let (repeat, again, click, what) = (same(a, b) && !repeats_by_nature, pressed_again(b), b.action == Intent::Click, b.action.as_str());
+        if !repeat {
+            i += 1;
+            continue;
+        }
+        if click && wants_double {
+            steps[i - 1].action = Intent::DoubleClick;
+        } else if wants_repeat || again {
+            i += 1;
+            continue;
+        }
+        eprintln!("[vision] dropped a repeated {what} the AI planned twice in a row");
+        steps.remove(i);
+        dropped += 1;
+    }
+    dropped
+}
+
 /// A plan from Easy Mode's command lines: steps mapped onto the desktop and
 /// pinned to the real controls, like the JSON path.
 fn plan_from_lines(cfg: &ProviderConfig, req: &VisionRequest, reply: crate::easy::Reply, started: Instant) -> VisionPlan {
@@ -878,6 +934,7 @@ fn plan_from_lines(cfg: &ProviderConfig, req: &VisionRequest, reply: crate::easy
     rescale(&mut steps, req);
     resolve_targets(&mut steps, &req.controls, &had_point);
     finish_searches(&mut steps, &req.controls);
+    drop_repeats(&mut steps, &req.controls, &req.user_prompt);
     let summary = reply.say.unwrap_or_else(|| {
         if !steps.is_empty() {
             "On it.".to_string()
@@ -2056,6 +2113,40 @@ Safety Categories: PII/Privacy"));
         assert_eq!(smaller_output_budget(429, &error("Request too large on input tokens: Limit 1000"), 2000), None);
         assert_eq!(smaller_output_budget(429, &error("Rate limit reached on output tokens per day: Limit 1000"), 2000), None);
         assert_eq!(smaller_output_budget(403, &error("Request too large on output tokens: Limit 1000"), 2000), None);
+    }
+
+    #[test]
+    fn an_action_planned_twice_in_a_row_runs_once_unless_repeating_is_the_point() {
+        let mut grades = control(45, 100, 100);
+        grades.name = "Grades".into();
+        let mut plus = control(46, 200, 100);
+        plus.name = "+".into();
+        let controls = [grades, plus];
+        let click = |t: u32| step(json!({"action": "click", "target": t, "confidence": 0.9, "reasoning": "x"}));
+        // Freebuff's real run: Click 45, Click 45.
+        let mut steps = vec![click(45), click(45)];
+        assert_eq!(drop_repeats(&mut steps, &controls, "open my grades"), 1);
+        assert_eq!(steps.len(), 1);
+        // Asked for, or a control pressed again and again: kept.
+        let mut steps = vec![click(45), click(45)];
+        assert_eq!(drop_repeats(&mut steps, &controls, "click grades twice"), 0);
+        let mut steps = vec![click(46), click(46), click(46)];
+        assert_eq!(drop_repeats(&mut steps, &controls, "make it bigger"), 0);
+        // Keys repeat by nature (Tab, Tab); different targets aren't repeats.
+        let tab = || step(json!({"action": "key", "key": "tab", "confidence": 0.9, "reasoning": "x"}));
+        let mut steps = vec![tab(), tab(), click(45), click(46)];
+        assert_eq!(drop_repeats(&mut steps, &controls, "fill the form"), 0);
+        // The same text typed twice into one box is typed once.
+        let typed = || step(json!({"action": "type", "target": 45, "text_to_type": "hello", "confidence": 0.9, "reasoning": "x"}));
+        let mut steps = vec![typed(), typed()];
+        assert_eq!(drop_repeats(&mut steps, &controls, "say hello"), 1);
+        // Two clicks when a double-click was asked: one double-click.
+        let mut steps = vec![click(45), click(45)];
+        drop_repeats(&mut steps, &controls, "double click grades");
+        assert_eq!((steps.len(), steps[0].action), (1, Intent::DoubleClick));
+        // Three in a row, nothing asked: one.
+        let mut steps = vec![click(45), click(45), click(45)];
+        assert_eq!((drop_repeats(&mut steps, &controls, "open grades"), steps.len()), (2, 1));
     }
 
     fn control(id: u32, x: i32, y: i32) -> Control {
