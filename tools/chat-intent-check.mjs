@@ -61,6 +61,9 @@ const dailySaid = friendlyProviderError(daily);
 assert.match(dailySaid, /free replies for today/i);
 assert.match(dailySaid, /00:00 UTC, in 2 hours/);
 assert.doesNotMatch(dailySaid, /try again in a minute/i);
+// The 45-second cap is not the daily one: don't tell them it is gone for today.
+const every45 = 'HTTP 402 Payment Required: {"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 9s."}}';
+assert.doesNotMatch(friendlyProviderError(every45), /replies for today/i);
 assert.equal(providerRefusal("I can't help with that."), true);
 assert.equal(providerRefusal("That answer is correct."), false);
 assert.equal(providerRefusal("I can help with that once you paste the question."), false);

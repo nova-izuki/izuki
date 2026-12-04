@@ -81,7 +81,7 @@ export function friendlyProviderError(text: string): string {
   const t = raw.toLowerCase();
   // The free starter's daily cap is not a per-minute limit: "try again in a
   // minute" is wrong for the rest of the day. Pollinations names the reset.
-  const dailyFree = /free[_ -]?limit|replies a day|\b100 replies\b/.test(t);
+  const dailyFree = /replies a day|\b100 replies\b|daily (?:free )?limit/.test(t);
   const rate = /\b429\b|rate[- ]?limit|too many requests/.test(t);
   const credits = /no credits|insufficient[_ ]quota|credit balance|out of credits/.test(t);
   const retired = /\b410\b|\bend of life\b|has been retired/.test(t);
