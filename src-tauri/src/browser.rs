@@ -350,6 +350,48 @@ fn did_line(what: &str, unchanged: bool) -> String {
 const UNCHANGED: &str = "(Clicked it, but nothing on the page changed, so it may not have worked. \
     Look at the page below before trying again; don't repeat the click blindly.)";
 
+/// Drag thing `n` of the last look onto `onto`: another thing's number, or
+/// the words a place shows ("Done", a drop zone). Then check the page
+/// changed, as a click is.
+pub fn drag(n: u32, onto: &str) -> Result<String> {
+    let _one = BUSY.lock();
+    let w = window()?;
+    reveal();
+    let what = named(&w, n);
+    let (target, place) = match onto.trim().trim_start_matches('#').parse::<u32>() {
+        Ok(m) => (m.to_string(), named(&w, m)),
+        Err(_) => (serde_json::to_string(onto.trim())?, format!("place “{}”", onto.trim())),
+    };
+    let onto = place;
+    let result = run(&w, &format!("window.__izukiPage.drag({n}, {target})"))?;
+    if result != "ok" { return Err(anyhow!("{result}")); }
+    settle(&w);
+    let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
+    let page = snapshot(&w)?;
+    let did = did_line(&format!("drag the {what} onto the {onto}"), unchanged) + &change_line(&w);
+    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+}
+
+/// Select text on the page: `text` inside thing `n`, or anywhere with n = 0.
+/// Says what is selected now, read back from the page.
+pub fn select(n: u32, text: &str) -> Result<String> {
+    let _one = BUSY.lock();
+    let w = window()?;
+    reveal();
+    let value = serde_json::to_string(text)?;
+    let result = run(&w, &format!("window.__izukiPage.select({n}, {value})"))?;
+    if result != "ok" { return Err(anyhow!("{result}")); }
+    settle(&w);
+    // A selection changes nothing on the page by itself: only what the page did with it is told.
+    let _ = run(&w, "window.__izukiPage.verify()");
+    let got = run(&w, "window.__izukiPage.selected()").unwrap_or_default();
+    let got = got.trim();
+    if got.is_empty() { return Err(anyhow!("nothing ended up selected")); }
+    let page = snapshot(&w)?;
+    let did = did_line(&format!("select “{}”", crate::web::clip(got, 80)), false) + &change_line(&w);
+    Ok(format!("{did}\nSelected now: “{}”\n{page}", crate::web::clip(got, 300)))
+}
+
 /// Type into the exact field from the last snapshot.
 pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let _one = BUSY.lock();

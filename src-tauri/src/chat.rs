@@ -345,6 +345,9 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
 (end the text with ⏎ to press Enter).\n\
+[DRAG: n | m] — drag thing n onto thing m: put a \"draggable\" item in a new place in its list. Onto a place that isn't \
+numbered (a column, a drop zone), name the words it shows: [DRAG: n | Done]. [SELECT: n | text] selects that text inside thing n, [SELECT: text] anywhere on the page: for a page \
+that acts on what's selected (to copy text, use [COPY: text]).\n\
 [UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
 person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
 A click that downloads a file says \"Downloaded: the path\": that file is on this PC now, ready for [OPEN:] or [UPLOAD:].\n\
@@ -919,7 +922,7 @@ const TOOL_ROUNDS: usize = 7;
 /// A saved mission's loop: its budget (16 rounds, execution.rs) is the real limit.
 const MISSION_TOOL_ROUNDS: usize = 15;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
-const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
+const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "DRAG", "SELECT", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -931,6 +934,9 @@ enum Tool {
     Type(u32, String, bool),
     /// A file into upload item n of the page, after the approval card (browser::upload).
     Upload(u32, String),
+    /// What to drag, and where: a number, or the words a place shows.
+    Drag(u32, String),
+    Select(u32, String),
     /// What's on the clipboard now (never a password or code).
     Clipboard,
     /// Text put on the clipboard, for the person (or the next app) to paste.
@@ -959,6 +965,8 @@ impl Tool {
             Tool::Click(n) => format!("[CLICK: #{n}]"),
             Tool::Type(n, t, _) => format!("[TYPE: #{n} | {t}]"),
             Tool::Upload(n, f) => format!("[UPLOAD: #{n} | {f}]"),
+            Tool::Drag(n, to) => format!("[DRAG: #{n} | {to}]"),
+            Tool::Select(n, t) => format!("[SELECT: #{n} | {t}]"),
             Tool::Clipboard => "[CLIPBOARD: read]".into(),
             Tool::Copy(t) => format!("[COPY: {t}]"),
             Tool::Find(a) => format!("[FIND: {a}]"),
@@ -978,7 +986,7 @@ impl Tool {
             Tool::Search(_) => "🔎 Searching the web…",
             Tool::Read(_) => "📄 Reading the page…",
             Tool::Browse(_) => "🌐 Opening it in the Izuki browser…",
-            Tool::Click(_) | Tool::Type(..) => "🖱️ Working on the page…",
+            Tool::Click(_) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Working on the page…",
             Tool::Upload(..) => "📎 Attaching the file (check the approval card)…",
             Tool::Clipboard => "📋 Reading the clipboard…",
             Tool::Copy(_) => "📋 Copying…",
@@ -1001,6 +1009,8 @@ impl Tool {
             Tool::Click(_) => "click",
             Tool::Type(..) => "type",
             Tool::Upload(..) => "upload",
+            Tool::Drag(..) => "drag",
+            Tool::Select(..) => "select_text",
             Tool::Clipboard => "read_clipboard",
             Tool::Copy(_) => "copy",
             Tool::Find(_) => "find_files",
@@ -1036,6 +1046,8 @@ impl Tool {
             Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
             Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Upload(n, f) => ("Upload", did().unwrap_or_else(|| format!("item {n}: {f}"))),
+            Tool::Drag(n, to) => ("Drag", did().unwrap_or_else(|| format!("item {n} onto {to}"))),
+            Tool::Select(n, t) => ("Select", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Clipboard => ("Clipboard", "read".into()),
             Tool::Copy(t) => ("Copy", crate::web::clip(t, 600)),
             Tool::Find(w) => ("Find files", w.clone()),
@@ -1072,7 +1084,7 @@ impl Tool {
         match self {
             Tool::Search(q) => format!("🔎 Searched the web: {}", clip(q)),
             Tool::Read(u) | Tool::Browse(u) => format!("🌐 Read {}", clip(u)),
-            Tool::Click(_) | Tool::Type(..) => "🖱️ Worked on the page".into(),
+            Tool::Click(_) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Worked on the page".into(),
             Tool::Upload(_, f) => format!("📎 Attached {}", clip(f)),
             Tool::Clipboard => "📋 Read the clipboard".into(),
             Tool::Copy(t) => format!("📋 Copied {}", clip(t)),
@@ -1312,6 +1324,22 @@ fn parse_tool(reply: &str) -> Option<Tool> {
             }
         }
         "COPY" if !arg.is_empty() => Some(Tool::Copy(arg.to_string())),
+        // [DRAG: 3 | 1] or [DRAG: 3 | Done] (the words a place shows); also "3 onto 1".
+        "DRAG" => {
+            let (n, to) = arg.split_once(['|', '→']).or_else(|| arg.split_once(" onto ")).or_else(|| arg.split_once(" to "))?;
+            let to = to.trim().trim_matches(['"', '“', '”']).trim();
+            (!to.is_empty()).then_some(())?;
+            Some(Tool::Drag(n.trim().trim_matches('#').parse().ok()?, to.to_string()))
+        }
+        // [SELECT: n | text], [SELECT: n] (all of it) or [SELECT: text] (anywhere on the page).
+        "SELECT" => {
+            let (n, text) = match arg.split_once('|') {
+                Some((n, t)) => (n.trim().trim_matches('#').parse().ok()?, t),
+                None => arg.trim_matches('#').parse().map_or((0, arg), |n| (n, "")),
+            };
+            let text = text.trim().trim_matches(['"', '“', '”']).trim();
+            (n > 0 || !text.is_empty()).then(|| Tool::Select(n, text.to_string()))
+        }
         "UPLOAD" => {
             let (n, file) = arg.split_once('|')?;
             let file = file.trim().trim_matches(['"', '“', '”']).trim();
@@ -1353,6 +1381,8 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         Tool::Click(n) => crate::browser::click(*n),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
         Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
+        Tool::Drag(n, to) => crate::browser::drag(*n, to),
+        Tool::Select(n, text) => crate::browser::select(*n, text),
         Tool::Clipboard => crate::automation::read_clipboard().map(|t| clipboard_said(&t)),
         // Read back: copied is what the clipboard holds now, not what was asked.
         Tool::Copy(text) => crate::automation::write_clipboard(text).and_then(|_| match crate::automation::read_clipboard() {
@@ -2683,6 +2713,15 @@ mod tool_tests {
         assert_eq!(classify("[WEATHER: Ab"), Some(true));
         assert_eq!(parse_tool("[calm] [READ: https://x.com/a]"), Some(Tool::Read("https://x.com/a".into())));
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
+        assert_eq!(parse_tool("[DRAG: 3 | 1]"), Some(Tool::Drag(3, "1".into())));
+        assert_eq!(parse_tool("[DRAG: #3 onto #1]"), Some(Tool::Drag(3, "#1".into())));
+        assert_eq!(parse_tool("[DRAG: 3 | “Done”]"), Some(Tool::Drag(3, "Done".into())));
+        assert_eq!(parse_tool("[DRAG: 3 | ]"), None);
+        assert_eq!(parse_tool("[DRAG: the red stop | 1]"), None, "numbers from the page, not names");
+        assert_eq!(parse_tool("[SELECT: 4 | ND-4821]"), Some(Tool::Select(4, "ND-4821".into())));
+        assert_eq!(parse_tool("[SELECT: “ND-4821”]"), Some(Tool::Select(0, "ND-4821".into())));
+        assert_eq!(parse_tool("[SELECT: 4]"), Some(Tool::Select(4, String::new())));
+        assert_eq!(parse_tool("[SELECT: ]"), None);
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
         assert_eq!(parse_tool("[UPLOAD: #5 | \"C:\\Users\\sam\\Documents\\essay draft.docx\"]"), Some(Tool::Upload(5, "C:\\Users\\sam\\Documents\\essay draft.docx".into())));

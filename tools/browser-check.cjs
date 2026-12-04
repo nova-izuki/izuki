@@ -47,6 +47,21 @@ const operate = '<!doctype html><body>'
   + 'sl.onkeydown=(e)=>{const v=+sl.getAttribute("aria-valuenow"),d=e.key==="ArrowRight"?5:e.key==="ArrowLeft"?-5:0;sl.setAttribute("aria-valuenow",Math.max(0,Math.min(100,v+d)))};'
   + 'for(const c of document.querySelectorAll("[role=gridcell]"))c.onclick=()=>{out.textContent=c.textContent};</script>'
   + '<script src="/src-tauri/src/browser-page.js"></script>';
+// Dragging and selecting (#228): a list reordered by pointer, a card moved
+// with the page's drag-and-drop onto a column that isn't a control, and text.
+const move = '<!doctype html><body><style>.grab{cursor:grab;padding:6px}</style>'
+  + '<ul id=route><li class=grab data-stop=blue><b>Blue</b> stop</li><li class=grab data-stop=red>Red stop</li><li class=grab data-stop=green>Green stop</li></ul>'
+  + '<div id=todo><h3>To do</h3><div draggable=true id=card>Invoice card</div></div><div id=done style="min-height:60px"><h3>Done</h3></div>'
+  + '<div id=ref>Consignment reference ND-4821 is ready\n for collection.</div><div id=sel>Nothing selected</div>'
+  + '<input id=codes aria-label="Codes" value="alpha beta gamma">'
+  + '<script>let dragging=null;'
+  + 'route.addEventListener("pointerdown",(e)=>{dragging=e.target.closest("li")});'
+  + 'route.addEventListener("pointermove",(e)=>{const over=document.elementFromPoint(e.clientX,e.clientY)?.closest("li");if(dragging&&over&&over!==dragging&&over.parentElement===route)route.insertBefore(dragging,over)});'
+  + 'route.addEventListener("pointerup",()=>{dragging=null});'
+  + 'card.addEventListener("dragstart",(e)=>e.dataTransfer.setData("text/plain","card"));'
+  + 'for(const col of [todo,done]){col.addEventListener("dragover",(e)=>e.preventDefault());col.addEventListener("drop",(e)=>{e.preventDefault();if(e.dataTransfer.getData("text/plain")==="card")col.append(card)})}'
+  + 'document.addEventListener("selectionchange",()=>{const t=String(getSelection()).trim();if(t)sel.textContent="Selected: "+t});</script>'
+  + '<script src="/src-tauri/src/browser-page.js"></script>';
 const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;form.onsubmit=e=>{e.preventDefault();window.submits++}</script><script src="/src-tauri/src/browser-page.js"></script>';
 
 (async () => {
@@ -55,6 +70,7 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (pathname === '/unfamiliar') { res.setHeader('Content-Type', 'text/html'); res.end(unfamiliar); return; }
     if (pathname === '/operate') { res.setHeader('Content-Type', 'text/html'); res.end(operate); return; }
+    if (pathname === '/move') { res.setHeader('Content-Type', 'text/html'); res.end(move); return; }
     if (pathname === '/fixture') { res.setHeader('Content-Type', 'text/html'); res.end(fixture); return; }
     let file = path.resolve(root, '.' + pathname);
     if (pathname.startsWith('/assets/')) file = path.resolve(root, 'dist', '.' + pathname);
@@ -234,6 +250,31 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Destination depot')}, 'North depot')`), true, 'extension: TYPE picks a drop-down option by name');
   assert.equal(await evaluate('combo.textContent'), 'North depot');
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Destination depot')}, 'west')`), 'no_choice');
+  // Dragging and selecting (#228).
+  await navigate('/move', '!!window.__izukiPage');
+  const moving = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  const mv = (re) => { const l = moving.find((x) => re.test(x)); assert(l, 'listed: ' + re + ' in ' + moving.join(' | ')); return Number(l.split('.')[0]); };
+  assert.equal(moving.filter((l) => /Blue/.test(l)).length, 1, 'a draggable item is listed once, not again for its inside: ' + moving.join(' | '));
+  mv(/\[draggable\] Blue stop/); mv(/\[draggable\] Invoice card/);
+  const order = () => evaluate('[...route.children].map((li) => li.dataset.stop).join()');
+  assert.equal(await evaluate(`window.__izukiPage.drag(${mv(/Red stop/)}, ${mv(/Blue stop/)})`), 'ok');
+  assert.equal(await order(), 'red,blue,green', 'pointer drag puts the red stop before the blue one');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok', 'and the move is seen');
+  assert.equal(await evaluate(`window.__izukiPage.drag(${mv(/Invoice card/)}, "Done")`), 'ok');
+  assert.equal(await evaluate('card.parentElement.id'), 'done', 'drag-and-drop moves the card onto the column named by its words');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok');
+  assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, "Archive")`), /Nothing on the page says/);
+  assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, ${mv(/Green stop/)})`), /two different things/);
+  assert.equal(await evaluate('window.__izukiPage.select(0, "nd-4821")'), 'ok');
+  assert.equal(await evaluate('window.__izukiPage.selected()'), 'ND-4821', 'text is selected anywhere on the page, whatever its case');
+  await pause(100);
+  assert.equal(await evaluate('sel.textContent'), 'Selected: ND-4821', 'and the page sees the selection');
+  assert.equal(await evaluate('window.__izukiPage.select(0, "ready for collection")'), 'ok');
+  assert.equal(await evaluate('window.__izukiPage.selected()'), 'ready for collection', 'across a line break, as it reads');
+  assert.equal(await evaluate(`window.__izukiPage.select(${mv(/Codes/)}, "beta")`), 'ok');
+  assert.equal(await evaluate('window.__izukiPage.selected()'), 'beta', 'inside a field');
+  assert.match(await evaluate('window.__izukiPage.select(0, "ZZ-0000")'), /isn't on the page/);
+  console.log('Browser: drag to reorder, drag-and-drop onto a named column, and text selection pass.');
   await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("pause")')).paused, true);

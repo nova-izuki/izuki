@@ -20,9 +20,17 @@
     for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) if (!actionable(w.frameElement)) return false;
     return true;
   };
+  // Something a person drags (a list item to reorder, a card): marked
+  // draggable, or drawn with a grab or move pointer. Its inside inherits the
+  // pointer, so only the outermost one counts.
+  const grabs = (el) => el.getAttribute('draggable') === 'true' || ['grab', 'move', '-webkit-grab'].includes(getComputedStyle(el).cursor);
+  const grabbable = (el) => grabs(el) && !(el.parentElement && grabs(el.parentElement));
   const deep = (root, out = []) => {
     out.push(...root.querySelectorAll(SEL));
-    for (const host of root.querySelectorAll('*')) if (host.shadowRoot) deep(host.shadowRoot, out);
+    for (const host of root.querySelectorAll('*')) {
+      if (host.shadowRoot) deep(host.shadowRoot, out);
+      if (!host.matches(SEL) && grabbable(host)) out.push(host);
+    }
     for (const frame of root.querySelectorAll('iframe,frame')) { try { if (frame.contentDocument && actionable(frame)) deep(frame.contentDocument, out); } catch {} }
     return out;
   };
@@ -40,6 +48,7 @@
     if (el.matches('input,textarea,[contenteditable=true],[role=textbox],[role=searchbox]')) return 'field';
     if (el.tagName === 'A' || r === 'link') return 'link';
     if (r === 'tab') return 'tab';
+    if (grabbable(el)) return 'draggable';
     return 'button';
   };
   // Checked, open, selected, pressed, disabled: what the control is now.
@@ -97,6 +106,20 @@
   // The page's lines, to say in words what a step changed (lastChange()).
   const lines = () => (document.body?.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean);
   let changed = '';
+  // The place showing `words` (a column, a drop zone, a heading), not inside
+  // what's being dragged: the smallest showing exactly them, else containing them.
+  const placeNamed = (words, from) => {
+    const doc = from.ownerDocument, want = String(words).trim().toLowerCase().replace(/\s+/g, ' ');
+    const text = (e) => (e.innerText || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const area = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+    const all = want ? [...doc.body.querySelectorAll('*')].filter((e) => visible(e) && !from.contains(e) && !e.closest('#__izuki_nav')) : [];
+    const smallest = (list) => list.sort((a, b) => area(a) - area(b))[0];
+    const found = smallest(all.filter((e) => text(e) === want)) || smallest(all.filter((e) => text(e).includes(want)));
+    if (!found) throw Error(`Nothing on the page says \u201C${words}\u201D to drop onto. Read the page again.`);
+    return found;
+  };
+  // Where the last select() put its selection (a document, or a field).
+  let selDoc = null;
   const watch = (el) => {
     changed = '';
     let changes = 0;
@@ -238,6 +261,92 @@
       const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: 'mouse', isPrimary: true };
       for (const [Kind, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) p.el.dispatchEvent(new Kind(type, at));
       return 'ok';
+    },
+    // Drag item n onto item `onto` (a number), or onto the place showing those
+    // words (a column, a drop zone: they're seldom controls), with the events a
+    // person's pointer makes: the page's own drag-and-drop for a draggable
+    // item, otherwise a press, a move across and a release.
+    drag(n, onto) {
+      // Izuki's own toolbar floats over the page: out of the way while dragging,
+      // or the page sees the pointer over it instead of the list.
+      const nav = document.getElementById('__izuki_nav'), shown = nav?.style.visibility ?? '';
+      if (nav) nav.style.visibility = 'hidden';
+      try {
+        const from = resolve(n), to = typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
+        if (from === to) return 'Pick two different things: what to drag, and where to drop it.';
+        from.scrollIntoView({ block: 'center' });
+        const doc = from.ownerDocument, box = to.getBoundingClientRect();
+        if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' });
+        const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+        const a = centre(from), b = centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y);
+        pending?.stop(); pending = watch(from);
+        if (from.getAttribute('draggable') === 'true') {
+          const data = new DataTransfer();
+          const fire = (el, type, p) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: p.x, clientY: p.y }));
+          fire(from, 'dragstart', a);
+          const over = hit(b) || to;
+          for (const type of ['dragenter', 'dragover', 'drop']) fire(over, type, b);
+          fire(from, 'dragend', b);
+        } else {
+          const fire = (el, type, p) => {
+            const o = { bubbles: true, cancelable: true, composed: true, button: 0, buttons: type.endsWith('up') ? 0 : 1, clientX: p.x, clientY: p.y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+            el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, o) : new MouseEvent(type, o));
+          };
+          fire(from, 'pointerdown', a); fire(from, 'mousedown', a);
+          for (let i = 1; i <= 10; i++) {
+            const p = { x: a.x + (b.x - a.x) * i / 10, y: a.y + (b.y - a.y) * i / 10 }, el = hit(p) || to;
+            fire(el, 'pointermove', p); fire(el, 'mousemove', p);
+          }
+          const end = hit(b) || to;
+          fire(end, 'pointerup', b); fire(end, 'mouseup', b);
+        }
+        return 'ok';
+      } catch (e) { return String(e.message); } finally { if (nav) nav.style.visibility = shown; }
+    },
+    // Select text as a person sweeps across it: `text` inside item n, or
+    // anywhere on the page when n is 0; all of item n when `text` is empty.
+    select(n, text) {
+      try {
+        const want = String(text || '').trim();
+        if (!n && !want) return 'Say which text to select.';
+        const root = n ? resolve(n) : document.body;
+        pending?.stop(); pending = watch(root);
+        if (root.matches('input,textarea')) {
+          const i = want ? root.value.toLowerCase().indexOf(want.toLowerCase()) : 0;
+          if (i < 0) return `\u201C${want}\u201D isn't in that field.`;
+          root.focus(); root.setSelectionRange(i, want ? i + want.length : root.value.length);
+          selDoc = root;
+          return 'ok';
+        }
+        const doc = root.ownerDocument, nodes = [];
+        let all = '';
+        const walk = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let t; (t = walk.nextNode());) if (t.parentElement && visible(t.parentElement)) { nodes.push([t, all.length]); all += t.data; }
+        if (!nodes.length) return 'There is no text there.';
+        let start = 0, end = all.length;
+        if (want) {
+          // Spaces and line breaks on the page needn't match the words exactly.
+          const found = new RegExp(want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i').exec(all);
+          if (!found) return `\u201C${want}\u201D isn't on ${n ? 'that item' : 'the page'}. Read the page again.`;
+          start = found.index; end = found.index + found[0].length;
+        }
+        const place = (i, isEnd) => {
+          for (const [node, base] of nodes) if (isEnd ? i <= base + node.data.length : i < base + node.data.length) return [node, i - base];
+          const [node, base] = nodes[nodes.length - 1];
+          return [node, Math.min(i - base, node.data.length)];
+        };
+        const range = doc.createRange();
+        range.setStart(...place(start, false)); range.setEnd(...place(end, true));
+        range.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+        const s = doc.getSelection(); s.removeAllRanges(); s.addRange(range);
+        selDoc = doc;
+        return 'ok';
+      } catch (e) { return String(e.message); }
+    },
+    // What is selected now (after select()).
+    selected() {
+      if (selDoc?.matches?.('input,textarea')) return selDoc.value.slice(selDoc.selectionStart, selDoc.selectionEnd);
+      return String(selDoc?.getSelection?.() || '');
     },
     type(n, value, submit) {
       try {
