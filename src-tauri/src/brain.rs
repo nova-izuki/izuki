@@ -7089,7 +7089,7 @@ fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String>
 fn resume_note(done: &[String]) -> Option<String> {
     let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
     (!unsure.is_empty()).then(|| format!(
-        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh          screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT          do it again; carry on from there. If it clearly didn't, do it once.",
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT do it again; carry on from there. If it clearly didn't, do it once.",
         unsure.join("; ")
     ))
 }
@@ -8980,6 +8980,7 @@ mod ledger_tests {
         let _ = crate::resume::clear(&dir);
         let note = resume_note(&back.done).expect("a resumed task is told");
         assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
+        assert!(!note.contains("  "), "one sentence, no runs of spaces: {note}");
         // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
         assert!(resume_note(&["Opened Gmail".into()]).is_none());
         let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
