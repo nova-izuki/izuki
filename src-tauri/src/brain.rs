@@ -9022,6 +9022,36 @@ mod ledger_tests {
         // Never dropped here: that would clear the real data folder's file.
         std::mem::forget(ledger);
     }
+
+    // The tests above restart in the same process. This one really kills a
+    // process after the write-ahead checkpoint lands, then recovers it as the
+    // next launch would: the file must still name the in-flight step.
+    #[test]
+    #[ignore = "child process for a_real_process_kill_keeps_the_running_checkpoint"]
+    fn write_a_checkpoint_then_die() {
+        let dir = std::path::PathBuf::from(std::env::var("IZUKI_LEDGER_KILL_DIR").expect("the parent sets the folder"));
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &|| true);
+        std::process::abort();
+    }
+
+    #[test]
+    fn a_real_process_kill_keeps_the_running_checkpoint() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "brain::ledger_tests::write_a_checkpoint_then_die", "--ignored", "--nocapture"])
+            .env("IZUKI_LEDGER_KILL_DIR", &dir)
+            .status()
+            .expect("spawn the child process");
+        assert!(!child.success(), "the child must die mid-task, not finish normally");
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlives the process that wrote it");
+        assert_eq!(saved.objective, "Email Sam the report");
+        assert!(saved.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Click Send")), "{:?}", saved.done);
+        let note = resume_note(&saved.done).expect("the next launch is told to check first");
+        assert!(note.contains("Click Send") && note.contains("do NOT"), "{note}");
+        let _ = crate::resume::clear(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 mod budget_tests {
