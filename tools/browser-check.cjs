@@ -24,6 +24,25 @@ const unfamiliar = '<!doctype html><body>'
   + '<div role=grid><div role=row><div role=gridcell tabindex=0>B2 total</div></div></div>'
   + '<script>host.attachShadow({mode:"open"}).innerHTML="<button onclick=window.shadowed=1>Shadow button</button>"</script>'
   + '<script src="/src-tauri/src/browser-page.js"></script>';
+// Controls that do something when operated (#228: found is not done).
+const operate = '<!doctype html><body>'
+  + '<div id=sw role=switch aria-checked=false tabindex=0 aria-label="Automatic release">Automatic release</div>'
+  + '<div id=dead role=switch aria-checked=false tabindex=0 aria-label="Broken switch">Broken switch</div>'
+  + '<div id=downsw role=switch aria-checked=false tabindex=0 aria-label="Press switch">Press switch</div>'
+  + '<div id=lazy role=checkbox aria-checked=false tabindex=0 aria-label="Late tick">Late tick</div>'
+  + '<div id=combo role=combobox aria-expanded=false aria-controls=list tabindex=0 aria-label="Destination depot">Choose depot</div>'
+  + '<div id=list role=listbox hidden><div role=option>North depot</div><div role=option>South depot</div></div>'
+  + '<div id=sl role=slider aria-label="Load limit" aria-valuemin=0 aria-valuemax=100 aria-valuenow=30 tabindex=0 style="width:200px;height:10px"></div>'
+  + '<select id=sel aria-label=Size><option value=s>Small</option><option value=l>Large</option></select>'
+  + '<div role=grid><div role=row><div role=gridcell tabindex=0>A1</div><div role=gridcell tabindex=0>B2</div></div></div>'
+  + '<button aria-label="Does nothing">Does nothing</button><div id=out>none</div>'
+  + '<script>const flip=(e)=>e.setAttribute("aria-checked",e.getAttribute("aria-checked")==="true"?"false":"true");window.n={sw:0,down:0,lazy:0};'
+  + 'sw.onclick=()=>{n.sw++;flip(sw)};downsw.onmousedown=()=>{n.down++;flip(downsw)};lazy.onclick=()=>{n.lazy++;setTimeout(()=>flip(lazy),60)};'
+  + 'combo.onclick=()=>{list.hidden=false;combo.setAttribute("aria-expanded","true")};'
+  + 'for(const o of list.children)o.onclick=()=>{combo.textContent=o.textContent;list.hidden=true;combo.setAttribute("aria-expanded","false")};'
+  + 'sl.onkeydown=(e)=>{const v=+sl.getAttribute("aria-valuenow"),d=e.key==="ArrowRight"?5:e.key==="ArrowLeft"?-5:0;sl.setAttribute("aria-valuenow",Math.max(0,Math.min(100,v+d)))};'
+  + 'for(const c of document.querySelectorAll("[role=gridcell]"))c.onclick=()=>{out.textContent=c.textContent};</script>'
+  + '<script src="/src-tauri/src/browser-page.js"></script>';
 const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;form.onsubmit=e=>{e.preventDefault();window.submits++}</script><script src="/src-tauri/src/browser-page.js"></script>';
 
 (async () => {
@@ -31,6 +50,7 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     if (pathname === '/unfamiliar') { res.setHeader('Content-Type', 'text/html'); res.end(unfamiliar); return; }
+    if (pathname === '/operate') { res.setHeader('Content-Type', 'text/html'); res.end(operate); return; }
     if (pathname === '/fixture') { res.setHeader('Content-Type', 'text/html'); res.end(fixture); return; }
     let file = path.resolve(root, '.' + pathname);
     if (pathname.startsWith('/assets/')) file = path.resolve(root, 'dist', '.' + pathname);
@@ -127,6 +147,56 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate('window.framed'), 1);
   assert.equal(await evaluate(`(${fn('clickEl')})(${JSON.stringify(extEl('Shadow button').id)})`), true, 'extension: clicks a button in a shadow part');
   assert.equal(await evaluate('window.shadowed'), 1);
+
+  // Operated, then checked (#228). The in-app browser does what browser.rs
+  // does: click, let the page settle, verify, and press only if a control
+  // that shows its state didn't change.
+  await navigate('/operate', '!!window.__izukiPage');
+  let items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  const at = (re) => { const line = items.find((l) => re.test(l)); assert(line, String(re) + ' in ' + items.join(' | ')); return Number(line.split('.')[0]); };
+  const clickVerified = async (re) => {
+    const r = await evaluate(`window.__izukiPage.click(${at(re)})`);
+    if (r !== 'ok') return r;
+    await pause(450);
+    let v = await evaluate('window.__izukiPage.verify()');
+    if (v === 'retry') { await evaluate('window.__izukiPage.press()'); await pause(450); v = await evaluate('window.__izukiPage.verify()'); }
+    return v;
+  };
+  assert.equal(await clickVerified(/Automatic release/), 'ok');
+  assert.equal(await evaluate('sw.getAttribute("aria-checked") + n.sw'), 'true1', 'a switch is turned on once');
+  assert.equal(await clickVerified(/Late tick/), 'ok', 'a control that updates a moment later is seen as done');
+  assert.equal(await evaluate('lazy.getAttribute("aria-checked") + n.lazy'), 'true1', 'and is not clicked twice');
+  assert.equal(await clickVerified(/Press switch/), 'ok', 'a switch that acts on mousedown is pressed');
+  assert.equal(await evaluate('downsw.getAttribute("aria-checked") + n.down'), 'true1');
+  assert.equal(await clickVerified(/Broken switch/), 'unchanged', 'a switch that never changes is reported, not called done');
+  assert.equal(await clickVerified(/Does nothing/), 'unchanged', 'a button that changes nothing is reported');
+  assert.equal(await clickVerified(/Destination depot/), 'ok', 'a custom drop-down opens');
+  items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  assert.equal(await clickVerified(/\[option\] North depot/), 'ok', 'its option is chosen');
+  assert.equal(await evaluate('combo.textContent'), 'North depot');
+  items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  assert.equal(await evaluate(`window.__izukiPage.type(${at(/Load limit/)}, '70')`), 'ok', 'a custom slider is set with its keys');
+  assert.equal(await evaluate('sl.getAttribute("aria-valuenow")'), '70');
+  assert.match(await evaluate(`window.__izukiPage.type(${at(/Load limit/)}, '72')`), /at 70, not 72/, 'a value between its steps is reported, closest kept');
+  assert.equal(await evaluate(`window.__izukiPage.type(${at(/\] Size/)}, 'Large')`), 'ok', 'a list option is chosen by name');
+  assert.equal(await evaluate('sel.value'), 'l');
+  assert.match(await evaluate(`window.__izukiPage.click(${at(/\] Size/)})`), /drop-down list/);
+  assert.equal(await clickVerified(/\] B2$/), 'ok', 'a grid cell is chosen');
+  assert.equal(await evaluate('out.textContent'), 'B2');
+  // The extension, on a fresh copy of the same page.
+  await navigate('/operate', '!!window.__izukiPage');
+  const ops = JSON.parse(await evaluate(`JSON.stringify((${fn('snapshot')})())`)).elements;
+  const op = (name) => { const e = ops.find((x) => x.name === name); assert(e, 'extension lists ' + name + ': ' + ops.map((x) => x.name).join(' | ')); return JSON.stringify(e.id); };
+  assert.equal(await evaluate(`(${fn('clickEl')})(${op('Automatic release')})`), true);
+  assert.equal(await evaluate(`(${fn('clickEl')})(${op('Late tick')})`), true);
+  assert.equal(await evaluate(`(${fn('clickEl')})(${op('Press switch')})`), true);
+  assert.equal(await evaluate('[sw, lazy, downsw].map((e) => e.getAttribute("aria-checked")).join() + JSON.stringify(n)'), 'true,true,true{"sw":1,"down":1,"lazy":1}', 'extension: each once, each on');
+  assert.equal(await evaluate(`(${fn('clickEl')})(${op('Broken switch')})`), 'unchanged', 'extension: a switch that never changes is reported');
+  assert.equal(await evaluate(`(${fn('typeEl')})(${op('Load limit')}, '70')`), true, 'extension: a custom slider is set');
+  assert.equal(await evaluate('sl.getAttribute("aria-valuenow")'), '70');
+  assert.equal(await evaluate(`(${fn('typeEl')})(${op('Size')}, 'Large')`), true, 'extension: a list option is chosen by name');
+  assert.equal(await evaluate('sel.value'), 'l');
+  assert.equal(await evaluate(`(${fn('typeEl')})(${op('Size')}, 'Huge')`), 'no_choice');
   await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("pause")')).paused, true);

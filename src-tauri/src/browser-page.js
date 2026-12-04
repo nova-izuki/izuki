@@ -74,6 +74,36 @@
     if (t.el.disabled || t.el.getAttribute('aria-disabled') === 'true') throw Error('That control is disabled.');
     return t.el;
   };
+  // What a click can change on the control itself, read the same way before and after.
+  const stateKey = (el) => [el.checked, ...['aria-checked', 'aria-pressed', 'aria-expanded', 'aria-selected', 'aria-valuenow'].map((a) => el.getAttribute(a)), el.value, el.isConnected && actionable(el)].join('|');
+  // A control that shows its own state: no change there means the click did nothing.
+  const stateful = (el, kind) => ['checkbox', 'switch'].includes(kind) || (kind === 'choice' && !(el.checked || el.getAttribute('aria-checked') === 'true'))
+    || (kind === 'menu' && el.hasAttribute('aria-expanded'));
+  // The click being checked: the page around it is watched until verify().
+  let pending = null;
+  const watch = (el) => {
+    let changes = 0;
+    const roots = new Set([el.ownerDocument, document, el.getRootNode()]);
+    const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
+    return { el, kind: kindOf(el), before: stateKey(el), url: location.href, changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
+  };
+  // A custom slider: arrow keys, one step at a time, until it reads the target.
+  const slide = (el, value) => {
+    const want = Number(value), now = () => Number(el.getAttribute('aria-valuenow'));
+    if (!Number.isFinite(want) || !el.hasAttribute('aria-valuenow')) return 'Give the slider a number.';
+    for (let i = 0; i < 200 && now() !== want; i++) {
+      const was = now(), key = was < want ? 'ArrowRight' : 'ArrowLeft';
+      for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true, composed: true }));
+      const is = now();
+      if (is === was) break;
+      // Stepped past it: keep whichever is closer.
+      if ((was < want) !== (is < want) && is !== want) {
+        if (Math.abs(was - want) < Math.abs(is - want)) for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key: key === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight', bubbles: true, cancelable: true, composed: true }));
+        break;
+      }
+    }
+    return now() === want ? 'ok' : `The slider is at ${el.getAttribute('aria-valuetext') || now()}, not ${value}. Read the page again.`;
+  };
   const duckedMedia = new Map();
   let duckRestoreTimer;
   const videoIds = new WeakMap();
@@ -114,16 +144,56 @@
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
     click(n) {
-      try { const el = resolve(n); el.scrollIntoView({ block: 'center' }); el.click(); return 'ok'; }
-      catch (e) { return String(e.message); }
+      try {
+        const el = resolve(n);
+        if (el.tagName === 'SELECT') return 'That is a drop-down list: choose with [TYPE: n | the option you want].';
+        el.scrollIntoView({ block: 'center' });
+        pending?.stop(); pending = watch(el);
+        el.click(); return 'ok';
+      } catch (e) { return String(e.message); }
+    },
+    // After the page settled, did the click do what that control does?
+    // 'ok'; 'retry' when a control with its own state didn't change (Izuki
+    // then presses it the other way, press()); 'unchanged' when nothing did.
+    verify() {
+      const p = pending;
+      if (!p) return 'ok';
+      const own = stateKey(p.el) !== p.before, page = location.href !== p.url || p.changes() > 0;
+      if (stateful(p.el, p.kind) ? own : own || page) { p.stop(); pending = null; return 'ok'; }
+      if (stateful(p.el, p.kind) && !p.pressed && p.el.isConnected) return 'retry';
+      p.stop(); pending = null; return 'unchanged';
+    },
+    // A pointer press without a click: for controls that act on mousedown or
+    // pointerdown. Only after verify() saw the click change nothing on a
+    // control that shows its state, so it can't do the same thing twice.
+    press() {
+      const p = pending;
+      if (!p || !p.el.isConnected) return 'gone';
+      p.pressed = true;
+      const r = p.el.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: 'mouse', isPrimary: true };
+      for (const [Kind, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) p.el.dispatchEvent(new Kind(type, at));
+      return 'ok';
     },
     type(n, value, submit) {
       try {
         const el = resolve(n);
         // A file can't be typed into a page; the person picks it.
         if (kindOf(el) === 'file upload') return 'That is a file upload: choose the file yourself in the window it opens, then tell Izuki to carry on.';
+        if (kindOf(el) === 'slider' && !el.matches('input')) { el.scrollIntoView({ block: 'center' }); el.focus(); return slide(el, value); }
         if (!el.matches('input,textarea,select,[contenteditable=true]') || el.readOnly || ['checkbox', 'choice'].includes(kindOf(el))) return 'That is not an editable field.';
         el.scrollIntoView({ block: 'center' }); el.focus();
+        if (el.tagName === 'SELECT') {
+          // Chosen by what the person reads (or the option's value).
+          const want = String(value).trim().toLowerCase();
+          const option = [...el.options].find((o) => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want)
+            || [...el.options].find((o) => o.text.trim().toLowerCase().includes(want));
+          if (!option || option.disabled) return `No choice called "${value}" in that list.`;
+          el.value = option.value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return el.value === option.value ? 'ok' : 'The list did not keep that choice. Read the page again.';
+        }
         if (el.isContentEditable) el.textContent = value;
         else {
           const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
