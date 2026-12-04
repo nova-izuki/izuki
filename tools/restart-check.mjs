@@ -34,7 +34,8 @@ const state = { boxes: 0, step: 1, clicks: { add: 0, next: 0 }, at: [] };
 const page = () => `<!doctype html><meta charset=utf-8><title>Parcel order</title><h1>Parcel order</h1>
 <p id=status>${say()}</p><button id=add>Add box</button> <button id=next>Next</button>
 <script>
-const show = (s) => { status.textContent = s; };
+// By id: a bare "status" is window.status, so the page never showed the count (runs 11 and 13).
+const show = (s) => { document.getElementById('status').textContent = s; };
 add.onclick = () => fetch('/add', { method: 'POST' }).then((r) => r.text()).then(show);
 next.onclick = () => fetch('/next', { method: 'POST' }).then((r) => r.text()).then(show);
 </script>`;
@@ -100,11 +101,14 @@ function connect(ws) {
       if (waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
     };
     sock.onerror = reject;
+    // A closed page or a PC that slept answers nothing: every wait ends (run 13 hung for hours).
+    sock.onclose = () => { for (const done of waiting.values()) done({ error: 'the page closed' }); waiting.clear(); };
     sock.onopen = () => resolve({
       close: () => sock.close(),
       eval: (expression) => new Promise((ok, bad) => {
         const id = ++n;
-        waiting.set(id, (m) => (m.error || m.result?.exceptionDetails ? bad(new Error(JSON.stringify(m.error || m.result.exceptionDetails).slice(0, 300))) : ok(m.result.result.value)));
+        const timer = setTimeout(() => { waiting.delete(id); bad(new Error('no answer in 30 s')); }, 30000);
+        waiting.set(id, (m) => { clearTimeout(timer); (m.error || m.result?.exceptionDetails ? bad(new Error(JSON.stringify(m.error || m.result.exceptionDetails).slice(0, 300))) : ok(m.result.result.value)); });
         sock.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
       }),
     });

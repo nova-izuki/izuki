@@ -114,8 +114,9 @@ pub fn public_failure(error: &str) -> &'static str {
 /// outage in one line.
 pub fn after_tool_failure(step_ok: Option<bool>, error: Option<&str>) -> String {
     let outcome = match step_ok {
-        Some(true) => "The step finished, but I couldn't get a final summary from any AI service.",
-        Some(false) => "The step didn't finish, and I couldn't get a final explanation from any AI service.",
+        // Mid-task this read as "done" (restart run 12 stopped one Next short).
+        Some(true) => "The last step worked, but the AI stopped answering, so the task may not be finished. Say \u{201C}keep going\u{201D} and I'll check what's done, then carry on.",
+        Some(false) => "The step didn't finish, and the AI stopped answering. Say \u{201C}keep going\u{201D} and I'll check what's done, then carry on.",
         None => "I couldn't get a final summary from any AI service.",
     };
     let detail = error.map(public_failure).unwrap_or("No AI service answered.");

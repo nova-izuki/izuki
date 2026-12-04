@@ -647,6 +647,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         let mut messages = messages_for(&history, style);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
+        // Times a busy AI was waited for in the middle of the task.
+        let mut busy_retries = 0;
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
         let mut last_step: Option<(bool, String)> = None;
@@ -751,6 +753,20 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                 // Nothing came back. Never end in silence: after
                                 // a command ran, say it's done; otherwise why.
                                 let failure = failed.into_inner();
+                                // Mid-task, a busy AI ("at its limit, retry after 10 s")
+                                // is waited for, not the end of the task: restart run 12
+                                // stopped one Next short. Its own pause is kept (the
+                                // starter's rest is waited out above), twice at most.
+                                if round > 0 && !last && busy_retries < 2 && failure.as_deref().is_some_and(crate::brain::temporary_trouble) {
+                                    busy_retries += 1;
+                                    eprintln!("[chat] request={id} the AI was busy mid-task: waiting, then asking again ({busy_retries}/2)");
+                                    status("⏳ The AI is busy right now. I'll wait a moment, then carry on…");
+                                    for _ in 0..10 {
+                                        if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
+                                        std::thread::sleep(std::time::Duration::from_secs(1));
+                                    }
+                                    continue;
+                                }
                                 if round > 0 {
                                     if let Some(e) = failure.as_deref() {
                                         eprintln!("[chat] request={id} after-tool summary failed: {e}");
@@ -2079,11 +2095,18 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     const PROMISE: &[&str] = &[
         "on it", "i'll do", "i will do", "doing it now", "doing that now", "let me do", "working on it", "give me a sec",
         "i'll take care", "i'll delete", "i'll clear", "i'll clean", "i'll run", "i'll remove", "starting now", "right away",
+        // Restart run 11 ended on "I'll try Next once now, as requested." and never pressed it.
+        "i'll click", "i'll press", "let me click", "let me press",
     ];
-    if answer.len() < 200 && !a.contains('?') && PROMISE.iter().any(|w| a.contains(w)) {
+    // "I'll try…", "I'm checking it again…" are only promises in the middle of a
+    // task (a tool already ran). Run 13 ended on "I'm checking it again" and
+    // asked for the page instead of looking ([BROWSE: here]).
+    let trying = proof && ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again"].iter().any(|w| a.contains(w));
+    if !a.contains('?') && (trying || (answer.len() < 200 && PROMISE.iter().any(|w| a.contains(w)))) {
         return Some(
             "[You said you'd do it, but you didn't use a tool — so nothing happened. Do it now: reply with ONLY the tag \
-             that does it (e.g. [RUN: …] — the user will see it run). If you can't do it, say so honestly.]"
+             that does it (e.g. [BROWSE: here] to look at the open page again, [CLICK: n], or [RUN: …] — the user will see it run). \
+             If you can't do it, say so honestly.]"
                 .into(),
         );
     }
@@ -2338,6 +2361,12 @@ mod tool_tests {
         assert!(needs_correction(said, &resumed).unwrap().contains("[BROWSE:"));
         assert!(needs_correction("Sorry, I can't browse the web.", &resumed).is_some());
         assert!(needs_correction("I can't sign in for you: that page needs your password.", &resumed).is_none(), "an honest limit stays");
+        let mut midway = resumed.clone();
+        midway.push(json!({ "role": "user", "content": "[result]\nDid: click the button “Add box”\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("The page still shows one box. I\u{2019}ll try Next once now, as requested.", &midway).is_some(), "a promised click with no tag");
+        // Live, run 13 (over 200 characters, and it asked to be sent the page).
+        assert!(needs_correction("The page didn\u{2019}t visibly change after that click, so I\u{2019}m checking it again before deciding whether to retry.That update ended without a fresh page result, so I can\u{2019}t safely tell whether \u{201C}Add box\u{201D} worked. Send the current page result and I\u{2019}ll continue without blindly repeating the click.", &midway).is_some());
+        assert!(needs_correction("I'll try to keep it short: a gigabyte is a thousand megabytes.", &asked("what is a gb")).is_none(), "\"I'll try\" in a plain chat is not a promise");
         // Live: [SCREEN] for a page the Izuki browser opens.
         let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
         assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));

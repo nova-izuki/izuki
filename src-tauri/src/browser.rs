@@ -148,8 +148,18 @@ pub fn click(n: u32) -> Result<String> {
     }
     let page = snapshot(&w)?;
     let unchanged = outcome == "unchanged";
-    let did = did_line(&format!("click the {what}"), unchanged);
+    let did = did_line(&format!("click the {what}"), unchanged) + &change_line(&w);
     Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+}
+
+/// What the step changed, in words ("Now on the page: Boxes in this order: 2."),
+/// so a weak AI checks the result instead of misreading the page and doing
+/// it again (#228: a third box after a restart).
+fn change_line(w: &WebviewWindow) -> String {
+    match run(w, "window.__izukiPage.lastChange()") {
+        Ok(c) if !c.trim().is_empty() => format!("\nNow on the page: {}", c.trim()),
+        _ => String::new(),
+    }
 }
 
 /// Item n of the last snapshot by its name ("button “Add box”").
@@ -185,7 +195,7 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let outcome = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
     let page = snapshot(&w)?;
     let shown: String = text.chars().take(60).collect();
-    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), outcome != "ok");
+    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), outcome != "ok") + &change_line(&w);
     Ok(if outcome == "ok" { format!("{did}\n{page}") } else { format!("{did}\n{UNCHANGED}\n{page}") })
 }
 

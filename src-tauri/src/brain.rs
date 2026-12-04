@@ -2670,7 +2670,7 @@ fn has_status(e: &str, code: &str) -> bool {
 /// Worth another try in a few seconds: a busy free tier, a queue that timed
 /// out, a connection that blipped. A rejected key or a wrong model name is
 /// not — asking again only makes the person wait for the same failure.
-fn temporary_trouble(err: &str) -> bool {
+pub(crate) fn temporary_trouble(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
     [
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
@@ -8175,6 +8175,8 @@ mod speed_tests {
         assert_eq!(starter_wait(None, Some(now + s(3600)), now), STARTER_MAX_WAIT);
         assert!(is_starter(&starter_brain()));
         assert!(temporary_trouble("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), "a turn to wait for, so the task tries again");
+        // Restart run 12, mid-task: waited for, not the end of the task (chat.rs).
+        assert!(temporary_trouble("Izuki's free starter brain: HTTP 503 Service Unavailable: {\"status\":503,\"success\":false,\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The Classic API is at its limit right now. Retry after 10s"));
     }
 
     #[test]

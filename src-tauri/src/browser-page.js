@@ -89,11 +89,15 @@
     || (kind === 'menu' && el.hasAttribute('aria-expanded'));
   // The click being checked: the page around it is watched until verify().
   let pending = null;
+  // The page's lines, to say in words what a step changed (lastChange()).
+  const lines = () => (document.body?.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  let changed = '';
   const watch = (el) => {
+    changed = '';
     let changes = 0;
     const roots = new Set([el.ownerDocument, document, el.getRootNode()]);
     const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
-    return { el, kind: kindOf(el), before: stateKey(el), url: location.href, changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
+    return { el, kind: kindOf(el), before: stateKey(el), url: location.href, text: new Set(lines()), changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
   };
   // A custom slider: arrow keys, one step at a time, until it reads the target.
   const slide = (el, value) => {
@@ -185,10 +189,13 @@
       const p = pending;
       if (!p) return 'ok';
       const own = stateKey(p.el) !== p.before, page = location.href !== p.url || p.changes() > 0;
-      if (stateful(p.el, p.kind) ? own : own || page) { p.stop(); pending = null; return 'ok'; }
+      const done = (v) => { changed = location.href !== p.url ? '' : lines().filter((l) => !p.text.has(l)).slice(0, 3).join(' / ').slice(0, 200); p.stop(); pending = null; return v; };
+      if (stateful(p.el, p.kind) ? own : own || page) return done('ok');
       if (stateful(p.el, p.kind) && !p.pressed && p.el.isConnected) return 'retry';
-      p.stop(); pending = null; return 'unchanged';
+      return done('unchanged');
     },
+    // New text the last checked step brought onto the same page ('' if none or a new page).
+    lastChange() { return changed; },
     // A pointer press without a click: for controls that act on mousedown or
     // pointerdown. Only after verify() saw the click change nothing on a
     // control that shows its state, so it can't do the same thing twice.
@@ -204,7 +211,7 @@
     type(n, value, submit) {
       try {
         const el = resolve(n);
-        pending?.stop(); pending = null;
+        pending?.stop(); pending = null; changed = '';
         // A file can't be typed into a page; the person picks it.
         if (kindOf(el) === 'file upload') return 'That is a file upload: choose the file yourself in the window it opens, then tell Izuki to carry on.';
         if (kindOf(el) === 'slider' && !el.matches('input')) { el.scrollIntoView({ block: 'center' }); el.focus(); return slide(el, value); }
