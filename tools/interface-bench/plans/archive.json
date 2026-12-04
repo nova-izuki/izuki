@@ -1,0 +1,9 @@
+{
+  "requested": "Archive the incoming parcel",
+  "case": "standard",
+  "model": "gpt-6-luna-classic via text.pollinations.ai/openai (free tier, no key)",
+  "madeBy": "2026-12-04: one JSON-only prompt with the snapshot (1. [button] Archive parcel, 2. [link] Fieldwork home) and the task",
+  "prompt": "You operate a web page. Reply with JSON only: {\"steps\":[{\"action\":\"click\",\"target\":\"<exact visible label>\"}]}. Use only labels listed in the snapshot.",
+  "steps": [{ "action": "click", "target": "Archive parcel" }],
+  "expect": "Archived"
+}

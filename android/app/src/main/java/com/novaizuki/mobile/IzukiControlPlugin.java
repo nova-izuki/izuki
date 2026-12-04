@@ -94,6 +94,7 @@ public class IzukiControlPlugin extends Plugin {
   @Override public void load() { instance = this; }
 
   @Override protected void handleOnDestroy() {
+    pageWantsLevel = false;
     if (instance == this) instance = null;
     super.handleOnDestroy();
   }
@@ -112,6 +113,24 @@ public class IzukiControlPlugin extends Plugin {
     data.put("id", id);
     data.put("event", event);
     p.notifyListeners("speech", data, false);
+  }
+
+  /** The page wants the live meter (only while a page orb is visible). */
+  private static volatile boolean pageWantsLevel = false;
+
+  /**
+   * A real measured level for the page's orb/ribbon. "mic" is the person's
+   * voice; "voice" is Izuki's own output (a decoded clip or the TTS session).
+   * The service still keeps its own smoothed copy for the native orb.
+   */
+  static void levelEvent(String source, float level) {
+    if (!pageWantsLevel) return;
+    IzukiControlPlugin p = instance;
+    if (p == null || !p.hasListeners("level")) return;
+    JSObject data = new JSObject();
+    data.put("source", "voice".equals(source) ? "voice" : "mic");
+    data.put("level", Math.max(0f, Math.min(1f, level)));
+    p.notifyListeners("level", data, false);
   }
 
   /** Words heard so far in the page's native listening session. */
@@ -259,6 +278,13 @@ public class IzukiControlPlugin extends Plugin {
   @PluginMethod
   public void micBusy(PluginCall call) {
     IzukiWakeService.hold(IzukiWakeService.HOLD_PAGE, Boolean.TRUE.equals(call.getBoolean("on", false)));
+    call.resolve();
+  }
+
+  /** {on}: the page's orb/ribbon is visible and wants the real level stream. */
+  @PluginMethod
+  public void voiceWatch(PluginCall call) {
+    pageWantsLevel = Boolean.TRUE.equals(call.getBoolean("on", false));
     call.resolve();
   }
 

@@ -218,6 +218,7 @@ async function run(op, args) {
       const clicked = await inPage(tab.id, clickEl, [args.id, String(args.host || ""), String(args.name || "")]);
       if (clicked === "moved") throw new Error("page_changed: the page moved on since I looked, so I didn't act. Taking a fresh look.");
       if (!clicked) throw new Error("that element is gone");
+      if (clicked === "unchanged") throw new Error("unconfirmed: I clicked it but it didn't change — take a fresh look before doing it again");
       if (clicked === true) return true;
       // A click still to come: wait for it, then ask the page how it went. A
       // page that's gone (it navigated) or doesn't answer took the click; one
@@ -242,6 +243,9 @@ async function run(op, args) {
       const typed = await inPage(tab.id, typeEl, [args.id, String(args.text || ""), String(args.host || ""), String(args.name || "")]);
       if (typed === "moved") throw new Error("page_changed: the page moved on since I looked, so I didn't type. Taking a fresh look.");
       if (typed === "secret") throw new Error("secret: I never type passwords, card numbers or security codes. You type that part, then tell me to carry on.");
+      if (typed === "unchanged") throw new Error("unconfirmed: I chose it but the list didn't change — take a fresh look before doing it again");
+      if (typed === "no_choice") throw new Error(`no_choice: there's no choice called "${String(args.text || "")}" in that list`);
+      if (typeof typed === "string" && typed.startsWith("slider:")) throw new Error(`the slider is at ${typed.slice(7)}, not ${String(args.text || "")} — take a fresh look`);
       if (!typed) throw new Error("that box is gone");
       return true;
     }
@@ -417,7 +421,7 @@ async function readLinked(url) {
 // ---- these run inside the page ---------------------------------------------
 
 function snapshot() {
-  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=option],[role=switch],[contenteditable="true"],[onclick]';
+  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=option],[role=switch],[role=combobox],[role=listbox],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable="true"],[onclick]';
   // Passwords, card numbers, security and one-time codes: never typed by
   // Izuki, on any site. (Repeated in typeEl: each runs alone in the page.)
   const secret = (el) => {
@@ -430,9 +434,14 @@ function snapshot() {
     const tag = el.tagName.toLowerCase();
     const role = (el.getAttribute("role") || "").toLowerCase();
     const type = (el.getAttribute("type") || "").toLowerCase();
-    if (type === "checkbox" || role === "checkbox" || role === "switch") return "CheckBox";
-    if (type === "radio" || role === "radio") return "RadioButton";
-    if (tag === "select") return "ComboBox";
+    if (type === "checkbox" || role === "checkbox" || role === "switch" || role === "menuitemcheckbox") return "CheckBox";
+    if (type === "radio" || role === "radio" || role === "menuitemradio") return "RadioButton";
+    if (tag === "select" || role === "combobox" || role === "listbox") return "ComboBox";
+    if (type === "file") return "Upload";
+    if (type === "range" || role === "slider" || role === "spinbutton") return "Slider";
+    if (role === "gridcell") return "DataItem";
+    if (role === "treeitem") return "TreeItem";
+    if (role === "textbox" || role === "searchbox") return "Edit";
     if (tag === "input" && secret(el)) return "Secret";
     if (tag === "textarea" || el.isContentEditable || (tag === "input" && !["button", "submit", "reset", "image"].includes(type))) return "Edit";
     if (role === "tab") return "TabItem";
@@ -441,7 +450,8 @@ function snapshot() {
     return "Button";
   };
   const nameOf = (el) => {
-    const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => (i && el.getRootNode().getElementById?.(i)?.innerText) || "").join(" ").trim();
+    const label = el.getAttribute("aria-label") || labelledBy || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
     const text = (el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
     const img = el.querySelector && el.querySelector("img[alt]");
     return (label || text || (img && img.alt) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -459,13 +469,72 @@ function snapshot() {
     for (let i = 0; i < words.length; i++) h = ((h * 33) ^ words.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
+  // What it is now: checked, open, selected, pressed, disabled, a value.
+  const stateOf = (el) => {
+    const a = (k) => el.getAttribute(k), s = [];
+    if (el.matches("input[type=checkbox],input[type=radio]")) s.push(el.checked ? "checked" : "not checked");
+    else if (a("aria-checked")) s.push(a("aria-checked") === "true" ? "checked" : a("aria-checked") === "mixed" ? "partly checked" : "not checked");
+    if (a("aria-pressed")) s.push(a("aria-pressed") === "true" ? "pressed" : "not pressed");
+    if (a("aria-expanded")) s.push(a("aria-expanded") === "true" ? "open" : "closed");
+    if (a("aria-selected") === "true") s.push("selected");
+    if (el.disabled || a("aria-disabled") === "true") s.push("disabled");
+    if (el.tagName === "SELECT" && el.selectedOptions[0]) s.push(`= ${el.selectedOptions[0].text.trim().slice(0, 60)}`);
+    const v = a("aria-valuetext") || a("aria-valuenow") || (el.matches("input[type=range]") ? el.value : "");
+    if (v) s.push(`= ${v.slice(0, 40)}`);
+    // A slider's range: what typing may set it to.
+    const lo = a("aria-valuemin") ?? (el.matches("input[type=range]") ? el.min || "0" : null), hi = a("aria-valuemax") ?? (el.matches("input[type=range]") ? el.max || "100" : null);
+    if (kindOf(el) === "Slider" && lo !== null && hi !== null) s.push(`${lo} to ${hi}`);
+    return s.join(", ");
+  };
+  // Every control, also inside open shadow parts and same-site frames, with
+  // a frame's own place on the page added (a cross-site frame can't be read
+  // here; the screen view still lists what Windows sees in it).
+  // Drawn, not see-through (a parent's too) and taking the pointer. Also
+  // asked of a frame: what's inside a see-through frame can't be seen.
+  const shown = (el) => {
+    const st = getComputedStyle(el);
+    return st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) !== 0 && st.pointerEvents !== "none"
+      && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  };
+  const found = [];
+  // Each same-site frame's own title, address and words: a quiz inside one is
+  // judged by its own page, not by the page around it (brain.rs Look::of).
+  const frames = [];
+  const walk = (root, dx, dy, clip) => {
+    for (const el of root.querySelectorAll(SEL)) found.push([el, dx, dy, clip]);
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) walk(host.shadowRoot, dx, dy, clip);
+    for (const f of root.querySelectorAll("iframe,frame")) {
+      try {
+        if (!f.contentDocument || !shown(f)) continue;
+        const fr = f.getBoundingClientRect();
+        const x = dx + fr.left + f.clientLeft, y = dy + fr.top + f.clientTop;
+        // Only the part of the frame that is on screen: a control scrolled
+        // out of its frame can't be seen or pressed.
+        const inner = { left: Math.max(clip.left, x), top: Math.max(clip.top, y), right: Math.min(clip.right, x + f.clientWidth), bottom: Math.min(clip.bottom, y + f.clientHeight) };
+        if (inner.right <= inner.left || inner.bottom <= inner.top) continue;
+        const doc = f.contentDocument;
+        if (frames.length < 4) frames.push({ title: (doc.title || "").slice(0, 200), url: String(doc.location?.href || "").slice(0, 400), text: (doc.body ? doc.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 1500) });
+        walk(doc, x, y, inner);
+      } catch {}
+    }
+  };
+  walk(document, 0, 0, { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
   const out = [];
   let n = Number(document.documentElement.getAttribute("data-izuki-next") || 1);
-  for (const el of document.querySelectorAll(SEL)) {
-    const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
+  for (const [el, dx, dy, clip] of found) {
+    const b = el.getBoundingClientRect();
+    const r = { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy, width: b.width, height: b.height };
+    if (r.width < 2 || r.height < 2 || r.bottom < clip.top || r.right < clip.left || r.top > clip.bottom || r.left > clip.right) continue;
+    const mid = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    if (mid[0] < clip.left || mid[0] > clip.right || mid[1] < clip.top || mid[1] > clip.bottom) continue;
     const st = getComputedStyle(el);
     if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) continue;
+    // A list box with no name of its own is only the box its options sit in
+    // (they're listed): named after their words, a click meant for an option
+    // landed on it.
+    if ((el.getAttribute("role") || "").toLowerCase() === "listbox" && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) continue;
+    // A hover-only control (see-through parent, or taking no pointer) can't be clicked by a person now.
+    if (st.pointerEvents === "none" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) continue;
     let id = el.getAttribute("data-izuki-id");
     if (!id) {
       id = `i${n++}`;
@@ -475,13 +544,14 @@ function snapshot() {
     // action on it later checks it still is.
     el.setAttribute("data-izuki-seen", seenOf(el));
     const href = el.tagName === "A" ? el.href : null;
-    out.push({ id, kind: kindOf(el), name: nameOf(el), href, rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
+    out.push({ id, kind: kindOf(el), name: nameOf(el), href, state: stateOf(el), rect: { x: r.left, y: r.top, w: r.width, h: r.height } });
     if (out.length >= 150) break;
   }
   document.documentElement.setAttribute("data-izuki-next", String(n));
   return {
     text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 6000),
     elements: out,
+    frames,
     metrics: { dpr: devicePixelRatio, screenX, screenY, outerWidth, innerWidth, outerHeight, innerHeight },
   };
 }
@@ -493,7 +563,8 @@ function clickEl(id, host, name) {
   // the next question without a new address). Worked out exactly as the
   // snapshot did.
   const named = (el) => {
-    const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => (i && el.getRootNode().getElementById?.(i)?.innerText) || "").join(" ").trim();
+    const label = el.getAttribute("aria-label") || labelledBy || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
     const text = (el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
     const img = el.querySelector && el.querySelector("img[alt]");
     return (label || text || (img && img.alt) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -508,10 +579,28 @@ function clickEl(id, host, name) {
     for (let i = 0; i < words.length; i++) h = ((h * 33) ^ words.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
+  // Every frame around it still shown (a frame can be made see-through after the list).
+  const framesShown = (el) => {
+    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+      const st = getComputedStyle(w.frameElement);
+      if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0 || st.pointerEvents === "none"
+        || (w.frameElement.checkVisibility && !w.frameElement.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    }
+    return true;
+  };
   const same = (el) => (!host || location.hostname.toLowerCase().replace(/^www\./, "") === host)
+    && framesShown(el)
     && (!name || named(el) === name)
     && (!el.hasAttribute("data-izuki-seen") || el.getAttribute("data-izuki-seen") === seenOf(el));
-  const el = document.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+  // Listed anywhere: the page, an open shadow part or a same-site frame.
+  const find = (root) => {
+    const hit = root.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+    if (hit) return hit;
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) { const h = find(host.shadowRoot); if (h) return h; }
+    for (const f of root.querySelectorAll("iframe,frame")) { try { const h = f.contentDocument && find(f.contentDocument); if (h) return h; } catch {} }
+    return null;
+  };
+  const el = find(document);
   if (!el) return false;
   // Checked inside the page at the moment of acting: the tab may have moved
   // on between the background's check and this call.
@@ -534,8 +623,25 @@ function clickEl(id, host, name) {
   const leaves = !!el.closest('a[href]:not([href^="#"]):not([href^="javascript:"]), button[type="submit"], input[type="submit"], input[type="image"]')
     || (el.tagName === "BUTTON" && !el.getAttribute("type") && !!el.form);
   if (!leaves) {
+    // Found is not done: a control that shows its own state (a tick, a
+    // switch, a closed list) must show the click. If it doesn't, a pointer
+    // press (some controls act on mousedown) — never a second click.
+    const role = (el.getAttribute("role") || "").toLowerCase(), type = (el.getAttribute("type") || "").toLowerCase();
+    const on = (e) => e.checked || e.getAttribute("aria-checked") === "true";
+    const shows = ["checkbox", "switch", "menuitemcheckbox"].includes(role) || type === "checkbox"
+      || ((role === "radio" || type === "radio") && !on(el)) || (role === "combobox" && el.hasAttribute("aria-expanded"));
+    const key = () => [el.checked, ...["aria-checked", "aria-pressed", "aria-expanded"].map((a) => el.getAttribute(a)), el.value].join("|");
+    const before = key();
     el.click();
-    return true;
+    if (!shows) return true;
+    const later = () => new Promise((r) => setTimeout(r, 150));
+    return later().then(() => {
+      if (key() !== before || !el.isConnected) return true;
+      const r = el.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: "mouse", isPrimary: true };
+      for (const [Kind, t] of [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"], [PointerEvent, "pointerup"], [MouseEvent, "mouseup"]]) el.dispatchEvent(new Kind(t, at));
+      return later().then(() => (key() !== before ? true : "unchanged"));
+    });
   }
   const deferred = 90;
   globalThis.__izukiDeferred = { id, state: "pending" };
@@ -554,7 +660,8 @@ function typeEl(id, text, host, name) {
   // Still the element that was listed (as in clickEl, worked out exactly as
   // the snapshot did).
   const named = (el) => {
-    const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => (i && el.getRootNode().getElementById?.(i)?.innerText) || "").join(" ").trim();
+    const label = el.getAttribute("aria-label") || labelledBy || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
     const text = (el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
     const img = el.querySelector && el.querySelector("img[alt]");
     return (label || text || (img && img.alt) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -569,7 +676,17 @@ function typeEl(id, text, host, name) {
     for (let i = 0; i < words.length; i++) h = ((h * 33) ^ words.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
+  // Every frame around it still shown (a frame can be made see-through after the list).
+  const framesShown = (el) => {
+    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+      const st = getComputedStyle(w.frameElement);
+      if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0 || st.pointerEvents === "none"
+        || (w.frameElement.checkVisibility && !w.frameElement.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    }
+    return true;
+  };
   const same = (el) => (!host || location.hostname.toLowerCase().replace(/^www\./, "") === host)
+    && framesShown(el)
     && (!name || named(el) === name)
     && (!el.hasAttribute("data-izuki-seen") || el.getAttribute("data-izuki-seen") === seenOf(el));
   // Passwords, card numbers, security and one-time codes: never typed by
@@ -580,7 +697,15 @@ function typeEl(id, text, host, name) {
     const label = `${el.getAttribute("name") || ""} ${el.id || ""} ${el.getAttribute("aria-label") || ""} ${el.getAttribute("placeholder") || ""} ${[...(el.labels || [])].map((l) => l.textContent || "").join(" ")}`.toLowerCase();
     return type === "password" || /(^|\s)(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)/.test(ac) || /\b(password|passcode|cvv|cvc|card ?number|security code|one.?time code|otp)\b/.test(label);
   };
-  const el = document.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+  // Listed anywhere: the page, an open shadow part or a same-site frame.
+  const find = (root) => {
+    const hit = root.querySelector(`[data-izuki-id="${CSS.escape(id)}"]`);
+    if (hit) return hit;
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) { const h = find(host.shadowRoot); if (h) return h; }
+    for (const f of root.querySelectorAll("iframe,frame")) { try { const h = f.contentDocument && find(f.contentDocument); if (h) return h; } catch {} }
+    return null;
+  };
+  const el = find(document);
   if (!el) return false;
   if (secret(el)) return "secret";
   // Checked inside the page at the moment of acting: the tab may have moved
@@ -597,6 +722,55 @@ function typeEl(id, text, host, name) {
     document.execCommand("selectAll", false);
     document.execCommand("insertText", false, text);
     return true;
+  }
+  // A custom drop-down: opened if need be, then the option with that name
+  // clicked, and checked that the drop-down shows it.
+  if ((el.getAttribute("role") || "").toLowerCase() === "combobox" && !el.matches("input,textarea,[contenteditable=true]")) {
+    const want = text.trim().toLowerCase();
+    const options = () => {
+      const lists = `${el.getAttribute("aria-controls") || ""} ${el.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean).map((i) => el.getRootNode().getElementById?.(i)).filter(Boolean);
+      return (lists.length ? lists : [el.ownerDocument]).flatMap((l) => [...l.querySelectorAll('[role="option"]')])
+        .filter((o) => { const r = o.getBoundingClientRect(), st = getComputedStyle(o); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; });
+    };
+    const later = () => new Promise((r) => setTimeout(r, 150));
+    const key = () => [el.innerText, el.value, ...["aria-expanded", "aria-activedescendant"].map((x) => el.getAttribute(x))].join("|");
+    return (async () => {
+      if (!options().length) { el.click(); await later(); }
+      const all = options(), say = (o) => (o.innerText || "").trim().toLowerCase();
+      const pick = all.find((o) => say(o) === want) || all.find((o) => say(o).includes(want));
+      if (!pick) return "no_choice";
+      const before = key();
+      pick.click();
+      await later();
+      return key() !== before || pick.getAttribute("aria-selected") === "true" || !pick.isConnected ? true : "unchanged";
+    })();
+  }
+  // A list: chosen by what the person reads (or the option's value).
+  if (el.tagName === "SELECT") {
+    const want = text.trim().toLowerCase();
+    const option = [...el.options].find((o) => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want)
+      || [...el.options].find((o) => o.text.trim().toLowerCase().includes(want));
+    if (!option || option.disabled) return "no_choice";
+    el.value = option.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return el.value === option.value;
+  }
+  // A custom slider: arrow keys, a step at a time, until it reads the number.
+  if (["slider", "spinbutton"].includes((el.getAttribute("role") || "").toLowerCase()) && el.tagName !== "INPUT") {
+    const want = Number(text), now = () => Number(el.getAttribute("aria-valuenow"));
+    const press = (key) => { for (const t of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(t, { key, code: key, bubbles: true, cancelable: true, composed: true })); };
+    for (let i = 0; Number.isFinite(want) && i < 200 && now() !== want; i++) {
+      const was = now(), key = was < want ? "ArrowRight" : "ArrowLeft";
+      press(key);
+      const is = now();
+      if (is === was) break;
+      if ((was < want) !== (is < want) && is !== want) {
+        if (Math.abs(was - want) < Math.abs(is - want)) press(key === "ArrowRight" ? "ArrowLeft" : "ArrowRight");
+        break;
+      }
+    }
+    return now() === want ? true : "slider:" + (el.getAttribute("aria-valuetext") || now());
   }
   // Frameworks (React, Vue…) watch the native setter and input events.
   const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;

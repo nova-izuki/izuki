@@ -226,6 +226,22 @@
     async stopListening(finish = false) { try { await control()?.stopListening?.({ finish: !!finish }); } catch {} },
     /** The page's own microphone is open (or closed): the "Hey Nova" listener steps aside meanwhile. */
     micBusy(on) { try { void control()?.micBusy?.({ on: !!on }); } catch {} },
+    /**
+     * Ask Android for the live level stream. `on` is only true while a page orb
+     * is visible and listening/talking; nothing is captured for this — the
+     * service already has the microphone or the TTS output session open.
+     */
+    watchVoiceLevel(on) { try { void control()?.voiceWatch?.({ on: !!on }); } catch {} },
+    /** {level: 0..1, source: "mic" | "voice"} from Android's real meter. */
+    onVoiceLevel(callback) {
+      const p = control();
+      if (!p?.addListener) return null;
+      try {
+        return p.addListener("level", (d) => {
+          try { callback?.(Number(d?.level) || 0, String(d?.source || "mic")); } catch {}
+        });
+      } catch { return null; }
+    },
     /** A voice turn from the orb, "Hey Nova", the tile or the notification: {id, text, locked, source, wake, followUp}. */
     onTurn(callback) {
       const p = control();
