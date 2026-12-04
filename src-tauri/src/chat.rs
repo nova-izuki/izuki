@@ -667,6 +667,18 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // A brain failing here (busy, rate-limited) must still be told —
             // it used to vanish, leaving the chat silent after a command ran.
             let failed = Mutex::new(None::<String>);
+            // The free starter answers once every 45 s: say so while its turn
+            // comes. Silent, the Chat tab gave up after 20 s mid-task.
+            if chain.first().is_some_and(crate::brain::is_starter) {
+                loop {
+                    let left = crate::brain::starter_wait_now();
+                    if left < std::time::Duration::from_secs(2) || cancelled(id) {
+                        break;
+                    }
+                    status(&starter_status(left.as_secs()));
+                    std::thread::sleep(left.min(std::time::Duration::from_secs(5)));
+                }
+            }
             race(&chain, &messages, id, &|t: String, done: bool, err: Option<String>| {
                 let mut m = mode.lock();
                 if *m == Some(false) {
@@ -706,7 +718,13 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
-                Some(raw) => (String::new(), parse_tool(&raw)),
+                Some(raw) => match first_tool(&raw) {
+                    Some((prose, tool)) => (prose, Some(tool)),
+                    None => {
+                        eprintln!("[chat] request={id} a tag that isn't a tool: {:?}", raw.chars().take(200).collect::<String>());
+                        (String::new(), None)
+                    }
+                },
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
@@ -850,6 +868,11 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
 // ---------------------------------------------------------------------------
 // Tools the chat can use mid-conversation
 // ---------------------------------------------------------------------------
+
+/// The line shown while the free starter AI's turn comes.
+fn starter_status(secs: u64) -> String {
+    format!("⏳ The free AI answers once every 45 seconds: my turn in {secs} s…")
+}
 
 const TOOL_ROUNDS: usize = 7;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
@@ -1089,6 +1112,24 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
     None
 }
 
+/// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
+/// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
+/// "]" alone may belong to the argument: a command, typed text.)
+fn second_tag(arg: &str) -> bool {
+    arg.match_indices(']').any(|(at, _)| {
+        let Some(t) = arg[at + 1..].trim_start().strip_prefix('[') else { return false };
+        let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
+    })
+}
+
+/// A reply that starts with a tag: the tag, or, when a weak model wrote its
+/// whole plan at once ("[BROWSE: …] [CLICK: 1] [CLICK: 1]"), its first one.
+/// The later steps are planned again from the page the first one shows.
+fn first_tool(reply: &str) -> Option<(String, Tool)> {
+    parse_tool(reply).map(|t| (String::new(), t)).or_else(|| find_tool(reply))
+}
+
 fn parse_tool(reply: &str) -> Option<Tool> {
     let rest = after_mood(reply);
     // [WRITE: path] and then the content, which may hold anything.
@@ -1114,7 +1155,7 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
     let inner = rest.strip_prefix('[')?;
     let end = inner.rfind(']')?;
-    if !rest[end + 2..].trim().is_empty() {
+    if !rest[end + 2..].trim().is_empty() || second_tag(&inner[..end]) {
         return None;
     }
     let (word, arg) = inner[..end].split_once(':')?;
@@ -2334,6 +2375,16 @@ mod tool_tests {
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
+        // A whole plan in one reply: the first step runs (it used to be "muddled").
+        let plan = "[BROWSE: http://127.0.0.1:5000/]\n[CLICK: 1]\n[CLICK: 1]\n[CLICK: 2]";
+        assert_eq!(parse_tool(plan), None);
+        assert_eq!(first_tool(plan), Some((String::new(), Tool::Browse("http://127.0.0.1:5000/".into()))));
+        assert_eq!(first_tool("[CLICK: 3]"), Some((String::new(), Tool::Click(3))));
+        assert_eq!(first_tool("[happy] nothing to run"), None);
+        assert_eq!(first_tool("[BROWSE: http://x/] [CLICK: 2]"), Some((String::new(), Tool::Browse("http://x/".into()))));
+        // A "]" that belongs to the argument stays in it.
+        assert_eq!(parse_tool("[RUN: Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }]"), Some(Tool::Run("Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }".into())));
+        assert_eq!(parse_tool("[TYPE: 4 | see [note] below]"), Some(Tool::Type(4, "see [note] below".into(), false)));
         // A click is kept by its control's name (numbers mean nothing on a reloaded page).
         let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
         assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));

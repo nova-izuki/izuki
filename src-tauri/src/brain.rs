@@ -1818,6 +1818,13 @@ fn starter_wait(asked: Option<std::time::Instant>, rest_until: Option<std::time:
     gap.max(rest).min(STARTER_MAX_WAIT)
 }
 
+/// How long until the starter brain's turn, right now.
+pub fn starter_wait_now() -> std::time::Duration {
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    starter_wait(*STARTER_ASKED.lock(), rest_until, now)
+}
+
 /// Wait for the starter brain's turn, then take it. One request at a time
 /// (two looks at once would both be early). False when stopped while waiting.
 pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
