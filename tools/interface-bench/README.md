@@ -91,7 +91,28 @@ node tools/interface-bench/plan-run.cjs --plan tools/interface-bench/plans/archi
 snapshot and the task. It chose `click "Archive parcel"`; replaying it through
 the production controller clicks item 1 and the page reads `Archived`.
 
-## Baseline, 2026-12-04 (24 cases)
+## Integrated baseline, 2026-12-04 (24 cases)
+
+**18 pass, 0 fail, 6 unsupported, 0 blocked.** Action accuracy **0.944**,
+verified task completion **0.75**, verification coverage **1.0**, capability
+coverage **0.75**, recovery **1.0**, duplicate writes **0**, step latency p50
+**1.67 ms** / p95 **7.3 ms**. Controller `322f214`, merged with #238, #239,
+#241, #246, #248 and #249.
+
+The checkbox, combobox and slider cases were reconciled with the product's real
+contract instead of the old limitations: a `<label for>` checkbox must be named
+and show `checked` before and after; a custom drop-down is operated with `TYPE`
+using the option's name and must close; a custom slider is set to a value with
+`TYPE` (arrow steps), not clicked at a pixel and expected to land on 70. All
+three now pass through the production controller.
+
+The six remaining unsupported are real gaps, not harness artefacts: cross-origin
+frames and canvas are not discoverable; drag, text selection and clipboard have
+no controller action (the backend capability is measured separately); a file
+upload is listed and refused safely, but choosing the file needs the native
+dialog. Details are in each case's `notes`.
+
+## Baseline before the control integration (24 cases)
 
 **10 pass, 1 fail, 12 unsupported, 0 blocked.** Action accuracy **0.846**,
 verified task completion **0.458**, verification coverage **0.769**, capability

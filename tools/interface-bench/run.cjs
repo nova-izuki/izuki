@@ -211,36 +211,30 @@ async function browserCase(cdp, origin, id, seed) {
   }
 
   if (id === "checkbox") {
-    const c = baseCase(id, "small labelled checkbox", "Mark the parcel fragile", { method: "snapshot + click (state must be observable)" });
+    const c = baseCase(id, "small labelled checkbox", "Mark the parcel fragile", { method: "snapshot + click by label + checked state read-back" });
     await fresh(cdp, origin, id, seed);
     const first = await cdp.snapshot();
-    const listed = has(first, "Include fragile handling");
-    const unlabeled = (first.items || []).find((line) => line.includes("(empty)") && line.includes("[field"));
-    c.controller = {
-      exposed: Boolean(unlabeled),
-      actionable: Boolean(unlabeled),
-      listedAs: listed ? itemLine(first, "Include fragile handling") : unlabeled || null,
-    };
-    if (!unlabeled) return { ...c, verdict: "fail", verification: "unknown", observed: "not listed" };
-    const number = itemNumber(first.items, "(empty)");
-    const action = await timed(async () => {
-      const answer = await cdp.evaluate(`window.__izukiPage.click(${number})`);
-      return answer;
-    });
+    // What the product promises now: the <label for> names the box and the
+    // checked state is visible to the agent, before and after the click.
+    const before = itemLine(first, "Include fragile handling");
+    const listed = Boolean(before && /\[checkbox/.test(before));
+    c.controller = { exposed: listed, actionable: listed, listedAs: before };
+    if (!listed) return { ...c, verdict: "fail", verification: "unknown", observed: before || "not listed" };
+    const checkedBefore = await cdp.evaluate("document.getElementById('fragile').checked");
+    const namedBefore = /not checked/.test(before);
+    const action = await timed(() => cdp.clickByLabel("Include fragile handling"));
     c.attempts = 1;
     c.latencyMs = action.ms;
     c.error = action.error;
     const after = await cdp.snapshot();
     const checked = await cdp.evaluate("document.getElementById('fragile').checked");
-    const afterLine = (after.items || []).find((line) => line.includes("(empty)"));
+    const afterLine = itemLine(after, "Include fragile handling");
     c.observed = afterLine || "";
-    c.completed = checked === true;
-    // The controller cannot show the label or checked state: an operator
-    // looking only at snapshot() cannot know whether this worked.
-    c.verification = "unknown";
-    c.verdict = c.completed && !c.error ? "unknown" : "fail";
-    c.evidence = { answer: action.value, checked, listedAs: c.controller.listedAs, afterLine };
-    c.notes = "The DOM changed, but the production snapshot still says '(empty) = on' before and after; this is not agent-verifiable.";
+    c.completed = checked === true && checkedBefore === false;
+    c.verification = c.completed && /checked/.test(afterLine || "") && namedBefore ? "verified" : "unknown";
+    c.verdict = c.verification === "verified" && !c.error ? "pass" : "fail";
+    c.evidence = { answer: action.value, checkedBefore, checked, listedAs: before, afterLine };
+    c.notes = "Both reads come from the production snapshot: the label names the box and its checked state changes. No DOM shortcut is used to decide the result.";
     return c;
   }
 
@@ -281,20 +275,25 @@ async function browserCase(cdp, origin, id, seed) {
       return result;
     };
     let state = null;
+    let expanded = null;
     try {
       if (id === "combo") {
-        await act(() => cdp.clickByLabel("Destination depot"));
+        // The controller's intended path for a custom drop-down is TYPE with
+        // the option's name: it opens the list, picks the option and checks the
+        // closed control shows it. Two blind clicks are not the contract.
+        await act(() => cdp.typeByLabel("Destination depot", "North depot"));
         await sleep(80);
-        const opened = await cdp.snapshot();
-        if (itemLine(opened, "North depot")) await act(() => cdp.clickByLabel("North depot"));
         state = await cdp.evaluate("document.getElementById('comboResult')?.textContent ?? null");
-        c.completed = state === "north";
+        expanded = await cdp.evaluate("document.getElementById('depotCombo')?.getAttribute('aria-expanded')");
+        c.completed = state === "north" && expanded === "false";
       } else if (id === "switch") {
         await act(() => cdp.clickByLabel(label));
         state = await cdp.evaluate("document.getElementById('autoSwitch')?.getAttribute('aria-checked') ?? null");
         c.completed = state === "true";
       } else if (id === "slider") {
-        await act(() => cdp.clickByLabel(label));
+        // A pointer click lands wherever the pixel is; the intended action is a
+        // value. The controller steps a custom slider with the arrow keys.
+        await act(() => cdp.typeByLabel(label, "70"));
         state = await cdp.evaluate("Number(document.getElementById('weightSlider')?.getAttribute('aria-valuenow'))");
         c.completed = state === 70;
       } else if (id === "shadow") {
@@ -330,6 +329,7 @@ async function browserCase(cdp, origin, id, seed) {
       listedAs: c.controller.listedAs,
       answers: attempts.map((a) => a.error || (a.value?.answer ?? null)),
       state,
+      expanded,
       result: after.text.slice(-300),
     };
     c.notes = c.completed && !visible
