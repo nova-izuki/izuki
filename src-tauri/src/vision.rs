@@ -720,11 +720,13 @@ fn fitted(req: &VisionRequest, room: usize) -> Option<VisionRequest> {
         .filter(|w| w.chars().count() >= 4 && !["open", "click", "press", "please", "page", "this", "that", "with", "from", "into", "then", "show", "find", "select", "choose", "button", "link", "menu", "there", "here"].contains(w))
         .collect();
     // A page link reads "Grades → https://…": its name is before the arrow.
+    let exact = |c: &crate::uia::Control| {
+        let name = c.name.split(" → ").next().unwrap_or("").trim().to_lowercase();
+        c.focused || (name.chars().count() > 1 && ask.contains(&name))
+    };
     let wanted = |c: &crate::uia::Control| {
         let name = c.name.split(" → ").next().unwrap_or("").trim().to_lowercase();
-        c.focused
-            || (name.chars().count() > 1 && ask.contains(&name))
-            || name.split(|ch: char| !ch.is_alphanumeric()).any(|w| named.contains(&w))
+        exact(c) || name.split(|ch: char| !ch.is_alphanumeric()).any(|w| named.contains(&w))
     };
     loop {
         let by = over(&r);
@@ -743,6 +745,9 @@ fn fitted(req: &VisionRequest, room: usize) -> Option<VisionRequest> {
             // 77 + "…" is shorter in any count, and never picked again.
             c.value = c.value.chars().take(77).collect::<String>() + "…";
         } else if let Some(i) = r.controls.iter().rposition(|c| !wanted(c)) {
+            r.controls.remove(i);
+        } else if let Some(i) = r.controls.iter().rposition(|c| !exact(c)) {
+            // Only shares a word with the ask ("Week 3 reading"): last to go (CodeRabbit #247).
             r.controls.remove(i);
         } else {
             return None;
@@ -2368,6 +2373,15 @@ Safety Categories: PII/Privacy"));
         assert!(fit.controls.len() > 20, "{} controls left", fit.controls.len());
         assert!(fit.controls.windows(2).all(|w| w[0].id < w[1].id), "the list keeps its order and numbers");
         assert!(starter_request_len(&busy) < 16_000, "{}", starter_request_len(&busy));
+
+        // Many links sharing a word with the ask still fit; the named one stays (CodeRabbit #247).
+        let mut weeks = small.clone();
+        weeks.user_prompt = "open the Week 3 reading".into();
+        weeks.controls = (1..=80).map(|i| Control { name: format!("Week {i} reading → https://school.example/course/readings/{}", "x".repeat(140)), ..control(i, 10, 10) }).collect();
+        weeks.controls[2].name = "Week 3 reading".into();
+        let fit = fitted(&weeks, room).expect("fits by dropping shared-word links");
+        assert!(fit.controls.iter().any(|c| c.name == "Week 3 reading"), "the exact match stays");
+        assert!(fit.controls.len() < 80);
 
         // Even at its shortest it can't fit: a clear no, not a 413.
         let mut huge = small.clone();
