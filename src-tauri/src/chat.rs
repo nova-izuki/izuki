@@ -1422,8 +1422,9 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
         match first_tool(&text).map(|(_, t)| t) {
             Some(tool) if round < rounds => {
                 // From the phone, a call or Telegram, the PC's files and clipboard
-                // stay in the Chat tab, as there. (A mission may use them.)
-                let result = if tool.is_files() && !mission {
+                // stay in the Chat tab, as there. A mission may use them, unless
+                // it was asked for from the phone (execution::local_data_allowed).
+                let result = if tool.is_files() && !(mission && crate::execution::local_data_allowed()) {
                     FILES_HERE_ONLY.to_string()
                 } else if let Some(before) = repeated_look(&tool, &ran) {
                     looked_again(before)

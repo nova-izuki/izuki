@@ -39,6 +39,7 @@ const STEP: Record<string, string> = {
 
 const STATE: Record<Mission["state"], { icon: string; label: string }> = {
   waiting: { icon: "⏳", label: "Waiting" },
+  paused: { icon: "⏸", label: "Paused" },
   running: { icon: "⚙️", label: "Working on it…" },
   done: { icon: "✅", label: "Verified" },
   needs_you: { icon: "✋", label: "Needs you" },
@@ -136,6 +137,19 @@ export function MissionsCard() {
               <span aria-hidden>{STATE[m.state]?.icon ?? "•"}</span>
               <span className="min-w-0 flex-1 text-izk-ink">{m.text}</span>
               <span className="shrink-0 text-[10.5px] text-izk-muted">{STATE[m.state]?.label}</span>
+              {m.state === "waiting" && (
+                <>
+                  <button type="button" aria-label="Do this one first" title="Do this one first" onClick={() => void api.missionControl(m.id, "first").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">⤒</button>
+                  <button type="button" aria-label="Pause" title="Hold it: the others go on" onClick={() => void api.missionControl(m.id, "pause").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">⏸</button>
+                </>
+              )}
+              {m.state === "paused" && (
+                <button type="button" aria-label="Resume" title="Back in the queue" onClick={() => void api.missionControl(m.id, "resume").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">▶</button>
+              )}
+              {m.state === "running" && (
+                <button type="button" aria-label="Cancel this mission" title="Stop this one at its next step (the others go on)" onClick={() => void api.missionControl(m.id, "cancel").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">✕</button>
+              )}
+              {m.from_phone && <span className="shrink-0 text-[10px] text-izk-muted" title="Asked for from your phone: it can't use this PC's files or clipboard">📱</span>}
               {m.state !== "running" && (
                 <button type="button" aria-label="Remove" onClick={() => void api.missionRemove(m.id).then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">×</button>
               )}
@@ -145,7 +159,7 @@ export function MissionsCard() {
                 {open === m.id ? m.result : `${m.result.slice(0, 110)}${m.result.length > 110 ? "…" : ""}`}
               </button>
             )}
-            {m.state !== "running" && m.state !== "waiting" && (
+            {m.state !== "running" && m.state !== "waiting" && m.state !== "paused" && (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {m.state === "needs_screen" && (
                   <button type="button" onClick={() => void api.missionOnScreen(m.id).then(setMissions).catch(() => undefined)} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]" title="Izuki uses your mouse and keyboard for this now. It waits whenever you use them yourself.">🖥️ Do it on my screen</button>

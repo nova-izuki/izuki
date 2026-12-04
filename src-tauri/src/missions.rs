@@ -40,6 +40,10 @@ pub struct Mission {
     /// the mouse even while they're at the PC.
     #[serde(default)]
     pub desktop_ok: bool,
+    /// Asked for from the phone: it gets what a phone request gets, so not
+    /// the PC's files or clipboard (execution::local_data_allowed).
+    #[serde(default)]
+    pub from_phone: bool,
 }
 
 /// What a mission says when it needs the real screen while the person is
@@ -51,6 +55,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Bumped by Esc / Stop: the run ends before the next mission.
 static STOPS: AtomicU64 = AtomicU64::new(0);
+/// The one mission cancelled while it runs (cancel()): its task stops, the others go on.
+static CANCEL: Mutex<Option<String>> = Mutex::new(None);
 
 fn file() -> std::path::PathBuf {
     crate::store::data_dir().join("missions.json")
@@ -107,13 +113,22 @@ pub fn list() -> Vec<Mission> {
 }
 
 pub fn add(text: &str) -> Vec<Mission> {
+    add_from(text, false)
+}
+
+/// A mission asked for from the phone (touch.rs): scoped like any phone request.
+pub fn add_from_phone(text: &str) -> Vec<Mission> {
+    add_from(text, true)
+}
+
+fn add_from(text: &str, from_phone: bool) -> Vec<Mission> {
     let text = text.trim();
     let _g = LOCK.lock();
     let mut all = read();
     // Never silently shorten the user's objective into a different mission.
     if !text.is_empty() && text.chars().count() <= 400 {
         all.push(Mission { id: uuid::Uuid::new_v4().to_string(), text: text.into(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0, desktop_ok: false });
+            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0, desktop_ok: false, from_phone });
         if !write(&all) { all.pop(); }
     }
     all
@@ -248,7 +263,7 @@ fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
     let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting") else { return original };
     let text = all[i].text.clone();
     all[i] = Mission { id: uuid::Uuid::new_v4().to_string(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok };
+        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone };
     if !write(&all) { return original; }
     if crate::mission_journal::remove(&journal_root(), id).is_err() { eprintln!("[missions] could not remove a retried mission's evidence journal"); }
     for m in &mut all { load_evidence(m, &journal_root()); }
@@ -313,6 +328,64 @@ pub fn spawn_away_watch(app: AppHandle) {
             }
         })
         .ok();
+}
+
+/// Hold a waiting mission ("paused"): the queue goes on without it.
+pub fn pause(id: &str) -> Vec<Mission> {
+    change(|all| switch(all, id, "waiting", "paused"))
+}
+
+/// Put a paused mission back in the queue.
+pub fn resume(id: &str) -> Vec<Mission> {
+    change(|all| switch(all, id, "paused", "waiting"))
+}
+
+/// "Do this one first": to the front of the waiting queue.
+pub fn first(id: &str) -> Vec<Mission> {
+    change(|all| put_first(all, id))
+}
+
+/// Cancel one mission: one not started yet is marked stopped; the running
+/// one stops at its next step (what it already did stays done). The rest go on.
+pub fn cancel(id: &str) -> Vec<Mission> {
+    change(|all| match all.iter_mut().find(|m| m.id == id) {
+        Some(m) if m.state == "running" => { *CANCEL.lock() = Some(id.to_string()); false }
+        Some(m) => cancel_queued(m),
+        None => false,
+    })
+}
+
+/// Change the saved list under the lock; if saving fails, what is saved.
+fn change(f: impl FnOnce(&mut Vec<Mission>) -> bool) -> Vec<Mission> {
+    let _g = LOCK.lock();
+    let mut all = read();
+    if f(&mut all) && !write(&all) { return read(); }
+    all
+}
+
+fn switch(all: &mut [Mission], id: &str, from: &str, to: &str) -> bool {
+    let Some(m) = all.iter_mut().find(|m| m.id == id && m.state == from) else { return false };
+    m.state = to.into();
+    m.at = now();
+    true
+}
+
+fn cancel_queued(m: &mut Mission) -> bool {
+    if !matches!(m.state.as_str(), "waiting" | "paused" | "needs_screen") { return false; }
+    m.state = "stopped".into();
+    m.result = "Cancelled before it started.".into();
+    m.outcome = TaskOutcome::Cancelled;
+    m.at = now();
+    true
+}
+
+fn put_first(all: &mut Vec<Mission>, id: &str) -> bool {
+    let Some(i) = all.iter().position(|m| m.id == id && matches!(m.state.as_str(), "waiting" | "paused")) else { return false };
+    let mut m = all.remove(i);
+    m.state = "waiting".into();
+    let at = all.iter().position(|x| x.state == "waiting").unwrap_or(all.len());
+    all.insert(at, m);
+    true
 }
 
 /// Esc / Stop: the missions stop (the one running is cancelled with the task).
@@ -389,7 +462,10 @@ pub fn run_all(app: &AppHandle) -> bool {
                 Ok(journal) => std::sync::Arc::new(journal),
                 Err(_) => { set(&m.id, "blocked", "I couldn't create the execution journal, so this mission's executor was not started. Check the saved state before retrying.", TaskOutcome::Blocked, None); break; }
             };
-            let scope = match Scope::enter_recorded(m.contract.as_ref().expect("claim saves a validated contract"), move || STOPS.load(Ordering::SeqCst) != started, journal) {
+            *CANCEL.lock() = None;
+            let id = m.id.clone();
+            let cancelled = move || STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().as_deref() == Some(id.as_str());
+            let scope = match Scope::enter_recorded(m.contract.as_ref().expect("claim saves a validated contract"), cancelled, journal) {
                 Ok(scope) => scope,
                 Err(reason) => { set(&m.id, "blocked", reason, TaskOutcome::Blocked, None); break; }
             };
@@ -398,13 +474,16 @@ pub fn run_all(app: &AppHandle) -> bool {
             if !m.desktop_ok && crate::buddy::idle_secs() < AWAY_FOR_SECS {
                 scope.keep_off_desktop();
             }
+            if m.from_phone {
+                scope.keep_off_local_data();
+            }
             let _ = app.emit(CHANGED, ());
             eprintln!("[missions] doing: {}", m.text.chars().take(80).collect::<String>());
             let mut reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::companion::respond(&app, &m.text, false, &|_| {})))
                 .unwrap_or_else(|_| crate::companion::Reply { text: "The executor failed. Some actions may already have happened; inspect the current result before retrying.".into(), outcome: TaskOutcome::Failed, ..Default::default() });
             let usage = scope.finish(&mut reply);
             drop(scope);
-            let stopped = STOPS.load(Ordering::SeqCst) != started;
+            let stopped = STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().take().is_some_and(|c| c == m.id);
             let state = result_state(&reply, stopped);
             let outcome = if stopped { TaskOutcome::Cancelled } else { reply.outcome };
             if !set(&m.id, state, if state == "stopped" { "Stopped. Some actions may already have completed; inspect the current result before retrying." } else { &reply.text }, outcome, Some(usage)) {
@@ -444,6 +523,24 @@ pub fn glance() -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missions_are_paused_resumed_cancelled_and_put_first_one_at_a_time() {
+        // In memory only: a test never touches the person's saved missions.
+        let one = |id: &str, state: &str| -> Mission { serde_json::from_str(&format!(r#"{{"id":"{id}","text":"t","state":"{state}","result":"","at":1}}"#)).unwrap() };
+        let mut all = vec![one("a", "waiting"), one("b", "waiting"), one("c", "waiting"), one("d", "running")];
+        assert!(!all[0].from_phone, "older saved missions load as the PC's own");
+        let next = |all: &[Mission]| all.iter().find(|m| m.state == "waiting").map(|m| m.id.clone()).unwrap();
+        assert!(switch(&mut all, "a", "waiting", "paused"));
+        assert_eq!(next(&all), "b", "the queue goes on without a paused one");
+        assert!(put_first(&mut all, "c"));
+        assert_eq!(next(&all), "c", "first in line");
+        assert!(switch(&mut all, "a", "paused", "waiting"));
+        assert!(cancel_queued(all.iter_mut().find(|m| m.id == "b").unwrap()));
+        assert!(!switch(&mut all, "b", "paused", "waiting"), "a cancelled mission isn't resumed");
+        assert!(!cancel_queued(all.iter_mut().find(|m| m.id == "d").unwrap()), "the running one stops through its task, not here");
+        assert!(!put_first(&mut all, "d"), "nor jumps the queue");
+    }
 
     #[test]
     fn a_mission_waiting_for_the_screen_goes_again_only_if_it_just_looked() {
