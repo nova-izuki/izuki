@@ -1889,7 +1889,7 @@ fn save_starter_asked(dir: &std::path::Path, at: std::time::SystemTime) {
 /// The last request kept on disk, if it was within the last 45 s.
 fn starter_asked_on_disk(dir: &std::path::Path, now_wall: std::time::SystemTime, now: std::time::Instant) -> Option<std::time::Instant> {
     let ms: u64 = std::fs::read_to_string(dir.join(STARTER_ASKED_FILE)).ok()?.trim().parse().ok()?;
-    let ago = now_wall.duration_since(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms)).ok()?;
+    let ago = now_wall.duration_since(std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(ms))?).ok()?;
     if ago >= STARTER_GAP {
         return None;
     }
@@ -8154,6 +8154,9 @@ mod speed_tests {
         assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
         // A clock set back (asked "in the future"): not trusted.
         save_starter_asked(&dir, wall + std::time::Duration::from_secs(600));
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        // A damaged file: no crash, nothing to wait for.
+        std::fs::write(dir.join(STARTER_ASKED_FILE), u64::MAX.to_string()).unwrap();
         assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
         let _ = std::fs::remove_dir_all(&dir);
     }

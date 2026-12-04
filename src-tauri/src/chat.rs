@@ -1160,7 +1160,14 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
     let (word, arg) = inner[..end].split_once(':')?;
     let arg = arg.trim();
-    match word.trim().to_uppercase().as_str() {
+    let word = word.trim().to_uppercase();
+    // A one-line tag ends at its first "]": "[BROWSE: url] [discard?]" opened
+    // "url]%20%5Bdiscard" (find_tool takes the tag alone). A command, typed text
+    // or a flow's words may hold a "]".
+    if arg.contains(']') && !["RUN", "TYPE", "FLOW", "IZUKI"].contains(&word.as_str()) {
+        return None;
+    }
+    match word.as_str() {
         "SEARCH" if !arg.is_empty() => Some(Tool::Search(arg.to_string())),
         "READ" if !arg.is_empty() => Some(Tool::Read(arg.to_string())),
         "BROWSE" if !arg.is_empty() => Some(Tool::Browse(arg.to_string())),
@@ -1238,7 +1245,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
             messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
         }
         let text = complete(&messages)?;
-        match parse_tool(&text) {
+        match first_tool(&text).map(|(_, t)| t) {
             Some(tool) if round < TOOL_ROUNDS => {
                 let result = run_tool(&tool, last_user);
                 messages.push(json!({ "role": "assistant", "content": text }));
@@ -2032,7 +2039,24 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
             ));
         }
     }
-    let a = answer.to_lowercase();
+    let a = answer.to_lowercase().replace('\u{2019}', "'");
+    // "I can't access the browser controls in this chat" with [BROWSE:] in its
+    // own instructions: the free AI said it on "keep going" after a restart,
+    // and the task stopped. Only the claim of having no browser at all, never
+    // an honest "that page needs a login".
+    const NO: &[&str] = &["can't", "cannot", "can not", "unable to", "don't have", "do not have", "no access", "not able to"];
+    const BROWSER: &[&str] = &[
+        "access the browser", "access a browser", "access to the browser", "access to a browser", "browser access", "browser controls",
+        "browse the web", "browse the internet", "browse websites", "access the internet", "access to the internet", "access websites",
+        "open websites", "web browsing", "browsing capabilit",
+    ];
+    if a.split(['.', '!', '?', ';', '\n']).any(|c| NO.iter().any(|n| c.contains(n)) && BROWSER.iter().any(|b| c.contains(b))) {
+        return Some(
+            "[You DO have a browser here. Reply with ONLY [BROWSE: the address] to open the page in the Izuki browser; you'll get its \
+             numbered buttons and fields, then [CLICK: n] or [TYPE: n | text]. Check what's on the page before doing a step again.]"
+                .into(),
+        );
+    }
     // "On it." with no tool: a promise, and nothing happens — then later it
     // claims to be "waiting for your approval" that was never asked for.
     const PROMISE: &[&str] = &[
@@ -2291,6 +2315,12 @@ mod tool_tests {
         // Honest "not yet" and plain chat: fine.
         assert!(needs_correction("I haven't uninstalled it yet — want me to?", &asked("u done")).is_none());
         assert!(needs_correction("A gigabyte is 1,000 megabytes.", &asked("what is a gb")).is_none());
+        // Live, after a restart: a false "no browser" stops the task.
+        let resumed = asked("Continue with my last request: open the order page and add two boxes");
+        let said = "I'll check the page first so I don't add extra boxes.I can\u{2019}t access the browser controls in this chat right now, so I can\u{2019}t verify what happened. If you open the page and ask me again, I can pick up from what\u{2019}s on screen.";
+        assert!(needs_correction(said, &resumed).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("Sorry, I can't browse the web.", &resumed).is_some());
+        assert!(needs_correction("I can't sign in for you: that page needs your password.", &resumed).is_none(), "an honest limit stays");
         assert_eq!(sizes_in("about 4.5 GB and 800MB (≈1 TB)"), vec!["4.5", "800", "≈1".trim_start_matches('≈')]);
     }
 
@@ -2382,6 +2412,8 @@ mod tool_tests {
         assert_eq!(first_tool("[CLICK: 3]"), Some((String::new(), Tool::Click(3))));
         assert_eq!(first_tool("[happy] nothing to run"), None);
         assert_eq!(first_tool("[BROWSE: http://x/] [CLICK: 2]"), Some((String::new(), Tool::Browse("http://x/".into()))));
+        // Seen live from the free AI: junk after the tag is not part of the address.
+        assert_eq!(first_tool("[BROWSE: http://127.0.0.1:14301/] \n[discard?]"), Some((String::new(), Tool::Browse("http://127.0.0.1:14301/".into()))));
         // A "]" that belongs to the argument stays in it.
         assert_eq!(parse_tool("[RUN: Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }]"), Some(Tool::Run("Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }".into())));
         assert_eq!(parse_tool("[TYPE: 4 | see [note] below]"), Some(Tool::Type(4, "see [note] below".into(), false)));
