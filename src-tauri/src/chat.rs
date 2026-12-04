@@ -656,6 +656,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         let mut corrections = 0;
         // Times a busy AI was waited for in the middle of the task.
         let mut busy_retries = 0;
+        // Steps taken for this request, with what they returned.
+        let mut ran: Vec<(Tool, String)> = Vec::new();
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
         let mut last_step: Option<(bool, String)> = None;
@@ -677,6 +679,13 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // A brain failing here (busy, rate-limited) must still be told —
             // it used to vanish, leaving the chat silent after a command ran.
             let failed = Mutex::new(None::<String>);
+            // The Chat tab, and any answer after a step, is held whole and
+            // checked before it's shown. Otherwise (voice, hands-free) it
+            // streams, held back only from a possible step tag: a model that
+            // writes "Let me check. [SEARCH: …] It's sunny" gets the search
+            // run, and the sunny it made up is never said.
+            let hold_all = files || round > 0;
+            let gate = Mutex::new(WebAnswerStream::default());
             // The free starter answers once every 45 s: say so while its turn
             // comes. Silent, the Chat tab gave up after 20 s mid-task.
             if chain.first().is_some_and(crate::brain::is_starter) {
@@ -690,17 +699,22 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 }
             }
             race(&chain, &messages, id, &|t: String, done: bool, err: Option<String>| {
+                let answer = |t: String, err: Option<String>| {
+                    answered.lock().push_str(&t);
+                    if err.is_some() {
+                        *failed.lock() = err;
+                    }
+                    if !hold_all {
+                        let out = gate.lock().push(&t);
+                        if !out.is_empty() {
+                            emit(out, false, None);
+                        }
+                    }
+                };
                 let mut m = mode.lock();
                 if *m == Some(false) {
                     drop(m);
-                    if files {
-                        answered.lock().push_str(&t);
-                        if err.is_some() {
-                            *failed.lock() = err;
-                        }
-                        return;
-                    }
-                    return emit(t, done, err);
+                    return answer(t, err);
                 }
                 let mut h = held.lock();
                 h.push_str(&t);
@@ -712,14 +726,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                         let all = std::mem::take(&mut *h);
                         drop(h);
                         drop(m);
-                        if files {
-                            answered.lock().push_str(&all);
-                            if err.is_some() {
-                                *failed.lock() = err;
-                            }
-                        } else {
-                            emit(all, done, err);
-                        }
+                        answer(all, err);
                     }
                     Some(true) if done => *tag.lock() = Some(h.clone()),
                     _ => {}
@@ -738,13 +745,18 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
-                        Some((prose, tool)) => (prose, Some(tool)),
+                        // Streamed prose before the tag has been said already.
+                        Some((prose, tool)) => (if hold_all { prose } else { String::new() }, Some(tool)),
                         None => {
+                            if !hold_all {
+                                // Streamed: the end, with anything held back at a possible tag.
+                                return emit(gate.into_inner().pending, true, failed.into_inner());
+                            }
                             // A genuine answer — for the Chat tab, show it now.
                             // Unless it claims what never happened ("done!" with
                             // nothing run, sizes nobody measured, a made-up
                             // [UNINSTALL:] tag): then it's told so, and tries again.
-                            if files && !ans.trim().is_empty() {
+                            if !ans.trim().is_empty() {
                                 if corrections < 2 && !last {
                                     if let Some(fix) = needs_correction(&ans, &messages) {
                                         corrections += 1;
@@ -756,7 +768,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                     }
                                 }
                                 emit(ans, true, None);
-                            } else if files {
+                            } else {
                                 // Nothing came back. Never end in silence: after
                                 // a command ran, say it's done; otherwise why.
                                 let failure = failed.into_inner();
@@ -801,6 +813,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             let Some(tool) = tool else {
                 return emit(String::new(), true, Some("the answer got muddled — try again".into()));
             };
+            let seen = repeated_look(&tool, &ran).map(str::to_string);
+            ran.push((tool.clone(), String::new()));
             // "I'll take care of it" before the work: in the Chat tab the step
             // line says that, and the answer comes once — never twice.
             if !prose.is_empty() && !files {
@@ -870,15 +884,18 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 _ => status(tool.doing()),
             }
             let result = if style == Style::Phone && tool.is_files() {
-                "Files can only be used from the Chat tab on the PC.".into()
+                FILES_HERE_ONLY.into()
             } else if only_looks {
                 look_only(&tool)
+            } else if let Some(before) = seen {
+                looked_again(&before)
             } else {
                 run_tool(&tool, asked, &|| !cancelled(id))
             };
-            let step_ok = !(result.starts_with("That didn't work")
-                || result.starts_with("It finished with an error")
-                || result.contains("\nErrors:"));
+            if let Some(step) = ran.last_mut() {
+                step.1 = result.clone();
+            }
+            let step_ok = !step_failed(&result);
             last_step = Some((step_ok, result.clone()));
             if files {
                 call(tool.as_call(&result, None));
@@ -905,7 +922,7 @@ const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]"
 const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Tool {
     Search(String),
     Read(String),
@@ -996,6 +1013,11 @@ impl Tool {
             Tool::Flow(..) => "workflow",
             Tool::Izuki(_) => "izuki_ability",
         }
+    }
+
+    /// Only reads (nothing changes), so the same one again sees the same thing.
+    fn reads_only(&self) -> bool {
+        matches!(self, Tool::Search(_) | Tool::Read(_) | Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Weather(_) | Tool::Clipboard)
     }
 
     fn is_files(&self) -> bool {
@@ -1179,15 +1201,42 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
     None
 }
 
+/// A step's result that says it didn't happen (run_tool's own wording).
+fn step_failed(result: &str) -> bool {
+    result.starts_with("That didn't work") || result.starts_with("It finished with an error") || result.contains("\nErrors:")
+}
+
+const FILES_HERE_ONLY: &str = "That didn't work: files and the clipboard can only be used from the Chat tab on the PC.";
+
+/// The same reading step again with nothing done since: its earlier result,
+/// so it isn't fetched twice. After a click, a save or any other step it runs
+/// again (it may see something new), and so does one that failed.
+fn repeated_look<'a>(tool: &Tool, ran: &'a [(Tool, String)]) -> Option<&'a str> {
+    ran.iter().rev().take_while(|(t, _)| t.reads_only()).find(|(t, r)| t == tool && !step_failed(r)).map(|(_, r)| r.as_str())
+}
+
+fn looked_again(before: &str) -> String {
+    format!("(You already did exactly this step and nothing has changed since, so it wasn't repeated. Its result:)\n{before}")
+}
+
+/// "[CLICK:" at the start of `t` (after a "["): a step's name and its colon.
+fn names_a_step(t: &str) -> bool {
+    let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
+}
+
+/// An answer that says a step worked, without owning up to any failure.
+fn claims_success(a: &str) -> bool {
+    const WORKED: &[&str] = &["done", "it worked", "successfully", "all set", "completed", "i've saved", "saved it", "i've sent", "been sent", "i clicked", "i've clicked", "i've opened", "uploaded", "attached", "downloaded", "copied"];
+    const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed", "wasn't", "unable", "error", "isn't", "can't", "not done", "hasn't", "haven't"];
+    WORKED.iter().any(|w| a.contains(w)) && !OWNS_UP.iter().any(|w| a.contains(w))
+}
+
 /// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
 /// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
 /// "]" alone may belong to the argument: a command, typed text.)
 fn second_tag(arg: &str) -> bool {
-    arg.match_indices(']').any(|(at, _)| {
-        let Some(t) = arg[at + 1..].trim_start().strip_prefix('[') else { return false };
-        let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-        TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
-    })
+    arg.match_indices(']').any(|(at, _)| arg[at + 1..].trim_start().strip_prefix('[').is_some_and(names_a_step))
 }
 
 /// A reply that starts with a tag: the tag, or, when a weak model wrote its
@@ -1287,8 +1336,7 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     };
     let said = run_tool_now(tool, last_user, alive);
     if let Some(step) = step {
-        let worked = !(said.starts_with("That didn't work") || said.starts_with("It finished with an error") || said.contains("\nErrors:"));
-        let _ = step.finish(if worked { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
+        let _ = step.finish(if !step_failed(&said) { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
     }
     said
 }
@@ -1360,7 +1408,9 @@ fn clipboard_said(text: &str) -> String {
 /// A whole reply, using tools along the way (the phone, calls, Telegram).
 fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Result<String> {
     // A saved mission runs within its own budget (execution.rs), so it may take more steps.
-    let rounds = if crate::execution::recorded() { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
+    let mission = crate::execution::recorded();
+    let rounds = if mission { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
+    let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
     for round in 0..=rounds {
         crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
         if round == rounds {
@@ -1371,10 +1421,29 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
         // its outcome ("I couldn't access that page"), which is dropped.
         match first_tool(&text).map(|(_, t)| t) {
             Some(tool) if round < rounds => {
-                let result = run_tool(&tool, last_user, &|| true);
+                // From the phone, a call or Telegram, the PC's files and clipboard
+                // stay in the Chat tab, as there. (A mission may use them.)
+                let result = if tool.is_files() && !mission {
+                    FILES_HERE_ONLY.to_string()
+                } else if let Some(before) = repeated_look(&tool, &ran) {
+                    looked_again(before)
+                } else {
+                    run_tool(&tool, last_user, &|| true)
+                };
                 messages.push(json!({ "role": "assistant", "content": tool.tag() }));
                 messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
+                ran.push((tool, result));
             }
+            // An answer claiming what didn't happen goes back, twice at most (as in the Chat tab).
+            _ if round < rounds && corrections < 2 => match needs_correction(&text, &messages) {
+                Some(fix) => {
+                    corrections += 1;
+                    eprintln!("[chat] caught an answer with nothing behind it — asking again");
+                    messages.push(json!({ "role": "assistant", "content": text }));
+                    messages.push(json!({ "role": "user", "content": fix }));
+                }
+                None => return Ok(text),
+            },
             _ => return Ok(text),
         }
     }
@@ -1548,8 +1617,9 @@ pub fn complete(messages: &[Value]) -> anyhow::Result<String> {
     complete_streaming(messages, 1_000_000_000 + rand::random::<u32>() as u64, &|_| {})
 }
 
-/// Hold only a possible tool tag while ordinary answer text keeps streaming.
-/// A model may put prose before a tag, or split its name over several chunks.
+/// Hold only a possible tool tag while ordinary answer text keeps streaming
+/// (the Island's web answers, and spoken replies). A model may put prose
+/// before a tag, or split its name over several chunks.
 #[derive(Default)]
 struct WebAnswerStream {
     pending: String,
@@ -2163,7 +2233,26 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
             ));
         }
     }
+    // A real step written so it can't run ("[CLICK: the blue button]"):
+    // nothing ran, whatever the answer around it says.
+    let unreadable = || find_tool(answer).is_none();
+    if let Some(at) = answer.match_indices('[').map(|(i, _)| i).find(|&i| names_a_step(&answer[i + 1..])).filter(|_| unreadable()) {
+        let shown: String = answer[at..].chars().take(80).collect();
+        return Some(format!(
+            "[That step was written wrong, so NOTHING ran: {shown} Write the step exactly as the rules show, on its own \
+             (a click takes the number from the page: [CLICK: 12]), or answer without it. Never say it was done.]"
+        ));
+    }
     let a = answer.to_lowercase().replace('\u{2019}', "'");
+    // The last step failed, yet the answer reports success.
+    let last_result = recent.iter().find_map(|c| c.strip_prefix("[result]\n"));
+    if last_result.is_some_and(step_failed) && claims_success(&a) {
+        return Some(
+            "[The last step did NOT work: its result is above. Don't say it worked or that it's done. \
+             Say plainly what failed, then try another way or ask the person.]"
+                .into(),
+        );
+    }
     // [SCREEN] (the desktop) for a web page the chat's own browser opens: the
     // free AI did it for "In the Izuki browser, open http://… and add two boxes".
     // Another browser named ("in Chrome") is the desktop's.
@@ -2397,6 +2486,39 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn mixed_malformed_repeated_and_failed_steps_are_handled_the_same_everywhere() {
+        let asked = |said: &str| vec![json!({"role":"system","content":"rules"}), json!({"role":"user","content":said})];
+        // A step written wrong: nothing ran, and the answer around it is not a report.
+        let fix = needs_correction("Sure! [CLICK: the blue button] Done, it's ticked.", &asked("tick the box")).unwrap();
+        assert!(fix.contains("written wrong") && fix.contains("[CLICK: the blue button]"));
+        assert!(needs_correction("The page lists [1] and [2] as sources.", &asked("what does it say")).is_none(), "brackets aren't steps");
+        // Success after a failed step is sent back; owning up to it isn't.
+        let mut after = asked("save my notes");
+        after.push(json!({"role":"assistant","content":"[BROWSE: https://notes.example]"}));
+        after.push(json!({"role":"user","content":"[result]\nThat didn't work: the page didn't load\n[Now carry on — another tag, or your answer.]"}));
+        assert!(needs_correction("Done! Your notes are saved.", &after).unwrap().contains("did NOT work"));
+        assert!(needs_correction("That didn't work: the notes page didn't load. Want me to try again?", &after).is_none());
+        // The same look again with nothing done since: the earlier result, no second fetch.
+        let search = Tool::Search("depot hours".into());
+        let ran = vec![(search.clone(), "Opens 07:40".to_string())];
+        assert_eq!(repeated_look(&search, &ran), Some("Opens 07:40"));
+        assert_eq!(repeated_look(&Tool::Search("other".into()), &ran), None);
+        let clicked = vec![(search.clone(), "Opens 07:40".to_string()), (Tool::Click(3), "Did: click".to_string())];
+        assert_eq!(repeated_look(&search, &clicked), None, "after a click the page may differ");
+        let failed = vec![(search.clone(), "That didn't work: offline".to_string())];
+        assert_eq!(repeated_look(&search, &failed), None, "a failed look may be tried again");
+        assert_eq!(repeated_look(&Tool::Click(3), &clicked), None, "an action is never skipped as a repeat");
+        // A tag after prose, then an invented result: the real step is found, the rest dropped.
+        let (prose, tool) = find_tool("Let me check. [SEARCH: depot hours] It opens at 9.").unwrap();
+        assert_eq!((prose.as_str(), tool), ("Let me check.", Tool::Search("depot hours".into())));
+        // Streaming (voice): text before a possible tag is said; the tag and after are held.
+        let mut gate = WebAnswerStream::default();
+        assert_eq!(gate.push("Let me check. [SEA"), "Let me check. ");
+        assert_eq!(gate.push("RCH: depot] It opens at 9."), "");
+        assert!(step_failed(FILES_HERE_ONLY));
+    }
 
     #[test]
     fn what_cant_be_undone_always_asks_even_with_always_allow() {
