@@ -1752,9 +1752,92 @@ pub fn starter_brain() -> crate::settings::ProviderConfig {
 }
 
 fn with_starter(chain: &mut Vec<crate::settings::ProviderConfig>) {
-    if starter_allowed(chain, brain_mode()) && online() && !RESTING.lock().iter().any(|(p, until)| *p == crate::settings::ProviderId::Openai && *until > std::time::Instant::now()) {
-        chain.push(starter_brain());
+    // A short rest (its 45 s turn) is waited out when it's asked
+    // (`starter_turn`): leaving it out made the next message say "I haven't
+    // got an AI to think with yet" to someone who had just had an answer.
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    if !starter_allowed(chain, brain_mode()) {
+        return;
     }
+    let starter = (online() && !rest_until.is_some_and(|u| u > now + STARTER_MAX_WAIT)).then(starter_brain);
+    let wait = starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    for brain in keyless_order(starter, local_free_brain(), wait) {
+        chain.push(brain);
+    }
+}
+
+/// No key, but Ollama running on this PC with a chat model: a brain with no
+/// 45 s turn and nothing leaving the PC. It answers first while the free
+/// starter's turn is still a few seconds off; otherwise it's the backup.
+/// (Racing asks the second brain when the first is slow, so either way the
+/// one that's ready answers.)
+fn keyless_order(
+    starter: Option<crate::settings::ProviderConfig>,
+    local: Option<crate::settings::ProviderConfig>,
+    starter_wait: std::time::Duration,
+) -> Vec<crate::settings::ProviderConfig> {
+    let local_first = starter_wait > std::time::Duration::from_secs(5);
+    let (first, second) = if local_first { (local, starter) } else { (starter, local) };
+    first.into_iter().chain(second).collect()
+}
+
+/// The Ollama in Settings, when it's switched on, running and has a chat
+/// model installed (the best one, not its default picture describer).
+fn local_free_brain() -> Option<crate::settings::ProviderConfig> {
+    // Tests never knock on this PC's real Ollama.
+    if cfg!(test) {
+        return None;
+    }
+    let mut p = crate::state::try_store()?.settings().provider(crate::settings::ProviderId::Ollama).filter(|p| p.enabled).cloned()?;
+    if !local_up(&p.base_url) {
+        return None;
+    }
+    p.model = installed_local_chat_model(&p.base_url)?;
+    Some(p)
+}
+
+/// Pollinations' free tier answers one request every 45 s per internet
+/// connection; asking sooner only earns a 402 "Free limit reached". So the
+/// starter brain takes turns: a request waits until its turn, never sent
+/// early, never sent around the limit. Longer than this, it isn't waited for.
+const STARTER_GAP: std::time::Duration = std::time::Duration::from_secs(45);
+const STARTER_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+static STARTER_ASKED: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
+
+/// Izuki's keyless starter brain (the only one with a character limit and no key).
+pub fn is_starter(cfg: &crate::settings::ProviderConfig) -> bool {
+    cfg.api_key.trim().is_empty() && crate::vision::char_limit(cfg).is_some()
+}
+
+/// How long until the starter may be asked: its 45 s since the last request,
+/// or the rest it asked for itself ("Please wait 44 seconds"), whichever is later.
+fn starter_wait(asked: Option<std::time::Instant>, rest_until: Option<std::time::Instant>, now: std::time::Instant) -> std::time::Duration {
+    let gap = asked.map_or(std::time::Duration::ZERO, |t| STARTER_GAP.saturating_sub(now.saturating_duration_since(t)));
+    let rest = rest_until.map_or(std::time::Duration::ZERO, |u| u.saturating_duration_since(now));
+    gap.max(rest).min(STARTER_MAX_WAIT)
+}
+
+/// Wait for the starter brain's turn, then take it. One request at a time
+/// (two looks at once would both be early). False when stopped while waiting.
+pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
+    static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _one = ONE.lock();
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    let until = now + starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    if until > now {
+        eprintln!("[brain] the free starter AI answers once every 45 s: waiting {} s for its turn", until.duration_since(now).as_secs());
+    }
+    while std::time::Instant::now() < until {
+        if stop() {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    RESTING.lock().retain(|(p, _)| *p != crate::settings::ProviderId::Openai);
+    *STARTER_ASKED.lock() = Some(std::time::Instant::now());
+    true
 }
 
 fn provider_ready(cfg: &crate::settings::ProviderConfig) -> bool {
@@ -2536,7 +2619,7 @@ fn temporary_trouble(err: &str) -> bool {
     [
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
         "no such host", "dns", "429", "too many requests", "rate limit", "rate-limit",
-        "overloaded", "unavailable",
+        "overloaded", "unavailable", "free limit reached",
     ]
     .iter()
     .any(|p| e.contains(p))
@@ -7887,6 +7970,38 @@ mod speed_tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_local_model_answers_while_the_free_starter_waits_its_turn() {
+        let mut local = starter_brain();
+        local.id = crate::settings::ProviderId::Ollama;
+        let ids = |v: Vec<crate::settings::ProviderConfig>| v.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let s = std::time::Duration::from_secs;
+        use crate::settings::ProviderId::{Ollama, Openai};
+        // The starter's turn is now: it goes first, the local model backs it up.
+        assert_eq!(ids(keyless_order(Some(starter_brain()), Some(local.clone()), s(0))), vec![Openai, Ollama]);
+        // 30 s to wait: the local model answers first.
+        assert_eq!(ids(keyless_order(Some(starter_brain()), Some(local.clone()), s(30))), vec![Ollama, Openai]);
+        // Offline (no starter) or no Ollama: whichever there is.
+        assert_eq!(ids(keyless_order(None, Some(local), s(0))), vec![Ollama]);
+        assert_eq!(ids(keyless_order(Some(starter_brain()), None, s(30))), vec![Openai]);
+    }
+
+    #[test]
+    fn the_free_starter_brain_is_asked_only_on_its_turn() {
+        let now = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        // Never asked: no wait. Asked 10 s ago: 35 s more. 50 s ago: none.
+        assert_eq!(starter_wait(None, None, now), s(0));
+        assert_eq!(starter_wait(Some(now - s(10)), None, now), s(35));
+        assert_eq!(starter_wait(Some(now - s(50)), None, now), s(0));
+        // It said "wait 44 seconds" (another device on the same connection): that.
+        assert_eq!(starter_wait(Some(now - s(50)), Some(now + s(44)), now), s(44));
+        // A long rest isn't waited for here (that brain is left out instead).
+        assert_eq!(starter_wait(None, Some(now + s(3600)), now), STARTER_MAX_WAIT);
+        assert!(is_starter(&starter_brain()));
+        assert!(temporary_trouble("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), "a turn to wait for, so the task tries again");
+    }
 
     #[test]
     fn the_free_starter_brain_waits_out_its_limit_instead_of_being_benched() {
