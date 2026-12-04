@@ -210,3 +210,16 @@ Five findings, all in Claude's `drop_repeats` (vision.rs). Claude claims all fiv
 | 5 | Major | Three clicks for a double-click left a double-click and a click | Claude | fixed: the whole run is judged once; test |
 | 4b | Major | Follow-up: names sharing a word ("Financial Report", "Annual Report") both doubled; unnamed targets matched any double-click | Claude | fixed: whole name, or a word only one control's name has; an unnamed target only when the double-click names no listed control; test |
 | 5b | Major | Follow-up: "double click Grades twice" with four clicks gave one double-click | Claude | fixed: asked to repeat, each pair is a double-click; test |
+
+## CodeRabbit on PR #238 (#228 Phase 1): commit `047407f`, 2026-12-04
+
+Six findings (one thread held two). All in Claude's Phase 1 code; Claude claims all six.
+
+| # | Sev. | Where | Finding | Claimed by | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Major | `extension/background.js` | `clickEl`/`typeEl` name a control without `aria-labelledby`, so a listed button reads as moved | Claude | fixed: the same naming in all three; browser-check clicks an aria-labelledby button by its listed name |
+| 2 | Major | `extension/background.js` | A control scrolled out of its frame is listed (no frame clipping) | Claude | fixed: each frame's visible bounds are carried through nested frames; browser-check lists no button below a frame's edge |
+| 3 | Major | `extension/background.js`, `brain.rs` | A graded quiz in a same-site frame passes as practice when the page around it says practice | Claude | fixed: shown frames send their own title, address and words; `Look::of` judges each frame by its own evidence, and a graded or unclear frame quiz outweighs the page's practice label; `a_quiz_in_a_frame_is_judged_by_its_own_page`. Open: the chat lane's in-app browser [CLICK] has no code-level quiz gate at all (before and after this PR) |
+| 4 | Major | `brain.rs` `merge_page` | A listed wrapper around an unreadable frame hides the screen's controls inside it | Claude | fixed: `same_control` needs the same name or nearly the same box (overlap 0.6); an unclear overlap keeps both; regression in `merge_page_tests` |
+| 5 | Minor | `brain.rs` `merge_page` | Elements past the 120 listed still remove screen controls | Claude | fixed: only the listed 120 are compared; `only_listed_page_elements_replace_a_screen_control` |
+| 6 | Major | `browser-page.js` (+ extension) | Controls in a see-through frame are listed and clickable | Claude | fixed: hidden or see-through frames are skipped when reading and re-checked before acting, in both readers; browser-check |
