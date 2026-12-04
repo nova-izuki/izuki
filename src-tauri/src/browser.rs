@@ -359,6 +359,9 @@ const UNCHANGED: &str = "(Clicked it, but nothing on the page changed, so it may
 pub fn drag(n: u32, onto: &str) -> Result<String> {
     let _one = BUSY.lock();
     let w = window()?;
+    if let Some(no) = gate(&w, n, true) {
+        return Err(anyhow!("{no}"));
+    }
     reveal();
     let what = named(&w, n);
     let (target, place) = match onto.trim().trim_start_matches('#').parse::<u32>() {
@@ -380,6 +383,9 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
 pub fn select(n: u32, text: &str) -> Result<String> {
     let _one = BUSY.lock();
     let w = window()?;
+    if let Some(no) = gate(&w, n, true) {
+        return Err(anyhow!("{no}"));
+    }
     reveal();
     let value = serde_json::to_string(text)?;
     let result = run(&w, &format!("window.__izukiPage.select({n}, {value})"))?;
@@ -491,7 +497,9 @@ struct Head {
 /// graded quiz since the last read (a single-page app) is judged as one. Only
 /// the title, address and text are read again, so the numbers keep meaning the
 /// controls the chat saw (CodeRabbit on #245).
-fn gate(w: &WebviewWindow, n: u32, typing: bool) -> Option<&'static str> {
+/// `answering`: typing, dragging or selecting, which answer a question
+/// whatever control they touch (an ordering question is answered by dragging).
+fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
     let last = LAST.lock().clone()?;
     let now = run(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
         .ok()
@@ -500,15 +508,17 @@ fn gate(w: &WebviewWindow, n: u32, typing: bool) -> Option<&'static str> {
         Some(h) => Snap { title: h.title, url: h.url, text: h.text, ..last },
         None => last,
     };
-    quiz_refusal(&snap, n, typing)
+    quiz_refusal(&snap, n, answering)
 }
 
 /// What a graded quiz or test refuses here, as the screen agent's own gate
 /// does (brain.rs Look, assess.rs): picking or typing an answer, and handing
 /// it in. Explaining, and moving to the next question, are fine. Judged from
 /// the page the chat read, so the numbers are the ones it saw.
-fn quiz_refusal(snap: &Snap, n: u32, typing: bool) -> Option<&'static str> {
-    let item = snap.items.iter().find(|l| l.split_once(". ").map(|(k, _)| k) == Some(n.to_string().as_str()))?;
+fn quiz_refusal(snap: &Snap, n: u32, answering: bool) -> Option<&'static str> {
+    // No such item: nothing to click, but selecting anywhere on the page still answers.
+    let found = snap.items.iter().find(|l| l.split_once(". ").map(|(k, _)| k) == Some(n.to_string().as_str()));
+    let item = match found { Some(item) => item.as_str(), None if answering => "", None => return None };
     let kind_of = |line: &str| line.split_once('[').and_then(|(_, r)| r.split([',', ']']).next()).unwrap_or("").trim().to_string();
     let name = item.split_once("] ").map(|(_, r)| r.to_lowercase()).unwrap_or_default();
     let mut kind = crate::assess::kind(&snap.title, &snap.url, &snap.text);
@@ -519,7 +529,7 @@ fn quiz_refusal(snap: &Snap, n: u32, typing: bool) -> Option<&'static str> {
     if kind != crate::assess::Kind::Graded {
         return None;
     }
-    let answer = typing || matches!(kind_of(item).as_str(), "field" | "choice" | "checkbox" | "switch" | "option" | "menu" | "slider");
+    let answer = answering || matches!(kind_of(item).as_str(), "field" | "choice" | "checkbox" | "switch" | "option" | "menu" | "slider");
     let hand_in = ["submit", "turn in", "hand in", "finish", "end test", "end exam", "end quiz"].iter().any(|w| name.contains(w));
     // A button that isn't plainly moving around may be an answer ("[button] 56").
     const MOVES: &[&str] = &["next", "previous", "prev", "back", "question", "help", "hint", "close"];
@@ -702,6 +712,8 @@ mod quiz_gate_tests {
         assert!(quiz_refusal(&graded, 3, true).is_some(), "no typing an answer");
         assert!(quiz_refusal(&graded, 5, false).is_some(), "no handing it in");
         assert!(quiz_refusal(&graded, 4, false).is_none(), "the next question is fine");
+        // Dragging and selecting answer too (an ordering question, a highlight-the-phrase one), even with no item named.
+        assert!(quiz_refusal(&graded, 4, true).is_some() && quiz_refusal(&graded, 0, true).is_some(), "no dragging or selecting on a graded page");
         // CodeRabbit on #245: an answer drawn as a button is still an answer.
         let buttons = page("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points\nWhat is 7 x 8?", &["1. [button] 54", "2. [button] 56", "3. [button] Previous question", "4. [button] Next"]);
         assert!(quiz_refusal(&buttons, 2, false).is_some(), "no tapping an answer button");
@@ -712,6 +724,7 @@ mod quiz_gate_tests {
         // Practice, and ordinary pages, are untouched.
         let practice = page("Practice quiz", "", "Practice quiz\nQuestion 1 of 5\nTry it yourself\nCheck your understanding\n", &items);
         assert!(quiz_refusal(&practice, 2, false).is_none());
+        assert!(quiz_refusal(&practice, 0, true).is_none(), "selecting on a practice page is fine");
         let shop = page("Checkout", "https://shop.example/cart", "Your basket", &["1. [checkbox, not checked] Gift wrap", "2. [button] Submit order"]);
         assert!(quiz_refusal(&shop, 1, false).is_none() && quiz_refusal(&shop, 2, false).is_none());
     }
