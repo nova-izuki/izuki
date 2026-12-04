@@ -657,6 +657,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         learn_where(&history);
         if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
         let mut messages = messages_for(&history, style);
+        recall_route(asked, &mut messages);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
         // Times a busy AI was waited for in the middle of the task.
@@ -755,6 +756,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                         None => {
                             if !hold_all {
                                 // Streamed: the end, with anything held back at a possible tag.
+                                keep_route(asked, &ran, &ans);
                                 return emit(gate.into_inner().pending, true, failed.into_inner());
                             }
                             // A genuine answer — for the Chat tab, show it now.
@@ -772,6 +774,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                         continue;
                                     }
                                 }
+                                keep_route(asked, &ran, &ans);
                                 emit(ans, true, None);
                             } else {
                                 // Nothing came back. Never end in silence: after
@@ -1268,9 +1271,11 @@ fn names_a_step(t: &str) -> bool {
 /// An answer that says a step worked, without owning up to any failure.
 fn claims_success(a: &str) -> bool {
     const WORKED: &[&str] = &["done", "it worked", "successfully", "all set", "completed", "i've saved", "saved it", "i've sent", "been sent", "i clicked", "i've clicked", "i've opened", "uploaded", "attached", "downloaded", "copied"];
-    const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed", "wasn't", "unable", "error", "isn't", "can't", "not done", "hasn't", "haven't"];
     WORKED.iter().any(|w| a.contains(w)) && !OWNS_UP.iter().any(|w| a.contains(w))
 }
+
+/// An answer saying it didn't work (or not fully).
+const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed", "wasn't", "unable", "error", "isn't", "can't", "not done", "hasn't", "haven't"];
 
 /// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
 /// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
@@ -1475,6 +1480,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     let mission = crate::execution::recorded();
     let rounds = if mission { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
     let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
+    recall_route(last_user, &mut messages);
     for round in 0..=rounds {
         crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
         if round == rounds {
@@ -1509,12 +1515,61 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
                     messages.push(json!({ "role": "assistant", "content": text }));
                     messages.push(json!({ "role": "user", "content": fix }));
                 }
-                None => return Ok(text),
+                None => {
+                    keep_route(last_user, &ran, &text);
+                    return Ok(text);
+                }
             },
             _ => return Ok(text),
         }
     }
     anyhow::bail!("ran out of steps")
+}
+
+/// The web routes kept in recipes.rs (the screen agent keeps its own there).
+const ROUTE_APP: &str = "izuki browser";
+
+/// A web task that ended well, kept by name (never item numbers, never what
+/// was typed, never an address's query), so one like it next time is told
+/// the route (recall_route) and needn't search its way there again. Ended
+/// well: its last page step was seen to work, and the answer doesn't say otherwise.
+fn keep_route(asked: &str, ran: &[(Tool, String)], answer: &str) {
+    let acts = |t: &Tool| matches!(t, Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..));
+    let confirmed = |r: &str| !step_failed(r) && !r.lines().next().unwrap_or("").contains("(not confirmed");
+    let Some((_, last)) = ran.iter().rev().find(|(t, _)| acts(t)) else { return };
+    let a = answer.to_lowercase();
+    if !confirmed(last) || OWNS_UP.iter().any(|w| a.contains(w)) {
+        return;
+    }
+    let steps: Vec<String> = ran
+        .iter()
+        .filter(|(_, r)| confirmed(r))
+        .filter_map(|(t, r)| {
+            let did = r.lines().next().and_then(|l| l.strip_prefix(crate::browser::DID));
+            match t {
+                Tool::Browse(u) if !u.trim().eq_ignore_ascii_case("here") => u.split(['?', '#']).next().map(|u| format!("open {}", u.trim())),
+                // Where it was typed, not what.
+                Tool::Type(..) => did?.split_once("\u{201D} in the ").map(|(_, field)| format!("fill in the {}", field.trim_end_matches(" and submit"))),
+                _ if acts(t) => did.map(str::to_string),
+                _ => None,
+            }
+        })
+        .collect();
+    crate::recipes::remember(asked, ROUTE_APP, &steps);
+}
+
+/// A task like one that went well before: its route, as a hint. The pages are
+/// still read first (numbers change, pages too), so nothing is replayed blindly.
+fn recall_route(asked: &str, messages: &mut [Value]) {
+    let Some(r) = crate::recipes::recall(asked).filter(|r| r.app == ROUTE_APP) else { return };
+    if let Some(Value::String(system)) = messages.first_mut().and_then(|m| m.get_mut("content")) {
+        system.push_str(&format!(
+            "\n\nLAST TIME a task like this (\u{201C}{}\u{201D}) went: {}. Take the same route if the pages still offer it: \
+             read each page before acting (its numbers change), and don't redo a step whose result is already there.",
+            r.task,
+            r.steps.join("; ")
+        ));
+    }
 }
 
 /// What's true about the user's situation that a model would otherwise make up.
@@ -2553,6 +2608,31 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    /// A web task that worked is kept as its route, by name and without what was
+    /// typed, and a task like it is told that route; one that didn't is not kept.
+    #[test]
+    fn a_web_route_that_worked_is_reused_by_name() {
+        let ran = vec![
+            (Tool::Browse("https://depot.example/slips?session=abc123".into()), "Page: Slips".to_string()),
+            (Tool::Type(4, "ND-4821".into(), true), "Did: enter \u{201C}ND-4821\u{201D} in the field \u{201C}Slip number\u{201D} and submit\nPage: Slip".to_string()),
+            (Tool::Click(9), "Did: click the button \u{201C}Confirm quokka pickup\u{201D}\nNow on the page: Confirmed".to_string()),
+        ];
+        keep_route("confirm my quokka parcel pickup at the depot", &ran, "Your pickup is confirmed for Riverside.");
+        let mut messages = vec![json!({ "role": "system", "content": "You are Izuki." })];
+        recall_route("please confirm the quokka parcel pickup at the depot", &mut messages);
+        let system = messages[0]["content"].as_str().unwrap();
+        assert!(system.contains("open https://depot.example/slips; fill in the field \u{201C}Slip number\u{201D}; click the button \u{201C}Confirm quokka pickup\u{201D}"), "{system}");
+        assert!(!system.contains("ND-4821") && !system.contains("session"), "what was typed and the address's query stay out");
+        // Owned up to, or its last step not seen to work: not a route to follow.
+        keep_route("cancel the wombat booking", &[(Tool::Click(2), "Did: click the button \u{201C}Cancel\u{201D}".to_string())], "I couldn't cancel it.");
+        keep_route("book the wombat van", &[(Tool::Click(2), "Did: click the button \u{201C}Book\u{201D} (not confirmed: nothing on the page changed)".to_string())], "Booked!");
+        for asked in ["cancel the wombat booking", "book the wombat van"] {
+            let mut m = vec![json!({ "role": "system", "content": "s" })];
+            recall_route(asked, &mut m);
+            assert_eq!(m[0]["content"], "s", "{asked}");
+        }
+    }
 
     #[test]
     fn mixed_malformed_repeated_and_failed_steps_are_handled_the_same_everywhere() {
