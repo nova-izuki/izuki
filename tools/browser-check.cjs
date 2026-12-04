@@ -15,6 +15,9 @@ const unfamiliar = '<!doctype html><body>'
   + '<button style="opacity:0;pointer-events:none" onclick="window.ghost=1">Ghost action</button>'
   + '<label>Receipt <input type=file id=up></label>'
   + '<div id=host></div><iframe id=fr srcdoc="<button onclick=parent.framed=1>Framed button</button>"></iframe>'
+  + '<iframe id=ghostfr style="opacity:0" srcdoc="<button>Ghost frame button</button>"></iframe>'
+  + '<iframe id=clipfr style="height:60px" srcdoc="<div style=height:300px></div><button>Below the frame edge</button>"></iframe>'
+  + '<span id=lbl>Continue order</span><button aria-labelledby=lbl onclick="window.labelled=1">Go</button>'
   + '<div role=switch aria-checked=true tabindex=0>Dark mode</div>'
   + '<div role=combobox aria-expanded=false tabindex=0>Country</div>'
   + '<div role=slider aria-valuenow=40 aria-label=Volume tabindex=0 style="width:120px;height:8px"></div>'
@@ -84,12 +87,13 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.match(await evaluate('window.__izukiPage.click(1)'), /page changed/i);
 
   // #228: a page nobody wrote Izuki's selectors for (Freebuff's audit fixture).
-  await navigate('/unfamiliar', '!!window.__izukiPage && !!document.getElementById("fr").contentDocument?.querySelector("button")');
+  await navigate('/unfamiliar', '!!window.__izukiPage && ["fr","ghostfr","clipfr"].every((f) => !!document.getElementById(f).contentDocument?.querySelector("button"))');
   const odd = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
   const item = (re) => odd.find((line) => re.test(line));
   const num = (re) => Number(item(re).split('.')[0]);
   assert(item(/\[checkbox, not checked\] I agree to the terms$/), 'a label-for checkbox shows its label and state: ' + odd.join(' | '));
   assert(!item(/Ghost action/), 'a hover-only (see-through, no pointer) button is not offered');
+  assert(!item(/Ghost frame button/), 'a button in a see-through frame is not offered');
   assert(item(/\[file upload\] Receipt/), 'a file input is listed as an upload');
   assert.match(await evaluate(`window.__izukiPage.type(${num(/file upload/)}, 'C:/x.pdf')`), /choose the file yourself/);
   assert(item(/\[switch, checked\] Dark mode/) && item(/\[menu, closed\] Country/) && item(/\[slider\] Volume = 40/) && item(/\[cell\] B2 total/), 'ARIA switch, combobox, slider and grid cell: ' + odd.join(' | '));
@@ -108,6 +112,14 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(extEl('Dark mode')?.state, 'checked', 'extension: a switch reports its state');
   assert.equal(extEl('Volume')?.kind, 'Slider', 'extension: an ARIA slider is listed');
   assert(!extEl('Ghost action'), 'extension: a hover-only button is not listed');
+  assert(!extEl('Ghost frame button'), 'extension: a button in a see-through frame is not listed');
+  assert(!extEl('Below the frame edge'), 'extension: a button scrolled out of its frame is not listed');
+  const extSnap = JSON.parse(await evaluate(`JSON.stringify((${fn('snapshot')})())`));
+  assert(extSnap.frames.some((f) => /Framed button/.test(f.text)) && !extSnap.frames.some((f) => /Ghost frame/.test(f.text)), 'extension: shown frames send their own words: ' + JSON.stringify(extSnap.frames));
+  const labelled = extEl('Continue order');
+  assert(labelled, 'extension: aria-labelledby names a button');
+  assert.equal(await evaluate(`(${fn('clickEl')})(${JSON.stringify(labelled.id)}, null, ${JSON.stringify(labelled.name)})`), true, 'extension: clicks it by the same name it listed');
+  assert.equal(await evaluate('window.labelled'), 1);
   const framed = extEl('Framed button'), frame = await evaluate('JSON.stringify(document.getElementById("fr").getBoundingClientRect())');
   assert(framed && framed.rect.y >= JSON.parse(frame).top, 'extension: a frame button is placed inside its frame on the page');
   await evaluate('window.framed = 0; window.shadowed = 0');

@@ -482,25 +482,44 @@ function snapshot() {
   // Every control, also inside open shadow parts and same-site frames, with
   // a frame's own place on the page added (a cross-site frame can't be read
   // here; the screen view still lists what Windows sees in it).
+  // Drawn, not see-through (a parent's too) and taking the pointer. Also
+  // asked of a frame: what's inside a see-through frame can't be seen.
+  const shown = (el) => {
+    const st = getComputedStyle(el);
+    return st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) !== 0 && st.pointerEvents !== "none"
+      && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  };
   const found = [];
-  const walk = (root, dx, dy) => {
-    for (const el of root.querySelectorAll(SEL)) found.push([el, dx, dy]);
-    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) walk(host.shadowRoot, dx, dy);
+  // Each same-site frame's own title, address and words: a quiz inside one is
+  // judged by its own page, not by the page around it (brain.rs Look::of).
+  const frames = [];
+  const walk = (root, dx, dy, clip) => {
+    for (const el of root.querySelectorAll(SEL)) found.push([el, dx, dy, clip]);
+    for (const host of root.querySelectorAll("*")) if (host.shadowRoot) walk(host.shadowRoot, dx, dy, clip);
     for (const f of root.querySelectorAll("iframe,frame")) {
       try {
-        if (!f.contentDocument) continue;
+        if (!f.contentDocument || !shown(f)) continue;
         const fr = f.getBoundingClientRect();
-        walk(f.contentDocument, dx + fr.left + f.clientLeft, dy + fr.top + f.clientTop);
+        const x = dx + fr.left + f.clientLeft, y = dy + fr.top + f.clientTop;
+        // Only the part of the frame that is on screen: a control scrolled
+        // out of its frame can't be seen or pressed.
+        const inner = { left: Math.max(clip.left, x), top: Math.max(clip.top, y), right: Math.min(clip.right, x + f.clientWidth), bottom: Math.min(clip.bottom, y + f.clientHeight) };
+        if (inner.right <= inner.left || inner.bottom <= inner.top) continue;
+        const doc = f.contentDocument;
+        if (frames.length < 4) frames.push({ title: (doc.title || "").slice(0, 200), url: String(doc.location?.href || "").slice(0, 400), text: (doc.body ? doc.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 1500) });
+        walk(doc, x, y, inner);
       } catch {}
     }
   };
-  walk(document, 0, 0);
+  walk(document, 0, 0, { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
   const out = [];
   let n = Number(document.documentElement.getAttribute("data-izuki-next") || 1);
-  for (const [el, dx, dy] of found) {
+  for (const [el, dx, dy, clip] of found) {
     const b = el.getBoundingClientRect();
     const r = { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy, width: b.width, height: b.height };
-    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) continue;
+    if (r.width < 2 || r.height < 2 || r.bottom < clip.top || r.right < clip.left || r.top > clip.bottom || r.left > clip.right) continue;
+    const mid = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+    if (mid[0] < clip.left || mid[0] > clip.right || mid[1] < clip.top || mid[1] > clip.bottom) continue;
     const st = getComputedStyle(el);
     if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) continue;
     // A hover-only control (see-through parent, or taking no pointer) can't be clicked by a person now.
@@ -521,6 +540,7 @@ function snapshot() {
   return {
     text: (document.body ? document.body.innerText : "").replace(/\n{3,}/g, "\n\n").slice(0, 6000),
     elements: out,
+    frames,
     metrics: { dpr: devicePixelRatio, screenX, screenY, outerWidth, innerWidth, outerHeight, innerHeight },
   };
 }
@@ -532,7 +552,8 @@ function clickEl(id, host, name) {
   // the next question without a new address). Worked out exactly as the
   // snapshot did.
   const named = (el) => {
-    const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => (i && el.getRootNode().getElementById?.(i)?.innerText) || "").join(" ").trim();
+    const label = el.getAttribute("aria-label") || labelledBy || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
     const text = (el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
     const img = el.querySelector && el.querySelector("img[alt]");
     return (label || text || (img && img.alt) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -547,7 +568,17 @@ function clickEl(id, host, name) {
     for (let i = 0; i < words.length; i++) h = ((h * 33) ^ words.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
+  // Every frame around it still shown (a frame can be made see-through after the list).
+  const framesShown = (el) => {
+    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+      const st = getComputedStyle(w.frameElement);
+      if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0 || st.pointerEvents === "none"
+        || (w.frameElement.checkVisibility && !w.frameElement.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    }
+    return true;
+  };
   const same = (el) => (!host || location.hostname.toLowerCase().replace(/^www\./, "") === host)
+    && framesShown(el)
     && (!name || named(el) === name)
     && (!el.hasAttribute("data-izuki-seen") || el.getAttribute("data-izuki-seen") === seenOf(el));
   // Listed anywhere: the page, an open shadow part or a same-site frame.
@@ -601,7 +632,8 @@ function typeEl(id, text, host, name) {
   // Still the element that was listed (as in clickEl, worked out exactly as
   // the snapshot did).
   const named = (el) => {
-    const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).map((i) => (i && el.getRootNode().getElementById?.(i)?.innerText) || "").join(" ").trim();
+    const label = el.getAttribute("aria-label") || labelledBy || (el.labels && el.labels[0] && el.labels[0].innerText) || "";
     const text = (el.innerText || el.value || el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
     const img = el.querySelector && el.querySelector("img[alt]");
     return (label || text || (img && img.alt) || "").replace(/\s+/g, " ").trim().slice(0, 100);
@@ -616,7 +648,17 @@ function typeEl(id, text, host, name) {
     for (let i = 0; i < words.length; i++) h = ((h * 33) ^ words.charCodeAt(i)) >>> 0;
     return h.toString(36);
   };
+  // Every frame around it still shown (a frame can be made see-through after the list).
+  const framesShown = (el) => {
+    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+      const st = getComputedStyle(w.frameElement);
+      if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0 || st.pointerEvents === "none"
+        || (w.frameElement.checkVisibility && !w.frameElement.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return false;
+    }
+    return true;
+  };
   const same = (el) => (!host || location.hostname.toLowerCase().replace(/^www\./, "") === host)
+    && framesShown(el)
     && (!name || named(el) === name)
     && (!el.hasAttribute("data-izuki-seen") || el.getAttribute("data-izuki-seen") === seenOf(el));
   // Passwords, card numbers, security and one-time codes: never typed by

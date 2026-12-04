@@ -1122,6 +1122,16 @@ pub struct Page {
     pub elements: Vec<Element>,
     /// Where the page itself sits on screen (below the tabs and address bar).
     pub viewport: crate::model::Rect,
+    /// Same-site frames shown on the page, each with its own words.
+    pub frames: Vec<Frame>,
+}
+
+/// A same-site frame: judged by its own page when it holds a quiz.
+#[derive(Debug, Clone, Default)]
+pub struct Frame {
+    pub title: String,
+    pub url: String,
+    pub text: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -1267,6 +1277,13 @@ pub fn parse_page(v: &Value) -> Page {
         title: v["title"].as_str().unwrap_or("").to_string(),
         text: v["text"].as_str().unwrap_or("").to_string(),
         elements,
+        frames: v["frames"]
+            .as_array()
+            .map(|a| {
+                let s = |f: &Value, k: &str, max: usize| f[k].as_str().unwrap_or("").chars().take(max).collect::<String>();
+                a.iter().take(4).map(|f| Frame { title: s(f, "title", 200), url: s(f, "url", 400), text: s(f, "text", 1500) }).collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -1720,6 +1737,7 @@ mod look_ahead_tests {
     #[test]
     fn reads_the_links_that_matter_and_never_risky_ones() {
         let page = Page {
+            frames: Vec::new(),
             url: "https://school.edu/course/1".into(),
             title: "Course".into(),
             text: String::new(),

@@ -14,10 +14,16 @@
   const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=option],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable=true]';
   // Every control, also inside open shadow parts and same-site frames. A
   // cross-site frame can't be read from the page; the screen view still has it.
+  // A see-through or hidden frame shows nothing inside it (checkVisibility
+  // never looks past a frame into the page around it, so each frame is asked).
+  const framesShown = (el) => {
+    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) if (!actionable(w.frameElement)) return false;
+    return true;
+  };
   const deep = (root, out = []) => {
     out.push(...root.querySelectorAll(SEL));
     for (const host of root.querySelectorAll('*')) if (host.shadowRoot) deep(host.shadowRoot, out);
-    for (const frame of root.querySelectorAll('iframe,frame')) { try { if (frame.contentDocument) deep(frame.contentDocument, out); } catch {} }
+    for (const frame of root.querySelectorAll('iframe,frame')) { try { if (frame.contentDocument && actionable(frame)) deep(frame.contentDocument, out); } catch {} }
     return out;
   };
   const roleOf = (el) => (el.getAttribute('role') || '').toLowerCase();
@@ -63,7 +69,7 @@
     || el.placeholder || el.title || el.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
   const resolve = (n) => {
     const t = targets.get(n);
-    if (!t || !t.el.isConnected || !actionable(t.el) || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
+    if (!t || !t.el.isConnected || !actionable(t.el) || !framesShown(t.el) || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
     if (privateField(t.el)) throw Error('Sign in or enter private details yourself in the browser.');
     if (t.el.disabled || t.el.getAttribute('aria-disabled') === 'true') throw Error('That control is disabled.');
     return t.el;

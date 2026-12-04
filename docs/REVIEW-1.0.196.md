@@ -196,3 +196,16 @@ Local review follow-ups repaired: paragraph browser regression failed as draft b
 ## 1.0.225 pre-release audit (Codex, 2026-11-25)
 
 Local CodeRabbit completed the committed v1.0.224..06a5a08 scope with 22 findings (major/minor). Claimed for verification: phone agent findings 1–3 (Codex); handoff/release wording 4–6 (Codex); live graphics 7–9 and 21–22 (live_field_review); VR 10–15 (vr_review); native assessment/provider selection 16–20 (rust_review). Findings against superseded intermediate commits are checked against the final source, not applied blindly. Publication is held until confirmed bugs are repaired and checked. Browser regression also exposed a stale test that tried to render the phone Orb Studio while its settings section was collapsed; the check must open that section through its real heading control.
+
+## CodeRabbit on PR #238 (#228 Phase 1): commit `047407f`, 2026-12-04
+
+Six findings (one thread held two). All in Claude's Phase 1 code; Claude claims all six.
+
+| # | Sev. | Where | Finding | Claimed by | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Major | `extension/background.js` | `clickEl`/`typeEl` name a control without `aria-labelledby`, so a listed button reads as moved | Claude | fixed: the same naming in all three; browser-check clicks an aria-labelledby button by its listed name |
+| 2 | Major | `extension/background.js` | A control scrolled out of its frame is listed (no frame clipping) | Claude | fixed: each frame's visible bounds are carried through nested frames; browser-check lists no button below a frame's edge |
+| 3 | Major | `extension/background.js`, `brain.rs` | A graded quiz in a same-site frame passes as practice when the page around it says practice | Claude | fixed: shown frames send their own title, address and words; `Look::of` judges each frame by its own evidence, and a graded or unclear frame quiz outweighs the page's practice label; `a_quiz_in_a_frame_is_judged_by_its_own_page`. Open: the chat lane's in-app browser [CLICK] has no code-level quiz gate at all (before and after this PR) |
+| 4 | Major | `brain.rs` `merge_page` | A listed wrapper around an unreadable frame hides the screen's controls inside it | Claude | fixed: `same_control` needs the same name or nearly the same box (overlap 0.6); an unclear overlap keeps both; regression in `merge_page_tests` |
+| 5 | Minor | `brain.rs` `merge_page` | Elements past the 120 listed still remove screen controls | Claude | fixed: only the listed 120 are compared; `only_listed_page_elements_replace_a_screen_control` |
+| 6 | Major | `browser-page.js` (+ extension) | Controls in a see-through frame are listed and clickable | Claude | fixed: hidden or see-through frames are skipped when reading and re-checked before acting, in both readers; browser-check |
