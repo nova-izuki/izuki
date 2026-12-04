@@ -5,7 +5,7 @@ import { api, CAMERA_PICTURE_KEY, emit, EV, IS_TAURI, on } from "../lib/ipc";
 import { workArea } from "../lib/floating";
 import { lockHit, markHit, unlockHit } from "../lib/hitTest";
 import { IslandPal, type PalCue } from "./IslandPal";
-import { Waveform, waveFor } from "./AudioWaveform";
+import { Waveform, useSystemMeter, waveFor } from "./AudioWaveform";
 import { listCameras, openCamera, saveCamera } from "../lib/camera";
 import type { Activity, IslandStatus, NowPlaying, OrbState, Reminder, Suggestion } from "../lib/types";
 import type { IslandVitals } from "../lib/ipc";
@@ -202,6 +202,9 @@ export function Island({
 }) {
   const reducedMotion = useReducedMotion();
   const calm = !animated || !!reducedMotion;
+  // Visualisation on means the PC's real output mix is measured even when no
+  // application registers a media session. One shared lease; silence is flat.
+  useSystemMeter(!!visualizing);
   const [status, setStatus] = useState<IslandStatus>({ media: null, fullscreen: false, suggestions: [], context: "" });
   const [peek, setPeek] = useState<Suggestion | null>(null);
   const peeked = useRef(new Map<string, number>());
@@ -862,7 +865,7 @@ export function Island({
             <motion.div key="rest" {...fade} className="h-[5px] w-[72px]" />
           ) : (
             <motion.div key={live.kind} {...fade} className={`flex h-[34px] items-center gap-2.5 pl-1.5 pr-3${look === "notch" ? " izk-notch-content" : ""}`}>
-              <Compact live={live} dancing={dancing} wave={wave} calm={calm} />
+              <Compact live={live} dancing={dancing} wave={wave} calm={calm} listen={!!visualizing} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1046,7 +1049,7 @@ function NotchMini({ live, doing, thinking, now, onOpen }: { live: Live; doing: 
   );
 }
 
-function Compact({ live, dancing, wave = "auto", calm = false }: { live: Live; dancing: boolean; wave?: string; calm?: boolean }) {
+function Compact({ live, dancing, wave = "auto", calm = false, listen = false }: { live: Live; dancing: boolean; wave?: string; calm?: boolean; listen?: boolean }) {
   switch (live.kind) {
     case "listening":
       return (
@@ -1129,7 +1132,7 @@ function Compact({ live, dancing, wave = "auto", calm = false }: { live: Live; d
           {/* The compact pill moves with the real output level. The waveform
               owns the system-meter lease, so this is the only cost while it
               is visible; calm mode keeps one still frame. */}
-          <Waveform playing={live.m.playing} width={44} height={16} style={waveFor(wave, live.m.title)} frozen={calm} />
+          <Waveform playing={live.m.playing} listen={listen} width={44} height={16} style={waveFor(wave, live.m.title)} frozen={calm} />
         </>
       );
     case "suggest":
@@ -1628,7 +1631,7 @@ function Expanded({
               })()}
             </div>
             <div className="mt-1 h-6">
-              <Waveform playing={playing} width={120} height={24} style={waveFor(wave, media.title)} frozen={calm} />
+              <Waveform playing={playing} listen={!!visualizing} width={120} height={24} style={waveFor(wave, media.title)} frozen={calm} />
             </div>
           </div>
           <div className="flex items-center gap-1">

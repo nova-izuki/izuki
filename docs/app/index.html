@@ -335,6 +335,16 @@
      than a row of copied equalizer bars. It shares the orb's level engine. */
   .live-wave { width: min(84vw, 440px); height: 46px; margin: -6px 0 0; opacity: .9; }
   .live-wave canvas { display: block; width: 100%; height: 100%; }
+  /* The chat's own current: it opens out of the composer while a voice turn
+     runs, so the conversation feels alive without the full-screen call. */
+  .chat-wave { width: 100%; max-width: 560px; align-self: center; height: 0; margin: 0; opacity: 0; overflow: hidden; pointer-events: none;
+    transition: height .3s cubic-bezier(.2,.8,.2,1), margin .3s cubic-bezier(.2,.8,.2,1), opacity .24s ease; }
+  .chat-wave.live { height: 42px; margin: 4px 0 8px; opacity: .97; }
+  .chat-wave canvas { display: block; width: 100%; height: 100%;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
+    filter: drop-shadow(0 0 9px rgba(63, 215, 201, .22)); }
+  @media (max-height: 680px) { .chat-wave.live { height: 26px; margin: 0 0 4px; } }
   @media (max-height: 680px) { .live-wave { height: 32px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
@@ -596,6 +606,7 @@
       <button type="button" class="depth-opt" data-depth="deep" aria-pressed="false" title="Worked through, step by step">Deep</button>
     </div>
     <div id="attached"></div>
+    <div class="chat-wave" id="chat-wave" aria-hidden="true"><canvas id="chat-wave-canvas"></canvas></div>
     <form class="composer" id="form" autocomplete="off">
       <button id="clip" type="button" aria-label="Add a photo, screenshot or file" title="Add a photo, screenshot or file">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -1310,6 +1321,7 @@
   IzukiOrb.add($("orb-canvas"));
   IzukiOrb.add($("live-canvas"));
   IzukiOrb.wave($("live-wave"));
+  IzukiOrb.wave($("chat-wave-canvas"));
   /** What Izuki is doing: "", "listening", "thinking" or "speaking". */
   let orbState = "";
   /**
@@ -1430,7 +1442,33 @@
     syncNativeLevelWatch();
     syncNativeOrb();
     if (!status.textContent) $("live-status").textContent = LIVE_LABEL[orbState] || "";
+    syncChatWave();
   };
+  /** The composer's ribbon: real measured voice, shown while a chat voice turn runs. */
+  const chatWave = $("chat-wave");
+  const syncChatWave = () => {
+    const callOpen = !$("live").hidden;
+    chatWave.classList.toggle("live", !callOpen && (orbState === "listening" || orbState === "speaking"));
+  };
+  // Development-only audio diagnostics (?audio-debug): the same measured state
+  // the waveform uses, so capture, event rate and animation can be checked on a
+  // phone or in emulation. Nothing is recorded or sent anywhere.
+  const AUDIO_DEBUG = new URLSearchParams(location.search).has("audio-debug");
+  if (AUDIO_DEBUG) {
+    window.__izukiAudioDebug = {
+      setOrb,
+      level: (value, source = "mic") => IzukiOrb.level(value, source),
+      state: () => ({
+        ...IzukiOrb.state(),
+        callOpen: !$("live").hidden,
+        chatWave: {
+          live: chatWave.classList.contains("live"),
+          height: chatWave.getBoundingClientRect().height,
+          canvas: { width: $("chat-wave-canvas").width, height: $("chat-wave-canvas").height },
+        },
+      }),
+    };
+  }
   const liveHeard = (t) => { $("live-heard").textContent = t || ""; toViews("heard", t || ""); };
   const liveSaid = (t) => { $("live-said").textContent = t || ""; toViews("said", t || ""); };
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -5472,6 +5510,7 @@
     $("live-style").textContent = person().style;
     liveHeard(""); liveSaid("");
     live.hidden = false;
+    syncChatWave();
     showMute();
     callStart = Date.now();
     clearInterval(callClock);

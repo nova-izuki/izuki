@@ -46,6 +46,59 @@ function holdSystemMeter(): () => void {
 }
 
 /**
+ * Run the PC-output meter for a whole surface, not only for one mounted
+ * waveform: with media visualisation on, the Island should follow real sound
+ * even when Windows reports no media session (a browser video, a game, a local
+ * file). It never records or transmits audio — only the measured peak.
+ */
+export function useSystemMeter(enabled: boolean): void {
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const changed = () => setVisible(!document.hidden);
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  useEffect(() => {
+    if (!enabled || !visible) return;
+    return holdSystemMeter();
+  }, [enabled, visible]);
+}
+
+// Development-only diagnostics (`localStorage.izukiAudioDebug = "1"`): capture
+// state, event rate, amplitude and animation frames. No audio is kept.
+const debug = { events: 0, lastEventAt: 0, lastLevel: 0, frames: 0, lastFrameAt: 0, rate: 0 };
+let debugPublishedAt = 0;
+let debugRateStart = 0;
+let debugRateEvents = 0;
+
+function publishAudioDebug(): void {
+  if (typeof window === "undefined") return;
+  let wanted = false;
+  try { wanted = localStorage.getItem("izukiAudioDebug") === "1"; } catch { wanted = false; }
+  if (!wanted && !(import.meta as { env?: { DEV?: boolean } }).env?.DEV) return;
+  const now = performance.now();
+  if (!debugRateStart) { debugRateStart = now; debugRateEvents = debug.events; }
+  if (now - debugPublishedAt < 400) return;
+  const seconds = Math.max(0.001, (now - debugRateStart) / 1000);
+  debug.rate = Math.round(((debug.events - debugRateEvents) / seconds) * 10) / 10;
+  debugRateStart = now;
+  debugRateEvents = debug.events;
+  debugPublishedAt = now;
+  (window as unknown as { __izukiAudioDebug?: unknown }).__izukiAudioDebug = {
+    source: "system-audio",
+    capture: meterOn ? "running" : "stopped",
+    users: meterUsers,
+    events: debug.events,
+    eventsPerSecond: debug.rate,
+    lastEventAt: debug.lastEventAt,
+    lastLevel: debug.lastLevel,
+    frames: debug.frames,
+    lastFrameAt: debug.lastFrameAt,
+  };
+}
+
+/**
  * A live waveform for whatever is playing, following the PC's measured output
  * level and its recent shape. Silence settles to a thin, still line; there is
  * no timer-driven or random substitute for sound.
@@ -56,12 +109,15 @@ export function Waveform({
   height,
   style = "silk",
   frozen = false,
+  listen = false,
 }: {
   playing: boolean;
   width: number;
   height: number;
   style?: WaveStyle;
   frozen?: boolean;
+  /** Follow the PC's output even without a media session (visualisation on). */
+  listen?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const target = useRef(0);
@@ -80,21 +136,26 @@ export function Waveform({
   // A paused track keeps its last shape only for the release; it must not
   // leave the audio meter running while the title stays on screen.
   useEffect(() => {
-    if (!playing) {
+    if (!playing && !listen) {
       target.current = 0;
       return;
     }
     if (frozen) return;
     const off = on<number>(EV.islandAudioLevel, (value) => {
-      target.current = peakToLevel(Number(value));
+      const level = Number(value);
+      target.current = peakToLevel(level);
+      debug.events += 1;
+      debug.lastEventAt = performance.now();
+      debug.lastLevel = Number.isFinite(level) ? level : 0;
+      publishAudioDebug();
     });
     return () => void off.then((stop) => stop());
-  }, [playing, frozen]);
+  }, [playing, frozen, listen]);
 
   useEffect(() => {
-    if (!playing || frozen || !visible) return;
+    if ((!playing && !listen) || frozen || !visible) return;
     return holdSystemMeter();
-  }, [playing, frozen, visible]);
+  }, [playing, frozen, listen, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -122,12 +183,18 @@ export function Waveform({
     const draw = (now = 0) => {
       raf = 0;
       if (now - lastFrame < FRAME_MS) {
-        if (!motionless && (playing || shown.current > 0.01)) raf = requestAnimationFrame(draw);
+        if (!motionless && (playing || listen || shown.current > 0.01)) raf = requestAnimationFrame(draw);
         return;
       }
+      const dtMs = lastFrame ? Math.min(64, Math.max(1, now - lastFrame)) : FRAME_MS;
       lastFrame = now;
-      const wanted = playing ? target.current : 0;
-      shown.current = smoothLevel(shown.current, wanted, FRAME_MS);
+      const wanted = playing || listen ? target.current : 0;
+      // Use the real frame time, so a slow overlay still rises and falls at the
+      // intended speed instead of turning the decay into a slideshow.
+      shown.current = smoothLevel(shown.current, wanted, dtMs);
+      debug.frames += 1;
+      debug.lastFrameAt = now;
+      publishAudioDebug();
       // The ring writes the displayed level, not the raw event, so all five
       // shapes share the same attack and release.
       history.current.push(shown.current);
@@ -180,6 +247,26 @@ export function Waveform({
         }
         ctx.stroke();
       } else {
+        // A soft current under the threads: the measured history gives the
+        // ribbon weight, so it reads as a wave rather than three thin lines.
+        ctx.beginPath();
+        for (let x = 0; x <= width; x += 1.5) {
+          const taper = Math.sin((x / width) * Math.PI);
+          const measured = 0.15 + history.current.sample(x / width) * 0.85;
+          const y = mid + Math.sin(x * 0.16 + time.current * 3) * measured * swell * taper * height * 0.45;
+          if (x === 0) ctx.moveTo(x, y - height * 0.07 * swell); else ctx.lineTo(x, y - height * 0.07 * swell);
+        }
+        for (let x = width; x >= 0; x -= 1.5) {
+          const taper = Math.sin((x / width) * Math.PI);
+          const measured = 0.15 + history.current.sample(x / width) * 0.85;
+          const y = mid + Math.sin(x * 0.16 + time.current * 3) * measured * swell * taper * height * 0.45;
+          ctx.lineTo(x, y + height * 0.07 * swell);
+        }
+        ctx.closePath();
+        ctx.globalAlpha = 0.17 + shown.current * 0.1;
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.globalAlpha = 1;
         for (const line of lines) {
           ctx.beginPath();
           ctx.strokeStyle = `rgba(${line.rgba})`;
@@ -195,7 +282,7 @@ export function Waveform({
           ctx.stroke();
         }
       }
-      if (!motionless && (playing || shown.current > 0.01)) raf = requestAnimationFrame(draw);
+      if (!motionless && (playing || listen || shown.current > 0.01)) raf = requestAnimationFrame(draw);
     };
 
     if (motionless) {
@@ -206,7 +293,7 @@ export function Waveform({
     }
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [playing, width, height, style, frozen, visible]);
+  }, [playing, width, height, style, frozen, visible, listen]);
 
   return <canvas ref={canvasRef} aria-hidden className="izk-waveform block" style={{ width, height }} />;
 }

@@ -44,6 +44,9 @@
   // phone's TTS output meter) moves it while Izuki talks. One never stands in
   // for the other, and neither is invented when a source cannot be measured.
   const heard = { mic: 0, voice: 0, micAt: 0, voiceAt: 0 };
+  // Event counters for the development diagnostics (?audio-debug). They are
+  // numbers, never audio: nothing is buffered, recorded or transmitted.
+  let micEvents = 0, voiceEvents = 0;
   const history = new Float32Array(72);
   let historyAt = 0;
   const ribbons = new Set();
@@ -235,6 +238,7 @@
     // Resting: half the frames are plenty (and kinder to the battery).
     const steady = shown.some((o) => o.preview || isFace(o.preview ? o.preview.style : style));
     if (now - last < (reduced ? 150 : mode === "idle" && !steady ? 80 : 33)) return;
+    frame += 1;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const pal = PALETTES[mode] || PALETTES.idle;
@@ -299,7 +303,7 @@
       const at = (historyAt - 1 - Math.floor(p * 34) - lag + history.length * 2) % history.length;
       const taper = Math.sin(p * Math.PI);
       const travel = still ? Math.sin(p * Math.PI * 2.2 + layer * 1.8) : Math.sin(p * Math.PI * 2.2 + t * (0.9 + layer * .22) + layer * 1.8);
-      return mid + (h * 0.1 * travel + history[at] * h * 0.44 * Math.sin(p * Math.PI * 1.3 + layer)) * taper + (layer - 1) * h * 0.05;
+      return mid + (h * 0.09 * travel + history[at] * h * 0.56 * Math.sin(p * Math.PI * 1.15 + layer)) * taper + (layer - 1) * h * 0.055;
     };
     // The body of the current: a filled band between the outer strands, so a
     // voice reads as a wave with weight rather than a few thin lines.
@@ -308,7 +312,7 @@
     for (let x = w; x >= 0; x -= 3) ctx.lineTo(x, strand(x, 2) + h * 0.03);
     ctx.closePath();
     ctx.fillStyle = grad;
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = 0.58;
     ctx.shadowColor = colors[0];
     ctx.shadowBlur = 14;
     ctx.fill();
@@ -338,7 +342,7 @@
       const at = (historyAt - 1 - Math.floor(p * 34) + history.length * 2) % history.length;
       const taper = Math.sin(p * Math.PI);
       const travel = still ? Math.sin(p * Math.PI * 2.2) : Math.sin(p * Math.PI * 2.2 + t * 1.1);
-      const y = mid + (h * 0.05 * travel + history[at] * h * 0.32) * taper;
+      const y = mid + (h * 0.05 * travel + history[at] * h * 0.38) * taper;
       if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.strokeStyle = "rgba(255,255,255,.4)";
@@ -411,18 +415,25 @@
     /** A measured level: source "mic" for the person, "voice" for Izuki. */
     level(v, source = "mic") {
       const at = performance.now();
-      if (source === "voice") { heard.voice = clampLevel(v); heard.voiceAt = at; }
-      else { heard.mic = clampLevel(v); heard.micAt = at; }
+      if (source === "voice") { heard.voice = clampLevel(v); heard.voiceAt = at; voiceEvents += 1; }
+      else { heard.mic = clampLevel(v); heard.micAt = at; micEvents += 1; }
       wake();
     },
     /** A word event: wake the loop; it never invents an amplitude. */
     kick() { wake(); },
     state() {
+      const now = performance.now();
       return {
         mode,
         level,
         source: mode === "speaking" ? "voice" : mode === "listening" ? "mic" : "",
         mic: heard.mic, voice: heard.voice,
+        // How live the picture is: frames drawn, loop running, page visible.
+        frames: frame, raf: Boolean(raf), hidden: document.hidden,
+        micAgeMs: heard.micAt ? Math.round(now - heard.micAt) : null,
+        voiceAgeMs: heard.voiceAt ? Math.round(now - heard.voiceAt) : null,
+        events: { mic: micEvents, voice: voiceEvents },
+        ribbons: [...ribbons].map((r) => ({ connected: r.canvas.isConnected, w: r.w, h: r.h, dpr: r.dpr })),
       };
     },
     wake,

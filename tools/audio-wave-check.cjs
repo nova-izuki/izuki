@@ -61,7 +61,14 @@ assert.doesNotMatch(island, /style=\{waveFor\(wave, live\.m\.title\)\} frozen \/
 assert.doesNotMatch(waveform, /Math\.random/, "speaking must never be a random pulse");
 assert.match(waveform, /history\.current\.sample/, "the shape follows measured history");
 assert.match(waveform, /holdSystemMeter/, "the meter is leased by the visible waveform");
-assert.match(waveform, /if \(!playing \|\| frozen \|\| !visible\) return;/, "hidden and paused waveforms stop the meter");
+assert.match(waveform, /if \(\(!playing && !listen\) \|\| frozen \|\| !visible\) return;/, "hidden and paused waveforms stop the meter");
+assert.match(waveform, /export function useSystemMeter/, "a surface can lease the output meter without a media session");
+assert.match(waveform, /smoothLevel\(shown\.current, wanted, dtMs\)/, "decay follows the real frame time");
+assert.match(waveform, /ctx\.globalAlpha = 0\.17 \+ shown\.current \* 0\.1/, "the measured band gives the ribbon weight");
+assert.match(waveform, /__izukiAudioDebug/, "development diagnostics are exposed");
+assert.match(waveform, /localStorage\.getItem\("izukiAudioDebug"\) === "1"/, "diagnostics are opt-in");
+assert.match(island, /useSystemMeter\(!!visualizing\)/, "visualisation on leases the meter even without media");
+assert.equal((island.match(/listen=\{!!visualizing\}/g) || []).length, 2, "both Island waveforms follow the output mix");
 
 const media = fs.readFileSync(path.join(root, "src-tauri/src/media.rs"), "utf8");
 assert.match(media, /fn meter_needs_reopen/);
