@@ -1836,9 +1836,25 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     if until > now {
         eprintln!("[brain] the free starter AI answers once every 45 s: waiting {} s for its turn", until.duration_since(now).as_secs());
     }
+    // The wait is up to 45 s. The log is not the chat: say how long is left,
+    // about every five seconds, so a free user sees why nothing has happened
+    // yet instead of a silent spinner. No request is made while waiting.
+    let mut shown: Option<u64> = None;
     while std::time::Instant::now() < until {
         if stop() {
             return false;
+        }
+        let left = until.saturating_duration_since(std::time::Instant::now()).as_secs();
+        if shown.map_or(true, |last| last.saturating_sub(left) >= 5) && left > 0 {
+            shown = Some(left);
+            if let Some(app) = crate::state::app() {
+                let _ = app.emit(
+                    crate::events::STATUS,
+                    crate::model::StatusEvent::info(format!(
+                        "The free AI answers once every 45 seconds — waiting about {left} s for its turn."
+                    )),
+                );
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
@@ -7129,7 +7145,7 @@ fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String>
 fn resume_note(done: &[String]) -> Option<String> {
     let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
     (!unsure.is_empty()).then(|| format!(
-        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh          screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT          do it again; carry on from there. If it clearly didn't, do it once.",
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT do it again; carry on from there. If it clearly didn't, do it once.",
         unsure.join("; ")
     ))
 }
@@ -9039,6 +9055,7 @@ mod ledger_tests {
         let _ = crate::resume::clear(&dir);
         let note = resume_note(&back.done).expect("a resumed task is told");
         assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
+        assert!(!note.contains("  "), "one sentence, no runs of spaces: {note}");
         // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
         assert!(resume_note(&["Opened Gmail".into()]).is_none());
         let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
@@ -9071,6 +9088,33 @@ mod ledger_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A real process dies mid-step (abort: no destructors, no cleanup, as in
+    /// a crash or power cut) and a second process resumes from what it left.
+    #[test]
+    fn a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes() {
+        const NAME: &str = "brain::ledger_tests::a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes";
+        if let Some(dir) = std::env::var_os("IZUKI_LEDGER_CHILD") {
+            // The child: one "+" done, the second about to be clicked.
+            super::checkpoint_running(std::path::Path::new(&dir), "Add two boxes, then press Next", &["Click + (Add box)".into()], Some("Click + (Add box)"), &|| true);
+            std::process::abort();
+        }
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-abort-{}", std::process::id()));
+        let _ = crate::resume::clear(&dir);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env("IZUKI_LEDGER_CHILD", &dir)
+            .output()
+            .expect("the child test process starts");
+        assert!(!child.status.success(), "the child died mid-step");
+        // The next process: the done "+" is done, the one in flight may have happened.
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlived its process");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(saved.objective, "Add two boxes, then press Next");
+        assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click + (Add box)"), "Click + (Add box)".to_string()]);
+        let note = resume_note(&saved.done).expect("told to check first");
+        assert!(note.contains("Click + (Add box)") && note.contains("do NOT do it again"), "{note}");
+    }
+
     #[test]
     fn only_a_normal_end_removes_the_running_checkpoint() {
         let ledger = super::RunLedger { task: 7, stop_saves: 2 };
@@ -9080,6 +9124,36 @@ mod ledger_tests {
         assert!(!super::ledger_ended_normally(&ledger, false, 2, 8), "a newer task owns the file");
         // Never dropped here: that would clear the real data folder's file.
         std::mem::forget(ledger);
+    }
+
+    // The tests above restart in the same process. This one really kills a
+    // process after the write-ahead checkpoint lands, then recovers it as the
+    // next launch would: the file must still name the in-flight step.
+    #[test]
+    #[ignore = "child process for a_real_process_kill_keeps_the_running_checkpoint"]
+    fn write_a_checkpoint_then_die() {
+        let dir = std::path::PathBuf::from(std::env::var("IZUKI_LEDGER_KILL_DIR").expect("the parent sets the folder"));
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &|| true);
+        std::process::abort();
+    }
+
+    #[test]
+    fn a_real_process_kill_keeps_the_running_checkpoint() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "brain::ledger_tests::write_a_checkpoint_then_die", "--ignored", "--nocapture"])
+            .env("IZUKI_LEDGER_KILL_DIR", &dir)
+            .status()
+            .expect("spawn the child process");
+        assert!(!child.success(), "the child must die mid-task, not finish normally");
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlives the process that wrote it");
+        assert_eq!(saved.objective, "Email Sam the report");
+        assert!(saved.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Click Send")), "{:?}", saved.done);
+        let note = resume_note(&saved.done).expect("the next launch is told to check first");
+        assert!(note.contains("Click Send") && note.contains("do NOT"), "{note}");
+        let _ = crate::resume::clear(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

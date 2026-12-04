@@ -5,6 +5,7 @@ import { api, CAMERA_PICTURE_KEY, emit, EV, IS_TAURI, on } from "../lib/ipc";
 import { workArea } from "../lib/floating";
 import { lockHit, markHit, unlockHit } from "../lib/hitTest";
 import { IslandPal, type PalCue } from "./IslandPal";
+import { Waveform, useSystemMeter, waveFor } from "./AudioWaveform";
 import { listCameras, openCamera, saveCamera } from "../lib/camera";
 import type { Activity, IslandStatus, NowPlaying, OrbState, Reminder, Suggestion } from "../lib/types";
 import type { IslandVitals } from "../lib/ipc";
@@ -201,6 +202,9 @@ export function Island({
 }) {
   const reducedMotion = useReducedMotion();
   const calm = !animated || !!reducedMotion;
+  // Visualisation on means the PC's real output mix is measured even when no
+  // application registers a media session. One shared lease; silence is flat.
+  useSystemMeter(!!visualizing);
   const [status, setStatus] = useState<IslandStatus>({ media: null, fullscreen: false, suggestions: [], context: "" });
   const [peek, setPeek] = useState<Suggestion | null>(null);
   const peeked = useRef(new Map<string, number>());
@@ -613,16 +617,6 @@ export function Island({
   onPlayingRef.current = onPlaying;
   useEffect(() => onPlayingRef.current?.(musicOn), [musicOn]);
 
-  // The waveform follows the PC's sound level, only while something plays.
-  // Each <Waveform> listens to the level itself, so 30 updates a second
-  // never re-render the whole Island.
-  // Only while the Island is open: the small pill's waveform is a still
-  // picture, so nothing else needs 30 readings a second.
-  useEffect(() => {
-    if (!musicOn || !open) return;
-    void api.islandAudioMeter(true);
-    return () => void api.islandAudioMeter(false);
-  }, [musicOn, open]);
   useEffect(() => {
     if (!status.quiet) setWoke(false);
   }, [status.quiet]);
@@ -871,7 +865,7 @@ export function Island({
             <motion.div key="rest" {...fade} className="h-[5px] w-[72px]" />
           ) : (
             <motion.div key={live.kind} {...fade} className={`flex h-[34px] items-center gap-2.5 pl-1.5 pr-3${look === "notch" ? " izk-notch-content" : ""}`}>
-              <Compact live={live} dancing={dancing} wave={wave} calm={calm} />
+              <Compact live={live} dancing={dancing} wave={wave} calm={calm} listen={!!visualizing} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1055,7 +1049,7 @@ function NotchMini({ live, doing, thinking, now, onOpen }: { live: Live; doing: 
   );
 }
 
-function Compact({ live, dancing, wave = "auto", calm = false }: { live: Live; dancing: boolean; wave?: string; calm?: boolean }) {
+function Compact({ live, dancing, wave = "auto", calm = false, listen = false }: { live: Live; dancing: boolean; wave?: string; calm?: boolean; listen?: boolean }) {
   switch (live.kind) {
     case "listening":
       return (
@@ -1135,9 +1129,10 @@ function Compact({ live, dancing, wave = "auto", calm = false }: { live: Live; d
         <>
           <Cover m={live.m} size={24} />
           <span className="max-w-[180px] truncate text-[13px] font-medium text-white/90">{live.m.title}</span>
-          {/* Still in the small pill: it can show for hours over everything,
-              and moving would repaint the whole screen every frame. */}
-          <Waveform playing={live.m.playing} width={44} height={16} style={waveFor(wave, live.m.title)} frozen />
+          {/* The compact pill moves with the real output level. The waveform
+              owns the system-meter lease, so this is the only cost while it
+              is visible; calm mode keeps one still frame. */}
+          <Waveform playing={live.m.playing} listen={listen} width={44} height={16} style={waveFor(wave, live.m.title)} frozen={calm} />
         </>
       );
     case "suggest":
@@ -1636,7 +1631,7 @@ function Expanded({
               })()}
             </div>
             <div className="mt-1 h-6">
-              <Waveform playing={playing} width={120} height={24} style={waveFor(wave, media.title)} frozen={calm} />
+              <Waveform playing={playing} listen={!!visualizing} width={120} height={24} style={waveFor(wave, media.title)} frozen={calm} />
             </div>
           </div>
           <div className="flex items-center gap-1">
@@ -2224,143 +2219,6 @@ export function mediaKind(m: { title: string; artist: string; app: string }): "s
   if (/\bhow to\b|tutorial|lesson|explained|lecture|course|\blearn|guide|for beginners|step by step|crash course|\bclass\b|walkthrough|tips/.test(title)) return "lesson";
   const browser = /chrome|edge|firefox|brave|opera|vivaldi|arc|browser/.test(app);
   return browser ? "video" : m.artist ? "song" : "video";
-}
-
-const WAVES = ["silk", "bars", "mirror", "neon", "dots"] as const;
-type WaveStyle = (typeof WAVES)[number];
-
-/** The style to draw: the chosen one, or for "auto" one per song (the same song keeps its look). */
-function waveFor(choice: string, title = ""): WaveStyle {
-  if ((WAVES as readonly string[]).includes(choice)) return choice as WaveStyle;
-  let h = 0;
-  for (let i = 0; i < title.length; i++) h = (h * 31 + title.charCodeAt(i)) >>> 0;
-  return WAVES[h % WAVES.length];
-}
-
-/** A live waveform for whatever is playing, in one of five looks, all
- * following the PC's sound level: silk (soft flowing lines), bars (an
- * equalizer), mirror (a voice-memo style), neon (one glowing line) and
- * dots (bouncing beads). */
-function Waveform({ playing, width, height, style = "silk", frozen = false }: { playing: boolean; width: number; height: number; style?: WaveStyle; frozen?: boolean }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const level = useRef(0);
-  useEffect(() => {
-    if (!playing) {
-      level.current = 0;
-      return;
-    }
-    if (frozen) return;
-    const off = on<number>(EV.islandAudioLevel, (v) => {
-      level.current = typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
-    });
-    return () => void off.then((f) => f());
-  }, [playing, frozen]);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const mid = height / 2;
-    const lines = [
-      { freq: 0.16, phase: 0, amp: 1, rgba: "143,199,255,0.95", w: 1.8 },
-      { freq: 0.23, phase: 1.3, amp: 0.7, rgba: "232,121,249,0.7", w: 1.4 },
-      { freq: 0.31, phase: 2.4, amp: 0.45, rgba: "255,255,255,0.55", w: 1.1 },
-    ];
-    const grad = ctx.createLinearGradient(0, 0, width, 0);
-    grad.addColorStop(0, "#e879f9");
-    grad.addColorStop(1, "#67e8f9");
-    // Each bar/dot moves to its own beat, so it never looks like one block.
-    const jitter = (i: number, t: number) => 0.55 + 0.45 * Math.sin(t * (2.1 + (i % 5) * 0.37) + i * 1.7);
-    let shown = 0;
-    let t = 0;
-    let raf = 0;
-    // 30 frames a second is plenty for a waveform — and this sits in the
-    // full-screen overlay, where every frame re-composites the whole screen.
-    let lastFrame = 0;
-    const draw = (now = 0) => {
-      if (now - lastFrame < 33) {
-        raf = requestAnimationFrame(draw);
-        return;
-      }
-      lastFrame = now;
-      shown += (level.current - shown) * 0.3;
-      if (!still) t += playing ? 0.1 : 0.024;
-      const swell = Math.max(playing ? 0.14 : 0.05, shown);
-      ctx.clearRect(0, 0, width, height);
-      ctx.shadowBlur = 0;
-      if (style === "bars" || style === "mirror") {
-        const n = Math.max(5, Math.round(width / 6));
-        const gap = width / n;
-        const bw = Math.max(1.6, gap * 0.55);
-        ctx.fillStyle = grad;
-        for (let i = 0; i < n; i++) {
-          const taper = 0.45 + 0.55 * Math.sin(((i + 0.5) / n) * Math.PI);
-          const h = Math.max(1.5, swell * jitter(i, t * 3) * taper * (style === "mirror" ? height : height * 0.95));
-          const x = i * gap + (gap - bw) / 2;
-          const y = style === "mirror" ? mid - h / 2 : height - h;
-          ctx.beginPath();
-          ctx.roundRect(x, y, bw, h, bw / 2);
-          ctx.fill();
-        }
-      } else if (style === "dots") {
-        const n = Math.max(4, Math.round(width / 9));
-        const gap = width / n;
-        const r = Math.min(gap * 0.28, height * 0.16);
-        ctx.fillStyle = grad;
-        for (let i = 0; i < n; i++) {
-          const y = mid - Math.sin(t * 3 + i * 0.8) * swell * jitter(i, t * 2) * (height / 2 - r);
-          ctx.beginPath();
-          ctx.arc(i * gap + gap / 2, y, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (style === "neon") {
-        const hue = (t * 40) % 360;
-        ctx.strokeStyle = `hsl(${hue}, 95%, 70%)`;
-        ctx.shadowColor = `hsl(${hue}, 95%, 60%)`;
-        ctx.shadowBlur = 8;
-        ctx.lineWidth = 2;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        for (let x = 0; x <= width; x += 1.5) {
-          const taper = Math.sin((x / width) * Math.PI);
-          const y = mid + (Math.sin(x * 0.2 + t * 4) * 0.7 + Math.sin(x * 0.07 - t * 2) * 0.3) * swell * taper * height * 0.45;
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      } else {
-        for (const l of lines) {
-          ctx.beginPath();
-          ctx.strokeStyle = `rgba(${l.rgba})`;
-          ctx.lineWidth = l.w;
-          ctx.lineCap = "round";
-          for (let x = 0; x <= width; x += 1.5) {
-            const taper = Math.sin((x / width) * Math.PI);
-            const y = mid + Math.sin(x * l.freq + t * 3 + l.phase) * l.amp * swell * taper * height * 0.45;
-            if (x === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-        }
-      }
-      if (!frozen) raf = requestAnimationFrame(draw);
-    };
-    if (frozen) {
-      // One still frame, drawn mid-swell so it still reads as a waveform.
-      level.current = playing ? 0.55 : 0.1;
-      shown = level.current;
-      lastFrame = -1000;
-      draw(0);
-      return;
-    }
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, width, height, style, frozen]);
-  return <canvas ref={canvasRef} aria-hidden className="izk-waveform block" style={{ width, height }} />;
 }
 
 /** The camera, opt-in: a live preview in the Island and "Ask Izuki", which

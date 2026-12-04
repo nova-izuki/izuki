@@ -20,6 +20,17 @@ const config: CapacitorConfig = {
     androidScheme: "https",
     iosScheme: "https",
   },
+  plugins: {
+    // The page draws edge-to-edge and pads itself with --safe-top/%safe-bottom,
+    // which it takes from env() or from the --safe-area-inset-* values the
+    // SystemBars plugin injects. Declaring the hint means the very first layout
+    // already knows the page uses viewport-fit=cover, so the header starts below
+    // the status bar instead of jumping down after the page commits.
+    SystemBars: {
+      insetsHandling: "css",
+      initialViewportFitValueHint: "cover",
+    },
+  },
 };
 
 export default config;

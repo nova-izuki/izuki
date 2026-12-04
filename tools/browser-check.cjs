@@ -289,6 +289,43 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   fs.writeFileSync(path.join(os.tmpdir(),'izuki-orb-studio-phone.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
   assert.deepEqual(errors, [], 'browser JavaScript errors');
   console.log('Phone: home/new chat, settings, four orb preferences and account controls pass without JavaScript exceptions.');
+  // The chat's own waveform, driven by measured events (no microphone needed):
+  // it must open out of the composer, draw real ink, follow the level, decay in
+  // silence and close again. ?audio-debug exposes the same state a device would.
+  for (const [width, height] of [[390, 844], [320, 720]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
+    await navigate('/docs/app/?audio-debug', '!!window.__izukiAudioDebug && !!document.getElementById("chat-wave")');
+    const rest = await evaluate(`(() => { const w=document.getElementById('chat-wave'); const r=w.getBoundingClientRect(); return { height:r.height, live:w.classList.contains('live'), overflow:document.documentElement.scrollWidth>innerWidth+1 }; })()`);
+    assert.equal(rest.height, 0, 'the chat waveform must be closed at rest at ' + width);
+    assert(!rest.live && !rest.overflow, 'resting chat waveform or layout is wrong at ' + width + ': ' + JSON.stringify(rest));
+    await evaluate(`(() => { const d=window.__izukiAudioDebug; d.setOrb('listening'); for (let i=0;i<8;i++) d.level(0.18+i*0.08,'mic'); })()`);
+    await pause(450);
+    const live = await evaluate(`(() => {
+      const d=window.__izukiAudioDebug, s=d.state(), w=document.getElementById('chat-wave');
+      const c=document.getElementById('chat-wave-canvas'), px=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      let ink=0; for (let i=3;i<px.length;i+=4) if (px[i]>8) ink++;
+      const cr=w.getBoundingClientRect(), form=document.getElementById('form').getBoundingClientRect();
+      return { live:w.classList.contains('live'), height:cr.height, ink, level:s.level, frames:s.frames, events:s.events.mic, dpr:Math.min(2,devicePixelRatio||1), ribbons:s.ribbons, overflow:document.documentElement.scrollWidth>innerWidth+1, aboveComposer:cr.bottom<=form.top+1, width:cr.width };
+    })()`);
+    assert(live.live && live.height >= 24 && live.width > 200, 'chat waveform did not open at ' + width + ': ' + JSON.stringify(live));
+    assert(live.ink > 200, 'chat waveform drew no ink at ' + width + ': ' + JSON.stringify(live));
+    assert(live.level > 0.15 && live.events >= 8 && live.frames > 0, 'chat waveform does not follow measured events at ' + width + ': ' + JSON.stringify(live));
+    assert(live.ribbons.some(r => r.w > 0 && r.h > 0 && r.dpr > 1), 'chat wave canvas is not DPR-sharp at ' + width + ': ' + JSON.stringify(live.ribbons));
+    assert(!live.overflow && live.aboveComposer, 'chat waveform breaks the phone layout at ' + width + ': ' + JSON.stringify(live));
+    await evaluate(`(() => { const d=window.__izukiAudioDebug; for (let i=0;i<48;i++) d.level(0,'mic'); })()`);
+    await pause(1400);
+    const quiet = await evaluate('window.__izukiAudioDebug.state().level');
+    assert(quiet < 0.08, 'silence still shows sound at ' + width + ': ' + quiet);
+    await evaluate(`(() => { const d=window.__izukiAudioDebug; d.setOrb('speaking'); for (let i=0;i<10;i++) d.level(0.55+i*0.03,'voice'); })()`);
+    await pause(350);
+    const speaking = await evaluate(`(() => { const s=window.__izukiAudioDebug.state(); return { voice:s.voice, level:s.level, events:s.events.voice, source:s.source }; })()`);
+    assert(speaking.voice > 0.5 && speaking.level > 0.15 && speaking.source === 'voice', 'Izuki\'s voice does not move the chat waveform at ' + width + ': ' + JSON.stringify(speaking));
+    await evaluate(`window.__izukiAudioDebug.setOrb('')`);
+    await pause(420);
+    const closed = await evaluate(`(() => { const w=document.getElementById('chat-wave'); return { height:w.getBoundingClientRect().height, opacity:getComputedStyle(w).opacity, live:w.classList.contains('live') }; })()`);
+    assert(!closed.live && (closed.height === 0 || closed.opacity === '0'), 'the chat waveform stayed open after the turn at ' + width + ': ' + JSON.stringify(closed));
+  }
+  console.log('Phone chat waveform: opens out of the composer, draws measured ink, follows mic and voice, decays to silence and closes at 390 and 320.');
   const nativeMock = await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"ios",Plugins:{IzukiDevice:{takeLaunchPrompt:async()=>({prompt:"A draft from Siri"}),haptic:async()=>({done:true})}}};` });
   await navigate('/docs/app/', 'document.getElementById("text")?.value === "A draft from Siri"');
   await evaluate('document.getElementById("open-settings").click()');
