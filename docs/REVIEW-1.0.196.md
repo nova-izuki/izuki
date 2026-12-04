@@ -208,3 +208,5 @@ Five findings, all in Claude's `drop_repeats` (vision.rs). Claude claims all fiv
 | 3 | Minor | Untargeted clicks 6 px apart counted as one | Claude | fixed: exact same point only; test with dots 6 px apart |
 | 4 | Major | "double click" in the request doubled every repeated click | Claude | fixed: only the control named after "double click", up to the next part of the request; test "click Folder, then double click Report" |
 | 5 | Major | Three clicks for a double-click left a double-click and a click | Claude | fixed: the whole run is judged once; test |
+| 4b | Major | Follow-up: names sharing a word ("Financial Report", "Annual Report") both doubled; unnamed targets matched any double-click | Claude | fixed: whole name, or a word only one control's name has; an unnamed target only when the double-click names no listed control; test |
+| 5b | Major | Follow-up: "double click Grades twice" with four clicks gave one double-click | Claude | fixed: asked to repeat, each pair is a double-click; test |

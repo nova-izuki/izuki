@@ -892,16 +892,30 @@ pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::
     let name_of = |s: &ActionStep| s.target.and_then(|id| controls.iter().find(|c| c.id == id)).map(|c| c.name.trim().to_lowercase()).unwrap_or_default();
     // A double-click asked for this control: its name comes after "double
     // click", before the next part of the request ("click Folder, then double
-    // click Report" doubles Report only). A control with no name: any.
+    // click Report" doubles Report only). Named by its whole name, or by a
+    // word no other control's name has ("Annual Report" and "Financial
+    // Report" share "report": that word picks neither). A control with no
+    // name: only when the double-click isn't aimed at a named one.
     let tails: Vec<&str> = ["double click", "double-click", "doubleclick", "double tap", "double-tap"]
         .iter()
         .flat_map(|p| asked.match_indices(p).map(|(k, _)| &asked[k + p.len()..]))
         .map(|t| t.split([',', ';', '.']).next().unwrap_or("").split(" then ").next().unwrap_or(""))
         .collect();
+    let names: Vec<String> = controls.iter().map(|c| c.name.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
+    let aims = |t: &str, name: &str| {
+        !name.is_empty()
+            && (t.contains(name)
+                || words(name).iter().any(|w| {
+                    w.chars().count() >= 3 && words(t).contains(w) && names.iter().filter(|n| words(n).contains(w)).count() == 1
+                }))
+    };
     let double_on = |s: &ActionStep| {
         let name = name_of(s);
-        !tails.is_empty()
-            && (name.is_empty() || tails.iter().any(|t| t.contains(&name) || words(&name).iter().any(|w| w.chars().count() >= 3 && words(t).contains(w))))
+        if name.is_empty() {
+            tails.iter().any(|t| !names.iter().any(|n| aims(t, n)))
+        } else {
+            tails.iter().any(|t| aims(t, &name))
+        }
     };
     let pressed_again = |s: &ActionStep| {
         let name = name_of(s);
@@ -931,11 +945,16 @@ pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::
         let double = s.action == Intent::Click && double_on(s);
         if run > 1 && !by_nature && (double || !(wants_repeat || pressed_again(s))) {
             eprintln!("[vision] dropped {} repeated {} the AI planned in a row", run - 1, s.action.as_str());
-            if double {
-                steps[i].action = Intent::DoubleClick;
+            // "double click it twice": each pair of clicks is one double-click.
+            let keep = if double && wants_repeat { (run / 2).max(1) } else { 1 };
+            for s in &mut steps[i..i + keep] {
+                if double {
+                    s.action = Intent::DoubleClick;
+                }
             }
-            steps.drain(i + 1..i + run);
-            dropped += run - 1;
+            steps.drain(i + keep..i + run);
+            dropped += run - keep;
+            i += keep - 1;
         }
         i += 1;
     }
@@ -2181,6 +2200,19 @@ Safety Categories: PII/Privacy"));
         let mut steps = vec![click(47), click(47), click(48), click(48)];
         drop_repeats(&mut steps, &both, "click Folder, then double click Report");
         assert_eq!(steps.iter().map(|s| (s.target, s.action)).collect::<Vec<_>>(), vec![(Some(47), Intent::Click), (Some(48), Intent::DoubleClick)]);
+        // Names sharing a word: "report" alone picks neither.
+        let mut financial = control(49, 500, 100);
+        financial.name = "Financial Report".into();
+        let mut annual = control(50, 600, 100);
+        annual.name = "Annual Report".into();
+        let reports = [financial, annual];
+        let mut steps = vec![click(49), click(49), click(50), click(50)];
+        drop_repeats(&mut steps, &reports, "click Financial Report, then double click Annual Report");
+        assert_eq!(steps.iter().map(|s| (s.target, s.action)).collect::<Vec<_>>(), vec![(Some(49), Intent::Click), (Some(50), Intent::DoubleClick)]);
+        // Asked twice: four clicks are two double-clicks.
+        let mut steps = vec![click(45), click(45), click(45), click(45)];
+        drop_repeats(&mut steps, &controls, "double click Grades twice");
+        assert_eq!(steps.iter().map(|s| s.action).collect::<Vec<_>>(), vec![Intent::DoubleClick, Intent::DoubleClick]);
         // Two dots 6 px apart are two places, not a repeat.
         let at = |x: i32| step(json!({"action": "click", "x": x, "y": 100, "confidence": 0.9, "reasoning": "x"}));
         let mut steps = vec![at(100), at(106), at(106)];
