@@ -131,10 +131,10 @@ pub fn browse(url: &str) -> Result<String> {
 /// Click thing number `n` from the last look, then read what's there now.
 pub fn click(n: u32) -> Result<String> {
     let _one = BUSY.lock();
-    if let Some(no) = LAST.lock().as_ref().and_then(|s| quiz_refusal(s, n, false)) {
+    let w = window()?;
+    if let Some(no) = gate(&w, n, false) {
         return Err(anyhow!("{no}"));
     }
-    let w = window()?;
     reveal();
     let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
@@ -159,10 +159,10 @@ const UNCHANGED: &str = "(Clicked it, but nothing on the page changed, so it may
 /// Type into the exact field from the last snapshot.
 pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let _one = BUSY.lock();
-    if let Some(no) = LAST.lock().as_ref().and_then(|s| quiz_refusal(s, n, true)) {
+    let w = window()?;
+    if let Some(no) = gate(&w, n, true) {
         return Err(anyhow!("{no}"));
     }
-    let w = window()?;
     reveal();
     let value = serde_json::to_string(text)?;
     let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
@@ -238,6 +238,29 @@ struct Snap {
 /// The page as the chat last read it: [CLICK: n] and [TYPE: n] mean its numbers.
 static LAST: parking_lot::Mutex<Option<Snap>> = parking_lot::Mutex::new(None);
 
+#[derive(Deserialize)]
+struct Head {
+    title: String,
+    url: String,
+    text: String,
+}
+
+/// The quiz gate on the page as it is right now: a page that turned into a
+/// graded quiz since the last read (a single-page app) is judged as one. Only
+/// the title, address and text are read again, so the numbers keep meaning the
+/// controls the chat saw (CodeRabbit on #245).
+fn gate(w: &WebviewWindow, n: u32, typing: bool) -> Option<&'static str> {
+    let last = LAST.lock().clone()?;
+    let now = run(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
+        .ok()
+        .and_then(|r| serde_json::from_str::<Head>(&r).ok());
+    let snap = match now {
+        Some(h) => Snap { title: h.title, url: h.url, text: h.text, ..last },
+        None => last,
+    };
+    quiz_refusal(&snap, n, typing)
+}
+
 /// What a graded quiz or test refuses here, as the screen agent's own gate
 /// does (brain.rs Look, assess.rs): picking or typing an answer, and handing
 /// it in. Explaining, and moving to the next question, are fine. Judged from
@@ -256,7 +279,10 @@ fn quiz_refusal(snap: &Snap, n: u32, typing: bool) -> Option<&'static str> {
     }
     let answer = typing || matches!(kind_of(item).as_str(), "field" | "choice" | "checkbox" | "switch" | "option" | "menu" | "slider");
     let hand_in = ["submit", "turn in", "hand in", "finish", "end test", "end exam", "end quiz"].iter().any(|w| name.contains(w));
-    (answer || hand_in).then_some(
+    // A button that isn't plainly moving around may be an answer ("[button] 56").
+    const MOVES: &[&str] = &["next", "previous", "prev", "back", "question", "help", "hint", "close"];
+    let unsure_button = kind_of(item) == "button" && !MOVES.iter().any(|w| name.contains(w));
+    (answer || hand_in || unsure_button).then_some(
         "This page is a graded quiz or test. Izuki doesn't pick, type or submit answers here: explain the question and \
          the answer, and the person enters it and hands it in themselves. Moving to the next question is fine.",
     )
@@ -345,6 +371,10 @@ mod quiz_gate_tests {
         assert!(quiz_refusal(&graded, 3, true).is_some(), "no typing an answer");
         assert!(quiz_refusal(&graded, 5, false).is_some(), "no handing it in");
         assert!(quiz_refusal(&graded, 4, false).is_none(), "the next question is fine");
+        // CodeRabbit on #245: an answer drawn as a button is still an answer.
+        let buttons = page("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points\nWhat is 7 x 8?", &["1. [button] 54", "2. [button] 56", "3. [button] Previous question", "4. [button] Next"]);
+        assert!(quiz_refusal(&buttons, 2, false).is_some(), "no tapping an answer button");
+        assert!(quiz_refusal(&buttons, 3, false).is_none() && quiz_refusal(&buttons, 4, false).is_none(), "moving around is fine");
         // Main's older list calls a radio button a field: still refused.
         let older = page("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points", &["1. [field] A. 54"]);
         assert!(quiz_refusal(&older, 1, false).is_some());
