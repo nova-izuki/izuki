@@ -501,7 +501,8 @@ fn written_prompt(phone: bool) -> String {
         s.push_str(
             "They're in the Izuki app on their PC. If they want something done on their computer or \
              need you to look at their screen, reply with exactly [SCREEN] and nothing else — they can \
-             then let you do it.\n",
+             then let you do it. A web page (an address, a site, \"the Izuki browser\") is not that: \
+             use [BROWSE:], then [CLICK:] / [TYPE:].\n",
         );
     }
     s
@@ -2040,6 +2041,22 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
         }
     }
     let a = answer.to_lowercase().replace('\u{2019}', "'");
+    // [SCREEN] (the desktop) for a web page the chat's own browser opens: the
+    // free AI did it for "In the Izuki browser, open http://… and add two boxes".
+    // Another browser named ("in Chrome") is the desktop's.
+    if a.trim() == "[screen]" {
+        if let Some(ask) = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()) {
+            let ask = ask.to_lowercase();
+            let web = ask.contains("izuki browser") || ask.contains("http://") || ask.contains("https://") || ask.contains("www.");
+            if web && !["chrome", "edge", "firefox", "brave", "opera", "my browser"].iter().any(|b| ask.contains(b)) {
+                return Some(
+                    "[That's a web page: do it here. Reply with ONLY [BROWSE: the address] to open it in the Izuki browser, \
+                     then [CLICK: n] / [TYPE: n | text] with the numbers you're shown.]"
+                        .into(),
+                );
+            }
+        }
+    }
     // "I can't access the browser controls in this chat" with [BROWSE:] in its
     // own instructions: the free AI said it on "keep going" after a restart,
     // and the task stopped. Only the claim of having no browser at all, never
@@ -2321,6 +2338,11 @@ mod tool_tests {
         assert!(needs_correction(said, &resumed).unwrap().contains("[BROWSE:"));
         assert!(needs_correction("Sorry, I can't browse the web.", &resumed).is_some());
         assert!(needs_correction("I can't sign in for you: that page needs your password.", &resumed).is_none(), "an honest limit stays");
+        // Live: [SCREEN] for a page the Izuki browser opens.
+        let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
+        assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("[SCREEN]", &asked("open https://x.com in Chrome")).is_none(), "another browser is the desktop's");
+        assert!(needs_correction("[SCREEN]", &asked("open Spotify")).is_none());
         assert_eq!(sizes_in("about 4.5 GB and 800MB (≈1 TB)"), vec!["4.5", "800", "≈1".trim_start_matches('≈')]);
     }
 

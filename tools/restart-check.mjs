@@ -130,7 +130,8 @@ const say_ = async (c, text) => {
 };
 const chatText = (c) => c.eval(`(document.querySelector('main') || document.body).innerText.slice(-1500)`).catch(() => '');
 const quit = async (c) => {
-  await c.eval(`window.__TAURI_INTERNALS__.invoke('quit_app')`).catch(() => {});
+  // Quitting closes the page, so the answer may never come (run 10 hung here).
+  await Promise.race([c.eval(`window.__TAURI_INTERNALS__.invoke('quit_app')`).catch(() => {}), app.exited, pause(5000)]);
   const code = await Promise.race([app.exited, pause(20000).then(() => 'still running')]);
   log(`Quit Izuki: ${code === 'still running' ? 'still running after 20 s' : 'closed'}`);
   return code !== 'still running';
