@@ -47,6 +47,14 @@ const operate = '<!doctype html><body>'
   + 'sl.onkeydown=(e)=>{const v=+sl.getAttribute("aria-valuenow"),d=e.key==="ArrowRight"?5:e.key==="ArrowLeft"?-5:0;sl.setAttribute("aria-valuenow",Math.max(0,Math.min(100,v+d)))};'
   + 'for(const c of document.querySelectorAll("[role=gridcell]"))c.onclick=()=>{out.textContent=c.textContent};</script>'
   + '<script src="/src-tauri/src/browser-page.js"></script>';
+// The phone's mission list (#254): one mission in each state the buttons depend on.
+const pcAsked = [];
+const pcMissions = [
+  { id: 'run', text: 'Book the van', state: 'running', result: '' },
+  { id: 'wait', text: 'Check the depot hours', state: 'waiting', result: '' },
+  { id: 'held', text: 'Send the invoice', state: 'paused', result: '' },
+  { id: 'done', text: 'Read the timetable', state: 'done', result: 'Opens 07:40' },
+];
 // Dragging and selecting (#228): a list reordered by pointer, a card moved
 // with the page's drag-and-drop onto a column that isn't a control, and text.
 const move = '<!doctype html><body><style>.grab{cursor:grab;padding:6px}</style>'
@@ -82,6 +90,20 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert(fs.existsSync(edge), 'Set IZUKI_TEST_BROWSER to an installed Chromium browser.');
   server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    // A stand-in PC for the phone's mission list (touchgrass.js): what the phone asks for is kept.
+    if (pathname.startsWith('/pc/')) {
+      if (req.headers.authorization !== 'Bearer test-pass') { res.writeHead(401); res.end(); return; }
+      res.setHeader('Content-Type', 'application/json');
+      if (pathname === '/pc/touch/status') { res.end(JSON.stringify({ missions: pcMissions, approvals: [], running: true })); return; }
+      if (pathname === '/pc/touch' && req.method === 'POST') {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => { pcAsked.push(JSON.parse(body)); res.end(JSON.stringify({ ok: true })); });
+        return;
+      }
+      res.end('{}');
+      return;
+    }
     if (pathname === '/unfamiliar') { res.setHeader('Content-Type', 'text/html'); res.end(unfamiliar); return; }
     if (pathname === '/operate') { res.setHeader('Content-Type', 'text/html'); res.end(operate); return; }
     if (pathname === '/move') { res.setHeader('Content-Type', 'text/html'); res.end(move); return; }
@@ -321,6 +343,25 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`window.__izukiPage.select(${mv(/Codes/)}, "beta")`), 'ok');
   assert.equal(await evaluate('window.__izukiPage.selected()'), 'beta', 'inside a field');
   assert.match(await evaluate('window.__izukiPage.select(0, "ZZ-0000")'), /isn't on the page/);
+  // The phone runs the PC's missions: each state has its own buttons, and each sends what it says.
+  await navigate('/docs/app/', '!!window.IzukiTouch');
+  await evaluate("IzukiTouch.open(location.origin + '/pc/', { pass: 'test-pass' })");
+  for (let i = 0; i < 50 && !(await evaluate("document.querySelectorAll('.izt .ms .m').length === 4")); i++) await pause(100);
+  const row = (text) => `[...document.querySelectorAll('.izt .ms .m')].find((m) => m.innerText.includes(${JSON.stringify(text)}))`;
+  const buttons = async (text) => JSON.parse(await evaluate(`JSON.stringify([...${row(text)}.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.textContent))`));
+  assert.deepEqual(await buttons('Book the van'), ['Cancel this mission'], 'a running mission can only be cancelled');
+  assert.deepEqual(await buttons('Check the depot hours'), ['Do this one first', 'Pause this mission', 'Remove this mission']);
+  assert.deepEqual(await buttons('Send the invoice'), ['Resume this mission', 'Remove this mission']);
+  assert.match((await buttons('Read the timetable')).join(), /Try again/, 'a finished one is tried again, not cancelled');
+  assert.match(await evaluate(`${row('Send the invoice')}.innerText`), /Paused/);
+  const tap = async (text, label) => { await evaluate(`${row(text)}.querySelector('[aria-label="${label}"]').click()`); await pause(150); return pcAsked.at(-1); };
+  assert.deepEqual(await tap('Book the van', 'Cancel this mission'), { op: 'cancel', id: 'run' });
+  assert.deepEqual(await tap('Check the depot hours', 'Do this one first'), { op: 'first', id: 'wait' });
+  assert.deepEqual(await tap('Check the depot hours', 'Pause this mission'), { op: 'pause', id: 'wait' });
+  assert.deepEqual(await tap('Send the invoice', 'Resume this mission'), { op: 'resume', id: 'held' });
+  assert.equal(pcAsked.length, 4, 'one request per tap');
+  await evaluate('IzukiTouch.close()');
+  console.log('Phone missions: cancel, first, pause and resume show for the right states and send what they say.');
   console.log('Browser: drag to reorder after a hold, drag-and-drop onto a named column, resize by a distance, ctrl/shift/double/right/hold clicks and text selection pass.');
   await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
