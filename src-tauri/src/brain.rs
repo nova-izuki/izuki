@@ -1829,9 +1829,25 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     if until > now {
         eprintln!("[brain] the free starter AI answers once every 45 s: waiting {} s for its turn", until.duration_since(now).as_secs());
     }
+    // The wait is up to 45 s. The log is not the chat: say how long is left,
+    // about every five seconds, so a free user sees why nothing has happened
+    // yet instead of a silent spinner. No request is made while waiting.
+    let mut shown: Option<u64> = None;
     while std::time::Instant::now() < until {
         if stop() {
             return false;
+        }
+        let left = until.saturating_duration_since(std::time::Instant::now()).as_secs();
+        if shown.map_or(true, |last| last.saturating_sub(left) >= 5) && left > 0 {
+            shown = Some(left);
+            if let Some(app) = crate::state::app() {
+                let _ = app.emit(
+                    crate::events::STATUS,
+                    crate::model::StatusEvent::info(format!(
+                        "The free AI answers once every 45 seconds — waiting about {left} s for its turn."
+                    )),
+                );
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
