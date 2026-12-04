@@ -5151,7 +5151,7 @@ fn submit_task(
                 eprintln!("[agent] giving up for now: {e}");
                 set_unfinished((prompt.clone(), done_so_far.clone()));
                 let mut plan = last_plan.take().unwrap_or_default();
-                plan.summary = "The free AI brains are maxed out right now, so I had to stop there. Say \"keep going\" in a minute and I'll pick up where I left off.".into();
+                plan.summary = "I paused because the AI couldn't tell me the next step. I saved my place. Say \"keep going\" to resume.".into();
                 plan.mood = Some("sympathetic".into());
                 last_plan = Some(plan);
                 break;
