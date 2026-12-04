@@ -479,6 +479,24 @@ pub struct Look {
     pub choice_rects: Vec<Rect>,
 }
 
+/// How a same-site frame's words follow the page's own in the page text.
+const FRAME_MARK: &str = "\n[Frame: ";
+
+/// The page's own words, then each frame's (title, address, words).
+fn frames_of(page_text: &str) -> (&str, Vec<(&str, &str, &str)>) {
+    let mut parts = page_text.split(FRAME_MARK);
+    let own = parts.next().unwrap_or("");
+    let frames = parts
+        .map(|p| {
+            let (head, text) = p.split_once('\n').unwrap_or((p, ""));
+            let head = head.strip_suffix(']').unwrap_or(head);
+            let (title, url) = head.rsplit_once(" | ").unwrap_or((head, ""));
+            (title, url, text)
+        })
+        .collect();
+    (own, frames)
+}
+
 thread_local! {
     /// What this thread's last look saw. Each task runs on its own thread, so
     /// the guards always judge a plan by the look it was made from — never by
@@ -505,18 +523,30 @@ impl Look {
         }
         // Graded, practice or neither, from the page's own evidence (assess.rs):
         // "practice test" used to be on the graded list.
-        let kind = crate::assess::kind(title, "", page_text);
+        let (own_text, frames) = frames_of(page_text);
+        let kind = crate::assess::kind(title, "", own_text);
         // A page named a quiz or test is one when the screen shows it: answer
         // choices, or a box to answer in on a page with nothing readable yet
         // (assess.rs reads only the words; a name alone is a topic).
         let radios = controls.iter().filter(|c| !c.name.trim().is_empty() && matches!(c.kind.as_str(), "RadioButton" | "CheckBox")).count();
         let a_box = controls.iter().any(|c| matches!(c.kind.as_str(), "Edit" | "TextBox"));
         let unread = page_text.lines().filter(|l| !l.starts_with("Page: ")).map(str::trim).collect::<String>().chars().count() < 40;
-        let kind = if kind == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(title, url) && (radios >= 2 || (a_box && unread)) {
+        let mut kind = if kind == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(title, url) && (radios >= 2 || (a_box && unread)) {
             crate::assess::Kind::Graded
         } else {
             kind
         };
+        // A same-site frame is judged by its own page: a "practice" label on
+        // the page around it never covers a graded or unclear quiz inside it.
+        for (frame_title, frame_url, frame_text) in &frames {
+            let mut own = crate::assess::kind(frame_title, frame_url, frame_text);
+            if own == crate::assess::Kind::NotAQuiz && crate::assess::names_a_quiz(frame_title, frame_url) && radios >= 2 {
+                own = crate::assess::Kind::Graded;
+            }
+            if own == crate::assess::Kind::Graded || (own == crate::assess::Kind::Practice && kind == crate::assess::Kind::NotAQuiz) {
+                kind = own;
+            }
+        }
         let testy = kind != crate::assess::Kind::NotAQuiz;
         // Choices: radio buttons and tick boxes — and, on a quiz, buttons that
         // read as choices ("A. Phishing", "(b) …", "True", "False").
@@ -1273,14 +1303,43 @@ fn is_browser(app: &str) -> bool {
 
 /// The page's elements from the extension, numbered after the window's own
 /// controls; Windows' copies of the same page elements are dropped.
+/// The page's own entry for a screen control: over its middle, with the same
+/// name or nearly the same box. A wrapper the page lists around a frame it
+/// can't read is not the controls inside that frame: an unclear overlap
+/// keeps both.
+fn same_control(c: &uia::Control, e: &crate::ext::Element) -> bool {
+    let (x, y) = c.rect.center();
+    if !e.rect.inflate(2).contains(x, y) {
+        return false;
+    }
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let name = words(&c.name);
+    (!name.is_empty() && name == words(&e.name)) || overlap(&c.rect, &e.rect) >= 0.6
+}
+
+/// How much two boxes are the same box: shared area over the area of both.
+fn overlap(a: &crate::model::Rect, b: &crate::model::Rect) -> f64 {
+    let (l, t) = (a.x.max(b.x) as i64, a.y.max(b.y) as i64);
+    let (r, bottom) = ((a.x + a.w).min(b.x + b.w) as i64, (a.y + a.h).min(b.y + b.h) as i64);
+    let shared = (r - l).max(0) * (bottom - t).max(0);
+    let both = a.w as i64 * a.h as i64 + b.w as i64 * b.h as i64 - shared;
+    if both <= 0 { 0.0 } else { shared as f64 / both as f64 }
+}
+
 fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: crate::ext::Page) {
     if page.elements.is_empty() {
         return;
     }
+    // Only a control the page's own list covers is replaced. One the
+    // extension can't see (inside a frame, a shadow part, past its cap)
+    // stays, so one way of looking never hides what another found
+    // (Freebuff's #228 audit: the merge dropped every control in the page).
     let v = page.viewport;
+    // Only the elements that will be listed below (the first 120).
+    let listing = &page.elements[..page.elements.len().min(120)];
     controls.retain(|c| {
         let (x, y) = c.rect.center();
-        !(x >= v.x && x < v.x + v.w && y >= v.y && y < v.y + v.h)
+        !v.contains(x, y) || !listing.iter().any(|e| same_control(c, e))
     });
     let mut next = controls.iter().map(|c| c.id).max().unwrap_or(0).max(899) + 1;
     let mut listed = Vec::new();
@@ -1297,7 +1356,7 @@ fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: cr
             name,
             rect: e.rect,
             hidden: false,
-            value: String::new(),
+            value: e.state.clone(),
             focused: false,
             below: false,
             section: String::new(),
@@ -1309,6 +1368,9 @@ fn merge_page(controls: &mut Vec<uia::Control>, page_text: &mut String, page: cr
     if !page.text.trim().is_empty() {
         *page_text = format!("Page: {}
 {}", page.url, page.text.chars().take(PAGE_TEXT_CHARS).collect::<String>());
+    }
+    for f in &page.frames {
+        page_text.push_str(&format!("{FRAME_MARK}{} | {}]\n{}", f.title.replace(['\n', ']'], " "), f.url.replace(['\n', ' '], ""), f.text));
     }
     eprintln!("[ext] the page's own elements: {} (from the browser extension)", controls.len());
 }
@@ -1703,9 +1765,108 @@ pub fn starter_brain() -> crate::settings::ProviderConfig {
 }
 
 fn with_starter(chain: &mut Vec<crate::settings::ProviderConfig>) {
-    if starter_allowed(chain, brain_mode()) && online() && !RESTING.lock().iter().any(|(p, until)| *p == crate::settings::ProviderId::Openai && *until > std::time::Instant::now()) {
-        chain.push(starter_brain());
+    // A short rest (its 45 s turn) is waited out when it's asked
+    // (`starter_turn`): leaving it out made the next message say "I haven't
+    // got an AI to think with yet" to someone who had just had an answer.
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    if !starter_allowed(chain, brain_mode()) {
+        return;
     }
+    let starter = (online() && !rest_until.is_some_and(|u| u > now + STARTER_MAX_WAIT)).then(starter_brain);
+    let wait = starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    for brain in keyless_order(starter, local_free_brain(), wait) {
+        chain.push(brain);
+    }
+}
+
+/// No key, but Ollama running on this PC with a chat model: a brain with no
+/// 45 s turn and nothing leaving the PC. It answers first while the free
+/// starter's turn is still a few seconds off; otherwise it's the backup.
+/// (Racing asks the second brain when the first is slow, so either way the
+/// one that's ready answers.)
+fn keyless_order(
+    starter: Option<crate::settings::ProviderConfig>,
+    local: Option<crate::settings::ProviderConfig>,
+    starter_wait: std::time::Duration,
+) -> Vec<crate::settings::ProviderConfig> {
+    let local_first = starter_wait > std::time::Duration::from_secs(5);
+    let (first, second) = if local_first { (local, starter) } else { (starter, local) };
+    first.into_iter().chain(second).collect()
+}
+
+/// The Ollama in Settings, when it's switched on, running and has a chat
+/// model installed (the best one, not its default picture describer).
+fn local_free_brain() -> Option<crate::settings::ProviderConfig> {
+    // Tests never knock on this PC's real Ollama.
+    if cfg!(test) {
+        return None;
+    }
+    let mut p = crate::state::try_store()?.settings().provider(crate::settings::ProviderId::Ollama).filter(|p| p.enabled).cloned()?;
+    if !local_up(&p.base_url) {
+        return None;
+    }
+    p.model = installed_local_chat_model(&p.base_url)?;
+    Some(p)
+}
+
+/// Pollinations' free tier answers one request every 45 s per internet
+/// connection; asking sooner only earns a 402 "Free limit reached". So the
+/// starter brain takes turns: a request waits until its turn, never sent
+/// early, never sent around the limit. Longer than this, it isn't waited for.
+const STARTER_GAP: std::time::Duration = std::time::Duration::from_secs(45);
+const STARTER_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+static STARTER_ASKED: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
+
+/// Izuki's keyless starter brain (the only one with a character limit and no key).
+pub fn is_starter(cfg: &crate::settings::ProviderConfig) -> bool {
+    cfg.api_key.trim().is_empty() && crate::vision::char_limit(cfg).is_some()
+}
+
+/// How long until the starter may be asked: its 45 s since the last request,
+/// or the rest it asked for itself ("Please wait 44 seconds"), whichever is later.
+fn starter_wait(asked: Option<std::time::Instant>, rest_until: Option<std::time::Instant>, now: std::time::Instant) -> std::time::Duration {
+    let gap = asked.map_or(std::time::Duration::ZERO, |t| STARTER_GAP.saturating_sub(now.saturating_duration_since(t)));
+    let rest = rest_until.map_or(std::time::Duration::ZERO, |u| u.saturating_duration_since(now));
+    gap.max(rest).min(STARTER_MAX_WAIT)
+}
+
+/// Wait for the starter brain's turn, then take it. One request at a time
+/// (two looks at once would both be early). False when stopped while waiting.
+pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
+    static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _one = ONE.lock();
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    let until = now + starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    if until > now {
+        eprintln!("[brain] the free starter AI answers once every 45 s: waiting {} s for its turn", until.duration_since(now).as_secs());
+    }
+    // The wait is up to 45 s. The log is not the chat: say how long is left,
+    // about every five seconds, so a free user sees why nothing has happened
+    // yet instead of a silent spinner. No request is made while waiting.
+    let mut shown: Option<u64> = None;
+    while std::time::Instant::now() < until {
+        if stop() {
+            return false;
+        }
+        let left = until.saturating_duration_since(std::time::Instant::now()).as_secs();
+        if shown.map_or(true, |last| last.saturating_sub(left) >= 5) && left > 0 {
+            shown = Some(left);
+            if let Some(app) = crate::state::app() {
+                let _ = app.emit(
+                    crate::events::STATUS,
+                    crate::model::StatusEvent::info(format!(
+                        "The free AI answers once every 45 seconds — waiting about {left} s for its turn."
+                    )),
+                );
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    RESTING.lock().retain(|(p, _)| *p != crate::settings::ProviderId::Openai);
+    *STARTER_ASKED.lock() = Some(std::time::Instant::now());
+    true
 }
 
 fn provider_ready(cfg: &crate::settings::ProviderConfig) -> bool {
@@ -2487,7 +2648,7 @@ fn temporary_trouble(err: &str) -> bool {
     [
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
         "no such host", "dns", "429", "too many requests", "rate limit", "rate-limit",
-        "overloaded", "unavailable",
+        "overloaded", "unavailable", "free limit reached",
     ]
     .iter()
     .any(|p| e.contains(p))
@@ -4602,7 +4763,45 @@ pub fn run_instant(app: &AppHandle, store: &Arc<Store>, said: &str) -> Option<Vi
 /// The look → act → check loop behind every request. `marks` are what the
 /// user drew (shown to the model on the first look), and `frame` the screen
 /// they drew them on — `None` takes a fresh look.
+/// A screen task, inside a budget (#228 phase 5): time, rounds, actions and
+/// requests are counted and capped. A mission or routine that asked for it
+/// keeps its own budget.
 fn submit_task(
+    app: &AppHandle,
+    store: &Arc<Store>,
+    prompt: String,
+    marks: Vec<crate::model::Mark>,
+    drawn_on: Option<Frame>,
+    inherited_task: Option<u64>,
+) -> VisionPlan {
+    // Stop is handled by the task itself (TASK_GEN, aborted()), so the budget
+    // only adds the limits.
+    let budget = crate::execution::current().is_none().then(|| crate::execution::Scope::interactive(|| false));
+    let mut plan = run_task(app, store, prompt, marks, drawn_on, inherited_task);
+    if let Some(reason) = budget.as_ref().and_then(|b| b.usage().stop_reason) {
+        budget_stop(&mut plan, reason);
+    }
+    plan
+}
+
+/// A task that hit its budget says so, plainly, and isn't called done.
+fn budget_stop(plan: &mut VisionPlan, reason: crate::execution::StopReason) {
+    use crate::execution::StopReason::*;
+    let why = match reason {
+        Cancelled => return,
+        Deadline => "I paused: this task reached its 20-minute limit.",
+        Rounds => "I paused: this task took more looks than allowed in one go.",
+        Actions => "I paused: this task reached its limit of actions in one go.",
+        Requests => "I paused: this task reached its limit of requests in one go.",
+        CheckpointFailure => "I paused: I couldn't save my progress.",
+    };
+    plan.summary = format!("{why} Check what's done, then say \"carry on\". {}", plan.summary).trim().to_string();
+    if !matches!(plan.outcome, crate::model::TaskOutcome::Failed | crate::model::TaskOutcome::Cancelled) {
+        plan.outcome = crate::model::TaskOutcome::Partial;
+    }
+}
+
+fn run_task(
     app: &AppHandle,
     store: &Arc<Store>,
     prompt: String,
@@ -4783,6 +4982,8 @@ fn submit_task(
     // The app that was in front before this round's steps (see unexpected_app_note).
     let mut front_before = String::new();
     let mut done_so_far: Vec<String> = resumed;
+    *PENDING_UNCONFIRMED.lock() = None;
+    let _ledger = RunLedger::new(my_task);
     // Steps that brought up windows the task never mentioned.
     let mut detours = 0u32;
     // When a progress line was last said (they're spaced out).
@@ -4800,7 +5001,7 @@ fn submit_task(
     // What the user drew, kept for the whole task: its clicks belong there.
     let user_marks: Vec<crate::model::Mark> = marks.clone();
     let mut shown: Vec<crate::model::Mark> = marks;
-    let mut told: Option<String> = None;
+    let mut told: Option<String> = resume_note(&done_so_far);
     let mut asked = 0;
     // The same steps twice in a row means they aren't working.
     let mut last_round: Vec<ActionProgress> = Vec::new();
@@ -5608,7 +5809,10 @@ fn submit_task(
         // The window being worked in, so a step that minimises it by mistake
         // ("clear what's in the way" gone wrong) is caught and undone.
         let working_in = uia::target_window();
+        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, Some(&steps.iter().map(describe_step).collect::<Vec<_>>().join("; ")), &alive);
         let (finished, executed, people) = run_steps_blocking(app, store, &steps, &alive);
+        // This round's look came after any earlier unconfirmed step: it has been re-checked.
+        *PENDING_UNCONFIRMED.lock() = None;
         let replan = take_step_replan();
         last_click = steps
             .iter()
@@ -5639,6 +5843,7 @@ fn submit_task(
         places_seen.extend(places_now);
         done_so_far.extend(steps.iter().take(executed).map(describe_step));
         done_so_far.extend(people.iter().cloned());
+        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
         // Another AI's answer typed in: read the box back, start and end (the
         // hands only check short text themselves).
         let pasted = steps.iter().take(executed).rev().find_map(|s| {
@@ -5655,10 +5860,12 @@ fn submit_task(
         // Everything before it ran: now the yes, then only that one step.
         if let Some(g) = gate.take() {
             if finished && executed == steps.len() && alive() {
+                checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, Some(&g.steps.iter().map(describe_step).collect::<Vec<_>>().join("; ")), &alive);
                 match run_gate(app, store, &g, prepared_preview(&all_steps), working.0, &alive) {
                     Ok(Gated::Ran) => {
                         all_steps.extend(g.steps.iter().cloned());
                         done_so_far.extend(g.steps.iter().map(describe_step));
+                        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
                         told = Some(format!("The person approved “{}” and it was done. Check this fresh screen that it went through, then finish or carry on.", g.name));
                     }
                     Ok(Gated::Changed) => {
@@ -5733,6 +5940,9 @@ fn submit_task(
         // A click that couldn't happen (something on top, a greyed-out
         // button) isn't the end: tell the brain, and it deals with it.
         let snag = STEP_SNAG.lock().take();
+        if let Some(why) = snag.as_deref().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)) {
+            *PENDING_UNCONFIRMED.lock() = Some(why.to_string());
+        }
         retrying = snag.as_deref().is_some_and(|why| why.starts_with("target_changed:")
             || why.starts_with(crate::ext::UNCONFIRMED) || why.starts_with("covered:")
             || why.starts_with("disabled:") || why.starts_with("typed_mismatch:"));
@@ -5944,7 +6154,7 @@ fn submit_task(
     if completed && alive() && !done_so_far.is_empty() {
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
-        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING)).cloned().collect();
+        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
         crate::recipes::remember(&prompt, &uia::foreground_app(), &route);
     }
 
@@ -6884,8 +7094,93 @@ fn take_unfinished() -> Option<(String, Vec<String>)> {
     task
 }
 
+/// A step that ran but whose result wasn't confirmed, not yet re-checked by
+/// a fresh look (#228 phase 4). Kept with a stopped task, so "keep going"
+/// after a restart checks before it could do the same thing twice.
+static PENDING_UNCONFIRMED: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+/// How such a step is written in the saved "done" list.
+const MAYBE_DONE: &str = "MAY ALREADY HAVE HAPPENED, NOT CONFIRMED: ";
+
+/// The done list to save: an unconfirmed step first (the list is capped from
+/// the end), marked so it's never read as done or as not done.
+fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String> {
+    if let Some(why) = pending.map(str::trim).filter(|w| !w.is_empty()) {
+        let why = why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim();
+        done.retain(|l| !l.starts_with(MAYBE_DONE));
+        done.insert(0, format!("{MAYBE_DONE}{}", why.chars().take(300).collect::<String>()));
+    }
+    done
+}
+
+/// What a resumed task is told before its first look, when it stopped with a
+/// step unconfirmed.
+fn resume_note(done: &[String]) -> Option<String> {
+    let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
+    (!unsure.is_empty()).then(|| format!(
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT do it again; carry on from there. If it clearly didn't, do it once.",
+        unsure.join("; ")
+    ))
+}
+
+/// Times a stopped task saved its checkpoint (set_unfinished), so a run can
+/// tell at its end whether the file on disk is a stop's or its own running one.
+static STOP_SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The running task's checkpoint (#228 phase 4), written ahead of its steps
+/// and again after them. If Izuki is closed, crashes or loses power mid-task,
+/// "keep going" after the restart knows what was done, and that the steps in
+/// flight MAY have happened, so it checks the screen before repeating them.
+/// A normal end removes it (RunLedger); a stop saves its own (set_unfinished).
+fn checkpoint_running(dir: &std::path::Path, objective: &str, done: &[String], about_to: Option<&str>, alive: &dyn Fn() -> bool) {
+    if !alive() {
+        return;
+    }
+    let unsure = about_to.map(str::to_string).or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
+    if let Err(error) = crate::resume::save(dir, objective, &with_unconfirmed(done.to_vec(), unsure.as_deref())) {
+        eprintln!("[agent] couldn't save the running checkpoint: {error}");
+    }
+    // Stopped while it was being written: Stop already forgot this task.
+    if !alive() {
+        let _ = crate::resume::clear(dir);
+    }
+}
+
+/// Removes the running checkpoint when its task ends normally. Kept when the
+/// task stopped and saved its own, when a newer task owns the file, or when
+/// the run panicked (that is what it is for).
+struct RunLedger {
+    task: u64,
+    stop_saves: u64,
+}
+
+impl RunLedger {
+    fn new(task: u64) -> Self {
+        Self { task, stop_saves: STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst) }
+    }
+}
+
+impl Drop for RunLedger {
+    fn drop(&mut self) {
+        let (stop_saves, task_now) = (STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst), TASK_GEN.load(std::sync::atomic::Ordering::SeqCst));
+        if !ledger_ended_normally(self, std::thread::panicking(), stop_saves, task_now) {
+            return;
+        }
+        if let Err(error) = crate::resume::clear(&crate::store::data_dir()) {
+            eprintln!("[agent] couldn't remove the running checkpoint: {error}");
+        }
+    }
+}
+
+fn ledger_ended_normally(ledger: &RunLedger, panicking: bool, stop_saves: u64, task_now: u64) -> bool {
+    !panicking && stop_saves == ledger.stop_saves && task_now == ledger.task
+}
+
 /// A task stopped partway: kept (with when) for "keep going".
 fn set_unfinished(task: (String, Vec<String>)) {
+    STOP_SAVES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let pending = PENDING_UNCONFIRMED.lock().take().or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
+    let task = (task.0, with_unconfirmed(task.1, pending.as_deref()));
     if let Err(error) = crate::resume::save(&crate::store::data_dir(), &task.0, &task.1) {
         eprintln!("[agent] couldn't save the keep-going checkpoint: {error}");
     }
@@ -7802,6 +8097,38 @@ mod speed_tests {
     use super::*;
 
     #[test]
+    fn a_local_model_answers_while_the_free_starter_waits_its_turn() {
+        let mut local = starter_brain();
+        local.id = crate::settings::ProviderId::Ollama;
+        let ids = |v: Vec<crate::settings::ProviderConfig>| v.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let s = std::time::Duration::from_secs;
+        use crate::settings::ProviderId::{Ollama, Openai};
+        // The starter's turn is now: it goes first, the local model backs it up.
+        assert_eq!(ids(keyless_order(Some(starter_brain()), Some(local.clone()), s(0))), vec![Openai, Ollama]);
+        // 30 s to wait: the local model answers first.
+        assert_eq!(ids(keyless_order(Some(starter_brain()), Some(local.clone()), s(30))), vec![Ollama, Openai]);
+        // Offline (no starter) or no Ollama: whichever there is.
+        assert_eq!(ids(keyless_order(None, Some(local), s(0))), vec![Ollama]);
+        assert_eq!(ids(keyless_order(Some(starter_brain()), None, s(30))), vec![Openai]);
+    }
+
+    #[test]
+    fn the_free_starter_brain_is_asked_only_on_its_turn() {
+        let now = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        // Never asked: no wait. Asked 10 s ago: 35 s more. 50 s ago: none.
+        assert_eq!(starter_wait(None, None, now), s(0));
+        assert_eq!(starter_wait(Some(now - s(10)), None, now), s(35));
+        assert_eq!(starter_wait(Some(now - s(50)), None, now), s(0));
+        // It said "wait 44 seconds" (another device on the same connection): that.
+        assert_eq!(starter_wait(Some(now - s(50)), Some(now + s(44)), now), s(44));
+        // A long rest isn't waited for here (that brain is left out instead).
+        assert_eq!(starter_wait(None, Some(now + s(3600)), now), STARTER_MAX_WAIT);
+        assert!(is_starter(&starter_brain()));
+        assert!(temporary_trouble("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), "a turn to wait for, so the task tries again");
+    }
+
+    #[test]
     fn the_free_starter_brain_waits_out_its_limit_instead_of_being_benched() {
         let e = "starter answered 402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP. Please wait 44 seconds or get unlimited replies, then try again.";
         assert!(!is_hopeless(e), "a 45-second wait is not an empty wallet");
@@ -8663,5 +8990,214 @@ mod stop_report_tests {
         assert!(said.contains("something on top was covering the control"));
         assert!(!said.contains("Vantage"));
         assert!(said.ends_with("say “keep going”."));
+    }
+}
+
+#[cfg(test)]
+mod ledger_tests {
+    use super::{resume_note, with_unconfirmed, MAYBE_DONE};
+
+    #[test]
+    fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {
+        let done = vec!["Opened Gmail".to_string(); 70];
+        let saved = with_unconfirmed(done, Some("unconfirmed: clicked Send, but the page didn't confirm in time"));
+        assert!(saved[0].starts_with(MAYBE_DONE) && saved[0].ends_with("clicked Send, but the page didn't confirm in time"), "first, so the 64-item cap never drops it");
+        // Through the real checkpoint file, as after a restart.
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-{}", std::process::id()));
+        crate::resume::save(&dir, "Email Sam the report", &saved).unwrap();
+        let back = crate::resume::load(&dir).expect("saved");
+        let _ = crate::resume::clear(&dir);
+        let note = resume_note(&back.done).expect("a resumed task is told");
+        assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
+        assert!(!note.contains("  "), "one sentence, no runs of spaces: {note}");
+        // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
+        assert!(resume_note(&["Opened Gmail".into()]).is_none());
+        let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
+        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
+        assert_eq!(with_unconfirmed(vec!["a".into()], None), vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn closed_mid_step_the_task_resumes_by_checking_first() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-crash-{}", std::process::id()));
+        let alive = || true;
+        // Written ahead of the step.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &alive);
+        // Izuki is closed here, mid-step. After the restart:
+        let saved = crate::resume::load(&dir).expect("the checkpoint survived");
+        assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click Send"), "Opened Gmail".to_string()]);
+        assert!(resume_note(&saved.done).unwrap().contains("Click Send"));
+        // Once the step has run and been recorded, it is done, not "maybe".
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into(), "Click Send".into()], None, &alive);
+        let saved = crate::resume::load(&dir).unwrap();
+        assert!(saved.done.contains(&"Click Send".to_string()) && !saved.done.iter().any(|l| l == &format!("{MAYBE_DONE}Click Send")));
+        // Stopped while it was being written: forgotten, as Stop forgets the task.
+        let calls = std::cell::Cell::new(0);
+        let stopped_meanwhile = || {
+            calls.set(calls.get() + 1);
+            calls.get() == 1
+        };
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &stopped_meanwhile);
+        assert!(crate::resume::load(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A real process dies mid-step (abort: no destructors, no cleanup, as in
+    /// a crash or power cut) and a second process resumes from what it left.
+    #[test]
+    fn a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes() {
+        const NAME: &str = "brain::ledger_tests::a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes";
+        if let Some(dir) = std::env::var_os("IZUKI_LEDGER_CHILD") {
+            // The child: one "+" done, the second about to be clicked.
+            super::checkpoint_running(std::path::Path::new(&dir), "Add two boxes, then press Next", &["Click + (Add box)".into()], Some("Click + (Add box)"), &|| true);
+            std::process::abort();
+        }
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-abort-{}", std::process::id()));
+        let _ = crate::resume::clear(&dir);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env("IZUKI_LEDGER_CHILD", &dir)
+            .output()
+            .expect("the child test process starts");
+        assert!(!child.status.success(), "the child died mid-step");
+        // The next process: the done "+" is done, the one in flight may have happened.
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlived its process");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(saved.objective, "Add two boxes, then press Next");
+        assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click + (Add box)"), "Click + (Add box)".to_string()]);
+        let note = resume_note(&saved.done).expect("told to check first");
+        assert!(note.contains("Click + (Add box)") && note.contains("do NOT do it again"), "{note}");
+    }
+
+    #[test]
+    fn only_a_normal_end_removes_the_running_checkpoint() {
+        let ledger = super::RunLedger { task: 7, stop_saves: 2 };
+        assert!(super::ledger_ended_normally(&ledger, false, 2, 7));
+        assert!(!super::ledger_ended_normally(&ledger, true, 2, 7), "a crash keeps it");
+        assert!(!super::ledger_ended_normally(&ledger, false, 3, 7), "a stop saved its own");
+        assert!(!super::ledger_ended_normally(&ledger, false, 2, 8), "a newer task owns the file");
+        // Never dropped here: that would clear the real data folder's file.
+        std::mem::forget(ledger);
+    }
+
+    // The tests above restart in the same process. This one really kills a
+    // process after the write-ahead checkpoint lands, then recovers it as the
+    // next launch would: the file must still name the in-flight step.
+    #[test]
+    #[ignore = "child process for a_real_process_kill_keeps_the_running_checkpoint"]
+    fn write_a_checkpoint_then_die() {
+        let dir = std::path::PathBuf::from(std::env::var("IZUKI_LEDGER_KILL_DIR").expect("the parent sets the folder"));
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &|| true);
+        std::process::abort();
+    }
+
+    #[test]
+    fn a_real_process_kill_keeps_the_running_checkpoint() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "brain::ledger_tests::write_a_checkpoint_then_die", "--ignored", "--nocapture"])
+            .env("IZUKI_LEDGER_KILL_DIR", &dir)
+            .status()
+            .expect("spawn the child process");
+        assert!(!child.success(), "the child must die mid-task, not finish normally");
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlives the process that wrote it");
+        assert_eq!(saved.objective, "Email Sam the report");
+        assert!(saved.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Click Send")), "{:?}", saved.done);
+        let note = resume_note(&saved.done).expect("the next launch is told to check first");
+        assert!(note.contains("Click Send") && note.contains("do NOT"), "{note}");
+        let _ = crate::resume::clear(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+mod budget_tests {
+    use crate::execution::{self, Scope, StopReason, Work};
+    use crate::model::{TaskOutcome, VisionPlan};
+
+    #[test]
+    fn a_screen_task_runs_inside_a_budget_no_tighter_than_its_round_limit() {
+        assert!(execution::current().is_none());
+        let scope = Scope::interactive(|| false);
+        for _ in 0..super::MAX_ROUNDS {
+            assert!(execution::charge(Work::Round).is_ok(), "the agent's own 60 rounds still fit");
+        }
+        assert_eq!(execution::charge(Work::Round), Err(StopReason::Rounds));
+        assert!(!execution::allowed(), "once over, every alive() check stops the task");
+        assert_eq!(scope.usage().stop_reason, Some(StopReason::Rounds));
+        drop(scope);
+        assert!(execution::current().is_none(), "the budget ends with the task");
+    }
+
+    #[test]
+    fn a_task_that_hit_its_budget_says_so_and_is_not_done() {
+        let mut plan = VisionPlan { summary: "Filled in 3 of 5 rows.".into(), outcome: TaskOutcome::Verified, ..Default::default() };
+        super::budget_stop(&mut plan, StopReason::Deadline);
+        assert!(plan.summary.starts_with("I paused: this task reached its 20-minute limit.") && plan.summary.ends_with("Filled in 3 of 5 rows."), "{}", plan.summary);
+        assert_eq!(plan.outcome, TaskOutcome::Partial);
+        let mut stopped = VisionPlan { summary: "Stopped.".into(), outcome: TaskOutcome::Cancelled, ..Default::default() };
+        super::budget_stop(&mut stopped, StopReason::Cancelled);
+        assert_eq!((stopped.summary.as_str(), stopped.outcome), ("Stopped.", TaskOutcome::Cancelled), "Stop already explains itself");
+    }
+}
+
+mod merge_page_tests {
+    use crate::model::Rect;
+    use crate::uia::Control;
+
+    fn ctl(id: u32, name: &str, x: i32, y: i32) -> Control {
+        Control { id, kind: "Button".into(), name: name.into(), rect: Rect { x, y, w: 40, h: 20 }, hidden: false, value: String::new(), focused: false, below: false, section: String::new(), identity: None }
+    }
+
+    #[test]
+    fn the_page_list_never_hides_a_control_it_cannot_see() {
+        let mut controls = vec![
+            ctl(1, "Back", 10, 10),             // the browser's own button, above the page
+            ctl(2, "Archive", 200, 300),        // also in the extension's list
+            ctl(3, "Pay in frame", 600, 500),   // inside a frame the extension can't read
+        ];
+        let page = crate::ext::Page {
+            url: "https://example.com".into(),
+            title: "x".into(),
+            text: String::new(),
+            elements: vec![
+                crate::ext::Element { dom_id: "i1".into(), kind: "Button".into(), name: "Archive".into(), href: None, rect: Rect { x: 195, y: 298, w: 60, h: 24 }, state: "pressed".into() },
+                // A clickable wrapper around the frame the extension can't read.
+                crate::ext::Element { dom_id: "i2".into(), kind: "Button".into(), name: "Checkout panel".into(), href: None, rect: Rect { x: 500, y: 450, w: 400, h: 300 }, state: String::new() },
+            ],
+            viewport: Rect { x: 0, y: 100, w: 1200, h: 800 },
+            frames: Vec::new(),
+        };
+        let mut text = String::new();
+        super::merge_page(&mut controls, &mut text, page);
+        let names: Vec<&str> = controls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Back", "Pay in frame", "Archive", "Checkout panel"], "the duplicate is replaced by the page's own; the unseen one stays, even inside a listed wrapper");
+        assert!(controls[2].id >= 900, "page elements keep their own number range");
+        assert_eq!(controls[2].value, "pressed", "the page's state reaches the AI");
+    }
+
+    #[test]
+    fn a_quiz_in_a_frame_is_judged_by_its_own_page() {
+        let radio = |id: u32, name: &str| Control { kind: "RadioButton".into(), ..ctl(id, name, 300, 300 + 30 * id as i32) };
+        let controls = [radio(1, "A. 54"), radio(2, "B. 56"), radio(3, "C. 58")];
+        let practice = "Page: https://school.example/practice\nPractice quiz\nQuestion 1 of 5\nTry it yourself\nCheck your understanding\n";
+        assert!(super::Look::of(&controls, practice, "Practice quiz").practice_page, "the practice page alone is practice");
+        let framed = format!("{practice}{}Quiz | https://school.example/quiz/3]\nQuestion 3 of 10\n2 points\nWhat is 7 x 8?\nSubmit", super::FRAME_MARK);
+        let look = super::Look::of(&controls, &framed, "Practice quiz");
+        assert!(!look.practice_page && look.graded_quiz, "a graded quiz in a frame is graded, whatever the page around it says");
+        assert_eq!(super::frames_of(&framed).1, vec![("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points\nWhat is 7 x 8?\nSubmit")]);
+    }
+
+    #[test]
+    fn only_listed_page_elements_replace_a_screen_control() {
+        let mut controls = vec![ctl(1, "Late", 400, 400)];
+        // 121 elements: the last (the one over "Late") is past the 120 listed.
+        let elements = (0..121)
+            .map(|i| crate::ext::Element { dom_id: format!("i{i}"), kind: "Button".into(), name: if i == 120 { "Late".into() } else { format!("E{i}") }, href: None, rect: if i == 120 { Rect { x: 400, y: 400, w: 40, h: 20 } } else { Rect { x: 10 * i, y: 150, w: 8, h: 8 } }, state: String::new() })
+            .collect();
+        let page = crate::ext::Page { url: "https://example.com".into(), title: "x".into(), text: String::new(), elements, viewport: Rect { x: 0, y: 100, w: 1300, h: 800 }, frames: Vec::new() };
+        let mut text = String::new();
+        super::merge_page(&mut controls, &mut text, page);
+        assert!(controls.iter().any(|c| c.name == "Late" && c.id == 1), "an element that isn't listed doesn't hide the screen's control");
     }
 }

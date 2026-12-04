@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.audiofx.Visualizer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -77,6 +79,10 @@ final class IzukiVoice {
   private static boolean ttsFailed = false;
   private static String ttsLang = "";
   private static final List<Runnable> afterInit = new ArrayList<>();
+  /** Real TTS output amplitude; released the moment the line ends or stops. */
+  private static Visualizer ttsMeter;
+  /** The session we give TTS, so its output can be measured without the mic. */
+  private static int ttsSession = AudioManager.ERROR;
   /** What's being said now: its id, the id of its last piece, and its turn ("" for the page's own speech). */
   private static String speakingId = "";
   private static String speakingLast = "";
@@ -90,6 +96,65 @@ final class IzukiVoice {
     if (googleFailed) return false;
     try { app.getPackageManager().getPackageInfo(GOOGLE_TTS, 0); return true; }
     catch (Exception e) { return false; }
+  }
+
+  /**
+   * Izuki's own TTS output, measured on its audio session. This is the output
+   * stream, not the microphone: no second recording and no upload. Some
+   * engines refuse a session visualizer; then there is simply no measurement
+   * and the orb stays calm rather than inventing a syllable pulse.
+   */
+  private static void startTtsMeter() {
+    stopTtsMeter();
+    if (tts == null || ttsSession <= 0) return;
+    try {
+      Visualizer v = new Visualizer(ttsSession);
+      int[] range = Visualizer.getCaptureSizeRange();
+      if (range == null || range.length < 2) { v.release(); return; }
+      int size = Math.max(range[0], Math.min(range[1], 512));
+      if (v.setCaptureSize(size) != Visualizer.SUCCESS) { v.release(); return; }
+      int rate = Math.min(20_000, Visualizer.getMaxCaptureRate());
+      int listener = v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
+        @Override public void onWaveFormDataCapture(Visualizer visualizer, byte[] waveform, int samplingRate) {
+          if (waveform == null || waveform.length == 0) return;
+          double sum = 0;
+          for (byte b : waveform) {
+            double sample = ((b & 0xff) - 128.0) / 128.0;
+            sum += sample * sample;
+          }
+          float rms = (float) Math.sqrt(sum / waveform.length);
+          IzukiAccessibilityService.voiceLevel((float) Math.min(1.0, Math.pow(rms, 0.7) * 2.2), "voice");
+        }
+        @Override public void onFftDataCapture(Visualizer visualizer, byte[] fft, int samplingRate) { }
+      }, rate, true, false);
+      if (listener != Visualizer.SUCCESS || v.setEnabled(true) != Visualizer.SUCCESS) {
+        v.release();
+        return;
+      }
+      ttsMeter = v;
+    } catch (Exception ignored) {
+      stopTtsMeter();
+    }
+  }
+
+  private static void stopTtsMeter() {
+    Visualizer v = ttsMeter;
+    ttsMeter = null;
+    if (v == null) return;
+    try { v.setEnabled(false); } catch (Exception ignored) { }
+    try { v.release(); } catch (Exception ignored) { }
+  }
+
+  /** A session for TTS playback, created once and reused. */
+  private static int ensureTtsSession() {
+    if (ttsSession != AudioManager.ERROR) return ttsSession;
+    try {
+      AudioManager am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+      int made = am == null ? AudioManager.ERROR : am.generateAudioSessionId();
+      // Session 0 means the whole output mix; never use it for Izuki's own voice.
+      ttsSession = made > 0 ? made : AudioManager.ERROR;
+    } catch (Exception ignored) { ttsSession = AudioManager.ERROR; }
+    return ttsSession;
   }
 
   private static void withTts(Runnable then) {
@@ -116,11 +181,7 @@ final class IzukiVoice {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
       } catch (Exception ignored) { }
       tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-        @Override public void onStart(String id) { IzukiAccessibilityService.voiceLevel(0.5f); ui.post(() -> started(id)); }
-        // Each word Izuki says pulses the orb and the edges: they move with the voice.
-        @Override public void onRangeStart(String id, int start, int end, int frame) {
-          IzukiAccessibilityService.voiceLevel(0.45f + 0.5f * (float) Math.random());
-        }
+        @Override public void onStart(String id) { ui.post(() -> started(id)); }
         @Override public void onDone(String id) { ui.post(() -> ended(id, "done")); }
         @Override public void onError(String id) { ui.post(() -> ended(id, "error")); }
         @Override public void onError(String id, int code) { ui.post(() -> ended(id, "error")); }
@@ -272,6 +333,8 @@ final class IzukiVoice {
     }
     for (int i = 0; i < parts.size(); i++) {
       Bundle params = new Bundle();
+      int session = ensureTtsSession();
+      if (session != AudioManager.ERROR) params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session);
       int r = tts.speak(parts.get(i), i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, params, id + "#" + i);
       if (r != TextToSpeech.SUCCESS) { ended(speakingLast, "error"); return; }
     }
@@ -280,7 +343,12 @@ final class IzukiVoice {
   private static void started(String uid) {
     if (uid == null || !uid.endsWith("#0")) return;
     String id = uid.substring(0, uid.length() - 2);
-    if (id.equals(speakingId)) IzukiControlPlugin.speechEvent(id, "start");
+    if (id.equals(speakingId)) {
+      IzukiControlPlugin.speechEvent(id, "start");
+      // The engine's output is really running now: attach the output meter.
+      // A recorded clip has its own envelope in clipPulse, not this session.
+      if (clip == null) startTtsMeter();
+    }
   }
 
   private static void ended(String uid, String how) {
@@ -291,6 +359,7 @@ final class IzukiVoice {
     String id = speakingId;
     String forTurn = speakingTurn;
     speakingId = ""; speakingLast = ""; speakingTurn = "";
+    stopTtsMeter();
     IzukiWakeService.hold(IzukiWakeService.HOLD_SPEECH, false);
     IzukiControlPlugin.speechEvent(id, how);
     if (forTurn.isEmpty() || !forTurn.equals(turn)) return;
@@ -321,6 +390,7 @@ final class IzukiVoice {
   static void hush() {
     ui.post(() -> {
       speechGen++;
+      stopTtsMeter();
       if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
       stopClip();
       if (!speakingId.isEmpty()) ended(speakingId + "#0", "stopped");
@@ -341,7 +411,9 @@ final class IzukiVoice {
       float[] env = clipLevels;
       try {
         int at = p.getCurrentPosition() / 50;
-        IzukiAccessibilityService.voiceLevel(env != null && at >= 0 && at < env.length ? env[at] : 0.5f);
+        // No envelope means no measured sound: stay still rather than invent
+        // a pulse for a voice that cannot be read.
+        if (env != null && at >= 0 && at < env.length) IzukiAccessibilityService.voiceLevel(env[at], "voice");
       } catch (Exception ignored) { }
       ui.postDelayed(this, 50);
     }
@@ -381,6 +453,7 @@ final class IzukiVoice {
       catch (Exception e) { IzukiControlPlugin.speechEvent(uid, "error"); return; }
       // It replaces whatever is being said, and lines still waiting for the engine.
       speechGen++;
+      stopTtsMeter();
       if (tts != null) { try { tts.stop(); } catch (Exception ignored) { } }
       stopClip();
       if (!speakingId.isEmpty() && !speakingId.equals(uid)) IzukiControlPlugin.speechEvent(speakingId, "stopped");
@@ -522,7 +595,7 @@ final class IzukiVoice {
         earsSpoke = true;
       }
       // The person's voice level (about -2…10 dB from Android) moves the orb and the edges.
-      @Override public void onRmsChanged(float db) { IzukiAccessibilityService.voiceLevel(Math.max(0f, Math.min(1f, (db + 2f) / 12f))); }
+      @Override public void onRmsChanged(float db) { IzukiAccessibilityService.voiceLevel(Math.max(0f, Math.min(1f, (db + 2f) / 12f)), "mic"); }
       @Override public void onBufferReceived(byte[] buffer) { }
       @Override public void onEndOfSpeech() { }
       @Override public void onEvent(int type, Bundle b) { }

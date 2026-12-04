@@ -1792,6 +1792,9 @@ fn shrunk(messages: &[Value]) -> Vec<Value> {
 pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn() -> bool, on_text: &dyn Fn(String)) -> anyhow::Result<bool> {
     // Includes recursive size/model retries: Stop must not start another POST.
     if stop() { return Ok(false); }
+    if crate::brain::is_starter(cfg) && !crate::brain::starter_turn(stop) {
+        return Ok(false);
+    }
     // A key never crosses the network unencrypted (transport.rs).
     crate::transport::check_key_route(cfg)?;
     let deep = DEEP_HERE.with(|d| d.get());

@@ -236,12 +236,29 @@ pub fn music_meter(app: &tauri::AppHandle, on: bool) {
         .name("izuki-music-meter".into())
         .spawn(move || {
             use tauri::Emitter;
-            let meter = Meter::open();
+            let mut meter = Meter::open();
             let mut smooth = 0f32;
+            let mut silent_frames = 0u32;
+            let mut checked = Instant::now();
             while METER_ON.load(Ordering::SeqCst) {
+                if checked.elapsed() >= Duration::from_secs(1) {
+                    if meter.as_mut().is_some_and(Meter::reopen_if_changed) {
+                        smooth = 0.0;
+                        silent_frames = 0;
+                    }
+                    checked = Instant::now();
+                }
                 let peak = meter.as_ref().and_then(|m| m.peak()).unwrap_or(0.0);
+                silent_frames = if peak < 0.0005 { silent_frames.saturating_add(1) } else { 0 };
+                // A device can change without the old endpoint reporting an
+                // error; a few seconds of exact silence while a session says
+                // it is playing is the reliable clue to reopen it.
+                if meter_needs_reopen(false, silent_frames) {
+                    meter = Meter::open();
+                    silent_frames = 0;
+                }
                 // A touch of compression, so quiet songs still move it.
-                let level = peak.clamp(0.0, 1.0).powf(0.6);
+                let level = peak_level(peak, 0.6);
                 smooth = if level > smooth { level } else { smooth * 0.82 + level * 0.18 };
                 let _ = app.emit_to(crate::overlay::OVERLAY_LABEL, "izuki://voice-level", smooth);
                 std::thread::sleep(Duration::from_millis(33));
@@ -268,37 +285,128 @@ pub fn island_audio_meter(app: &tauri::AppHandle, on: bool) {
         .name("izuki-island-audio-meter".into())
         .spawn(move || {
             use tauri::Emitter;
-            let meter = Meter::open();
-            let mut smooth = 0f32;
+            let mut meter = Meter::open();
+            let mut silent_frames = 0u32;
+            let mut checked = Instant::now();
             while NEWEST.load(Ordering::SeqCst) == mine {
+                if checked.elapsed() >= Duration::from_secs(1) {
+                    if meter.as_mut().is_some_and(Meter::reopen_if_changed) {
+                        silent_frames = 0;
+                    }
+                    checked = Instant::now();
+                }
                 let peak = meter.as_ref().and_then(|m| m.peak()).unwrap_or(0.0);
-                let level = peak.clamp(0.0, 1.0).powf(0.55);
-                smooth = if level > smooth { level } else { smooth * 0.78 + level * 0.22 };
-                let _ = app.emit_to(crate::overlay::OVERLAY_LABEL, "izuki://island-audio-level", smooth);
+                silent_frames = if peak < 0.0005 { silent_frames.saturating_add(1) } else { 0 };
+                if meter_needs_reopen(false, silent_frames) {
+                    meter = Meter::open();
+                    silent_frames = 0;
+                }
+                // Send the measured peak; the overlay owns one attack/release
+                // model shared by every media waveform. Music mode keeps its
+                // own compressed value because the orb consumes it directly.
+                let _ = app.emit_to(crate::overlay::OVERLAY_LABEL, "izuki://island-audio-level", peak.clamp(0.0, 1.0));
                 std::thread::sleep(Duration::from_millis(33));
             }
         })
         .ok();
 }
 
+/// Consecutive silent frames before a meter is reopened even if Windows still
+/// names the same endpoint. At 30 fps this is about three seconds.
+const SILENT_FRAMES_BEFORE_REOPEN: u32 = 90;
+
+/// The rule is separate from the audio thread so it can be tested without a
+/// speaker: a changed default device always reopens; exact silence for long
+/// enough reopens too (a stale endpoint can report zero without an error).
+fn meter_needs_reopen(device_changed: bool, silent_frames: u32) -> bool {
+    device_changed || silent_frames >= SILENT_FRAMES_BEFORE_REOPEN
+}
+
+fn peak_level(peak: f32, gamma: f32) -> f32 {
+    peak.clamp(0.0, 1.0).powf(gamma)
+}
+
 #[cfg(windows)]
-struct Meter(windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation);
+struct Meter {
+    info: windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation,
+    device_id: String,
+    // Declared last so the COM interfaces above are released before the
+    // apartment is uninitialised.
+    _com: Com,
+}
+
+#[cfg(windows)]
+struct Com(bool);
+
+#[cfg(windows)]
+impl Com {
+    fn init() -> Self {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        // S_FALSE means this thread already had the same apartment; the
+        // matching CoUninitialize in Drop balances that successful call.
+        Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
+    }
+}
 
 #[cfg(windows)]
 impl Meter {
     fn open() -> Option<Self> {
         use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
-        use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let com = Com::init();
             let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
             let speaker = devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
-            speaker.Activate(CLSCTX_ALL, None).ok().map(Meter)
+            let device_id = device_id(&speaker)?;
+            let info = speaker.Activate(CLSCTX_ALL, None).ok()?;
+            Some(Meter { info, device_id, _com: com })
         }
     }
     fn peak(&self) -> Option<f32> {
-        unsafe { self.0.GetPeakValue().ok() }
+        unsafe { self.info.GetPeakValue().ok() }
     }
+    /// True when the default output changed and the new endpoint was opened.
+    fn reopen_if_changed(&mut self) -> bool {
+        let Some(current) = default_device_id() else { return false };
+        if current == self.device_id {
+            return false;
+        }
+        let Some(next) = Meter::open() else { return false };
+        *self = next;
+        true
+    }
+}
+
+#[cfg(windows)]
+fn default_device_id() -> Option<String> {
+    use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+    unsafe {
+        let _com = Com::init();
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let speaker = devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        device_id(&speaker)
+    }
+}
+
+/// `IMMDevice::GetId` returns COM-allocated memory, so copy it and free it on
+/// the same thread. Called about once a second only while the meter is live.
+#[cfg(windows)]
+unsafe fn device_id(device: &windows::Win32::Media::Audio::IMMDevice) -> Option<String> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    let raw = device.GetId().ok()?;
+    let text = raw.to_string().ok();
+    CoTaskMemFree(Some(raw.0 as *const core::ffi::c_void));
+    text
 }
 
 #[cfg(not(windows))]
@@ -311,6 +419,9 @@ impl Meter {
     }
     fn peak(&self) -> Option<f32> {
         None
+    }
+    fn reopen_if_changed(&mut self) -> bool {
+        false
     }
 }
 
@@ -348,6 +459,26 @@ mod tests {
         assert!(is_izuki("C:\\Program Files\\Izuki\\Izuki.exe"));
         assert!(!is_izuki("Spotify.exe"));
         assert!(!is_izuki("MSEdge"));
+    }
+
+    #[test]
+    fn a_changed_output_is_reopened_at_once_and_silence_eventually() {
+        assert!(meter_needs_reopen(true, 0), "Bluetooth or another speaker is a different endpoint");
+        assert!(!meter_needs_reopen(false, 0));
+        assert!(!meter_needs_reopen(false, SILENT_FRAMES_BEFORE_REOPEN - 1));
+        assert!(meter_needs_reopen(false, SILENT_FRAMES_BEFORE_REOPEN), "a stale endpoint can report exact zero");
+    }
+
+    #[test]
+    fn the_peak_mapping_stays_silent_and_bounded() {
+        assert_eq!(peak_level(0.0, 0.55), 0.0);
+        assert_eq!(peak_level(1.0, 0.55), 1.0);
+        assert_eq!(peak_level(-3.0, 0.55), 0.0);
+        assert_eq!(peak_level(4.0, 0.55), 1.0);
+        let quiet = peak_level(0.01, 0.55);
+        let loud = peak_level(0.9, 0.55);
+        assert!(quiet > 0.0 && quiet < 0.2, "quiet sound is lifted but not invented");
+        assert!(loud > 0.8 && loud < 1.0);
     }
 
     /// Run by hand: the speaker's level meter opens and reads (0 when quiet).
