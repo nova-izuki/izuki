@@ -9013,6 +9013,33 @@ mod ledger_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A real process dies mid-step (abort: no destructors, no cleanup, as in
+    /// a crash or power cut) and a second process resumes from what it left.
+    #[test]
+    fn a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes() {
+        const NAME: &str = "brain::ledger_tests::a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes";
+        if let Some(dir) = std::env::var_os("IZUKI_LEDGER_CHILD") {
+            // The child: one "+" done, the second about to be clicked.
+            super::checkpoint_running(std::path::Path::new(&dir), "Add two boxes, then press Next", &["Click + (Add box)".into()], Some("Click + (Add box)"), &|| true);
+            std::process::abort();
+        }
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-abort-{}", std::process::id()));
+        let _ = crate::resume::clear(&dir);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env("IZUKI_LEDGER_CHILD", &dir)
+            .output()
+            .expect("the child test process starts");
+        assert!(!child.status.success(), "the child died mid-step");
+        // The next process: the done "+" is done, the one in flight may have happened.
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlived its process");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(saved.objective, "Add two boxes, then press Next");
+        assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click + (Add box)"), "Click + (Add box)".to_string()]);
+        let note = resume_note(&saved.done).expect("told to check first");
+        assert!(note.contains("Click + (Add box)") && note.contains("do NOT do it again"), "{note}");
+    }
+
     #[test]
     fn only_a_normal_end_removes_the_running_checkpoint() {
         let ledger = super::RunLedger { task: 7, stop_saves: 2 };
