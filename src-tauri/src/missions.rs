@@ -57,6 +57,24 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static STOPS: AtomicU64 = AtomicU64::new(0);
 /// The one mission cancelled while it runs (cancel()): its task stops, the others go on.
 static CANCEL: Mutex<Option<String>> = Mutex::new(None);
+/// When the free AI's replies come back (ms), after a mission found them used
+/// up for the day; 0 when not waiting. Missions wait for it instead of each
+/// failing in turn.
+static AI_BACK_AT: AtomicU64 = AtomicU64::new(0);
+const AI_WAIT: &str = "\u{23F3} The free AI's replies for today are used up: the rest wait for its reset.";
+
+/// When the free AI's replies come back, from its words ("resets at 00:00
+/// UTC"): the next such time, or an hour from now when it doesn't say.
+fn back_at(said: &str, now_ms: i64) -> i64 {
+    let hour = 3_600_000;
+    let at = said.find(" UTC").and_then(|i| said.get(i.saturating_sub(5)..i)).and_then(|hm| chrono::NaiveTime::parse_from_str(hm, "%H:%M").ok());
+    let (Some(at), Some(now)) = (at, chrono::DateTime::from_timestamp_millis(now_ms)) else { return now_ms + hour };
+    let mut next = now.date_naive().and_time(at).and_utc();
+    if next <= now {
+        next += chrono::Duration::days(1);
+    }
+    next.timestamp_millis()
+}
 
 fn file() -> std::path::PathBuf {
     crate::store::data_dir().join("missions.json")
@@ -306,6 +324,12 @@ pub fn spawn_away_watch(app: AppHandle) {
                     started_this_time = false;
                     continue;
                 }
+                // The free AI's replies are back: what waited for them goes now.
+                let back = AI_BACK_AT.load(Ordering::SeqCst) as i64;
+                if back != 0 && now() >= back {
+                    AI_BACK_AT.store(0, Ordering::SeqCst);
+                    started_this_time = false;
+                }
                 if started_this_time || running() || !crate::state::store().settings().missions_when_away {
                     continue;
                 }
@@ -446,6 +470,10 @@ pub fn run_all(app: &AppHandle) -> bool {
             if STOPS.load(Ordering::SeqCst) != started {
                 break;
             }
+            if now() < AI_BACK_AT.load(Ordering::SeqCst) as i64 {
+                report.push(AI_WAIT.into());
+                break;
+            }
             let next = { let _g = LOCK.lock(); read().into_iter().find(|m| m.state == "waiting") };
             let Some(m) = next else { break };
             // Do not execute unless the running checkpoint is durable.
@@ -485,6 +513,7 @@ pub fn run_all(app: &AppHandle) -> bool {
             drop(scope);
             let stopped = STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().take().is_some_and(|c| c == m.id);
             let state = result_state(&reply, stopped);
+            let out_of_ai = !stopped && reply.text.starts_with(crate::brain::FREE_DAY_USED);
             let outcome = if stopped { TaskOutcome::Cancelled } else { reply.outcome };
             if !set(&m.id, state, if state == "stopped" { "Stopped. Some actions may already have completed; inspect the current result before retrying." } else { &reply.text }, outcome, Some(usage)) {
                 crate::headsup::deliver(&app, "Mission result needs checking", "The actions returned, but I couldn't save their result. Check what happened before retrying.");
@@ -496,6 +525,17 @@ pub fn run_all(app: &AppHandle) -> bool {
                 match state { "done" => "✅", "needs_you" => "✋", "stopped" => "⏹", _ => "⚠️" },
                 m.text.chars().take(60).collect::<String>()
             ));
+            if out_of_ai {
+                AI_BACK_AT.store(back_at(&reply.text, now()) as u64, Ordering::SeqCst);
+                // It only looked so far: back in the queue for after the reset, nothing repeated.
+                let mut ended = { let _g = LOCK.lock(); read() }.into_iter().find(|x| x.id == m.id);
+                if let Some(e) = ended.as_mut() {
+                    load_evidence(e, &journal_root());
+                    if only_looked(e) { again(&e.id, e.desktop_ok); }
+                }
+                report.push(AI_WAIT.into());
+                break;
+            }
         }
         drop(_running);
         let _ = app.emit(CHANGED, ());
@@ -523,6 +563,15 @@ pub fn glance() -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missions_wait_for_the_free_ai_to_reset() {
+        let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
+        let said = "The free AI has used its free replies for today \u{2014} it resets at 00:00 UTC, in 2 hours.";
+        assert_eq!(back_at(said, at("2026-12-04T22:00:00Z")), at("2026-12-05T00:00:00Z"), "the next midnight, not this one");
+        assert_eq!(back_at("resets at 06:30 UTC", at("2026-12-05T01:00:00Z")), at("2026-12-05T06:30:00Z"));
+        assert_eq!(back_at("The free AI has used its free replies for today.", at("2026-12-04T22:00:00Z")), at("2026-12-04T23:00:00Z"), "an hour when it doesn't say");
+    }
 
     #[test]
     fn missions_are_paused_resumed_cancelled_and_put_first_one_at_a_time() {
