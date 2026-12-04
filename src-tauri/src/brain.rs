@@ -7105,7 +7105,7 @@ fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String>
 fn resume_note(done: &[String]) -> Option<String> {
     let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
     (!unsure.is_empty()).then(|| format!(
-        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh          screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT          do it again; carry on from there. If it clearly didn't, do it once.",
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT do it again; carry on from there. If it clearly didn't, do it once.",
         unsure.join("; ")
     ))
 }
@@ -8996,6 +8996,7 @@ mod ledger_tests {
         let _ = crate::resume::clear(&dir);
         let note = resume_note(&back.done).expect("a resumed task is told");
         assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
+        assert!(!note.contains("  "), "one sentence, no runs of spaces: {note}");
         // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
         assert!(resume_note(&["Opened Gmail".into()]).is_none());
         let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
@@ -9026,6 +9027,33 @@ mod ledger_tests {
         super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &stopped_meanwhile);
         assert!(crate::resume::load(&dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A real process dies mid-step (abort: no destructors, no cleanup, as in
+    /// a crash or power cut) and a second process resumes from what it left.
+    #[test]
+    fn a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes() {
+        const NAME: &str = "brain::ledger_tests::a_process_that_dies_mid_step_leaves_a_checkpoint_the_next_one_resumes";
+        if let Some(dir) = std::env::var_os("IZUKI_LEDGER_CHILD") {
+            // The child: one "+" done, the second about to be clicked.
+            super::checkpoint_running(std::path::Path::new(&dir), "Add two boxes, then press Next", &["Click + (Add box)".into()], Some("Click + (Add box)"), &|| true);
+            std::process::abort();
+        }
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-abort-{}", std::process::id()));
+        let _ = crate::resume::clear(&dir);
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env("IZUKI_LEDGER_CHILD", &dir)
+            .output()
+            .expect("the child test process starts");
+        assert!(!child.status.success(), "the child died mid-step");
+        // The next process: the done "+" is done, the one in flight may have happened.
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlived its process");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(saved.objective, "Add two boxes, then press Next");
+        assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click + (Add box)"), "Click + (Add box)".to_string()]);
+        let note = resume_note(&saved.done).expect("told to check first");
+        assert!(note.contains("Click + (Add box)") && note.contains("do NOT do it again"), "{note}");
     }
 
     #[test]
