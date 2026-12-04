@@ -52,7 +52,7 @@ pub fn act(app: &AppHandle, asked: &Value, device: &str) -> anyhow::Result<Value
                 anyhow::bail!("keep a mission under 400 characters");
             }
             let before = crate::missions::list().len();
-            let after = crate::missions::add(text).len();
+            let after = crate::missions::add_from_phone(text).len();
             if after <= before {
                 anyhow::bail!("the mission couldn't be saved on the PC");
             }
@@ -86,6 +86,18 @@ pub fn act(app: &AppHandle, asked: &Value, device: &str) -> anyhow::Result<Value
             let id = asked["id"].as_str().unwrap_or_default();
             crate::missions::remove(id);
             crate::remote::audit(device, "mission removed", "");
+            Ok(json!({ "ok": true }))
+        }
+        "pause" | "resume" | "cancel" | "first" => {
+            let id = asked["id"].as_str().unwrap_or_default();
+            match op {
+                "pause" => crate::missions::pause(id),
+                "resume" => crate::missions::resume(id),
+                "cancel" => crate::missions::cancel(id),
+                _ => crate::missions::first(id),
+            };
+            let _ = app.emit(crate::missions::CHANGED, ());
+            crate::remote::audit(device, &format!("mission {op}"), "");
             Ok(json!({ "ok": true }))
         }
         // The same three as the PC's Missions card.
