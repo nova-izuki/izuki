@@ -1132,9 +1132,23 @@ public class IzukiAccessibilityService extends AccessibilityService {
    * here and one drain is posted at a time.
    */
   static void voiceLevel(float level) {
-    // Nothing on screen to move: no post at all.
+    voiceLevel(level, "voice");
+  }
+
+  /** `source` is "mic" for the person, "voice" for Izuki's own output. */
+  static void voiceLevel(float level, String source) {
+    float shownLevel = Math.max(0f, Math.min(1f, level));
+    // The page only listens while its own orb/ribbon is visible; the plugin
+    // drops this at once otherwise, so a hidden page costs nothing.
+    IzukiControlPlugin.levelEvent(source, shownLevel);
+    // Nothing on the native screen to move: no post at all.
     if (orbView == null && glowView == null) return;
-    levelPending = level;
+    // The call's microphone can stay open for barge-in while Izuki talks;
+    // only the matching source is allowed to move the native orb/glow. The
+    // page does the same filter, so neither voice borrows the other's level.
+    String wants = "talk".equals(orbState) ? "voice" : "listen".equals(orbState) ? "mic" : "";
+    if (!wants.isEmpty() && !wants.equals(source)) return;
+    levelPending = shownLevel;
     if (levelQueued) return;
     levelQueued = true;
     ui.post(pushLevel);
@@ -1444,8 +1458,11 @@ public class IzukiAccessibilityService extends AccessibilityService {
     private float level() {
       boolean live = SystemClock.uptimeMillis() - voiceAt < 450;
       shown += ((live ? voice : 0f) - shown) * 0.25f;
-      if ("talk".equals(state)) return live ? 0.25f + 0.7f * shown : 0.35f + 0.55f * (float) Math.abs(Math.sin(t * 6.6) * Math.sin(t * 2.1));
-      if ("listen".equals(state)) return live ? 0.08f + 0.9f * shown : 0.12f + 0.2f * (float) Math.abs(Math.sin(t * 3.8) * Math.sin(t * 1.1));
+      // No measured level: hold a calm resting shape. Speech and listening
+      // motion comes only from the real meter now (or a decoded clip), never
+      // from a made-up sine or random pulse.
+      if ("talk".equals(state)) return 0.16f + 0.72f * shown;
+      if ("listen".equals(state)) return 0.06f + 0.9f * shown;
       if ("think".equals(state)) return 0.22f + 0.08f * (float) Math.sin(t * 2.6);
       return 0.08f;
     }

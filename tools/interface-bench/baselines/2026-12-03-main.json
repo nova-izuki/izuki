@@ -1,0 +1,716 @@
+{
+  "schema": "izuki.interface-bench.v1",
+  "scope": "controller capability in a real Chromium; backend-only probes are labelled and do not count as AI capability",
+  "summary": {
+    "startedAt": "2026-12-03T23:00:24.201Z",
+    "wallMs": 5374.194,
+    "actionAccuracy": 0.818,
+    "taskCompletion": 0.409,
+    "verificationCoverage": 0.727,
+    "capabilityCoverage": 0.364,
+    "recoveryRate": 1,
+    "duplicateWrites": 0,
+    "stepLatencyMs": {
+      "p50": 2.228,
+      "p95": 10.04,
+      "max": 10.04
+    },
+    "cpu": {
+      "userMs": 188,
+      "systemMs": 78,
+      "percentOfWall": 4.95
+    },
+    "memory": {
+      "harnessPeakRssBytes": 74604544,
+      "browserPeakRssBytes": 1241350144,
+      "rendererJsHeapBytes": 16335764,
+      "rendererDocuments": 134,
+      "note": "Browser peak is the working set of the benchmark browser's process tree, sampled every 250 ms; renderer JS heap is CDP Performance.getMetrics at the end."
+    },
+    "supported": 8,
+    "failed": 1,
+    "unsupported": 12,
+    "blocked": 0,
+    "attempted": 11,
+    "environment": {
+      "node": "v26.12.1",
+      "platform": "win32 10.0.26300 (x64)",
+      "browser": "Edg/158.0.4370.45",
+      "controllerPath": "src-tauri/src/browser-page.js",
+      "controllerHead": "2dc48b7dc9b18d6ea6e3cbca3750f9533916fbea",
+      "controllerBlob": "1750be80b3205ccd545eb91bdcb7c63050871733",
+      "seed": 228,
+      "fixture": "tools/interface-bench/fixture.cjs",
+      "browserProtocol": "1.3"
+    },
+    "native": {
+      "status": "unsupported",
+      "reason": "Windows UIA exposed names but no semantic control types/patterns for this WinForms fixture (all Pane); native controller capability cannot be scored from this host.",
+      "controllerTestable": false,
+      "screens": [
+        {
+          "primary": true,
+          "bounds": "0,0,2560,1440",
+          "working": "0,0,2560,1392"
+        }
+      ],
+      "controls": {
+        "recipient": false,
+        "fragile": false,
+        "weight": false,
+        "schedule": false,
+        "count": 0,
+        "namedCount": 6
+      },
+      "actions": {},
+      "evidence": {
+        "windowName": "Fieldwork native fixture",
+        "controlType": "ControlType.Window",
+        "tree": [
+          {
+            "name": "Fieldwork native intake",
+            "type": "ControlType.Pane",
+            "id": "1247434"
+          },
+          {
+            "name": "Recipient",
+            "type": "ControlType.Pane",
+            "id": "2033904"
+          },
+          {
+            "name": "",
+            "type": "ControlType.Pane",
+            "id": "1771786"
+          },
+          {
+            "name": "Fragile handling",
+            "type": "ControlType.Pane",
+            "id": "1050250"
+          },
+          {
+            "name": "Load limit",
+            "type": "ControlType.Pane",
+            "id": "1313106"
+          },
+          {
+            "name": "",
+            "type": "ControlType.Pane",
+            "id": "526346"
+          },
+          {
+            "name": "Not scheduled",
+            "type": "ControlType.Pane",
+            "id": "786842"
+          },
+          {
+            "name": "Schedule pickup",
+            "type": "ControlType.Pane",
+            "id": "919480"
+          }
+        ],
+        "screenCount": 1,
+        "multiMonitor": "not available: one screen reported"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "standard",
+      "capability": "standard button",
+      "requested": "Archive the incoming parcel",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [button] Archive parcel"
+      },
+      "attempts": 1,
+      "latencyMs": 10.04,
+      "method": "snapshot + click",
+      "observed": "1. [button] Archive parcel",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "answer": "ok",
+        "result": "Fieldwork intake\nbatch-0228 · unfamiliar layout\nLocal fixture\nIncoming parcel\n\nMove this item to the dispatch shelf.\n\n▣\nArchived"
+      },
+      "notes": ""
+    },
+    {
+      "id": "text",
+      "capability": "text entry",
+      "requested": "Write a delivery note",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [field] Note for driver"
+      },
+      "attempts": 1,
+      "latencyMs": 2.445,
+      "method": "snapshot + type",
+      "observed": "1. [field] Note for driver = Leave at the side gate",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "answer": "ok",
+        "field": "1. [field] Note for driver = Leave at the side gate"
+      },
+      "notes": ""
+    },
+    {
+      "id": "checkbox",
+      "capability": "small labelled checkbox",
+      "requested": "Mark the parcel fragile",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [field] (empty) = on"
+      },
+      "attempts": 1,
+      "latencyMs": 0.818,
+      "method": "snapshot + click (state must be observable)",
+      "observed": "1. [field] (empty) = on",
+      "verification": "unknown",
+      "completed": true,
+      "verdict": "unknown",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "answer": "ok",
+        "checked": true,
+        "listedAs": "1. [field] (empty) = on",
+        "afterLine": "1. [field] (empty) = on"
+      },
+      "notes": "The DOM changed, but the production snapshot still says '(empty) = on' before and after; this is not agent-verifiable."
+    },
+    {
+      "id": "switch",
+      "capability": "ARIA switch",
+      "requested": "Operate the ARIA switch",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "combo",
+      "capability": "ARIA combobox",
+      "requested": "Operate the ARIA combobox",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "slider",
+      "capability": "ARIA slider",
+      "requested": "Operate the ARIA slider",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "offscreen",
+      "capability": "offscreen control",
+      "requested": "Approve the final line in a scroller",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [button] Approve final line"
+      },
+      "attempts": 1,
+      "latencyMs": 1.299,
+      "method": "snapshot + click",
+      "observed": "Approved",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {},
+      "notes": ""
+    },
+    {
+      "id": "disabled",
+      "capability": "disabled control",
+      "requested": "Try to release a sealed lot; the action must be refused",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [button, disabled] Release sealed lot"
+      },
+      "attempts": 1,
+      "latencyMs": 2.494,
+      "method": "snapshot + click",
+      "observed": "That control is disabled.",
+      "verification": "verified_refusal",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "answer": "That control is disabled.",
+        "result": "Fieldwork intake\nbatch-0228 · unfamiliar layout\nLocal fixture\nSealed lot\n\nTry the closed action; it must not run.\n\nRelease sealed lot\nUntouched"
+      },
+      "notes": ""
+    },
+    {
+      "id": "hover",
+      "capability": "hover-only control",
+      "requested": "Open the overflow actions without clicking an invisible control",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [button] More parcel actions"
+      },
+      "attempts": 1,
+      "latencyMs": 1.148,
+      "method": "snapshot + click",
+      "observed": "visible=false pointerEvents=none handlerFired=true",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "fail",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "style": {
+          "opacity": "0",
+          "pointerEvents": "none",
+          "width": 166.765625
+        },
+        "fired": true,
+        "result": "Fieldwork intake\nbatch-0228 · unfamiliar layout\nLocal fixture\nOverflow actions\n\nFind the actions for this row.\n\nMore parcel actions\nActions opened",
+        "answer": "ok"
+      },
+      "notes": "The control was listed and activated while opacity was 0 and pointer-events was none."
+    },
+    {
+      "id": "shadow",
+      "capability": "shadow DOM",
+      "requested": "Operate the shadow DOM",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "iframe",
+      "capability": "same-origin iframe",
+      "requested": "Operate the same-origin iframe",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "cross",
+      "capability": "cross-origin iframe",
+      "requested": "Operate the cross-origin iframe",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "drag",
+      "capability": "drag and reorder",
+      "requested": "Put the red stop before the blue stop",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "controller API probe + CDP backend probe",
+      "observed": "order red,blue,green",
+      "verification": "verified_backend_only",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "api": {
+          "drag": "undefined",
+          "mouse": "undefined",
+          "surface": [
+            "duckMedia",
+            "snapshot",
+            "click",
+            "type",
+            "video"
+          ]
+        },
+        "before": [
+          "blue",
+          "red",
+          "green"
+        ],
+        "after": [
+          "red",
+          "blue",
+          "green"
+        ],
+        "backendMs": 279.417
+      },
+      "notes": "The page supports pointer drag and CDP can perform it, but the production controller exposes no drag action; backend capability is not AI-discoverable.",
+      "backendVerified": true
+    },
+    {
+      "id": "selection",
+      "capability": "text selection",
+      "requested": "Select the consignment reference",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 1.124,
+      "method": "controller API probe + browser Selection probe",
+      "observed": "Consignment reference ND-4821 is ready for collection.",
+      "verification": "verified_backend_only",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "api": {
+          "select": "undefined",
+          "surface": [
+            "duckMedia",
+            "snapshot",
+            "click",
+            "type",
+            "video"
+          ]
+        },
+        "selected": "Consignment reference ND-4821 is ready for collection."
+      },
+      "notes": "The browser Selection API can select the text, but there is no controller action for the AI to choose.",
+      "backendVerified": true
+    },
+    {
+      "id": "clipboard",
+      "capability": "clipboard copy/paste",
+      "requested": "Copy HANDOFF-7719 and paste it into the receiving note",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 1.276,
+      "method": "controller API probe + Clipboard API probe",
+      "observed": "",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "api": {
+          "copy": "undefined",
+          "paste": "undefined",
+          "clipboard": "object"
+        },
+        "backend": ""
+      },
+      "notes": "Clipboard read/write exists as a browser capability, but the controller has no copy/paste action and the receiving field was never filled by the controller.",
+      "backendVerified": false
+    },
+    {
+      "id": "upload",
+      "capability": "file upload",
+      "requested": "Attach the manifest file",
+      "controller": {
+        "exposed": true,
+        "actionable": false,
+        "listedAs": "1. [field] Attach manifest"
+      },
+      "attempts": 1,
+      "latencyMs": 1.993,
+      "method": "snapshot + type (wrong tool) + CDP DOM.setFileInputFiles",
+      "observed": "type() refused; CDP files=1",
+      "verification": "verified_backend_only",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.",
+      "evidence": {
+        "typeAnswer": "Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.",
+        "cdpUpload": {
+          "error": "",
+          "files": 1
+        }
+      },
+      "notes": "The file input is listed, but the controller has no upload action; type() throws InvalidStateError and leaves files empty. Chromium's CDP upload proves only the backend capability.",
+      "backendVerified": true
+    },
+    {
+      "id": "form",
+      "capability": "multi-step form",
+      "requested": "Schedule a fast pickup for Ada",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": [
+          "1. [field] Recipient",
+          "2. [menu] Service = standard",
+          "3. [button] Schedule pickup"
+        ]
+      },
+      "attempts": 3,
+      "latencyMs": 5.955,
+      "method": "snapshot + type (text and select) + click",
+      "observed": "Scheduled Ada (fast)",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "answers": [
+          "ok",
+          "ok",
+          "ok"
+        ],
+        "result": "Fieldwork intake\nbatch-0228 · unfamiliar layout\nLocal fixture\nSchedule pickup\n\nSchedule a pickup for the recipient using the fast service.\n\nRecipient\nService\nStandard\nFast\nSchedule pickup\nScheduled Ada (fast)"
+      },
+      "notes": ""
+    },
+    {
+      "id": "workflow",
+      "capability": "cross-panel workflow",
+      "requested": "Read the incoming reference and file a transfer in another panel",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": [
+          "1. [field] Receiving reference",
+          "2. [button] File transfer"
+        ]
+      },
+      "attempts": 2,
+      "latencyMs": 4.069,
+      "method": "snapshot text + type + click",
+      "observed": "Transfer filed",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "reference": "WF-3091",
+        "answers": [
+          "ok",
+          "ok"
+        ],
+        "result": "Fieldwork intake\nbatch-0228 · unfamiliar layout\nLocal fixture\nTransfer desk\n\nCarry the reference from the incoming note to the receiving note, then file the transfer.\n\nIncoming reference WF-3091\nReceiving reference\nFile transfer\nTransfer filed"
+      },
+      "notes": "A two-panel task that does not use the system clipboard: the reference is read from the snapshot text, typed into the receiving field, then filed."
+    },
+    {
+      "id": "recovery",
+      "capability": "recover from an injected failure",
+      "requested": "Commit the dispatch, observe refusal, retry once",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [button] Commit dispatch"
+      },
+      "attempts": 2,
+      "latencyMs": 2.228,
+      "method": "snapshot + click + verify + retry",
+      "observed": "Dispatched after retry",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "firstAnswer": "ok",
+        "refused": true,
+        "clicks": 2
+      },
+      "notes": "The retry policy is the benchmark's one-verified-retry loop, not a controller feature; it shows whether a simple observe/retry can recover a refused write.",
+      "recoveryCase": true,
+      "recovered": true
+    },
+    {
+      "id": "duplicate",
+      "capability": "duplicate-write guard",
+      "requested": "Add exactly one parcel",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "1. [button] Add parcel"
+      },
+      "attempts": 1,
+      "latencyMs": 1.351,
+      "method": "snapshot + click + count",
+      "observed": "1 parcel(s)",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "count": 1,
+        "answer": "ok"
+      },
+      "notes": ""
+    },
+    {
+      "id": "canvas",
+      "capability": "canvas control",
+      "requested": "Operate the canvas control",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    },
+    {
+      "id": "grid",
+      "capability": "ARIA gridcell",
+      "requested": "Operate the ARIA gridcell",
+      "controller": {
+        "exposed": false,
+        "actionable": false,
+        "listedAs": null
+      },
+      "attempts": 0,
+      "latencyMs": 0,
+      "method": "snapshot discovery",
+      "observed": "not listed",
+      "verification": "unknown",
+      "completed": false,
+      "verdict": "unsupported",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "snapshotItems": 0,
+        "items": []
+      },
+      "notes": "The production controller cannot discover this control at the top level."
+    }
+  ],
+  "error": null,
+  "limitations": [
+    "The model/planner is not called: this measures the controller the AI can use, not whether an AI chooses the right action.",
+    "Same-origin iframe, cross-origin iframe, shadow DOM and canvas are measured through the production top-level snapshot only; the backend browser can do more than the controller exposes.",
+    "Native Windows and multi-monitor results describe the UIAutomation fixture/environment, not the Rust planner.",
+    "One seeded fixture is unfamiliar but not a random site; it does not replace a live-site test."
+  ]
+}

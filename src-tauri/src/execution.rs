@@ -21,6 +21,15 @@ pub struct Budget {
     pub max_requests: u32,
 }
 
+impl Budget {
+    /// An ordinary screen task (chat, voice, the phone): bounded in time,
+    /// rounds, actions and requests, and never tighter than the screen
+    /// agent's own 60-round limit.
+    pub fn interactive() -> Self {
+        Self { max_duration_ms: 20 * 60_000, max_rounds: 60, max_actions: 300, max_requests: 150 }
+    }
+}
+
 impl Default for Budget {
     fn default() -> Self {
         Self { max_duration_ms: 180_000, max_rounds: 16, max_actions: 80, max_requests: 32 }
@@ -159,6 +168,12 @@ impl Scope {
         contract.validate(&contract.objective)?;
         let context = Arc::new(Context { budget: contract.budget.clone(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal });
         Ok(install(context))
+    }
+
+    /// A screen task's budget. Not a saved mission, so there is no contract
+    /// on disk to check; the budget is fixed here.
+    pub fn interactive(cancelled: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        install(Arc::new(Context { budget: Budget::interactive(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal: None }))
     }
 
     pub fn usage(&self) -> Usage {
