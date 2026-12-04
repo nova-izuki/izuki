@@ -243,6 +243,7 @@ async function run(op, args) {
       const typed = await inPage(tab.id, typeEl, [args.id, String(args.text || ""), String(args.host || ""), String(args.name || "")]);
       if (typed === "moved") throw new Error("page_changed: the page moved on since I looked, so I didn't type. Taking a fresh look.");
       if (typed === "secret") throw new Error("secret: I never type passwords, card numbers or security codes. You type that part, then tell me to carry on.");
+      if (typed === "unchanged") throw new Error("unconfirmed: I chose it but the list didn't change — take a fresh look before doing it again");
       if (typed === "no_choice") throw new Error(`no_choice: there's no choice called "${String(args.text || "")}" in that list`);
       if (typeof typed === "string" && typed.startsWith("slider:")) throw new Error(`the slider is at ${typed.slice(7)}, not ${String(args.text || "")} — take a fresh look`);
       if (!typed) throw new Error("that box is gone");
@@ -480,6 +481,9 @@ function snapshot() {
     if (el.tagName === "SELECT" && el.selectedOptions[0]) s.push(`= ${el.selectedOptions[0].text.trim().slice(0, 60)}`);
     const v = a("aria-valuetext") || a("aria-valuenow") || (el.matches("input[type=range]") ? el.value : "");
     if (v) s.push(`= ${v.slice(0, 40)}`);
+    // A slider's range: what typing may set it to.
+    const lo = a("aria-valuemin") ?? (el.matches("input[type=range]") ? el.min || "0" : null), hi = a("aria-valuemax") ?? (el.matches("input[type=range]") ? el.max || "100" : null);
+    if (kindOf(el) === "Slider" && lo !== null && hi !== null) s.push(`${lo} to ${hi}`);
     return s.join(", ");
   };
   // Every control, also inside open shadow parts and same-site frames, with
@@ -525,6 +529,10 @@ function snapshot() {
     if (mid[0] < clip.left || mid[0] > clip.right || mid[1] < clip.top || mid[1] > clip.bottom) continue;
     const st = getComputedStyle(el);
     if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) continue;
+    // A list box with no name of its own is only the box its options sit in
+    // (they're listed): named after their words, a click meant for an option
+    // landed on it.
+    if ((el.getAttribute("role") || "").toLowerCase() === "listbox" && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) continue;
     // A hover-only control (see-through parent, or taking no pointer) can't be clicked by a person now.
     if (st.pointerEvents === "none" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) continue;
     let id = el.getAttribute("data-izuki-id");
@@ -714,6 +722,28 @@ function typeEl(id, text, host, name) {
     document.execCommand("selectAll", false);
     document.execCommand("insertText", false, text);
     return true;
+  }
+  // A custom drop-down: opened if need be, then the option with that name
+  // clicked, and checked that the drop-down shows it.
+  if ((el.getAttribute("role") || "").toLowerCase() === "combobox" && !el.matches("input,textarea,[contenteditable=true]")) {
+    const want = text.trim().toLowerCase();
+    const options = () => {
+      const lists = `${el.getAttribute("aria-controls") || ""} ${el.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean).map((i) => el.getRootNode().getElementById?.(i)).filter(Boolean);
+      return (lists.length ? lists : [el.ownerDocument]).flatMap((l) => [...l.querySelectorAll('[role="option"]')])
+        .filter((o) => { const r = o.getBoundingClientRect(), st = getComputedStyle(o); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; });
+    };
+    const later = () => new Promise((r) => setTimeout(r, 150));
+    const key = () => [el.innerText, el.value, ...["aria-expanded", "aria-activedescendant"].map((x) => el.getAttribute(x))].join("|");
+    return (async () => {
+      if (!options().length) { el.click(); await later(); }
+      const all = options(), say = (o) => (o.innerText || "").trim().toLowerCase();
+      const pick = all.find((o) => say(o) === want) || all.find((o) => say(o).includes(want));
+      if (!pick) return "no_choice";
+      const before = key();
+      pick.click();
+      await later();
+      return key() !== before || pick.getAttribute("aria-selected") === "true" || !pick.isConnected ? true : "unchanged";
+    })();
   }
   // A list: chosen by what the person reads (or the option's value).
   if (el.tagName === "SELECT") {

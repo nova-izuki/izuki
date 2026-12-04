@@ -162,7 +162,11 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
-    snapshot(&w)
+    // A choice picked from a custom drop-down is checked like a click (a
+    // field typed into has nothing pending: "ok").
+    let outcome = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
+    let page = snapshot(&w)?;
+    Ok(if outcome == "ok" { page } else { format!("{UNCHANGED}\n{page}") })
 }
 
 /// Control the largest visible video and return its measured state.
@@ -231,7 +235,10 @@ fn snapshot(w: &WebviewWindow) -> Result<String> {
     let snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
     let mut s = format!("Page: {} ({})\n{}\n", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS));
     if !snap.items.is_empty() {
-        s.push_str("\nThings on the page (use with [CLICK: n] or [TYPE: n | text]):\n");
+        s.push_str(
+            "\nThings on the page (use with [CLICK: n] or [TYPE: n | text]; a slider takes [TYPE: n | number], \
+             a list or drop-down [TYPE: n | the choice's name]):\n",
+        );
         s.push_str(&snap.items.join("\n"));
         s.push('\n');
     }

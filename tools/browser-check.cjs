@@ -174,7 +174,15 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
   assert.equal(await clickVerified(/\[option\] North depot/), 'ok', 'its option is chosen');
   assert.equal(await evaluate('combo.textContent'), 'North depot');
+  assert(!items.some((l) => /North depot South depot/.test(l)), 'a list box with no name of its own is not listed (its options are)');
+  // Chosen by name in one step: opened, picked, checked.
+  assert.equal(await evaluate(`window.__izukiPage.type(${at(/Destination depot/)}, 'south')`), 'ok', 'TYPE picks a drop-down option by name');
+  await pause(450);
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok');
+  assert.equal(await evaluate('combo.textContent'), 'South depot');
+  assert.match(await evaluate(`window.__izukiPage.type(${at(/Destination depot/)}, 'west')`), /No option called "west"/);
   items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  assert(items.some((l) => /\[slider\] Load limit = 30 \(0 to 100\)/.test(l)), 'a slider shows its range: ' + items.join(' | '));
   assert.equal(await evaluate(`window.__izukiPage.type(${at(/Load limit/)}, '70')`), 'ok', 'a custom slider is set with its keys');
   assert.equal(await evaluate('sl.getAttribute("aria-valuenow")'), '70');
   assert.match(await evaluate(`window.__izukiPage.type(${at(/Load limit/)}, '72')`), /at 70, not 72/, 'a value between its steps is reported, closest kept');
@@ -197,6 +205,11 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Size')}, 'Large')`), true, 'extension: a list option is chosen by name');
   assert.equal(await evaluate('sel.value'), 'l');
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Size')}, 'Huge')`), 'no_choice');
+  assert(!ops.some((e) => /North depot South depot/.test(e.name)), 'extension: a list box with no name of its own is not listed');
+  assert.match(ops.find((e) => e.name === 'Load limit').state, /0 to 100/, 'extension: a slider shows its range');
+  assert.equal(await evaluate(`(${fn('typeEl')})(${op('Destination depot')}, 'North depot')`), true, 'extension: TYPE picks a drop-down option by name');
+  assert.equal(await evaluate('combo.textContent'), 'North depot');
+  assert.equal(await evaluate(`(${fn('typeEl')})(${op('Destination depot')}, 'west')`), 'no_choice');
   await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("pause")')).paused, true);

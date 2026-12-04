@@ -58,8 +58,15 @@
     if (el.matches('input[type=checkbox],input[type=radio],input[type=file]')) return '';
     if (el.matches('input,textarea')) return el.value ? ' = ' + el.value.slice(0, 160) : '';
     const v = el.getAttribute('aria-valuetext') || el.getAttribute('aria-valuenow');
-    return v ? ' = ' + v.slice(0, 40) : '';
+    // A slider's range: what TYPE may set it to.
+    const lo = el.getAttribute('aria-valuemin') ?? (el.matches('input[type=range]') ? el.min || '0' : null), hi = el.getAttribute('aria-valuemax') ?? (el.matches('input[type=range]') ? el.max || '100' : null);
+    const range = kindOf(el) === 'slider' && lo !== null && hi !== null ? ` (${lo} to ${hi})` : '';
+    return v ? ' = ' + v.slice(0, 40) + range : range;
   };
+  // A list box with no name of its own (aria-label/labelledby) is only the
+  // box its options sit in: its options are listed. Named after its
+  // options' words, "click North depot" used to land on the box.
+  const bareList = (el) => roleOf(el) === 'listbox' && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby');
   const privateField = (el) => el.matches('input[type=password],[autocomplete=current-password],[autocomplete=new-password],[autocomplete=one-time-code],[autocomplete^="cc-"]');
   const byIds = (el, attr) => (el.getAttribute(attr) || '').split(/\s+/).map((id) => (id && el.getRootNode().getElementById?.(id)?.innerText) || '').join(' ').trim();
   // A field's own words: its aria name, what labels it (<label for>, a
@@ -75,7 +82,8 @@
     return t.el;
   };
   // What a click can change on the control itself, read the same way before and after.
-  const stateKey = (el) => [el.checked, ...['aria-checked', 'aria-pressed', 'aria-expanded', 'aria-selected', 'aria-valuenow'].map((a) => el.getAttribute(a)), el.value, el.isConnected && actionable(el)].join('|');
+  const stateKey = (el) => [el.checked, ...['aria-checked', 'aria-pressed', 'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-activedescendant'].map((a) => el.getAttribute(a)),
+    el.value, roleOf(el) === 'combobox' ? (el.innerText || '').slice(0, 80) : '', el.isConnected && actionable(el)].join('|');
   // A control that shows its own state: no change there means the click did nothing.
   const stateful = (el, kind) => ['checkbox', 'switch'].includes(kind) || (kind === 'choice' && !(el.checked || el.getAttribute('aria-checked') === 'true'))
     || (kind === 'menu' && el.hasAttribute('aria-expanded'));
@@ -103,6 +111,22 @@
       }
     }
     return now() === want ? 'ok' : `The slider is at ${el.getAttribute('aria-valuetext') || now()}, not ${value}. Read the page again.`;
+  };
+  // A custom drop-down: opened if need be, then the option with that name
+  // chosen (its own list via aria-controls/aria-owns, or the page's).
+  const choose = (el, value) => {
+    const want = String(value).trim().toLowerCase();
+    const options = () => {
+      const lists = `${el.getAttribute('aria-controls') || ''} ${el.getAttribute('aria-owns') || ''}`.split(/\s+/).filter(Boolean).map((id) => el.getRootNode().getElementById?.(id)).filter(Boolean);
+      return (lists.length ? lists : [el.ownerDocument]).flatMap((l) => [...l.querySelectorAll('[role=option]')]).filter(actionable);
+    };
+    if (!options().length) el.click();
+    const all = options(), text = (o) => (o.innerText || '').trim().toLowerCase();
+    const pick = all.find((o) => text(o) === want) || all.find((o) => text(o).includes(want));
+    if (!pick) return all.length ? `No option called "${value}" in that list.` : 'The list is opening. Read the page again, then click the option.';
+    pending?.stop(); pending = watch(el);
+    pick.scrollIntoView({ block: 'nearest' }); pick.click();
+    return 'ok';
   };
   const duckedMedia = new Map();
   let duckRestoreTimer;
@@ -132,7 +156,7 @@
       const items = []; let n = 0;
       for (const el of new Set(deep(document))) {
         if (items.length >= 70) break;
-        if (!actionable(el) || privateField(el) || el.type === 'hidden') continue;
+        if (!actionable(el) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
         const name = label(el), kind = kindOf(el);
         if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch'].includes(kind)) continue;
         targets.set(++n, { el, label: name });
@@ -178,9 +202,11 @@
     type(n, value, submit) {
       try {
         const el = resolve(n);
+        pending?.stop(); pending = null;
         // A file can't be typed into a page; the person picks it.
         if (kindOf(el) === 'file upload') return 'That is a file upload: choose the file yourself in the window it opens, then tell Izuki to carry on.';
         if (kindOf(el) === 'slider' && !el.matches('input')) { el.scrollIntoView({ block: 'center' }); el.focus(); return slide(el, value); }
+        if (roleOf(el) === 'combobox' && !el.matches('input,select,textarea,[contenteditable=true]')) { el.scrollIntoView({ block: 'center' }); return choose(el, value); }
         if (!el.matches('input,textarea,select,[contenteditable=true]') || el.readOnly || ['checkbox', 'choice'].includes(kindOf(el))) return 'That is not an editable field.';
         el.scrollIntoView({ block: 'center' }); el.focus();
         if (el.tagName === 'SELECT') {
