@@ -31,7 +31,8 @@ const STOPPED: Record<string, string> = {
 /** A step's name in the record (chat.rs `Tool::slug`), in words. */
 const STEP: Record<string, string> = {
   web_search: "Searched the web", read_page: "Read a page", browse: "Opened a page in Izuki's browser",
-  click: "Clicked on the page", type: "Typed on the page", find_files: "Looked through files",
+  click: "Clicked on the page", type: "Typed on the page", upload: "Attached a file on the page",
+  read_clipboard: "Read the clipboard", copy: "Copied to the clipboard", find_files: "Looked through files",
   list_folder: "Opened a folder", read_file: "Read a file", save_file: "Saved a file", edit_file: "Edited a copy of a file",
   command: "Ran a command", weather: "Checked the weather", workflow: "Ran a workflow", izuki_ability: "Used one of Izuki's own tools",
 };

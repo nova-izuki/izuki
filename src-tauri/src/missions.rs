@@ -326,7 +326,7 @@ pub fn running() -> bool {
 
 /// Steps that only read (the journal's names, chat.rs `Tool::slug`): a
 /// mission that did nothing else can start again without repeating anything.
-const LOOKS: &[&str] = &["web_search", "read_page", "browse", "find_files", "list_folder", "read_file", "weather"];
+const LOOKS: &[&str] = &["web_search", "read_page", "browse", "find_files", "list_folder", "read_file", "weather", "read_clipboard"];
 
 fn only_looked(m: &Mission) -> bool {
     m.checkpoint.as_ref().is_some_and(|c| !c.journal_incomplete

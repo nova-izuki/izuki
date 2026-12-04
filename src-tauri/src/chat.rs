@@ -345,6 +345,11 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
 (end the text with ⏎ to press Enter).\n\
+[UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
+person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
+A click that downloads a file says \"Downloaded: the path\": that file is on this PC now, ready for [OPEN:] or [UPLOAD:].\n\
+[CLIPBOARD: read] — what the person copied (\"what I copied\", \"the text on my clipboard\"). [COPY: text] — put exact text on \
+their clipboard (\"copy the tracking number\" is [COPY: 1Z 999 AA1 01 2345 6784]), so they can paste it in any app.\n\
 [IZUKI: ability | details] — Izuki's own abilities, which read the user's real data. Name the ability and fill in \
 the details: due | today, tomorrow, week or all (what's due, from their Blackboard or school calendar) · overdue · \
 left (what isn't handed in yet, and what is) · first (what to do first) · grades | a course, or empty for all · announcements | a course or empty · materials | a \
@@ -503,7 +508,8 @@ fn written_prompt(phone: bool) -> String {
         s.push_str(
             "They're in the Izuki app on their PC. If they want something done on their computer or \
              need you to look at their screen, reply with exactly [SCREEN] and nothing else — they can \
-             then let you do it.\n",
+             then let you do it. A web page (an address, a site, \"the Izuki browser\") is not that: \
+             use [BROWSE:], then [CLICK:] / [TYPE:].\n",
         );
     }
     s
@@ -648,6 +654,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         let mut messages = messages_for(&history, style);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
+        // Times a busy AI was waited for in the middle of the task.
+        let mut busy_retries = 0;
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
         let mut last_step: Option<(bool, String)> = None;
@@ -669,6 +677,18 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // A brain failing here (busy, rate-limited) must still be told —
             // it used to vanish, leaving the chat silent after a command ran.
             let failed = Mutex::new(None::<String>);
+            // The free starter answers once every 45 s: say so while its turn
+            // comes. Silent, the Chat tab gave up after 20 s mid-task.
+            if chain.first().is_some_and(crate::brain::is_starter) {
+                loop {
+                    let left = crate::brain::starter_wait_now();
+                    if left < std::time::Duration::from_secs(2) || cancelled(id) {
+                        break;
+                    }
+                    status(&starter_status(left.as_secs()));
+                    std::thread::sleep(left.min(std::time::Duration::from_secs(5)));
+                }
+            }
             race(&chain, &messages, id, &|t: String, done: bool, err: Option<String>| {
                 let mut m = mode.lock();
                 if *m == Some(false) {
@@ -708,7 +728,13 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
-                Some(raw) => (String::new(), parse_tool(&raw)),
+                Some(raw) => match first_tool(&raw) {
+                    Some((prose, tool)) => (prose, Some(tool)),
+                    None => {
+                        eprintln!("[chat] request={id} a tag that isn't a tool: {:?}", raw.chars().take(200).collect::<String>());
+                        (String::new(), None)
+                    }
+                },
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
@@ -734,6 +760,20 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                 // Nothing came back. Never end in silence: after
                                 // a command ran, say it's done; otherwise why.
                                 let failure = failed.into_inner();
+                                // Mid-task, a busy AI ("at its limit, retry after 10 s")
+                                // is waited for, not the end of the task: restart run 12
+                                // stopped one Next short. Its own pause is kept (the
+                                // starter's rest is waited out above), twice at most.
+                                if round > 0 && !last && busy_retries < 2 && failure.as_deref().is_some_and(crate::brain::temporary_trouble) {
+                                    busy_retries += 1;
+                                    eprintln!("[chat] request={id} the AI was busy mid-task: waiting, then asking again ({busy_retries}/2)");
+                                    status("⏳ The AI is busy right now. I'll wait a moment, then carry on…");
+                                    for _ in 0..10 {
+                                        if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
+                                        std::thread::sleep(std::time::Duration::from_secs(1));
+                                    }
+                                    continue;
+                                }
                                 if round > 0 {
                                     if let Some(e) = failure.as_deref() {
                                         eprintln!("[chat] request={id} after-tool summary failed: {e}");
@@ -834,7 +874,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             } else if only_looks {
                 look_only(&tool)
             } else {
-                run_tool(&tool, asked)
+                run_tool(&tool, asked, &|| !cancelled(id))
             };
             let step_ok = !(result.starts_with("That didn't work")
                 || result.starts_with("It finished with an error")
@@ -853,11 +893,16 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
 // Tools the chat can use mid-conversation
 // ---------------------------------------------------------------------------
 
+/// The line shown while the free starter AI's turn comes.
+fn starter_status(secs: u64) -> String {
+    format!("⏳ The free AI answers once every 45 seconds: my turn in {secs} s…")
+}
+
 const TOOL_ROUNDS: usize = 7;
 /// A saved mission's loop: its budget (16 rounds, execution.rs) is the real limit.
 const MISSION_TOOL_ROUNDS: usize = 15;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
-const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
+const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
 
 #[derive(Debug, PartialEq)]
@@ -867,6 +912,12 @@ enum Tool {
     Browse(String),
     Click(u32),
     Type(u32, String, bool),
+    /// A file into upload item n of the page, after the approval card (browser::upload).
+    Upload(u32, String),
+    /// What's on the clipboard now (never a password or code).
+    Clipboard,
+    /// Text put on the clipboard, for the person (or the next app) to paste.
+    Copy(String),
     Find(String),
     Files(String),
     Open(String),
@@ -890,6 +941,9 @@ impl Tool {
             Tool::Browse(a) => format!("[BROWSE: {a}]"),
             Tool::Click(n) => format!("[CLICK: #{n}]"),
             Tool::Type(n, t, _) => format!("[TYPE: #{n} | {t}]"),
+            Tool::Upload(n, f) => format!("[UPLOAD: #{n} | {f}]"),
+            Tool::Clipboard => "[CLIPBOARD: read]".into(),
+            Tool::Copy(t) => format!("[COPY: {t}]"),
             Tool::Find(a) => format!("[FIND: {a}]"),
             Tool::Files(a) => format!("[FILES: {a}]"),
             Tool::Open(a) => format!("[OPEN: {a}]"),
@@ -908,6 +962,9 @@ impl Tool {
             Tool::Read(_) => "📄 Reading the page…",
             Tool::Browse(_) => "🌐 Opening it in the Izuki browser…",
             Tool::Click(_) | Tool::Type(..) => "🖱️ Working on the page…",
+            Tool::Upload(..) => "📎 Attaching the file (check the approval card)…",
+            Tool::Clipboard => "📋 Reading the clipboard…",
+            Tool::Copy(_) => "📋 Copying…",
             Tool::Find(_) => "🗂️ Looking through your files…",
             Tool::Files(_) => "📁 Opening the folder…",
             Tool::Open(_) => "📄 Reading the file…",
@@ -926,6 +983,9 @@ impl Tool {
             Tool::Browse(_) => "browse",
             Tool::Click(_) => "click",
             Tool::Type(..) => "type",
+            Tool::Upload(..) => "upload",
+            Tool::Clipboard => "read_clipboard",
+            Tool::Copy(_) => "copy",
             Tool::Find(_) => "find_files",
             Tool::Files(_) => "list_folder",
             Tool::Open(_) => "read_file",
@@ -939,18 +999,23 @@ impl Tool {
     }
 
     fn is_files(&self) -> bool {
-        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_))
+        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) | Tool::Clipboard | Tool::Copy(_))
     }
 
     /// The Allow / No card for a change, if this is one.
     /// This tool, once run, as a card for the chat (Claude Code style).
     fn as_call(&self, output: &str, made: Option<&std::path::Path>) -> ToolCall {
+        // A click or typing names its control (browser.rs DID): that's the record kept.
+        let did = || output.lines().next().and_then(|l| l.strip_prefix(crate::browser::DID)).map(str::to_string);
         let (name, input) = match self {
             Tool::Search(q) => ("Web search", q.clone()),
             Tool::Read(u) => ("Read page", u.clone()),
             Tool::Browse(u) => ("Browser", u.clone()),
-            Tool::Click(n) => ("Click", format!("item {n}")),
-            Tool::Type(n, t, _) => ("Type", format!("item {n}: {t}")),
+            Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
+            Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
+            Tool::Upload(n, f) => ("Upload", did().unwrap_or_else(|| format!("item {n}: {f}"))),
+            Tool::Clipboard => ("Clipboard", "read".into()),
+            Tool::Copy(t) => ("Copy", crate::web::clip(t, 600)),
             Tool::Find(w) => ("Find files", w.clone()),
             Tool::Files(p) => ("Folder", p.clone()),
             Tool::Open(p) => ("Read file", p.clone()),
@@ -986,6 +1051,9 @@ impl Tool {
             Tool::Search(q) => format!("🔎 Searched the web: {}", clip(q)),
             Tool::Read(u) | Tool::Browse(u) => format!("🌐 Read {}", clip(u)),
             Tool::Click(_) | Tool::Type(..) => "🖱️ Worked on the page".into(),
+            Tool::Upload(_, f) => format!("📎 Attached {}", clip(f)),
+            Tool::Clipboard => "📋 Read the clipboard".into(),
+            Tool::Copy(t) => format!("📋 Copied {}", clip(t)),
             Tool::Find(q) => format!("🗂️ Looked through your files: {}", clip(q)),
             Tool::Files(p) => format!("📁 Opened {}", clip(p)),
             Tool::Open(p) => format!("📄 Read {}", clip(p)),
@@ -1111,6 +1179,24 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
     None
 }
 
+/// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
+/// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
+/// "]" alone may belong to the argument: a command, typed text.)
+fn second_tag(arg: &str) -> bool {
+    arg.match_indices(']').any(|(at, _)| {
+        let Some(t) = arg[at + 1..].trim_start().strip_prefix('[') else { return false };
+        let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
+    })
+}
+
+/// A reply that starts with a tag: the tag, or, when a weak model wrote its
+/// whole plan at once ("[BROWSE: …] [CLICK: 1] [CLICK: 1]"), its first one.
+/// The later steps are planned again from the page the first one shows.
+fn first_tool(reply: &str) -> Option<(String, Tool)> {
+    parse_tool(reply).map(|t| (String::new(), t)).or_else(|| find_tool(reply))
+}
+
 fn parse_tool(reply: &str) -> Option<Tool> {
     let rest = after_mood(reply);
     // [WRITE: path] and then the content, which may hold anything.
@@ -1136,12 +1222,19 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
     let inner = rest.strip_prefix('[')?;
     let end = inner.rfind(']')?;
-    if !rest[end + 2..].trim().is_empty() {
+    if !rest[end + 2..].trim().is_empty() || second_tag(&inner[..end]) {
         return None;
     }
     let (word, arg) = inner[..end].split_once(':')?;
     let arg = arg.trim();
-    match word.trim().to_uppercase().as_str() {
+    let word = word.trim().to_uppercase();
+    // A one-line tag ends at its first "]": "[BROWSE: url] [discard?]" opened
+    // "url]%20%5Bdiscard" (find_tool takes the tag alone). A command, typed text
+    // or a flow's words may hold a "]".
+    if arg.contains(']') && !["RUN", "TYPE", "FLOW", "IZUKI", "COPY"].contains(&word.as_str()) {
+        return None;
+    }
+    match word.as_str() {
         "SEARCH" if !arg.is_empty() => Some(Tool::Search(arg.to_string())),
         "READ" if !arg.is_empty() => Some(Tool::Read(arg.to_string())),
         "BROWSE" if !arg.is_empty() => Some(Tool::Browse(arg.to_string())),
@@ -1157,6 +1250,25 @@ fn parse_tool(reply: &str) -> Option<Tool> {
             let (name, what) = arg.split_once('|').unwrap_or((arg, ""));
             Some(Tool::Flow(name.trim().to_string(), what.trim().to_string()))
         }
+        // "[CLIPBOARD: NLF-58213-QX]" is a copy (the free AI wrote that, live): only a
+        // bare or "read"-like one reads.
+        "CLIPBOARD" => {
+            let first = arg.split_whitespace().next().unwrap_or("").to_lowercase();
+            let first = first.trim_end_matches([':', ',']);
+            if ["", "read", "get", "show", "check", "see", "look", "what", "what's", "paste"].contains(&first) {
+                Some(Tool::Clipboard)
+            } else {
+                let text = if ["copy", "set", "write", "put"].contains(&first) { arg.split_once(char::is_whitespace).map_or("", |(_, t)| t).trim() } else { arg };
+                (!text.is_empty()).then(|| Tool::Copy(text.trim_start_matches([':', '|']).trim().to_string()))
+            }
+        }
+        "COPY" if !arg.is_empty() => Some(Tool::Copy(arg.to_string())),
+        "UPLOAD" => {
+            let (n, file) = arg.split_once('|')?;
+            let file = file.trim().trim_matches(['"', '“', '”']).trim();
+            (!file.is_empty()).then_some(())?;
+            Some(Tool::Upload(n.trim().trim_matches('#').parse().ok()?, file.to_string()))
+        }
         "TYPE" => {
             let (n, text) = arg.split_once('|')?;
             let text = text.trim();
@@ -1167,13 +1279,13 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
 }
 
-fn run_tool(tool: &Tool, last_user: &str) -> String {
+fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     // In a mission, each step is recorded by name before it runs (mission_journal.rs).
     let step = match crate::execution::begin_step(crate::mission_journal::EvidenceKind::ChatTool, tool.slug(), None) {
         Ok(step) => step,
         Err(reason) => return format!("That didn't work: {}", reason.explanation()),
     };
-    let said = run_tool_now(tool, last_user);
+    let said = run_tool_now(tool, last_user, alive);
     if let Some(step) = step {
         let worked = !(said.starts_with("That didn't work") || said.starts_with("It finished with an error") || said.contains("\nErrors:"));
         let _ = step.finish(if worked { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
@@ -1181,7 +1293,7 @@ fn run_tool(tool: &Tool, last_user: &str) -> String {
     said
 }
 
-fn run_tool_now(tool: &Tool, last_user: &str) -> String {
+fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     match tool {
         Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
         _ => eprintln!("[chat] tool: {tool:?}"),
@@ -1192,6 +1304,13 @@ fn run_tool_now(tool: &Tool, last_user: &str) -> String {
         Tool::Browse(u) => crate::browser::browse(u),
         Tool::Click(n) => crate::browser::click(*n),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
+        Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
+        Tool::Clipboard => crate::automation::read_clipboard().map(|t| clipboard_said(&t)),
+        // Read back: copied is what the clipboard holds now, not what was asked.
+        Tool::Copy(text) => crate::automation::write_clipboard(text).and_then(|_| match crate::automation::read_clipboard() {
+            Ok(now) if now == *text => Ok(format!("Copied to the clipboard ({} characters). The person can paste it anywhere with Ctrl+V.", text.chars().count())),
+            _ => Err(anyhow::anyhow!("the clipboard didn't keep it (another app may be using it)")),
+        }),
         Tool::Find(w) => crate::files::find(w),
         Tool::Files(d) => crate::files::list(d),
         Tool::Open(p) => crate::files::read(p),
@@ -1226,6 +1345,18 @@ fn run_tool_now(tool: &Tool, last_user: &str) -> String {
     r.unwrap_or_else(|e| format!("That didn't work: {e}"))
 }
 
+/// The clipboard for the AI: a password, key or code is not read out (clip.rs).
+fn clipboard_said(text: &str) -> String {
+    let t = text.trim();
+    if t.is_empty() {
+        "The clipboard is empty (or holds a picture or files, not text).".into()
+    } else if crate::clip::is_secret(t) {
+        "The clipboard holds what looks like a password, key or code, so it wasn't read. Ask the person to paste the part they want to share.".into()
+    } else {
+        format!("The clipboard says:\n{}", crate::web::clip(t, 4000))
+    }
+}
+
 /// A whole reply, using tools along the way (the phone, calls, Telegram).
 fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Result<String> {
     // A saved mission runs within its own budget (execution.rs), so it may take more steps.
@@ -1236,11 +1367,11 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
             messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
         }
         let text = complete(&messages)?;
-        // A tag anywhere, as the Chat tab does: weak models write a tag and then
-        // invent its outcome ("I couldn't access that page"), which is dropped.
-        match find_tool(&text) {
-            Some((_, tool)) if round < rounds => {
-                let result = run_tool(&tool, last_user);
+        // The first tag, wherever it is: weak models write a tag and then invent
+        // its outcome ("I couldn't access that page"), which is dropped.
+        match first_tool(&text).map(|(_, t)| t) {
+            Some(tool) if round < rounds => {
+                let result = run_tool(&tool, last_user, &|| true);
                 messages.push(json!({ "role": "assistant", "content": tool.tag() }));
                 messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
             }
@@ -2032,17 +2163,57 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
             ));
         }
     }
-    let a = answer.to_lowercase();
+    let a = answer.to_lowercase().replace('\u{2019}', "'");
+    // [SCREEN] (the desktop) for a web page the chat's own browser opens: the
+    // free AI did it for "In the Izuki browser, open http://… and add two boxes".
+    // Another browser named ("in Chrome") is the desktop's.
+    if a.trim() == "[screen]" {
+        if let Some(ask) = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()) {
+            let ask = ask.to_lowercase();
+            let web = ask.contains("izuki browser") || ask.contains("http://") || ask.contains("https://") || ask.contains("www.");
+            if web && !["chrome", "edge", "firefox", "brave", "opera", "my browser"].iter().any(|b| ask.contains(b)) {
+                return Some(
+                    "[That's a web page: do it here. Reply with ONLY [BROWSE: the address] to open it in the Izuki browser, \
+                     then [CLICK: n] / [TYPE: n | text] with the numbers you're shown.]"
+                        .into(),
+                );
+            }
+        }
+    }
+    // "I can't access the browser controls in this chat" with [BROWSE:] in its
+    // own instructions: the free AI said it on "keep going" after a restart,
+    // and the task stopped. Only the claim of having no browser at all, never
+    // an honest "that page needs a login".
+    const NO: &[&str] = &["can't", "cannot", "can not", "unable to", "don't have", "do not have", "no access", "not able to"];
+    const BROWSER: &[&str] = &[
+        "access the browser", "access a browser", "access to the browser", "access to a browser", "browser access", "browser controls",
+        "browse the web", "browse the internet", "browse websites", "access the internet", "access to the internet", "access websites",
+        "open websites", "web browsing", "browsing capabilit",
+    ];
+    if a.split(['.', '!', '?', ';', '\n']).any(|c| NO.iter().any(|n| c.contains(n)) && BROWSER.iter().any(|b| c.contains(b))) {
+        return Some(
+            "[You DO have a browser here. Reply with ONLY [BROWSE: the address] to open the page in the Izuki browser; you'll get its \
+             numbered buttons and fields, then [CLICK: n] or [TYPE: n | text]. Check what's on the page before doing a step again.]"
+                .into(),
+        );
+    }
     // "On it." with no tool: a promise, and nothing happens — then later it
     // claims to be "waiting for your approval" that was never asked for.
     const PROMISE: &[&str] = &[
         "on it", "i'll do", "i will do", "doing it now", "doing that now", "let me do", "working on it", "give me a sec",
         "i'll take care", "i'll delete", "i'll clear", "i'll clean", "i'll run", "i'll remove", "starting now", "right away",
+        // Restart run 11 ended on "I'll try Next once now, as requested." and never pressed it.
+        "i'll click", "i'll press", "let me click", "let me press",
     ];
-    if answer.len() < 200 && !a.contains('?') && PROMISE.iter().any(|w| a.contains(w)) {
+    // "I'll try…", "I'm checking it again…" are only promises in the middle of a
+    // task (a tool already ran). Run 13 ended on "I'm checking it again" and
+    // asked for the page instead of looking ([BROWSE: here]).
+    let trying = proof && ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again"].iter().any(|w| a.contains(w));
+    if !a.contains('?') && (trying || (answer.len() < 200 && PROMISE.iter().any(|w| a.contains(w)))) {
         return Some(
             "[You said you'd do it, but you didn't use a tool — so nothing happened. Do it now: reply with ONLY the tag \
-             that does it (e.g. [RUN: …] — the user will see it run). If you can't do it, say so honestly.]"
+             that does it (e.g. [BROWSE: here] to look at the open page again, [CLICK: n], or [RUN: …] — the user will see it run). \
+             If you can't do it, say so honestly.]"
                 .into(),
         );
     }
@@ -2291,6 +2462,23 @@ mod tool_tests {
         // Honest "not yet" and plain chat: fine.
         assert!(needs_correction("I haven't uninstalled it yet — want me to?", &asked("u done")).is_none());
         assert!(needs_correction("A gigabyte is 1,000 megabytes.", &asked("what is a gb")).is_none());
+        // Live, after a restart: a false "no browser" stops the task.
+        let resumed = asked("Continue with my last request: open the order page and add two boxes");
+        let said = "I'll check the page first so I don't add extra boxes.I can\u{2019}t access the browser controls in this chat right now, so I can\u{2019}t verify what happened. If you open the page and ask me again, I can pick up from what\u{2019}s on screen.";
+        assert!(needs_correction(said, &resumed).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("Sorry, I can't browse the web.", &resumed).is_some());
+        assert!(needs_correction("I can't sign in for you: that page needs your password.", &resumed).is_none(), "an honest limit stays");
+        let mut midway = resumed.clone();
+        midway.push(json!({ "role": "user", "content": "[result]\nDid: click the button “Add box”\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("The page still shows one box. I\u{2019}ll try Next once now, as requested.", &midway).is_some(), "a promised click with no tag");
+        // Live, run 13 (over 200 characters, and it asked to be sent the page).
+        assert!(needs_correction("The page didn\u{2019}t visibly change after that click, so I\u{2019}m checking it again before deciding whether to retry.That update ended without a fresh page result, so I can\u{2019}t safely tell whether \u{201C}Add box\u{201D} worked. Send the current page result and I\u{2019}ll continue without blindly repeating the click.", &midway).is_some());
+        assert!(needs_correction("I'll try to keep it short: a gigabyte is a thousand megabytes.", &asked("what is a gb")).is_none(), "\"I'll try\" in a plain chat is not a promise");
+        // Live: [SCREEN] for a page the Izuki browser opens.
+        let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
+        assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("[SCREEN]", &asked("open https://x.com in Chrome")).is_none(), "another browser is the desktop's");
+        assert!(needs_correction("[SCREEN]", &asked("open Spotify")).is_none());
         assert_eq!(sizes_in("about 4.5 GB and 800MB (≈1 TB)"), vec!["4.5", "800", "≈1".trim_start_matches('≈')]);
     }
 
@@ -2375,6 +2563,35 @@ mod tool_tests {
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
+        assert_eq!(parse_tool("[UPLOAD: #5 | \"C:\\Users\\sam\\Documents\\essay draft.docx\"]"), Some(Tool::Upload(5, "C:\\Users\\sam\\Documents\\essay draft.docx".into())));
+        assert_eq!(parse_tool("[UPLOAD: 5 | ]"), None);
+        assert_eq!(parse_tool("[CLIPBOARD: read]"), Some(Tool::Clipboard));
+        assert_eq!(parse_tool("[CLIPBOARD: what I copied]"), Some(Tool::Clipboard));
+        assert_eq!(parse_tool("[CLIPBOARD: NLF-58213-QX]"), Some(Tool::Copy("NLF-58213-QX".into())));
+        assert_eq!(parse_tool("[CLIPBOARD: copy NLF-58213-QX]"), Some(Tool::Copy("NLF-58213-QX".into())));
+        assert_eq!(parse_tool("[COPY: Order [A-17] ships Friday]"), Some(Tool::Copy("Order [A-17] ships Friday".into())));
+        assert_eq!(parse_tool("[COPY: ]"), None);
+        assert!(clipboard_said("Pick up milk and 2 loaves").contains("Pick up milk"));
+        assert!(!clipboard_said("hunter2Xq9zLm").contains("hunter2"), "a password-like copy is not read out");
+        assert!(clipboard_said("  ").contains("empty"));
+        assert_eq!(parse_tool("[UPLOAD: 5]"), None);
+        // A whole plan in one reply: the first step runs (it used to be "muddled").
+        let plan = "[BROWSE: http://127.0.0.1:5000/]\n[CLICK: 1]\n[CLICK: 1]\n[CLICK: 2]";
+        assert_eq!(parse_tool(plan), None);
+        assert_eq!(first_tool(plan), Some((String::new(), Tool::Browse("http://127.0.0.1:5000/".into()))));
+        assert_eq!(first_tool("[CLICK: 3]"), Some((String::new(), Tool::Click(3))));
+        assert_eq!(first_tool("[happy] nothing to run"), None);
+        assert_eq!(first_tool("[BROWSE: http://x/] [CLICK: 2]"), Some((String::new(), Tool::Browse("http://x/".into()))));
+        // Seen live from the free AI: junk after the tag is not part of the address.
+        assert_eq!(first_tool("[BROWSE: http://127.0.0.1:14301/] \n[discard?]"), Some((String::new(), Tool::Browse("http://127.0.0.1:14301/".into()))));
+        // A "]" that belongs to the argument stays in it.
+        assert_eq!(parse_tool("[RUN: Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }]"), Some(Tool::Run("Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }".into())));
+        assert_eq!(parse_tool("[TYPE: 4 | see [note] below]"), Some(Tool::Type(4, "see [note] below".into(), false)));
+        // A click is kept by its control's name (numbers mean nothing on a reloaded page).
+        let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
+        assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));
+        assert_eq!(Tool::Click(4).as_call("That didn't work: The page changed. Read it again before acting.", None).input, "item 4");
+        assert_eq!(Tool::Type(3, "Leeds".into(), false).as_call("Did: enter “Leeds” in the field “City”\n…", None).input, "enter “Leeds” in the field “City”");
         assert_eq!(parse_tool("[SEARCH: x] and some words"), None);
         assert_eq!(parse_tool("Here you go"), None);
         assert_eq!(parse_tool("[SCREEN]"), None);

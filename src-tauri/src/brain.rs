@@ -1774,7 +1774,7 @@ fn with_starter(chain: &mut Vec<crate::settings::ProviderConfig>) {
         return;
     }
     let starter = (online() && !rest_until.is_some_and(|u| u > now + STARTER_MAX_WAIT)).then(starter_brain);
-    let wait = starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    let wait = starter_wait(starter_asked(), rest_until, now);
     for brain in keyless_order(starter, local_free_brain(), wait) {
         chain.push(brain);
     }
@@ -1831,6 +1831,13 @@ fn starter_wait(asked: Option<std::time::Instant>, rest_until: Option<std::time:
     gap.max(rest).min(STARTER_MAX_WAIT)
 }
 
+/// How long until the starter brain's turn, right now.
+pub fn starter_wait_now() -> std::time::Duration {
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    starter_wait(starter_asked(), rest_until, now)
+}
+
 /// Wait for the starter brain's turn, then take it. One request at a time
 /// (two looks at once would both be early). False when stopped while waiting.
 pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
@@ -1838,7 +1845,7 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     let _one = ONE.lock();
     let now = std::time::Instant::now();
     let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
-    let until = now + starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    let until = now + starter_wait(starter_asked(), rest_until, now);
     if until > now {
         eprintln!("[brain] the free starter AI answers once every 45 s: waiting {} s for its turn", until.duration_since(now).as_secs());
     }
@@ -1866,7 +1873,40 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     }
     RESTING.lock().retain(|(p, _)| *p != crate::settings::ProviderId::Openai);
     *STARTER_ASKED.lock() = Some(std::time::Instant::now());
+    if !cfg!(test) {
+        save_starter_asked(&crate::store::data_dir(), std::time::SystemTime::now());
+    }
     true
+}
+
+/// When the starter was last asked: this run's, or the one kept on disk by
+/// the run before. The free tier counts per internet connection, not per run:
+/// asked again right after a restart, it never answered (benched 90 s, and
+/// "keep going" failed). (Tests never read the real data folder.)
+fn starter_asked() -> Option<std::time::Instant> {
+    let mut asked = STARTER_ASKED.lock();
+    if asked.is_none() && !cfg!(test) {
+        *asked = starter_asked_on_disk(&crate::store::data_dir(), std::time::SystemTime::now(), std::time::Instant::now());
+    }
+    *asked
+}
+
+const STARTER_ASKED_FILE: &str = "starter-asked";
+
+fn save_starter_asked(dir: &std::path::Path, at: std::time::SystemTime) {
+    let ms = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(dir.join(STARTER_ASKED_FILE), ms.to_string());
+}
+
+/// The last request kept on disk, if it was within the last 45 s.
+fn starter_asked_on_disk(dir: &std::path::Path, now_wall: std::time::SystemTime, now: std::time::Instant) -> Option<std::time::Instant> {
+    let ms: u64 = std::fs::read_to_string(dir.join(STARTER_ASKED_FILE)).ok()?.trim().parse().ok()?;
+    let ago = now_wall.duration_since(std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(ms))?).ok()?;
+    if ago >= STARTER_GAP {
+        return None;
+    }
+    now.checked_sub(ago)
 }
 
 fn provider_ready(cfg: &crate::settings::ProviderConfig) -> bool {
@@ -2643,7 +2683,7 @@ fn has_status(e: &str, code: &str) -> bool {
 /// Worth another try in a few seconds: a busy free tier, a queue that timed
 /// out, a connection that blipped. A rejected key or a wrong model name is
 /// not — asking again only makes the person wait for the same failure.
-fn temporary_trouble(err: &str) -> bool {
+pub(crate) fn temporary_trouble(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
     [
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
@@ -8113,6 +8153,28 @@ mod speed_tests {
     }
 
     #[test]
+    fn the_free_starter_turn_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("izuki-starter-asked-{}", std::process::id()));
+        let wall = std::time::SystemTime::now();
+        let now = std::time::Instant::now();
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None, "never asked");
+        save_starter_asked(&dir, wall - std::time::Duration::from_secs(10));
+        // The next run: asked 10 s ago, so 35 s still to wait.
+        let asked = starter_asked_on_disk(&dir, wall, now).expect("kept on disk");
+        assert!((34..=35).contains(&starter_wait(Some(asked), None, now).as_secs()), "about 35 s (kept to the millisecond)");
+        // Longer ago than its turn: nothing to wait for.
+        save_starter_asked(&dir, wall - std::time::Duration::from_secs(60));
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        // A clock set back (asked "in the future"): not trusted.
+        save_starter_asked(&dir, wall + std::time::Duration::from_secs(600));
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        // A damaged file: no crash, nothing to wait for.
+        std::fs::write(dir.join(STARTER_ASKED_FILE), u64::MAX.to_string()).unwrap();
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_free_starter_brain_is_asked_only_on_its_turn() {
         let now = std::time::Instant::now();
         let s = std::time::Duration::from_secs;
@@ -8126,6 +8188,8 @@ mod speed_tests {
         assert_eq!(starter_wait(None, Some(now + s(3600)), now), STARTER_MAX_WAIT);
         assert!(is_starter(&starter_brain()));
         assert!(temporary_trouble("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), "a turn to wait for, so the task tries again");
+        // Restart run 12, mid-task: waited for, not the end of the task (chat.rs).
+        assert!(temporary_trouble("Izuki's free starter brain: HTTP 503 Service Unavailable: {\"status\":503,\"success\":false,\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The Classic API is at its limit right now. Retry after 10s"));
     }
 
     #[test]

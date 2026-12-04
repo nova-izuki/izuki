@@ -73,7 +73,12 @@
   // wrapping label, aria-labelledby), then its text, hint or title.
   const label = (el) => (el.getAttribute('aria-label') || byIds(el, 'aria-labelledby') || [...(el.labels || [])].map((l) => l.innerText).join(' ').trim()
     || (el.matches('input[type=button],input[type=submit],input[type=reset]') ? el.value : el.matches('input,select,textarea') ? '' : el.innerText)
-    || el.placeholder || el.title || el.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+    || el.placeholder || el.title || el.name || besideFile(el)).trim().replace(/\s+/g, ' ').slice(0, 100);
+  // A hidden file input with no name of its own: the one button beside it ("Choose file").
+  const besideFile = (el) => {
+    const near = el.matches('input[type=file]') ? [...(el.parentElement?.querySelectorAll('button,[role=button]') || [])] : [];
+    return near.length === 1 ? label(near[0]) : '';
+  };
   const resolve = (n) => {
     const t = targets.get(n);
     if (!t || !t.el.isConnected || !actionable(t.el) || !framesShown(t.el) || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
@@ -89,11 +94,15 @@
     || (kind === 'menu' && el.hasAttribute('aria-expanded'));
   // The click being checked: the page around it is watched until verify().
   let pending = null;
+  // The page's lines, to say in words what a step changed (lastChange()).
+  const lines = () => (document.body?.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  let changed = '';
   const watch = (el) => {
+    changed = '';
     let changes = 0;
     const roots = new Set([el.ownerDocument, document, el.getRootNode()]);
     const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
-    return { el, kind: kindOf(el), before: stateKey(el), url: location.href, changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
+    return { el, kind: kindOf(el), before: stateKey(el), url: location.href, text: new Set(lines()), changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
   };
   // A custom slider: arrow keys, one step at a time, until it reads the target.
   const slide = (el, value) => {
@@ -156,7 +165,9 @@
       const items = []; let n = 0;
       for (const el of new Set(deep(document))) {
         if (items.length >= 70) break;
-        if (!actionable(el) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
+        // A file input is usually hidden behind a styled button: still listed, so an upload can be seen.
+        const hiddenFile = el.matches('input[type=file]') && el.isConnected && framesShown(el);
+        if ((!actionable(el) && !hiddenFile) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
         const name = label(el), kind = kindOf(el);
         if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch'].includes(kind)) continue;
         targets.set(++n, { el, label: name });
@@ -167,6 +178,8 @@
         text: (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').slice(0, 9000), items,
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
+    // Item n as the person reads it ("button “Add box”"): numbers change with the page, names don't.
+    named(n) { const t = targets.get(n); return t ? `${kindOf(t.el)} \u201C${t.label || '(empty)'}\u201D` : ''; },
     click(n) {
       try {
         const el = resolve(n);
@@ -183,10 +196,37 @@
       const p = pending;
       if (!p) return 'ok';
       const own = stateKey(p.el) !== p.before, page = location.href !== p.url || p.changes() > 0;
-      if (stateful(p.el, p.kind) ? own : own || page) { p.stop(); pending = null; return 'ok'; }
+      const done = (v) => { changed = location.href !== p.url ? '' : lines().filter((l) => !p.text.has(l)).slice(0, 3).join(' / ').slice(0, 200); p.stop(); pending = null; return v; };
+      if (stateful(p.el, p.kind) ? own : own || page) return done('ok');
       if (stateful(p.el, p.kind) && !p.pressed && p.el.isConnected) return 'retry';
-      p.stop(); pending = null; return 'unchanged';
+      return done('unchanged');
     },
+    // New text the last checked step brought onto the same page ('' if none or a new page).
+    lastChange() { return changed; },
+    // The real file input behind item n: a styled button or label often
+    // fronts a hidden one (browser.rs hands it its file). Throws if none.
+    // `watching`: the page is watched from here, so lastChange() can say what the file did.
+    fileInput(n, watching) {
+      const input = this.fileFor(n);
+      if (watching) { pending?.stop(); pending = watch(input); }
+      return input;
+    },
+    fileFor(n) {
+      const t = targets.get(n);
+      if (!t || !t.el.isConnected || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
+      const el = t.el, isFile = (x) => !!x?.matches?.('input[type=file]');
+      if (isFile(el)) return el;
+      const own = [el.control, el.querySelector?.('input[type=file]'), el.closest?.('label')?.control].find(isFile);
+      if (own) return own;
+      for (let p = el.parentElement, i = 0; p && i < 3; p = p.parentElement, i++) {
+        const near = p.querySelectorAll('input[type=file]');
+        if (near.length === 1) return near[0];
+        if (near.length > 1) break;
+      }
+      throw Error('That is not a file upload. Read the page and pick the upload itself.');
+    },
+    // The names of the files item n now holds ('' if none).
+    fileNames(n) { try { return [...this.fileFor(n).files].map((f) => f.name).join(', '); } catch { return ''; } },
     // A pointer press without a click: for controls that act on mousedown or
     // pointerdown. Only after verify() saw the click change nothing on a
     // control that shows its state, so it can't do the same thing twice.
@@ -202,9 +242,9 @@
     type(n, value, submit) {
       try {
         const el = resolve(n);
-        pending?.stop(); pending = null;
+        pending?.stop(); pending = null; changed = '';
         // A file can't be typed into a page; the person picks it.
-        if (kindOf(el) === 'file upload') return 'That is a file upload: choose the file yourself in the window it opens, then tell Izuki to carry on.';
+        if (kindOf(el) === 'file upload') return 'That is a file upload: use [UPLOAD: n | the file] instead.';
         if (kindOf(el) === 'slider' && !el.matches('input')) { el.scrollIntoView({ block: 'center' }); el.focus(); return slide(el, value); }
         if (roleOf(el) === 'combobox' && !el.matches('input,select,textarea,[contenteditable=true]')) { el.scrollIntoView({ block: 'center' }); return choose(el, value); }
         if (!el.matches('input,textarea,select,[contenteditable=true]') || el.readOnly || ['checkbox', 'choice'].includes(kindOf(el))) return 'That is not an editable field.';

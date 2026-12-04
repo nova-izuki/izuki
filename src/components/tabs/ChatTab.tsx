@@ -18,7 +18,7 @@ import { AirToggle } from "../AirToggle";
 import { brainReady } from "../../lib/setup";
 import { attachmentContext, CHAT_FILE_TYPES, keepDocumentText, readChatFile, type ChatAttachment } from "../../lib/attachments";
 import { rememberPrompt } from "../../lib/recentPrompts";
-import { chatTitle, orderSessions, pinSession, rememberSession, removeSession, renameSession, searchSessions, startingMessages, timeAgo, type ChatSession, type LiveCopy } from "../../lib/chatHistory";
+import { chatTitle, CUT_SHORT, doneRecord, orderSessions, pinSession, rememberSession, removeSession, renameSession, searchSessions, startingMessages, timeAgo, type ChatSession, type LiveCopy } from "../../lib/chatHistory";
 import { clarificationFor, continuesPrevious, friendlyProviderError, joinContinued, providerRefusal, PROVIDER_REFUSAL_NOTE } from "../../lib/chatIntent";
 import { isNoteStudyPrompt } from "../../lib/notes";
 import { answerOnScreenPrompt, answersOnScreenQuestion, forgetHistory, looksLikeDirections, MISSION_ADD, needsApps, opensAnApp, recentHistory, shareHistory, wantsDirectAnswer } from "../../lib/conversation";
@@ -413,7 +413,10 @@ function tidy(msgs: Msg[]): Msg[] {
     }))
     .map((m) =>
       m.role === "assistant" && !m.content.trim() && !m.action && !m.coding
-        ? { ...m, content: "That reply didn't come through.", failed: true, retry: true }
+        ? m.calls?.length || m.steps?.length
+          ? // It had already done things: kept, with them, for "keep going" (never dropped as failed).
+            { ...m, content: CUT_SHORT }
+          : { ...m, content: "That reply didn't come through.", failed: true, retry: true }
         : m
     );
 }
@@ -964,14 +967,12 @@ export function ChatTab() {
       if (!note && recall) rememberPrompt(originalPrompt);
       if (images.length) setPics([]);
       if (attached.length) setDocuments([]);
-      // Earlier replies carry what really happened (the steps, an allowed
-      // command's output), so "u done?" is answered from facts, not memory.
+      // Earlier replies carry what really happened (the steps, the tools
+      // used, an allowed command's output), so "u done?" and "keep going"
+      // are answered from facts, not memory (chatHistory.ts doneRecord).
       const history = [...msgs.filter((m) => !m.failed && !m.screen), { role: "user" as const, content: t, images, documents: attached }].map((m) => ({
         role: m.role,
-        content:
-          m.role === "assistant" && ("steps" in m || "ran" in m) && (m.steps?.length || m.ran)
-            ? `${m.content}\n[Done for real: ${[...(m.steps ?? []), ...(m.ran ? [`result: ${m.ran}`] : [])].join(" | ")}]`
-            : m.content + attachmentContext(m.documents ?? []),
+        content: m.content + (doneRecord(m) || attachmentContext(m.documents ?? [])),
         ...(m.images?.length ? { images: m.images } : {}),
       }));
       if (here) {
