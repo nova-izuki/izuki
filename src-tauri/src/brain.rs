@@ -4734,7 +4734,45 @@ pub fn run_instant(app: &AppHandle, store: &Arc<Store>, said: &str) -> Option<Vi
 /// The look → act → check loop behind every request. `marks` are what the
 /// user drew (shown to the model on the first look), and `frame` the screen
 /// they drew them on — `None` takes a fresh look.
+/// A screen task, inside a budget (#228 phase 5): time, rounds, actions and
+/// requests are counted and capped. A mission or routine that asked for it
+/// keeps its own budget.
 fn submit_task(
+    app: &AppHandle,
+    store: &Arc<Store>,
+    prompt: String,
+    marks: Vec<crate::model::Mark>,
+    drawn_on: Option<Frame>,
+    inherited_task: Option<u64>,
+) -> VisionPlan {
+    // Stop is handled by the task itself (TASK_GEN, aborted()), so the budget
+    // only adds the limits.
+    let budget = crate::execution::current().is_none().then(|| crate::execution::Scope::interactive(|| false));
+    let mut plan = run_task(app, store, prompt, marks, drawn_on, inherited_task);
+    if let Some(reason) = budget.as_ref().and_then(|b| b.usage().stop_reason) {
+        budget_stop(&mut plan, reason);
+    }
+    plan
+}
+
+/// A task that hit its budget says so, plainly, and isn't called done.
+fn budget_stop(plan: &mut VisionPlan, reason: crate::execution::StopReason) {
+    use crate::execution::StopReason::*;
+    let why = match reason {
+        Cancelled => return,
+        Deadline => "I paused: this task reached its 20-minute limit.",
+        Rounds => "I paused: this task took more looks than allowed in one go.",
+        Actions => "I paused: this task reached its limit of actions in one go.",
+        Requests => "I paused: this task reached its limit of requests in one go.",
+        CheckpointFailure => "I paused: I couldn't save my progress.",
+    };
+    plan.summary = format!("{why} Check what's done, then say \"carry on\". {}", plan.summary).trim().to_string();
+    if !matches!(plan.outcome, crate::model::TaskOutcome::Failed | crate::model::TaskOutcome::Cancelled) {
+        plan.outcome = crate::model::TaskOutcome::Partial;
+    }
+}
+
+fn run_task(
     app: &AppHandle,
     store: &Arc<Store>,
     prompt: String,
@@ -8831,6 +8869,36 @@ mod stop_report_tests {
 }
 
 #[cfg(test)]
+mod budget_tests {
+    use crate::execution::{self, Scope, StopReason, Work};
+    use crate::model::{TaskOutcome, VisionPlan};
+
+    #[test]
+    fn a_screen_task_runs_inside_a_budget_no_tighter_than_its_round_limit() {
+        assert!(execution::current().is_none());
+        let scope = Scope::interactive(|| false);
+        for _ in 0..super::MAX_ROUNDS {
+            assert!(execution::charge(Work::Round).is_ok(), "the agent's own 60 rounds still fit");
+        }
+        assert_eq!(execution::charge(Work::Round), Err(StopReason::Rounds));
+        assert!(!execution::allowed(), "once over, every alive() check stops the task");
+        assert_eq!(scope.usage().stop_reason, Some(StopReason::Rounds));
+        drop(scope);
+        assert!(execution::current().is_none(), "the budget ends with the task");
+    }
+
+    #[test]
+    fn a_task_that_hit_its_budget_says_so_and_is_not_done() {
+        let mut plan = VisionPlan { summary: "Filled in 3 of 5 rows.".into(), outcome: TaskOutcome::Verified, ..Default::default() };
+        super::budget_stop(&mut plan, StopReason::Deadline);
+        assert!(plan.summary.starts_with("I paused: this task reached its 20-minute limit.") && plan.summary.ends_with("Filled in 3 of 5 rows."), "{}", plan.summary);
+        assert_eq!(plan.outcome, TaskOutcome::Partial);
+        let mut stopped = VisionPlan { summary: "Stopped.".into(), outcome: TaskOutcome::Cancelled, ..Default::default() };
+        super::budget_stop(&mut stopped, StopReason::Cancelled);
+        assert_eq!((stopped.summary.as_str(), stopped.outcome), ("Stopped.", TaskOutcome::Cancelled), "Stop already explains itself");
+    }
+}
+
 mod merge_page_tests {
     use crate::model::Rect;
     use crate::uia::Control;
