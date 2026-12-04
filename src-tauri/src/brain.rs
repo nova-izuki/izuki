@@ -4953,6 +4953,8 @@ fn run_task(
     // The app that was in front before this round's steps (see unexpected_app_note).
     let mut front_before = String::new();
     let mut done_so_far: Vec<String> = resumed;
+    *PENDING_UNCONFIRMED.lock() = None;
+    let _ledger = RunLedger::new(my_task);
     // Steps that brought up windows the task never mentioned.
     let mut detours = 0u32;
     // When a progress line was last said (they're spaced out).
@@ -4970,7 +4972,7 @@ fn run_task(
     // What the user drew, kept for the whole task: its clicks belong there.
     let user_marks: Vec<crate::model::Mark> = marks.clone();
     let mut shown: Vec<crate::model::Mark> = marks;
-    let mut told: Option<String> = None;
+    let mut told: Option<String> = resume_note(&done_so_far);
     let mut asked = 0;
     // The same steps twice in a row means they aren't working.
     let mut last_round: Vec<ActionProgress> = Vec::new();
@@ -5778,7 +5780,10 @@ fn run_task(
         // The window being worked in, so a step that minimises it by mistake
         // ("clear what's in the way" gone wrong) is caught and undone.
         let working_in = uia::target_window();
+        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, Some(&steps.iter().map(describe_step).collect::<Vec<_>>().join("; ")), &alive);
         let (finished, executed, people) = run_steps_blocking(app, store, &steps, &alive);
+        // This round's look came after any earlier unconfirmed step: it has been re-checked.
+        *PENDING_UNCONFIRMED.lock() = None;
         let replan = take_step_replan();
         last_click = steps
             .iter()
@@ -5809,6 +5814,7 @@ fn run_task(
         places_seen.extend(places_now);
         done_so_far.extend(steps.iter().take(executed).map(describe_step));
         done_so_far.extend(people.iter().cloned());
+        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
         // Another AI's answer typed in: read the box back, start and end (the
         // hands only check short text themselves).
         let pasted = steps.iter().take(executed).rev().find_map(|s| {
@@ -5825,10 +5831,12 @@ fn run_task(
         // Everything before it ran: now the yes, then only that one step.
         if let Some(g) = gate.take() {
             if finished && executed == steps.len() && alive() {
+                checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, Some(&g.steps.iter().map(describe_step).collect::<Vec<_>>().join("; ")), &alive);
                 match run_gate(app, store, &g, prepared_preview(&all_steps), working.0, &alive) {
                     Ok(Gated::Ran) => {
                         all_steps.extend(g.steps.iter().cloned());
                         done_so_far.extend(g.steps.iter().map(describe_step));
+                        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
                         told = Some(format!("The person approved “{}” and it was done. Check this fresh screen that it went through, then finish or carry on.", g.name));
                     }
                     Ok(Gated::Changed) => {
@@ -5903,6 +5911,9 @@ fn run_task(
         // A click that couldn't happen (something on top, a greyed-out
         // button) isn't the end: tell the brain, and it deals with it.
         let snag = STEP_SNAG.lock().take();
+        if let Some(why) = snag.as_deref().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)) {
+            *PENDING_UNCONFIRMED.lock() = Some(why.to_string());
+        }
         retrying = snag.as_deref().is_some_and(|why| why.starts_with("target_changed:")
             || why.starts_with(crate::ext::UNCONFIRMED) || why.starts_with("covered:")
             || why.starts_with("disabled:") || why.starts_with("typed_mismatch:"));
@@ -6114,7 +6125,7 @@ fn run_task(
     if completed && alive() && !done_so_far.is_empty() {
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
-        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING)).cloned().collect();
+        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
         crate::recipes::remember(&prompt, &uia::foreground_app(), &route);
     }
 
@@ -7054,8 +7065,93 @@ fn take_unfinished() -> Option<(String, Vec<String>)> {
     task
 }
 
+/// A step that ran but whose result wasn't confirmed, not yet re-checked by
+/// a fresh look (#228 phase 4). Kept with a stopped task, so "keep going"
+/// after a restart checks before it could do the same thing twice.
+static PENDING_UNCONFIRMED: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+/// How such a step is written in the saved "done" list.
+const MAYBE_DONE: &str = "MAY ALREADY HAVE HAPPENED, NOT CONFIRMED: ";
+
+/// The done list to save: an unconfirmed step first (the list is capped from
+/// the end), marked so it's never read as done or as not done.
+fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String> {
+    if let Some(why) = pending.map(str::trim).filter(|w| !w.is_empty()) {
+        let why = why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim();
+        done.retain(|l| !l.starts_with(MAYBE_DONE));
+        done.insert(0, format!("{MAYBE_DONE}{}", why.chars().take(300).collect::<String>()));
+    }
+    done
+}
+
+/// What a resumed task is told before its first look, when it stopped with a
+/// step unconfirmed.
+fn resume_note(done: &[String]) -> Option<String> {
+    let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
+    (!unsure.is_empty()).then(|| format!(
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh          screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT          do it again; carry on from there. If it clearly didn't, do it once.",
+        unsure.join("; ")
+    ))
+}
+
+/// Times a stopped task saved its checkpoint (set_unfinished), so a run can
+/// tell at its end whether the file on disk is a stop's or its own running one.
+static STOP_SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The running task's checkpoint (#228 phase 4), written ahead of its steps
+/// and again after them. If Izuki is closed, crashes or loses power mid-task,
+/// "keep going" after the restart knows what was done, and that the steps in
+/// flight MAY have happened, so it checks the screen before repeating them.
+/// A normal end removes it (RunLedger); a stop saves its own (set_unfinished).
+fn checkpoint_running(dir: &std::path::Path, objective: &str, done: &[String], about_to: Option<&str>, alive: &dyn Fn() -> bool) {
+    if !alive() {
+        return;
+    }
+    let unsure = about_to.map(str::to_string).or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
+    if let Err(error) = crate::resume::save(dir, objective, &with_unconfirmed(done.to_vec(), unsure.as_deref())) {
+        eprintln!("[agent] couldn't save the running checkpoint: {error}");
+    }
+    // Stopped while it was being written: Stop already forgot this task.
+    if !alive() {
+        let _ = crate::resume::clear(dir);
+    }
+}
+
+/// Removes the running checkpoint when its task ends normally. Kept when the
+/// task stopped and saved its own, when a newer task owns the file, or when
+/// the run panicked (that is what it is for).
+struct RunLedger {
+    task: u64,
+    stop_saves: u64,
+}
+
+impl RunLedger {
+    fn new(task: u64) -> Self {
+        Self { task, stop_saves: STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst) }
+    }
+}
+
+impl Drop for RunLedger {
+    fn drop(&mut self) {
+        let (stop_saves, task_now) = (STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst), TASK_GEN.load(std::sync::atomic::Ordering::SeqCst));
+        if !ledger_ended_normally(self, std::thread::panicking(), stop_saves, task_now) {
+            return;
+        }
+        if let Err(error) = crate::resume::clear(&crate::store::data_dir()) {
+            eprintln!("[agent] couldn't remove the running checkpoint: {error}");
+        }
+    }
+}
+
+fn ledger_ended_normally(ledger: &RunLedger, panicking: bool, stop_saves: u64, task_now: u64) -> bool {
+    !panicking && stop_saves == ledger.stop_saves && task_now == ledger.task
+}
+
 /// A task stopped partway: kept (with when) for "keep going".
 fn set_unfinished(task: (String, Vec<String>)) {
+    STOP_SAVES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let pending = PENDING_UNCONFIRMED.lock().take().or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
+    let task = (task.0, with_unconfirmed(task.1, pending.as_deref()));
     if let Err(error) = crate::resume::save(&crate::store::data_dir(), &task.0, &task.1) {
         eprintln!("[agent] couldn't save the keep-going checkpoint: {error}");
     }
@@ -8869,6 +8965,65 @@ mod stop_report_tests {
 }
 
 #[cfg(test)]
+mod ledger_tests {
+    use super::{resume_note, with_unconfirmed, MAYBE_DONE};
+
+    #[test]
+    fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {
+        let done = vec!["Opened Gmail".to_string(); 70];
+        let saved = with_unconfirmed(done, Some("unconfirmed: clicked Send, but the page didn't confirm in time"));
+        assert!(saved[0].starts_with(MAYBE_DONE) && saved[0].ends_with("clicked Send, but the page didn't confirm in time"), "first, so the 64-item cap never drops it");
+        // Through the real checkpoint file, as after a restart.
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-{}", std::process::id()));
+        crate::resume::save(&dir, "Email Sam the report", &saved).unwrap();
+        let back = crate::resume::load(&dir).expect("saved");
+        let _ = crate::resume::clear(&dir);
+        let note = resume_note(&back.done).expect("a resumed task is told");
+        assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
+        // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
+        assert!(resume_note(&["Opened Gmail".into()]).is_none());
+        let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
+        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
+        assert_eq!(with_unconfirmed(vec!["a".into()], None), vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn closed_mid_step_the_task_resumes_by_checking_first() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-crash-{}", std::process::id()));
+        let alive = || true;
+        // Written ahead of the step.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &alive);
+        // Izuki is closed here, mid-step. After the restart:
+        let saved = crate::resume::load(&dir).expect("the checkpoint survived");
+        assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click Send"), "Opened Gmail".to_string()]);
+        assert!(resume_note(&saved.done).unwrap().contains("Click Send"));
+        // Once the step has run and been recorded, it is done, not "maybe".
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into(), "Click Send".into()], None, &alive);
+        let saved = crate::resume::load(&dir).unwrap();
+        assert!(saved.done.contains(&"Click Send".to_string()) && !saved.done.iter().any(|l| l == &format!("{MAYBE_DONE}Click Send")));
+        // Stopped while it was being written: forgotten, as Stop forgets the task.
+        let calls = std::cell::Cell::new(0);
+        let stopped_meanwhile = || {
+            calls.set(calls.get() + 1);
+            calls.get() == 1
+        };
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Click Send"), &stopped_meanwhile);
+        assert!(crate::resume::load(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_normal_end_removes_the_running_checkpoint() {
+        let ledger = super::RunLedger { task: 7, stop_saves: 2 };
+        assert!(super::ledger_ended_normally(&ledger, false, 2, 7));
+        assert!(!super::ledger_ended_normally(&ledger, true, 2, 7), "a crash keeps it");
+        assert!(!super::ledger_ended_normally(&ledger, false, 3, 7), "a stop saved its own");
+        assert!(!super::ledger_ended_normally(&ledger, false, 2, 8), "a newer task owns the file");
+        // Never dropped here: that would clear the real data folder's file.
+        std::mem::forget(ledger);
+    }
+}
+
 mod budget_tests {
     use crate::execution::{self, Scope, StopReason, Work};
     use crate::model::{TaskOutcome, VisionPlan};
