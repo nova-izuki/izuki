@@ -340,6 +340,8 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
 (end the text with ⏎ to press Enter).\n\
+[UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
+person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
 [IZUKI: ability | details] — Izuki's own abilities, which read the user's real data. Name the ability and fill in \
 the details: due | today, tomorrow, week or all (what's due, from their Blackboard or school calendar) · overdue · \
 left (what isn't handed in yet, and what is) · first (what to do first) · grades | a course, or empty for all · announcements | a course or empty · materials | a \
@@ -867,7 +869,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             } else if only_looks {
                 look_only(&tool)
             } else {
-                run_tool(&tool, asked)
+                run_tool(&tool, asked, &|| !cancelled(id))
             };
             let step_ok = !(result.starts_with("That didn't work")
                 || result.starts_with("It finished with an error")
@@ -893,7 +895,7 @@ fn starter_status(secs: u64) -> String {
 
 const TOOL_ROUNDS: usize = 7;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
-const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
+const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
 
 #[derive(Debug, PartialEq)]
@@ -903,6 +905,8 @@ enum Tool {
     Browse(String),
     Click(u32),
     Type(u32, String, bool),
+    /// A file into upload item n of the page, after the approval card (browser::upload).
+    Upload(u32, String),
     Find(String),
     Files(String),
     Open(String),
@@ -926,6 +930,7 @@ impl Tool {
             Tool::Browse(a) => format!("[BROWSE: {a}]"),
             Tool::Click(n) => format!("[CLICK: #{n}]"),
             Tool::Type(n, t, _) => format!("[TYPE: #{n} | {t}]"),
+            Tool::Upload(n, f) => format!("[UPLOAD: #{n} | {f}]"),
             Tool::Find(a) => format!("[FIND: {a}]"),
             Tool::Files(a) => format!("[FILES: {a}]"),
             Tool::Open(a) => format!("[OPEN: {a}]"),
@@ -944,6 +949,7 @@ impl Tool {
             Tool::Read(_) => "📄 Reading the page…",
             Tool::Browse(_) => "🌐 Opening it in the Izuki browser…",
             Tool::Click(_) | Tool::Type(..) => "🖱️ Working on the page…",
+            Tool::Upload(..) => "📎 Attaching the file (check the approval card)…",
             Tool::Find(_) => "🗂️ Looking through your files…",
             Tool::Files(_) => "📁 Opening the folder…",
             Tool::Open(_) => "📄 Reading the file…",
@@ -969,6 +975,7 @@ impl Tool {
             Tool::Browse(u) => ("Browser", u.clone()),
             Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
             Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
+            Tool::Upload(n, f) => ("Upload", did().unwrap_or_else(|| format!("item {n}: {f}"))),
             Tool::Find(w) => ("Find files", w.clone()),
             Tool::Files(p) => ("Folder", p.clone()),
             Tool::Open(p) => ("Read file", p.clone()),
@@ -1004,6 +1011,7 @@ impl Tool {
             Tool::Search(q) => format!("🔎 Searched the web: {}", clip(q)),
             Tool::Read(u) | Tool::Browse(u) => format!("🌐 Read {}", clip(u)),
             Tool::Click(_) | Tool::Type(..) => "🖱️ Worked on the page".into(),
+            Tool::Upload(_, f) => format!("📎 Attached {}", clip(f)),
             Tool::Find(q) => format!("🗂️ Looked through your files: {}", clip(q)),
             Tool::Files(p) => format!("📁 Opened {}", clip(p)),
             Tool::Open(p) => format!("📄 Read {}", clip(p)),
@@ -1200,6 +1208,12 @@ fn parse_tool(reply: &str) -> Option<Tool> {
             let (name, what) = arg.split_once('|').unwrap_or((arg, ""));
             Some(Tool::Flow(name.trim().to_string(), what.trim().to_string()))
         }
+        "UPLOAD" => {
+            let (n, file) = arg.split_once('|')?;
+            let file = file.trim().trim_matches(['"', '“', '”']).trim();
+            (!file.is_empty()).then_some(())?;
+            Some(Tool::Upload(n.trim().trim_matches('#').parse().ok()?, file.to_string()))
+        }
         "TYPE" => {
             let (n, text) = arg.split_once('|')?;
             let text = text.trim();
@@ -1210,7 +1224,7 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
 }
 
-fn run_tool(tool: &Tool, last_user: &str) -> String {
+fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     match tool {
         Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
         _ => eprintln!("[chat] tool: {tool:?}"),
@@ -1221,6 +1235,7 @@ fn run_tool(tool: &Tool, last_user: &str) -> String {
         Tool::Browse(u) => crate::browser::browse(u),
         Tool::Click(n) => crate::browser::click(*n),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
+        Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
         Tool::Find(w) => crate::files::find(w),
         Tool::Files(d) => crate::files::list(d),
         Tool::Open(p) => crate::files::read(p),
@@ -1264,7 +1279,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
         let text = complete(&messages)?;
         match first_tool(&text).map(|(_, t)| t) {
             Some(tool) if round < TOOL_ROUNDS => {
-                let result = run_tool(&tool, last_user);
+                let result = run_tool(&tool, last_user, &|| true);
                 messages.push(json!({ "role": "assistant", "content": text }));
                 messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
             }
@@ -2456,6 +2471,9 @@ mod tool_tests {
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
+        assert_eq!(parse_tool("[UPLOAD: #5 | \"C:\\Users\\sam\\Documents\\essay draft.docx\"]"), Some(Tool::Upload(5, "C:\\Users\\sam\\Documents\\essay draft.docx".into())));
+        assert_eq!(parse_tool("[UPLOAD: 5 | ]"), None);
+        assert_eq!(parse_tool("[UPLOAD: 5]"), None);
         // A whole plan in one reply: the first step runs (it used to be "muddled").
         let plan = "[BROWSE: http://127.0.0.1:5000/]\n[CLICK: 1]\n[CLICK: 1]\n[CLICK: 2]";
         assert_eq!(parse_tool(plan), None);
