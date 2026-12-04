@@ -58,8 +58,15 @@
     if (el.matches('input[type=checkbox],input[type=radio],input[type=file]')) return '';
     if (el.matches('input,textarea')) return el.value ? ' = ' + el.value.slice(0, 160) : '';
     const v = el.getAttribute('aria-valuetext') || el.getAttribute('aria-valuenow');
-    return v ? ' = ' + v.slice(0, 40) : '';
+    // A slider's range: what TYPE may set it to.
+    const lo = el.getAttribute('aria-valuemin') ?? (el.matches('input[type=range]') ? el.min || '0' : null), hi = el.getAttribute('aria-valuemax') ?? (el.matches('input[type=range]') ? el.max || '100' : null);
+    const range = kindOf(el) === 'slider' && lo !== null && hi !== null ? ` (${lo} to ${hi})` : '';
+    return v ? ' = ' + v.slice(0, 40) + range : range;
   };
+  // A list box with no name of its own (aria-label/labelledby) is only the
+  // box its options sit in: its options are listed. Named after its
+  // options' words, "click North depot" used to land on the box.
+  const bareList = (el) => roleOf(el) === 'listbox' && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby');
   const privateField = (el) => el.matches('input[type=password],[autocomplete=current-password],[autocomplete=new-password],[autocomplete=one-time-code],[autocomplete^="cc-"]');
   const byIds = (el, attr) => (el.getAttribute(attr) || '').split(/\s+/).map((id) => (id && el.getRootNode().getElementById?.(id)?.innerText) || '').join(' ').trim();
   // A field's own words: its aria name, what labels it (<label for>, a
@@ -73,6 +80,53 @@
     if (privateField(t.el)) throw Error('Sign in or enter private details yourself in the browser.');
     if (t.el.disabled || t.el.getAttribute('aria-disabled') === 'true') throw Error('That control is disabled.');
     return t.el;
+  };
+  // What a click can change on the control itself, read the same way before and after.
+  const stateKey = (el) => [el.checked, ...['aria-checked', 'aria-pressed', 'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-activedescendant'].map((a) => el.getAttribute(a)),
+    el.value, roleOf(el) === 'combobox' ? (el.innerText || '').slice(0, 80) : '', el.isConnected && actionable(el)].join('|');
+  // A control that shows its own state: no change there means the click did nothing.
+  const stateful = (el, kind) => ['checkbox', 'switch'].includes(kind) || (kind === 'choice' && !(el.checked || el.getAttribute('aria-checked') === 'true'))
+    || (kind === 'menu' && el.hasAttribute('aria-expanded'));
+  // The click being checked: the page around it is watched until verify().
+  let pending = null;
+  const watch = (el) => {
+    let changes = 0;
+    const roots = new Set([el.ownerDocument, document, el.getRootNode()]);
+    const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
+    return { el, kind: kindOf(el), before: stateKey(el), url: location.href, changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
+  };
+  // A custom slider: arrow keys, one step at a time, until it reads the target.
+  const slide = (el, value) => {
+    const want = Number(value), now = () => Number(el.getAttribute('aria-valuenow'));
+    if (!Number.isFinite(want) || !el.hasAttribute('aria-valuenow')) return 'Give the slider a number.';
+    for (let i = 0; i < 200 && now() !== want; i++) {
+      const was = now(), key = was < want ? 'ArrowRight' : 'ArrowLeft';
+      for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true, composed: true }));
+      const is = now();
+      if (is === was) break;
+      // Stepped past it: keep whichever is closer.
+      if ((was < want) !== (is < want) && is !== want) {
+        if (Math.abs(was - want) < Math.abs(is - want)) for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key: key === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight', bubbles: true, cancelable: true, composed: true }));
+        break;
+      }
+    }
+    return now() === want ? 'ok' : `The slider is at ${el.getAttribute('aria-valuetext') || now()}, not ${value}. Read the page again.`;
+  };
+  // A custom drop-down: opened if need be, then the option with that name
+  // chosen (its own list via aria-controls/aria-owns, or the page's).
+  const choose = (el, value) => {
+    const want = String(value).trim().toLowerCase();
+    const options = () => {
+      const lists = `${el.getAttribute('aria-controls') || ''} ${el.getAttribute('aria-owns') || ''}`.split(/\s+/).filter(Boolean).map((id) => el.getRootNode().getElementById?.(id)).filter(Boolean);
+      return (lists.length ? lists : [el.ownerDocument]).flatMap((l) => [...l.querySelectorAll('[role=option]')]).filter(actionable);
+    };
+    if (!options().length) el.click();
+    const all = options(), text = (o) => (o.innerText || '').trim().toLowerCase();
+    const pick = all.find((o) => text(o) === want) || all.find((o) => text(o).includes(want));
+    if (!pick) return all.length ? `No option called "${value}" in that list.` : 'The list is opening. Read the page again, then click the option.';
+    pending?.stop(); pending = watch(el);
+    pick.scrollIntoView({ block: 'nearest' }); pick.click();
+    return 'ok';
   };
   const duckedMedia = new Map();
   let duckRestoreTimer;
@@ -102,7 +156,7 @@
       const items = []; let n = 0;
       for (const el of new Set(deep(document))) {
         if (items.length >= 70) break;
-        if (!actionable(el) || privateField(el) || el.type === 'hidden') continue;
+        if (!actionable(el) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
         const name = label(el), kind = kindOf(el);
         if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch'].includes(kind)) continue;
         targets.set(++n, { el, label: name });
@@ -114,16 +168,58 @@
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
     click(n) {
-      try { const el = resolve(n); el.scrollIntoView({ block: 'center' }); el.click(); return 'ok'; }
-      catch (e) { return String(e.message); }
+      try {
+        const el = resolve(n);
+        if (el.tagName === 'SELECT') return 'That is a drop-down list: choose with [TYPE: n | the option you want].';
+        el.scrollIntoView({ block: 'center' });
+        pending?.stop(); pending = watch(el);
+        el.click(); return 'ok';
+      } catch (e) { return String(e.message); }
+    },
+    // After the page settled, did the click do what that control does?
+    // 'ok'; 'retry' when a control with its own state didn't change (Izuki
+    // then presses it the other way, press()); 'unchanged' when nothing did.
+    verify() {
+      const p = pending;
+      if (!p) return 'ok';
+      const own = stateKey(p.el) !== p.before, page = location.href !== p.url || p.changes() > 0;
+      if (stateful(p.el, p.kind) ? own : own || page) { p.stop(); pending = null; return 'ok'; }
+      if (stateful(p.el, p.kind) && !p.pressed && p.el.isConnected) return 'retry';
+      p.stop(); pending = null; return 'unchanged';
+    },
+    // A pointer press without a click: for controls that act on mousedown or
+    // pointerdown. Only after verify() saw the click change nothing on a
+    // control that shows its state, so it can't do the same thing twice.
+    press() {
+      const p = pending;
+      if (!p || !p.el.isConnected) return 'gone';
+      p.pressed = true;
+      const r = p.el.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: 'mouse', isPrimary: true };
+      for (const [Kind, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) p.el.dispatchEvent(new Kind(type, at));
+      return 'ok';
     },
     type(n, value, submit) {
       try {
         const el = resolve(n);
+        pending?.stop(); pending = null;
         // A file can't be typed into a page; the person picks it.
         if (kindOf(el) === 'file upload') return 'That is a file upload: choose the file yourself in the window it opens, then tell Izuki to carry on.';
+        if (kindOf(el) === 'slider' && !el.matches('input')) { el.scrollIntoView({ block: 'center' }); el.focus(); return slide(el, value); }
+        if (roleOf(el) === 'combobox' && !el.matches('input,select,textarea,[contenteditable=true]')) { el.scrollIntoView({ block: 'center' }); return choose(el, value); }
         if (!el.matches('input,textarea,select,[contenteditable=true]') || el.readOnly || ['checkbox', 'choice'].includes(kindOf(el))) return 'That is not an editable field.';
         el.scrollIntoView({ block: 'center' }); el.focus();
+        if (el.tagName === 'SELECT') {
+          // Chosen by what the person reads (or the option's value).
+          const want = String(value).trim().toLowerCase();
+          const option = [...el.options].find((o) => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want)
+            || [...el.options].find((o) => o.text.trim().toLowerCase().includes(want));
+          if (!option || option.disabled) return `No choice called "${value}" in that list.`;
+          el.value = option.value;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return el.value === option.value ? 'ok' : 'The list did not keep that choice. Read the page again.';
+        }
         if (el.isContentEditable) el.textContent = value;
         else {
           const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;

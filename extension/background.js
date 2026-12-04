@@ -218,6 +218,7 @@ async function run(op, args) {
       const clicked = await inPage(tab.id, clickEl, [args.id, String(args.host || ""), String(args.name || "")]);
       if (clicked === "moved") throw new Error("page_changed: the page moved on since I looked, so I didn't act. Taking a fresh look.");
       if (!clicked) throw new Error("that element is gone");
+      if (clicked === "unchanged") throw new Error("unconfirmed: I clicked it but it didn't change — take a fresh look before doing it again");
       if (clicked === true) return true;
       // A click still to come: wait for it, then ask the page how it went. A
       // page that's gone (it navigated) or doesn't answer took the click; one
@@ -242,6 +243,9 @@ async function run(op, args) {
       const typed = await inPage(tab.id, typeEl, [args.id, String(args.text || ""), String(args.host || ""), String(args.name || "")]);
       if (typed === "moved") throw new Error("page_changed: the page moved on since I looked, so I didn't type. Taking a fresh look.");
       if (typed === "secret") throw new Error("secret: I never type passwords, card numbers or security codes. You type that part, then tell me to carry on.");
+      if (typed === "unchanged") throw new Error("unconfirmed: I chose it but the list didn't change — take a fresh look before doing it again");
+      if (typed === "no_choice") throw new Error(`no_choice: there's no choice called "${String(args.text || "")}" in that list`);
+      if (typeof typed === "string" && typed.startsWith("slider:")) throw new Error(`the slider is at ${typed.slice(7)}, not ${String(args.text || "")} — take a fresh look`);
       if (!typed) throw new Error("that box is gone");
       return true;
     }
@@ -477,6 +481,9 @@ function snapshot() {
     if (el.tagName === "SELECT" && el.selectedOptions[0]) s.push(`= ${el.selectedOptions[0].text.trim().slice(0, 60)}`);
     const v = a("aria-valuetext") || a("aria-valuenow") || (el.matches("input[type=range]") ? el.value : "");
     if (v) s.push(`= ${v.slice(0, 40)}`);
+    // A slider's range: what typing may set it to.
+    const lo = a("aria-valuemin") ?? (el.matches("input[type=range]") ? el.min || "0" : null), hi = a("aria-valuemax") ?? (el.matches("input[type=range]") ? el.max || "100" : null);
+    if (kindOf(el) === "Slider" && lo !== null && hi !== null) s.push(`${lo} to ${hi}`);
     return s.join(", ");
   };
   // Every control, also inside open shadow parts and same-site frames, with
@@ -522,6 +529,10 @@ function snapshot() {
     if (mid[0] < clip.left || mid[0] > clip.right || mid[1] < clip.top || mid[1] > clip.bottom) continue;
     const st = getComputedStyle(el);
     if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) === 0) continue;
+    // A list box with no name of its own is only the box its options sit in
+    // (they're listed): named after their words, a click meant for an option
+    // landed on it.
+    if ((el.getAttribute("role") || "").toLowerCase() === "listbox" && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) continue;
     // A hover-only control (see-through parent, or taking no pointer) can't be clicked by a person now.
     if (st.pointerEvents === "none" || (el.checkVisibility && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) continue;
     let id = el.getAttribute("data-izuki-id");
@@ -612,8 +623,25 @@ function clickEl(id, host, name) {
   const leaves = !!el.closest('a[href]:not([href^="#"]):not([href^="javascript:"]), button[type="submit"], input[type="submit"], input[type="image"]')
     || (el.tagName === "BUTTON" && !el.getAttribute("type") && !!el.form);
   if (!leaves) {
+    // Found is not done: a control that shows its own state (a tick, a
+    // switch, a closed list) must show the click. If it doesn't, a pointer
+    // press (some controls act on mousedown) — never a second click.
+    const role = (el.getAttribute("role") || "").toLowerCase(), type = (el.getAttribute("type") || "").toLowerCase();
+    const on = (e) => e.checked || e.getAttribute("aria-checked") === "true";
+    const shows = ["checkbox", "switch", "menuitemcheckbox"].includes(role) || type === "checkbox"
+      || ((role === "radio" || type === "radio") && !on(el)) || (role === "combobox" && el.hasAttribute("aria-expanded"));
+    const key = () => [el.checked, ...["aria-checked", "aria-pressed", "aria-expanded"].map((a) => el.getAttribute(a)), el.value].join("|");
+    const before = key();
     el.click();
-    return true;
+    if (!shows) return true;
+    const later = () => new Promise((r) => setTimeout(r, 150));
+    return later().then(() => {
+      if (key() !== before || !el.isConnected) return true;
+      const r = el.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: "mouse", isPrimary: true };
+      for (const [Kind, t] of [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"], [PointerEvent, "pointerup"], [MouseEvent, "mouseup"]]) el.dispatchEvent(new Kind(t, at));
+      return later().then(() => (key() !== before ? true : "unchanged"));
+    });
   }
   const deferred = 90;
   globalThis.__izukiDeferred = { id, state: "pending" };
@@ -694,6 +722,55 @@ function typeEl(id, text, host, name) {
     document.execCommand("selectAll", false);
     document.execCommand("insertText", false, text);
     return true;
+  }
+  // A custom drop-down: opened if need be, then the option with that name
+  // clicked, and checked that the drop-down shows it.
+  if ((el.getAttribute("role") || "").toLowerCase() === "combobox" && !el.matches("input,textarea,[contenteditable=true]")) {
+    const want = text.trim().toLowerCase();
+    const options = () => {
+      const lists = `${el.getAttribute("aria-controls") || ""} ${el.getAttribute("aria-owns") || ""}`.split(/\s+/).filter(Boolean).map((i) => el.getRootNode().getElementById?.(i)).filter(Boolean);
+      return (lists.length ? lists : [el.ownerDocument]).flatMap((l) => [...l.querySelectorAll('[role="option"]')])
+        .filter((o) => { const r = o.getBoundingClientRect(), st = getComputedStyle(o); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none"; });
+    };
+    const later = () => new Promise((r) => setTimeout(r, 150));
+    const key = () => [el.innerText, el.value, ...["aria-expanded", "aria-activedescendant"].map((x) => el.getAttribute(x))].join("|");
+    return (async () => {
+      if (!options().length) { el.click(); await later(); }
+      const all = options(), say = (o) => (o.innerText || "").trim().toLowerCase();
+      const pick = all.find((o) => say(o) === want) || all.find((o) => say(o).includes(want));
+      if (!pick) return "no_choice";
+      const before = key();
+      pick.click();
+      await later();
+      return key() !== before || pick.getAttribute("aria-selected") === "true" || !pick.isConnected ? true : "unchanged";
+    })();
+  }
+  // A list: chosen by what the person reads (or the option's value).
+  if (el.tagName === "SELECT") {
+    const want = text.trim().toLowerCase();
+    const option = [...el.options].find((o) => o.text.trim().toLowerCase() === want || o.value.toLowerCase() === want)
+      || [...el.options].find((o) => o.text.trim().toLowerCase().includes(want));
+    if (!option || option.disabled) return "no_choice";
+    el.value = option.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return el.value === option.value;
+  }
+  // A custom slider: arrow keys, a step at a time, until it reads the number.
+  if (["slider", "spinbutton"].includes((el.getAttribute("role") || "").toLowerCase()) && el.tagName !== "INPUT") {
+    const want = Number(text), now = () => Number(el.getAttribute("aria-valuenow"));
+    const press = (key) => { for (const t of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(t, { key, code: key, bubbles: true, cancelable: true, composed: true })); };
+    for (let i = 0; Number.isFinite(want) && i < 200 && now() !== want; i++) {
+      const was = now(), key = was < want ? "ArrowRight" : "ArrowLeft";
+      press(key);
+      const is = now();
+      if (is === was) break;
+      if ((was < want) !== (is < want) && is !== want) {
+        if (Math.abs(was - want) < Math.abs(is - want)) press(key === "ArrowRight" ? "ArrowLeft" : "ArrowRight");
+        break;
+      }
+    }
+    return now() === want ? true : "slider:" + (el.getAttribute("aria-valuetext") || now());
   }
   // Frameworks (React, Vue…) watch the native setter and input events.
   const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
