@@ -73,7 +73,12 @@
   // wrapping label, aria-labelledby), then its text, hint or title.
   const label = (el) => (el.getAttribute('aria-label') || byIds(el, 'aria-labelledby') || [...(el.labels || [])].map((l) => l.innerText).join(' ').trim()
     || (el.matches('input[type=button],input[type=submit],input[type=reset]') ? el.value : el.matches('input,select,textarea') ? '' : el.innerText)
-    || el.placeholder || el.title || el.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+    || el.placeholder || el.title || el.name || besideFile(el)).trim().replace(/\s+/g, ' ').slice(0, 100);
+  // A hidden file input with no name of its own: the one button beside it ("Choose file").
+  const besideFile = (el) => {
+    const near = el.matches('input[type=file]') ? [...(el.parentElement?.querySelectorAll('button,[role=button]') || [])] : [];
+    return near.length === 1 ? label(near[0]) : '';
+  };
   const resolve = (n) => {
     const t = targets.get(n);
     if (!t || !t.el.isConnected || !actionable(t.el) || !framesShown(t.el) || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
@@ -160,7 +165,9 @@
       const items = []; let n = 0;
       for (const el of new Set(deep(document))) {
         if (items.length >= 70) break;
-        if (!actionable(el) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
+        // A file input is usually hidden behind a styled button: still listed, so an upload can be seen.
+        const hiddenFile = el.matches('input[type=file]') && el.isConnected && framesShown(el);
+        if ((!actionable(el) && !hiddenFile) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
         const name = label(el), kind = kindOf(el);
         if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch'].includes(kind)) continue;
         targets.set(++n, { el, label: name });
@@ -196,6 +203,30 @@
     },
     // New text the last checked step brought onto the same page ('' if none or a new page).
     lastChange() { return changed; },
+    // The real file input behind item n: a styled button or label often
+    // fronts a hidden one (browser.rs hands it its file). Throws if none.
+    // `watching`: the page is watched from here, so lastChange() can say what the file did.
+    fileInput(n, watching) {
+      const input = this.fileFor(n);
+      if (watching) { pending?.stop(); pending = watch(input); }
+      return input;
+    },
+    fileFor(n) {
+      const t = targets.get(n);
+      if (!t || !t.el.isConnected || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
+      const el = t.el, isFile = (x) => !!x?.matches?.('input[type=file]');
+      if (isFile(el)) return el;
+      const own = [el.control, el.querySelector?.('input[type=file]'), el.closest?.('label')?.control].find(isFile);
+      if (own) return own;
+      for (let p = el.parentElement, i = 0; p && i < 3; p = p.parentElement, i++) {
+        const near = p.querySelectorAll('input[type=file]');
+        if (near.length === 1) return near[0];
+        if (near.length > 1) break;
+      }
+      throw Error('That is not a file upload. Read the page and pick the upload itself.');
+    },
+    // The names of the files item n now holds ('' if none).
+    fileNames(n) { try { return [...this.fileFor(n).files].map((f) => f.name).join(', '); } catch { return ''; } },
     // A pointer press without a click: for controls that act on mousedown or
     // pointerdown. Only after verify() saw the click change nothing on a
     // control that shows its state, so it can't do the same thing twice.
@@ -213,7 +244,7 @@
         const el = resolve(n);
         pending?.stop(); pending = null; changed = '';
         // A file can't be typed into a page; the person picks it.
-        if (kindOf(el) === 'file upload') return 'That is a file upload: choose the file yourself in the window it opens, then tell Izuki to carry on.';
+        if (kindOf(el) === 'file upload') return 'That is a file upload: use [UPLOAD: n | the file] instead.';
         if (kindOf(el) === 'slider' && !el.matches('input')) { el.scrollIntoView({ block: 'center' }); el.focus(); return slide(el, value); }
         if (roleOf(el) === 'combobox' && !el.matches('input,select,textarea,[contenteditable=true]')) { el.scrollIntoView({ block: 'center' }); return choose(el, value); }
         if (!el.matches('input,textarea,select,[contenteditable=true]') || el.readOnly || ['checkbox', 'choice'].includes(kindOf(el))) return 'That is not an editable field.';

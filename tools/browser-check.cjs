@@ -14,6 +14,8 @@ const unfamiliar = '<!doctype html><body>'
   + '<input type=checkbox id=terms><label for=terms>I agree to the terms</label>'
   + '<button style="opacity:0;pointer-events:none" onclick="window.ghost=1">Ghost action</button>'
   + '<label>Receipt <input type=file id=up></label>'
+  // The usual upload: a styled button in front of a hidden file input.
+  + '<div><button onclick="hiddenup.click()">Attach your essay</button><input type=file id=hiddenup hidden onchange="attached.textContent=\'Attached: \'+this.files[0].name"><p id=attached></p></div>'
   + '<div id=host></div><iframe id=fr srcdoc="<button onclick=parent.framed=1>Framed button</button>"></iframe>'
   + '<iframe id=ghostfr style="opacity:0" srcdoc="<button>Ghost frame button</button>"></iframe>'
   + '<iframe id=clipfr style="height:60px" srcdoc="<div style=height:300px></div><button>Below the frame edge</button>"></iframe>'
@@ -117,7 +119,20 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert(!item(/Ghost action/), 'a hover-only (see-through, no pointer) button is not offered');
   assert(!item(/Ghost frame button/), 'a button in a see-through frame is not offered');
   assert(item(/\[file upload\] Receipt/), 'a file input is listed as an upload');
-  assert.match(await evaluate(`window.__izukiPage.type(${num(/file upload/)}, 'C:/x.pdf')`), /choose the file yourself/);
+  assert.match(await evaluate(`window.__izukiPage.type(${num(/file upload/)}, 'C:/x.pdf')`), /\[UPLOAD: n/);
+  // [UPLOAD:] through its button: the hidden input behind it gets the file, as browser.rs hands it over.
+  const attach = num(/\[button\] Attach your essay/);
+  assert(item(/\[file upload\] Attach your essay/), 'a hidden upload is named after its button (not "(empty)" on the approval card)');
+  assert.equal(await evaluate(`window.__izukiPage.fileInput(${attach}).id`), 'hiddenup', 'the button finds its hidden input');
+  await assert.rejects(evaluate(`window.__izukiPage.fileInput(${num(/Shadow button/)})`), /not a file upload/);
+  const essay = path.join(profile, 'essay draft.txt');
+  fs.writeFileSync(essay, 'made up');
+  const input = await call('Runtime.evaluate', { expression: `window.__izukiPage.fileInput(${attach}, true)` });
+  await call('DOM.setFileInputFiles', { files: [essay], objectId: input.result.objectId });
+  await pause(200);
+  assert.equal(await evaluate(`window.__izukiPage.fileNames(${attach})`), 'essay draft.txt', 'the field holds the file');
+  await evaluate('window.__izukiPage.verify()');
+  assert.equal(await evaluate('window.__izukiPage.lastChange()'), 'Attached: essay draft.txt', 'and says what the page did');
   assert(item(/\[switch, checked\] Dark mode/) && item(/\[menu, closed\] Country/) && item(/\[slider\] Volume = 40/) && item(/\[cell\] B2 total/), 'ARIA switch, combobox, slider and grid cell: ' + odd.join(' | '));
   assert.equal(await evaluate(`window.__izukiPage.click(${num(/Shadow button/)})`), 'ok');
   assert.equal(await evaluate('window.shadowed'), 1, 'a button in an open shadow part is clicked');

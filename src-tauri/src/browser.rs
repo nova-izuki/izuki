@@ -165,6 +165,114 @@ fn change_line(w: &WebviewWindow) -> String {
     }
 }
 
+/// Attach a file to upload item `n` of the last look, after the person's yes
+/// (approvals.rs: the site gets a copy). Then check the field really holds
+/// it. Handing the form in is a separate step with its own approval.
+pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
+    let file = upload_file(path, &crate::store::data_dir())?;
+    let name = file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    let action = |w: &WebviewWindow, what: &str| crate::approvals::Action {
+        kind: crate::approvals::Kind::Share,
+        surface: "chat".into(),
+        app: "Izuki browser".into(),
+        site: run(w, "location.href").unwrap_or_default(),
+        target: what.to_string(),
+        prepared: format!("{name} ({} KB) from {}", size.div_ceil(1024), file.display()),
+        consequence: "The website gets a copy of this file.".into(),
+        task: 0,
+    };
+    // The card can wait a while: the browser isn't held meanwhile.
+    let (asked, what) = {
+        let _one = BUSY.lock();
+        let w = window()?;
+        let what = named(&w, n);
+        (action(&w, &what), what)
+    };
+    let (answer, id) = crate::approvals::check(&asked, alive);
+    match answer {
+        crate::approvals::Answer::Yes => {}
+        crate::approvals::Answer::No => return Ok(format!("{DID}nothing: the person said no to uploading {name}.")),
+        crate::approvals::Answer::Gone(why) => return Err(anyhow!("{why}")),
+    }
+    let _one = BUSY.lock();
+    let w = window()?;
+    reveal();
+    // Still the page, field and file that were approved.
+    if let Some(id) = &id {
+        if !crate::approvals::still_same(id, &action(&w, &named(&w, n))) {
+            return Err(anyhow!("The page changed after the yes, so nothing was uploaded. Read it again."));
+        }
+    }
+    let attached = set_file(&w, n, &file);
+    settle(&w);
+    // Ends the watch fileInput started, for change_line (the field itself is checked below).
+    let _ = run(&w, "window.__izukiPage.verify()");
+    let holds = run(&w, &format!("window.__izukiPage.fileNames({n})")).unwrap_or_default();
+    let ok = attached.is_ok() && holds.split(", ").any(|f| f == name);
+    if let Some(id) = &id {
+        crate::approvals::finish(id, ok, if ok { "uploaded" } else { "the field didn't take the file" });
+    }
+    attached?;
+    if !ok {
+        return Err(anyhow!("The upload field didn't take {name}. Read the page again."));
+    }
+    let did = format!("{DID}attach “{name}” to the {what}") + &change_line(&w);
+    Ok(format!("{did}\n{}", snapshot(&w)?))
+}
+
+/// The file for an upload: a real file of at most 100 MB, never Izuki's own
+/// data or a file that holds keys or sign-ins.
+fn upload_file(path: &str, izuki_data: &std::path::Path) -> Result<std::path::PathBuf> {
+    let p = crate::files::resolve(path);
+    let meta = std::fs::metadata(&p).map_err(|_| anyhow!("There's no file at {}.", p.display()))?;
+    if !meta.is_file() {
+        return Err(anyhow!("{} is a folder, not a file.", p.display()));
+    }
+    if meta.len() > 100 * 1024 * 1024 {
+        return Err(anyhow!("That file is over 100 MB: upload it yourself."));
+    }
+    // Real path (links followed), as plain "C:\…" rather than canonicalize's "\\?\C:\…".
+    let plain = |p: &std::path::Path| {
+        let real = std::fs::canonicalize(p).unwrap_or(p.to_path_buf());
+        match real.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            Some(s) if s.as_bytes().get(1) == Some(&b':') => std::path::PathBuf::from(s),
+            _ => real,
+        }
+    };
+    let real = plain(&p);
+    let low = real.to_string_lossy().to_lowercase().replace('/', "\\");
+    // With its trailing "\": "Izuki-other" is not inside "Izuki".
+    let own = std::fs::canonicalize(izuki_data).map(|_| format!("{}\\", plain(izuki_data).to_string_lossy().to_lowercase())).unwrap_or_default();
+    let name = real.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    const SECRET_DIRS: &[&str] = &["\\.ssh\\", "\\.aws\\", "\\.gnupg\\", "\\.azure\\", "\\.kube\\", "\\microsoft\\credentials\\", "\\microsoft\\protect\\"];
+    const SECRET_NAMES: &[&str] = &[".env", ".claude.json", ".npmrc", ".netrc", ".git-credentials", "login data", "cookies", "web data", "key4.db", "logins.json"];
+    let secret = (!own.is_empty() && low.starts_with(&own))
+        || SECRET_DIRS.iter().any(|d| low.contains(d))
+        || SECRET_NAMES.contains(&name.as_str())
+        || name.starts_with(".env.")
+        || name.starts_with("id_rsa") || name.starts_with("id_ed25519")
+        || [".pem", ".key", ".pfx", ".p12", ".kdbx"].iter().any(|e| name.ends_with(e));
+    if secret {
+        return Err(anyhow!("That file holds keys, sign-ins or Izuki's own data, so Izuki won't upload it."));
+    }
+    Ok(real)
+}
+
+/// Hand item n's real file input its file through WebView2's own DevTools
+/// call (no debugging port is opened): find the input as an object, then set it.
+fn set_file(w: &WebviewWindow, n: u32, file: &std::path::Path) -> Result<()> {
+    let found = devtools(w, "Runtime.evaluate", &serde_json::json!({ "expression": format!("window.__izukiPage.fileInput({n}, true)") }).to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&found)?;
+    if let Some(e) = v["exceptionDetails"]["exception"]["description"].as_str() {
+        return Err(anyhow!("{}", e.trim_start_matches("Error: ").lines().next().unwrap_or(e)));
+    }
+    let object = v["result"]["objectId"].as_str().ok_or_else(|| anyhow!("That is not a file upload."))?;
+    let path = file.to_string_lossy();
+    devtools(w, "DOM.setFileInputFiles", &serde_json::json!({ "files": [path], "objectId": object }).to_string())?;
+    Ok(())
+}
+
 /// Item n of the last snapshot by its name ("button “Add box”").
 fn named(w: &WebviewWindow, n: u32) -> String {
     run(w, &format!("window.__izukiPage.named({n})")).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("item {n}"))
@@ -383,6 +491,72 @@ fn run(w: &WebviewWindow, script: &str) -> Result<String> {
 #[cfg(not(windows))]
 fn run(_: &WebviewWindow, _: &str) -> Result<String> {
     Err(anyhow!("the Izuki browser needs Windows"))
+}
+
+/// One DevTools call inside this webview (WebView2's own, no port opened):
+/// what a page script can't do, like handing a file input its file. The
+/// answer is the call's JSON.
+#[cfg(windows)]
+fn devtools(w: &WebviewWindow, method: &str, params: &str) -> Result<String> {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
+    let (method, params) = (method.to_string(), params.to_string());
+    w.with_webview(move |pw| unsafe {
+        use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, CoTaskMemPWSTR};
+        let core = match pw.controller().CoreWebView2() {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = tx.send(Err(e.to_string()));
+                return;
+            }
+        };
+        let (m, p) = (CoTaskMemPWSTR::from(method.as_str()), CoTaskMemPWSTR::from(params.as_str()));
+        let done = tx.clone();
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, result| {
+            let _ = done.send(hr.map(|_| result).map_err(|e| e.to_string()));
+            Ok(())
+        }));
+        if let Err(e) = core.CallDevToolsProtocolMethod(*m.as_ref().as_pcwstr(), *p.as_ref().as_pcwstr(), &handler) {
+            let _ = tx.send(Err(e.to_string()));
+        }
+    })?;
+    rx.recv_timeout(Duration::from_secs(15))
+        .map_err(|_| anyhow!("the page took too long to answer"))?
+        .map_err(|e| anyhow!("the browser refused: {e}"))
+}
+
+#[cfg(not(windows))]
+fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
+    Err(anyhow!("the Izuki browser needs Windows"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An upload takes an ordinary file, never Izuki's own data or a file of keys or sign-ins.
+    #[test]
+    fn upload_takes_ordinary_files_only() {
+        let root = std::env::temp_dir().join(format!("izuki-upload-{}", std::process::id()));
+        let own = root.join("Izuki-data");
+        for dir in [root.join("docs"), root.join(".ssh"), own.clone()] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let put = |rel: &str| {
+            let p = root.join(rel);
+            std::fs::write(&p, "made up").unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let essay = put("docs/essay draft.docx");
+        let taken = upload_file(&essay, &own).expect("an ordinary file");
+        assert!(!taken.to_string_lossy().starts_with(r"\\?\"), "shown as a plain path: {}", taken.display());
+        for secret in [put(".ssh/id_ed25519"), put("docs/.env"), put("docs/.env.local"), put("docs/server.pem"), put("Izuki-data/settings.json")] {
+            assert!(upload_file(&secret, &own).is_err(), "{secret} must be refused");
+        }
+        assert!(upload_file(&root.join("docs").to_string_lossy(), &own).is_err(), "a folder");
+        assert!(upload_file(&root.join("missing.pdf").to_string_lossy(), &own).is_err(), "a missing file");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
