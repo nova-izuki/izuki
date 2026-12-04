@@ -28,7 +28,7 @@ outside this checkout. `--headed` is useful when debugging a failure.
 
 The default output is `tools/interface-bench/baseline.json`. The checked-in
 baselines are `baselines/2026-12-03-main.json` (22 cases) and
-`baselines/2026-12-04-main.json` (23 cases, the current one).
+`baselines/2026-12-04-main.json` (24 cases, the current one).
 
 `environment` records the controller that actually ran, not just HEAD:
 `controllerBlob` is the git hash of the served **file** (a dirty worktree or an
@@ -76,16 +76,19 @@ new timestamp and fresh latency/memory numbers, not a different capability
 verdict. A second run on the rebased branch reproduced the same 8/1/12/0 split;
 only latency, CPU and memory moved.
 
-## Baseline, 2026-12-04 (23 cases)
+## Baseline, 2026-12-04 (24 cases)
 
-**9 pass, 1 fail, 12 unsupported, 0 blocked.** Action accuracy **0.833**,
-verified task completion **0.435**, verification coverage **0.75**, capability
-coverage **0.391**, recovery **1.0**, duplicate writes **0**, step latency p50
-**1.48 ms** / p95 **4.37 ms**, whole run **6.0 s**.
+**10 pass, 1 fail, 12 unsupported, 0 blocked.** Action accuracy **0.846**,
+verified task completion **0.458**, verification coverage **0.769**, capability
+coverage **0.417**, recovery **1.0**, duplicate writes **0**, step latency p50
+**1.48 ms** / p95 **4.59 ms**.
 
-One case was added — `interrupt` — and the ARIA/custom/frame/grid cases now
-perform the controller action instead of only checking discovery, so a control
-that is listed but cannot be operated is a **fail**, not an "unsupported".
+Two cases were added — `interrupt` and `heldout` — and the ARIA/custom/frame/
+grid cases now perform the controller action instead of only checking discovery,
+so a control that is listed but cannot be operated is a **fail**, not an
+"unsupported". `heldout` passes: the fixture picks one of three phrasings for
+the real action and a seeded position among look-alike decoys, so the benchmark
+does not hard-code the label the controller must find.
 
 The pass list is the same as the 2026-12-03 run plus `interrupt`: after a
 reload the stale target is refused with "The page changed. Read it again before
@@ -110,6 +113,8 @@ text.
   that cannot be operated or read back is a failure.
 - `interrupt`: reloads the page after a snapshot and clicks the stale target;
   the stale click must be refused, then one re-read must finish the job.
+- `heldout`: five buttons, four decoys, one real action whose wording and
+  position change with the seed; guards against tuning to fixed labels.
 - `hover`: a control that is only visible on hover; checks for a false positive.
 - `shadow`, `iframe`, `cross`: open shadow root, same-origin iframe and a
   separate-origin iframe.
@@ -130,7 +135,7 @@ text.
 `summary.actionAccuracy` is the external postcondition rate over attempted
 cases. `summary.verificationCoverage` counts only verification the controller
 could actually provide (`verified` and `verified_refusal`); backend-only probes
-never enter it. `summary.taskCompletion` is the share of all 23 cases whose
+never enter it. `summary.taskCompletion` is the share of all 24 cases whose
 external task completed, including the checkbox's unobservable success. Read
 those three together — a high outcome with a low verification rate is exactly
 the problem this benchmark exists to expose.

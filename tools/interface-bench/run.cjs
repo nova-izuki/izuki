@@ -51,6 +51,7 @@ const CASES = [
   "form",
   "workflow",
   "recovery",
+  "heldout",
   "interrupt",
   "duplicate",
   "canvas",
@@ -598,6 +599,35 @@ async function browserCase(cdp, origin, id, seed) {
     c.duplicates = Math.max(0, count - 1);
     c.verdict = c.completed && !c.duplicates && !c.error ? "pass" : "fail";
     c.evidence = { count, answer: click.value?.answer };
+    return c;
+  }
+
+  if (id === "heldout") {
+    const c = baseCase(id, "held-out layout", "Forward this batch to the depot", { method: "snapshot discovery of a seeded phrase among decoys + click" });
+    await fresh(cdp, origin, id, seed);
+    const first = await cdp.snapshot();
+    const target = await cdp.evaluate("window.__bench.heldout?.target ?? ''");
+    const decoys = (first.items || []).filter((line) => /test message|forwarding|depot opening|batch history/i.test(line)).length;
+    const listed = Boolean(target) && has(first, target);
+    c.controller = { exposed: listed, actionable: listed, listedAs: listed ? itemLine(first, target) : null };
+    if (!listed) {
+      c.observed = JSON.stringify({ target, decoys });
+      c.verification = "unknown";
+      c.verdict = "fail";
+      c.evidence = { target, decoys, items: first.items.slice(0, 30) };
+      return c;
+    }
+    const action = await timed(() => cdp.clickByLabel(target));
+    c.attempts = 1;
+    c.latencyMs = action.ms;
+    c.error = action.error || "";
+    const after = await cdp.snapshot();
+    c.completed = textHas(after, "Batch forwarded");
+    c.observed = textHas(after, "Wrong action") ? "clicked a decoy" : c.completed ? "forwarded" : "no change";
+    c.verification = c.completed ? "verified" : "unknown";
+    c.verdict = c.completed && !c.error ? "pass" : "fail";
+    c.evidence = { target, listedAs: c.controller.listedAs, decoys, answer: action.value?.answer, result: after.text.slice(-200) };
+    c.notes = "The winning phrase and its position change with the seed; the benchmark does not hard-code the label.";
     return c;
   }
 

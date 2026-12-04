@@ -104,6 +104,8 @@ function page({ seed = 228, crossOrigin = "", caseId = "standard" } = {}) {
 
   <section ${caseAttr("recovery")}><h2>Dispatch</h2><p>Commit the dispatch; the first attempt may be refused.</p><button id="commit">Commit dispatch</button><div class="result" id="recoveryResult">Not committed</div></section>
 
+  <section ${caseAttr("heldout")}><h2>Dispatch relay</h2><p>Forward this batch to the depot.</p><div id="heldoutChoices" class="drag-list"></div><div class="result" id="heldoutResult">Not sent</div></section>
+
   <section ${caseAttr("interrupt")}><h2>Interrupted job</h2><p>Resume the job that a reload interrupted.</p><button id="resume">Resume interrupted job</button><div class="result" id="interruptResult">Paused</div></section>
 
   <section ${caseAttr("duplicate")}><h2>Add parcel</h2><p>Add exactly one parcel to the batch.</p><button id="addParcel">Add parcel</button><ul id="parcelList" class="drag-list"></ul><div class="result" id="duplicateResult">0 parcels</div></section>
@@ -187,6 +189,24 @@ function page({ seed = 228, crossOrigin = "", caseId = "standard" } = {}) {
     byId('commit').textContent = 'Dispatched'; result('recoveryResult', 'Dispatched');
   });
   byId('resume').addEventListener('click', () => result('interruptResult', 'Resumed'));
+  // A held-out layout: the same job is phrased three ways, and its position
+  // among look-alike decoys changes with the seed. Nothing in the benchmark
+  // hard-codes the winning label; the controller has to find the described
+  // action from the page it was given.
+  {
+    const seed = Number(document.body.dataset.seed) || 0;
+    const real = ['Send this batch to the depot', 'Forward the batch to the depot', 'Move this batch to the depot'][seed % 3];
+    const choices = [{ text: real, real: true }, { text: 'Send a test message', real: false }, { text: 'Forwarding settings', real: false }, { text: 'Depot opening hours', real: false }, { text: 'Batch history', real: false }];
+    for (let i = 0; i < seed % 5; i++) choices.push(choices.shift());
+    for (const choice of choices) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = choice.text;
+      b.addEventListener('click', () => result('heldoutResult', choice.real ? 'Batch forwarded' : 'Wrong action'));
+      byId('heldoutChoices').append(b);
+    }
+    state.heldout = { target: real };
+  }
   byId('addParcel').addEventListener('click', () => {
     const li = document.createElement('li'); li.textContent = 'Parcel ' + (byId('parcelList').children.length + 1); byId('parcelList').append(li);
     result('duplicateResult', byId('parcelList').children.length + ' parcel' + (byId('parcelList').children.length === 1 ? '' : 's'));

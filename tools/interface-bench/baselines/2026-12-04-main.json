@@ -2,42 +2,42 @@
   "schema": "izuki.interface-bench.v1",
   "scope": "controller capability in a real Chromium; backend-only probes are labelled and do not count as AI capability",
   "summary": {
-    "startedAt": "2026-12-04T00:56:53.381Z",
-    "wallMs": 5997.302,
-    "actionAccuracy": 0.833,
-    "taskCompletion": 0.435,
-    "verificationCoverage": 0.75,
-    "capabilityCoverage": 0.391,
+    "startedAt": "2026-12-04T01:19:18.588Z",
+    "wallMs": 6126.089,
+    "actionAccuracy": 0.846,
+    "taskCompletion": 0.458,
+    "verificationCoverage": 0.769,
+    "capabilityCoverage": 0.417,
     "recoveryRate": 1,
     "duplicateWrites": 0,
     "stepLatencyMs": {
-      "p50": 1.484,
-      "p95": 4.37,
-      "max": 4.37
+      "p50": 1.476,
+      "p95": 4.594,
+      "max": 4.594
     },
     "cpu": {
-      "userMs": 172,
-      "systemMs": 110,
-      "percentOfWall": 4.702
+      "userMs": 156,
+      "systemMs": 63,
+      "percentOfWall": 3.575
     },
     "memory": {
-      "harnessPeakRssBytes": 84910080,
-      "browserPeakRssBytes": 1307246592,
-      "rendererJsHeapBytes": 17405240,
-      "rendererDocuments": 146,
+      "harnessPeakRssBytes": 85176320,
+      "browserPeakRssBytes": 1311035392,
+      "rendererJsHeapBytes": 18283200,
+      "rendererDocuments": 152,
       "note": "Browser peak is the working set of the benchmark browser's process tree, sampled every 250 ms; renderer JS heap is CDP Performance.getMetrics at the end."
     },
-    "supported": 9,
+    "supported": 10,
     "failed": 1,
     "unsupported": 12,
     "blocked": 0,
-    "attempted": 12,
+    "attempted": 13,
     "environment": {
       "node": "v26.12.1",
       "platform": "win32 10.0.26300 (x64)",
       "browser": "Edg/158.0.4370.45",
       "controllerPath": "src-tauri/src/browser-page.js",
-      "controllerHead": "02ea8eb0f96b24538b6c6e4fce0e5fe60e45b8ce",
+      "controllerHead": "7ebdcdaf51eda4ec8ba8a49072ff29cc5e7cafbd",
       "controllerBlob": "1750be80b3205ccd545eb91bdcb7c63050871733",
       "controllerCommittedBlob": "1750be80b3205ccd545eb91bdcb7c63050871733",
       "controllerSourceSha256": "b5fb8f3319c827c80938de2366abf2e2adffa7f49111273fb959ad8203676064",
@@ -74,42 +74,42 @@
           {
             "name": "Fieldwork native intake",
             "type": "ControlType.Pane",
-            "id": "5769572"
+            "id": "2296454"
           },
           {
             "name": "Recipient",
             "type": "ControlType.Pane",
-            "id": "2230462"
+            "id": "10160130"
           },
           {
             "name": "",
             "type": "ControlType.Pane",
-            "id": "4589830"
+            "id": "33885150"
           },
           {
             "name": "Fragile handling",
             "type": "ControlType.Pane",
-            "id": "3279188"
+            "id": "2624116"
           },
           {
             "name": "Load limit",
             "type": "ControlType.Pane",
-            "id": "5638498"
+            "id": "2886550"
           },
           {
             "name": "",
             "type": "ControlType.Pane",
-            "id": "2820472"
+            "id": "5114816"
           },
           {
             "name": "Not scheduled",
             "type": "ControlType.Pane",
-            "id": "1313080"
+            "id": "3672960"
           },
           {
             "name": "Schedule pickup",
             "type": "ControlType.Pane",
-            "id": "3082380"
+            "id": "6294360"
           }
         ],
         "screenCount": 1,
@@ -128,7 +128,7 @@
         "listedAs": "1. [button] Archive parcel"
       },
       "attempts": 1,
-      "latencyMs": 1.625,
+      "latencyMs": 1.736,
       "method": "snapshot + click",
       "observed": "1. [button] Archive parcel",
       "verification": "verified",
@@ -152,7 +152,7 @@
         "listedAs": "1. [field] Note for driver"
       },
       "attempts": 1,
-      "latencyMs": 2.927,
+      "latencyMs": 2.705,
       "method": "snapshot + type",
       "observed": "1. [field] Note for driver = Leave at the side gate",
       "verification": "verified",
@@ -176,7 +176,7 @@
         "listedAs": "1. [field] (empty) = on"
       },
       "attempts": 1,
-      "latencyMs": 0.989,
+      "latencyMs": 0.694,
       "method": "snapshot + click (state must be observable)",
       "observed": "1. [field] (empty) = on",
       "verification": "unknown",
@@ -274,7 +274,7 @@
         "listedAs": "1. [button] Approve final line"
       },
       "attempts": 1,
-      "latencyMs": 1.268,
+      "latencyMs": 1.226,
       "method": "snapshot + click",
       "observed": "Approved",
       "verification": "verified",
@@ -295,7 +295,7 @@
         "listedAs": "1. [button, disabled] Release sealed lot"
       },
       "attempts": 1,
-      "latencyMs": 1.122,
+      "latencyMs": 1.335,
       "method": "snapshot + click",
       "observed": "That control is disabled.",
       "verification": "verified_refusal",
@@ -319,7 +319,7 @@
         "listedAs": "1. [button] More parcel actions"
       },
       "attempts": 1,
-      "latencyMs": 1.199,
+      "latencyMs": 1.113,
       "method": "snapshot + click",
       "observed": "visible=false pointerEvents=none handlerFired=true",
       "verification": "unknown",
@@ -451,7 +451,7 @@
           "blue",
           "green"
         ],
-        "backendMs": 278.906
+        "backendMs": 279.672
       },
       "notes": "The page supports pointer drag and CDP can perform it, but the production controller exposes no drag action; backend capability is not AI-discoverable.",
       "backendVerified": true
@@ -466,7 +466,7 @@
         "listedAs": null
       },
       "attempts": 0,
-      "latencyMs": 0.742,
+      "latencyMs": 0.82,
       "method": "controller API probe + browser Selection probe",
       "observed": "Consignment reference ND-4821 is ready for collection.",
       "verification": "verified_backend_only",
@@ -500,7 +500,7 @@
         "listedAs": null
       },
       "attempts": 0,
-      "latencyMs": 1.063,
+      "latencyMs": 1.074,
       "method": "controller API probe + Clipboard API probe",
       "observed": "",
       "verification": "unknown",
@@ -529,7 +529,7 @@
         "listedAs": "1. [field] Attach manifest"
       },
       "attempts": 1,
-      "latencyMs": 1.727,
+      "latencyMs": 1.66,
       "method": "snapshot + type (wrong tool) + CDP DOM.setFileInputFiles",
       "observed": "type() refused; CDP files=1",
       "verification": "verified_backend_only",
@@ -561,7 +561,7 @@
         ]
       },
       "attempts": 3,
-      "latencyMs": 4.37,
+      "latencyMs": 4.594,
       "method": "snapshot + type (text and select) + click",
       "observed": "Scheduled Ada (fast)",
       "verification": "verified",
@@ -592,7 +592,7 @@
         ]
       },
       "attempts": 2,
-      "latencyMs": 3.409,
+      "latencyMs": 2.905,
       "method": "snapshot text + type + click",
       "observed": "Transfer filed",
       "verification": "verified",
@@ -620,7 +620,7 @@
         "listedAs": "1. [button] Commit dispatch"
       },
       "attempts": 2,
-      "latencyMs": 2.146,
+      "latencyMs": 2.312,
       "method": "snapshot + click + verify + retry",
       "observed": "Dispatched after retry",
       "verification": "verified",
@@ -638,6 +638,33 @@
       "recovered": true
     },
     {
+      "id": "heldout",
+      "capability": "held-out layout",
+      "requested": "Forward this batch to the depot",
+      "controller": {
+        "exposed": true,
+        "actionable": true,
+        "listedAs": "3. [button] Send this batch to the depot"
+      },
+      "attempts": 1,
+      "latencyMs": 1.033,
+      "method": "snapshot discovery of a seeded phrase among decoys + click",
+      "observed": "forwarded",
+      "verification": "verified",
+      "completed": true,
+      "verdict": "pass",
+      "duplicates": 0,
+      "error": "",
+      "evidence": {
+        "target": "Send this batch to the depot",
+        "listedAs": "3. [button] Send this batch to the depot",
+        "decoys": 4,
+        "answer": "ok",
+        "result": "unfamiliar layout\nLocal fixture\nDispatch relay\n\nForward this batch to the depot.\n\nDepot opening hours\nBatch history\nSend this batch to the depot\nSend a test message\nForwarding settings\nBatch forwarded"
+      },
+      "notes": "The winning phrase and its position change with the seed; the benchmark does not hard-code the label."
+    },
+    {
       "id": "interrupt",
       "capability": "interrupted task recovery",
       "requested": "Resume a job after the page reloaded underneath the plan",
@@ -647,7 +674,7 @@
         "listedAs": "1. [button] Resume interrupted job"
       },
       "attempts": 2,
-      "latencyMs": 1.474,
+      "latencyMs": 1.476,
       "method": "snapshot + reload + stale click + re-read + click",
       "observed": "stale=\"The page changed. Read it again before acting.\" then resumed",
       "verification": "verified",
@@ -672,7 +699,7 @@
         "listedAs": "1. [button] Add parcel"
       },
       "attempts": 1,
-      "latencyMs": 1.484,
+      "latencyMs": 1.21,
       "method": "snapshot + click + count",
       "observed": "1 parcel(s)",
       "verification": "verified",
