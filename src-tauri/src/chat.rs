@@ -854,6 +854,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
 // ---------------------------------------------------------------------------
 
 const TOOL_ROUNDS: usize = 7;
+/// A saved mission's loop: its budget (16 rounds, execution.rs) is the real limit.
+const MISSION_TOOL_ROUNDS: usize = 15;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
 const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
@@ -913,6 +915,26 @@ impl Tool {
             Tool::Flow(..) => "⚡ Running your workflow…",
             Tool::Izuki(_) => "🧩 Checking with Izuki's own tools…",
             Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) => "…",
+        }
+    }
+
+    /// The step's name for the mission journal: what kind of step, never its words or address.
+    fn slug(&self) -> &'static str {
+        match self {
+            Tool::Search(_) => "web_search",
+            Tool::Read(_) => "read_page",
+            Tool::Browse(_) => "browse",
+            Tool::Click(_) => "click",
+            Tool::Type(..) => "type",
+            Tool::Find(_) => "find_files",
+            Tool::Files(_) => "list_folder",
+            Tool::Open(_) => "read_file",
+            Tool::Write(..) => "save_file",
+            Tool::Edit(..) => "edit_file",
+            Tool::Run(_) => "command",
+            Tool::Weather(_) => "weather",
+            Tool::Flow(..) => "workflow",
+            Tool::Izuki(_) => "izuki_ability",
         }
     }
 
@@ -1146,6 +1168,20 @@ fn parse_tool(reply: &str) -> Option<Tool> {
 }
 
 fn run_tool(tool: &Tool, last_user: &str) -> String {
+    // In a mission, each step is recorded by name before it runs (mission_journal.rs).
+    let step = match crate::execution::begin_step(crate::mission_journal::EvidenceKind::ChatTool, tool.slug(), None) {
+        Ok(step) => step,
+        Err(reason) => return format!("That didn't work: {}", reason.explanation()),
+    };
+    let said = run_tool_now(tool, last_user);
+    if let Some(step) = step {
+        let worked = !(said.starts_with("That didn't work") || said.starts_with("It finished with an error") || said.contains("\nErrors:"));
+        let _ = step.finish(if worked { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
+    }
+    said
+}
+
+fn run_tool_now(tool: &Tool, last_user: &str) -> String {
     match tool {
         Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
         _ => eprintln!("[chat] tool: {tool:?}"),
@@ -1192,15 +1228,20 @@ fn run_tool(tool: &Tool, last_user: &str) -> String {
 
 /// A whole reply, using tools along the way (the phone, calls, Telegram).
 fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Result<String> {
-    for round in 0..=TOOL_ROUNDS {
-        if round == TOOL_ROUNDS {
+    // A saved mission runs within its own budget (execution.rs), so it may take more steps.
+    let rounds = if crate::execution::recorded() { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
+    for round in 0..=rounds {
+        crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
+        if round == rounds {
             messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
         }
         let text = complete(&messages)?;
-        match parse_tool(&text) {
-            Some(tool) if round < TOOL_ROUNDS => {
+        // A tag anywhere, as the Chat tab does: weak models write a tag and then
+        // invent its outcome ("I couldn't access that page"), which is dropped.
+        match find_tool(&text) {
+            Some((_, tool)) if round < rounds => {
                 let result = run_tool(&tool, last_user);
-                messages.push(json!({ "role": "assistant", "content": text }));
+                messages.push(json!({ "role": "assistant", "content": tool.tag() }));
                 messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
             }
             _ => return Ok(text),

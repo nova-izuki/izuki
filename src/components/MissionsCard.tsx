@@ -28,11 +28,20 @@ const STOPPED: Record<string, string> = {
   checkpoint_failure: "It paused because it couldn't save a record of what it did.",
 };
 
+/** A step's name in the record (chat.rs `Tool::slug`), in words. */
+const STEP: Record<string, string> = {
+  web_search: "Searched the web", read_page: "Read a page", browse: "Opened a page in Izuki's browser",
+  click: "Clicked on the page", type: "Typed on the page", find_files: "Looked through files",
+  list_folder: "Opened a folder", read_file: "Read a file", save_file: "Saved a file", edit_file: "Edited a copy of a file",
+  command: "Ran a command", weather: "Checked the weather", workflow: "Ran a workflow", izuki_ability: "Used one of Izuki's own tools",
+};
+
 const STATE: Record<Mission["state"], { icon: string; label: string }> = {
   waiting: { icon: "⏳", label: "Waiting" },
   running: { icon: "⚙️", label: "Working on it…" },
   done: { icon: "✅", label: "Verified" },
   needs_you: { icon: "✋", label: "Needs you" },
+  needs_screen: { icon: "🖥️", label: "Needs your screen" },
   stopped: { icon: "⏹", label: "Stopped" },
   partial: { icon: "⚠️", label: "Partly done" },
   blocked: { icon: "🔒", label: "Blocked" },
@@ -137,6 +146,9 @@ export function MissionsCard() {
             )}
             {m.state !== "running" && m.state !== "waiting" && (
               <div className="mt-1.5 flex flex-wrap gap-1">
+                {m.state === "needs_screen" && (
+                  <button type="button" onClick={() => void api.missionOnScreen(m.id).then(setMissions).catch(() => undefined)} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]" title="Izuki uses your mouse and keyboard for this now. It waits whenever you use them yourself.">🖥️ Do it on my screen</button>
+                )}
                 <button type="button" onClick={() => void api.missionRetry(m.id).then(setMissions).catch(() => undefined)} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]" title="Put it back on the list to do again">↻ Try again</button>
                 {m.result && (
                   <button type="button" onClick={() => void api.missionSaveNote(m.id).then((r) => setSaid([m.id, r])).catch((e) => setSaid([m.id, String(e)]))} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]">📝 Save to Notes</button>
@@ -163,7 +175,7 @@ export function MissionsCard() {
                   {evidenceOpen === m.id && <>
                     <p className="mt-1">Each step Izuki took and how it went. A step that worked doesn't by itself mean the whole mission is done.</p>
                     <ul className="mt-1 max-h-48 overflow-y-auto space-y-1">
-                      {m.checkpoint.evidence.map((e) => <li key={e.sequence}>#{e.sequence} · {e.operation} · {{in_flight: "Still going", returned: "Worked", failed: "Didn't work", unknown: "Not sure how it went"}[e.outcome]}{e.account && ` · Connection ${e.account}`} · {new Date(e.started_at).toLocaleTimeString()}</li>)}
+                      {m.checkpoint.evidence.map((e) => <li key={e.sequence}>#{e.sequence} · {STEP[e.operation] ?? e.operation} · {{in_flight: "Still going", returned: "Worked", failed: "Didn't work", unknown: "Not sure how it went"}[e.outcome]}{e.account && ` · Connection ${e.account}`} · {new Date(e.started_at).toLocaleTimeString()}</li>)}
                     </ul>
                   </>}
                 </>}

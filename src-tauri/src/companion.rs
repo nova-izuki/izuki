@@ -635,9 +635,13 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &answer.text);
         return answer;
     }
+    // A mission runs on this PC, so it never asks which device, and it tries
+    // Izuki's own tools first (pages, files): the screen only if the chat hands over.
+    let mission = crate::execution::recorded();
+    let pc = mission || pc_asked(said);
     // Plainly a PC job? Do it — don't gamble on the chat model tagging it.
-    if needs_screen(said) && !pc_asked(said) { return Reply::text(CHOOSE_DEVICE); }
-    if needs_screen(said) {
+    if needs_screen(said) && !pc { return Reply::text(CHOOSE_DEVICE); }
+    if needs_screen(said) && !mission {
         push("user", said);
         let out = on_pc(app, said, status);
         push("assistant", &out.text);
@@ -655,7 +659,7 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     };
 
     if hands_over(&reply, "SCREEN") {
-        if !pc_asked(said) { push("assistant", CHOOSE_DEVICE); return Reply::text(CHOOSE_DEVICE); }
+        if !pc { push("assistant", CHOOSE_DEVICE); return Reply::text(CHOOSE_DEVICE); }
         HISTORY.lock().pop();
         let out = on_pc(app, said, status);
         push("user", said);
@@ -787,6 +791,10 @@ fn on_pc(app: &AppHandle, said: &str, status: &dyn Fn(&str)) -> Reply {
     }
     if crate::uia::screen_locked() {
         return Reply::text("Your PC is locked, so I can't do that right now — unlock it and ask again.").with_outcome(crate::model::TaskOutcome::Blocked);
+    }
+    // A background mission while the person uses the PC: wait, never take their mouse.
+    if !crate::execution::desktop_allowed() {
+        return Reply::text(crate::missions::NEEDS_SCREEN).with_outcome(crate::model::TaskOutcome::NeedsUser);
     }
     status("On it — doing that on your PC…");
     // What was said on the phone just before, so "that one" means something.

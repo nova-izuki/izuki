@@ -466,7 +466,7 @@ export interface TaskCheckpoint {
 
 export interface ExecutionEvidence {
   sequence: number;
-  kind: "desktop_action" | "connected_tool";
+  kind: "desktop_action" | "connected_tool" | "chat_tool";
   operation: string;
   account: string | null;
   started_at: number;
@@ -477,11 +477,13 @@ export interface ExecutionEvidence {
 export interface Mission {
   id: string;
   text: string;
-  state: "waiting" | "running" | "done" | "needs_you" | "stopped" | "partial" | "blocked" | "failed" | "unverified";
+  state: "waiting" | "running" | "done" | "needs_you" | "needs_screen" | "stopped" | "partial" | "blocked" | "failed" | "unverified";
   outcome?: "unverified" | "verified" | "partial" | "needs_user" | "blocked" | "failed" | "cancelled";
   contract?: TaskContract | null;
   checkpoint?: TaskCheckpoint | null;
   attempts?: number;
+  /** The person handed it the screen ("Do it on my screen"). */
+  desktop_ok?: boolean;
   result: string;
   at: number;
 }
@@ -1130,6 +1132,7 @@ export const api = {
   missionsClearDone: () => call<Mission[]>("missions_clear_done", undefined, () => []),
   missionsRun: () => call<boolean>("missions_run", undefined, () => false),
   missionRetry: (id: string) => call<Mission[]>("mission_retry", { id }, () => []),
+  missionOnScreen: (id: string) => call<Mission[]>("mission_on_screen", { id }, () => []),
   missionSaveNote: (id: string) => call<string>("mission_save_note", { id }, () => "Saved to Izuki Notes ✓"),
   missionMakeDaily: (id: string, at: string) => call<string>("mission_make_daily", { id, at }, () => "On ✓"),
   /** End the phone remote from this PC (switches it off). */

@@ -1910,6 +1910,15 @@ pub fn mission_retry(app: AppHandle, id: String) -> Vec<crate::missions::Mission
     all
 }
 
+/// "Do it on my screen": the person hands a waiting mission the screen, and it starts now.
+#[tauri::command]
+pub fn mission_on_screen(app: AppHandle, id: String) -> Vec<crate::missions::Mission> {
+    let all = crate::missions::on_screen(&id);
+    crate::missions::run_all(&app);
+    let _ = app.emit(crate::missions::CHANGED, ());
+    all
+}
+
 /// A mission's result into Izuki Notes.
 #[tauri::command]
 pub async fn mission_save_note(app: AppHandle, id: String) -> Result<String, String> {

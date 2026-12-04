@@ -36,7 +36,15 @@ pub struct Mission {
     pub checkpoint: Option<Checkpoint>,
     #[serde(default)]
     pub attempts: u32,
+    /// The person handed it the screen ("Do it on my screen"): it may drive
+    /// the mouse even while they're at the PC.
+    #[serde(default)]
+    pub desktop_ok: bool,
 }
+
+/// What a mission says when it needs the real screen while the person is
+/// using the PC (companion::on_pc): it waits, it never takes their mouse.
+pub const NEEDS_SCREEN: &str = "This needs your screen, and you're using the PC, so it's waiting. It starts when you're away, or press “Do it on my screen”.";
 
 pub const CHANGED: &str = "izuki://missions-changed";
 static LOCK: Mutex<()> = Mutex::new(());
@@ -105,7 +113,7 @@ pub fn add(text: &str) -> Vec<Mission> {
     // Never silently shorten the user's objective into a different mission.
     if !text.is_empty() && text.chars().count() <= 400 {
         all.push(Mission { id: uuid::Uuid::new_v4().to_string(), text: text.into(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0 });
+            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0, desktop_ok: false });
         if !write(&all) { all.pop(); }
     }
     all
@@ -208,6 +216,7 @@ fn recover_interrupted(all: &mut [Mission]) -> bool {
 
 fn result_state(reply: &crate::companion::Reply, stopped: bool) -> &'static str {
     if stopped { return "stopped"; }
+    if reply.text.contains(NEEDS_SCREEN) { return "needs_screen"; }
     match reply.outcome {
         TaskOutcome::Verified => "done",
         TaskOutcome::NeedsUser => "needs_you",
@@ -224,13 +233,22 @@ fn result_state(reply: &crate::companion::Reply, stopped: bool) -> &'static str 
 /// one's record goes with it — you've seen how it ended). Never one that's
 /// running or still waiting.
 pub fn retry(id: &str) -> Vec<Mission> {
+    again(id, false)
+}
+
+/// "Do it on my screen": a fresh copy that may take the screen now.
+pub fn on_screen(id: &str) -> Vec<Mission> {
+    again(id, true)
+}
+
+fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
     let _g = LOCK.lock();
     let mut all = read();
     let original = all.clone();
     let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting") else { return original };
     let text = all[i].text.clone();
     all[i] = Mission { id: uuid::Uuid::new_v4().to_string(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0 };
+        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok };
     if !write(&all) { return original; }
     if crate::mission_journal::remove(&journal_root(), id).is_err() { eprintln!("[missions] could not remove a retried mission's evidence journal"); }
     for m in &mut all { load_evidence(m, &journal_root()); }
@@ -280,6 +298,13 @@ pub fn spawn_away_watch(app: AppHandle) {
                 if crate::uia::screen_locked() {
                     continue;
                 }
+                // Away now: a mission that only waited for the screen goes again,
+                // with it, if all it did so far was look (nothing to repeat).
+                let screen_waits: Vec<String> = { let _g = LOCK.lock(); read() }.into_iter()
+                    .filter(|m| m.state == "needs_screen")
+                    .filter_map(|mut m| { load_evidence(&mut m, &journal_root()); only_looked(&m).then_some(m.id) })
+                    .collect();
+                for id in &screen_waits { on_screen(id); }
                 let waiting = { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") };
                 if waiting && run_all(&app) {
                     eprintln!("[missions] you've been away {} min — starting your missions", idle / 60);
@@ -297,6 +322,15 @@ pub fn stop() {
 
 pub fn running() -> bool {
     RUNNING.load(Ordering::SeqCst)
+}
+
+/// Steps that only read (the journal's names, chat.rs `Tool::slug`): a
+/// mission that did nothing else can start again without repeating anything.
+const LOOKS: &[&str] = &["web_search", "read_page", "browse", "find_files", "list_folder", "read_file", "weather"];
+
+fn only_looked(m: &Mission) -> bool {
+    m.checkpoint.as_ref().is_some_and(|c| !c.journal_incomplete
+        && c.evidence.iter().all(|e| LOOKS.contains(&e.operation.as_str()) || e.outcome == crate::mission_journal::EvidenceOutcome::Failed))
 }
 
 /// A reply that's waiting on the user: a draft to approve, or a question.
@@ -359,6 +393,11 @@ pub fn run_all(app: &AppHandle) -> bool {
                 Ok(scope) => scope,
                 Err(reason) => { set(&m.id, "blocked", reason, TaskOutcome::Blocked, None); break; }
             };
+            // The person is at the PC and didn't hand it over: the web, files and
+            // Izuki's browser only; a screen step waits (NEEDS_SCREEN).
+            if !m.desktop_ok && crate::buddy::idle_secs() < AWAY_FOR_SECS {
+                scope.keep_off_desktop();
+            }
             let _ = app.emit(CHANGED, ());
             eprintln!("[missions] doing: {}", m.text.chars().take(80).collect::<String>());
             let mut reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::companion::respond(&app, &m.text, false, &|_| {})))
@@ -405,6 +444,21 @@ pub fn glance() -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mission_waiting_for_the_screen_goes_again_only_if_it_just_looked() {
+        let waiting = crate::companion::Reply { text: NEEDS_SCREEN.into(), outcome: TaskOutcome::NeedsUser, ..Default::default() };
+        assert_eq!(result_state(&waiting, false), "needs_screen");
+        assert_eq!(result_state(&waiting, true), "stopped");
+        let step = |operation: &str, outcome| crate::mission_journal::Evidence { sequence: 1, kind: crate::mission_journal::EvidenceKind::ChatTool, operation: operation.into(), account: None, started_at: 1, finished_at: Some(2), outcome };
+        let mut m: Mission = serde_json::from_str(r#"{"id":"one","text":"Book the room","state":"needs_screen","result":"","at":1}"#).unwrap();
+        assert!(!m.desktop_ok, "older saved missions load without the screen");
+        assert!(!only_looked(&m), "no record of what it did: not again by itself");
+        m.checkpoint = Some(Checkpoint { started_at: 1, updated_at: 2, phase: "returned".into(), usage: Usage::default(), journal_version: Some(1), evidence: vec![step("web_search", crate::mission_journal::EvidenceOutcome::Returned), step("click", crate::mission_journal::EvidenceOutcome::Failed)], journal_incomplete: false });
+        assert!(only_looked(&m), "a search and a click that didn't work: nothing to repeat");
+        m.checkpoint.as_mut().unwrap().evidence.push(step("click", crate::mission_journal::EvidenceOutcome::Returned));
+        assert!(!only_looked(&m), "a click that worked would be repeated");
+    }
 
     #[test]
     fn knows_when_a_mission_needs_you() {

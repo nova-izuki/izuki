@@ -1,6 +1,6 @@
 //! Persistent mission contracts and cooperative execution budgets. These
 //! describe an existing authorization; they never grant new permissions.
-use std::{cell::RefCell, marker::PhantomData, rc::Rc, sync::Arc, time::Instant};
+use std::{cell::RefCell, marker::PhantomData, rc::Rc, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Instant};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use crate::model::TaskOutcome;
@@ -123,6 +123,8 @@ pub(crate) struct Context {
     usage: Mutex<Usage>,
     cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     journal: Option<Arc<crate::mission_journal::Journal>>,
+    /// May this task drive the real mouse and keyboard (`desktop_allowed`)?
+    desktop: AtomicBool,
 }
 
 impl Context {
@@ -166,14 +168,20 @@ impl Scope {
 
     fn create(contract: &TaskContract, cancelled: impl Fn() -> bool + Send + Sync + 'static, journal: Option<Arc<crate::mission_journal::Journal>>) -> Result<Self, &'static str> {
         contract.validate(&contract.objective)?;
-        let context = Arc::new(Context { budget: contract.budget.clone(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal });
+        let context = Arc::new(Context { budget: contract.budget.clone(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal, desktop: AtomicBool::new(true) });
         Ok(install(context))
     }
 
     /// A screen task's budget. Not a saved mission, so there is no contract
     /// on disk to check; the budget is fixed here.
     pub fn interactive(cancelled: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-        install(Arc::new(Context { budget: Budget::interactive(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal: None }))
+        install(Arc::new(Context { budget: Budget::interactive(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal: None, desktop: AtomicBool::new(true) }))
+    }
+
+    /// A background run: it may not take the real screen (the person is
+    /// using it). `desktop_allowed` says no, so the screen lane waits instead.
+    pub fn keep_off_desktop(&self) {
+        self.context.desktop.store(false, Ordering::SeqCst);
     }
 
     pub fn usage(&self) -> Usage {
@@ -207,6 +215,10 @@ pub(crate) fn attach(context: Option<Arc<Context>>) -> Option<Scope> { context.m
 pub fn check() -> Result<(), StopReason> { current().map_or(Ok(()), |c| c.check(None)) }
 pub fn charge(work: Work) -> Result<(), StopReason> { current().map_or(Ok(()), |c| c.check(Some(work))) }
 pub fn allowed() -> bool { check().is_ok() }
+/// May the current task drive the real mouse and keyboard? Always outside a task.
+pub fn desktop_allowed() -> bool { current().is_none_or(|c| c.desktop.load(Ordering::SeqCst)) }
+/// A saved mission's run (its steps are journalled): the chat loop may go longer.
+pub fn recorded() -> bool { current().is_some_and(|c| c.journal.is_some()) }
 
 pub fn begin_step(kind: crate::mission_journal::EvidenceKind, operation: &str, account: Option<&str>) -> Result<Option<crate::mission_journal::Step>, StopReason> {
     check()?;
@@ -272,7 +284,7 @@ mod tests {
         s.finish(&mut reply);
         assert_eq!(reply.outcome, TaskOutcome::Cancelled);
         drop(s);
-        let context = Arc::new(Context { budget: c.budget, started: Instant::now() - Duration::from_secs(181), usage: Mutex::new(Usage::default()), cancelled: Arc::new(|| false), journal: None });
+        let context = Arc::new(Context { budget: c.budget, started: Instant::now() - Duration::from_secs(181), usage: Mutex::new(Usage::default()), cancelled: Arc::new(|| false), journal: None, desktop: AtomicBool::new(true) });
         let _s = install(context);
         assert_eq!(charge(Work::Action), Err(StopReason::Deadline));
         let mut reply = crate::companion::Reply { outcome: TaskOutcome::Verified, ..Default::default() };
@@ -291,6 +303,17 @@ mod tests {
         drop(s);
         assert!(charge(Work::Request).is_ok());
         assert!(current().is_none());
+    }
+
+    #[test]
+    fn a_background_task_is_kept_off_the_desktop_and_others_are_not() {
+        assert!(desktop_allowed(), "outside a task");
+        let s = Scope::enter(&TaskContract::new("Read inbox"), || false).unwrap();
+        assert!(desktop_allowed() && !recorded());
+        s.keep_off_desktop();
+        assert!(!desktop_allowed());
+        drop(s);
+        assert!(desktop_allowed(), "the next task starts allowed");
     }
 
     #[test]
