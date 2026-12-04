@@ -365,16 +365,66 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
     reveal();
     let what = named(&w, n);
     let (target, place) = match onto.trim().trim_start_matches('#').parse::<u32>() {
-        Ok(m) => (m.to_string(), named(&w, m)),
-        Err(_) => (serde_json::to_string(onto.trim())?, format!("place “{}”", onto.trim())),
+        Ok(m) => (m.to_string(), format!("onto the {}", named(&w, m))),
+        Err(_) if by_distance(onto) => (serde_json::to_string(onto.trim())?, onto.trim().to_string()),
+        Err(_) => (serde_json::to_string(onto.trim())?, format!("onto the place “{}”", onto.trim())),
     };
-    let onto = place;
-    let result = run(&w, &format!("window.__izukiPage.drag({n}, {target})"))?;
+    // A hand: a short hold after the press (pages that wait before a drag
+    // starts), then a move every frame or two, then the drop.
+    let mut result = run(&w, &format!("window.__izukiPage.drag({n}, {target})"))?;
+    let mut gap = Duration::from_millis(200);
+    while result == "more" {
+        std::thread::sleep(gap);
+        gap = Duration::from_millis(25);
+        result = run(&w, "window.__izukiPage.dragOn()")?;
+    }
+    let Some(moved) = result.strip_prefix("ok") else { return Err(anyhow!("{result}")) };
+    settle(&w);
+    let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
+    let page = snapshot(&w)?;
+    let did = did_line(&format!("drag the {what} {place}"), unchanged) + &moved_line(moved) + &change_line(&w);
+    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+}
+
+/// "right 120 down 40": a distance to drag by, not a place (the page reads it the same way).
+fn by_distance(onto: &str) -> bool {
+    let t = onto.trim().to_lowercase();
+    let words: Vec<&str> = t.split([' ', ',']).filter(|w| !w.is_empty() && !matches!(*w, "and" | "px" | "pixels")).collect();
+    !words.is_empty() && words.len() % 2 == 0
+        && words.chunks(2).all(|p| matches!(p[0], "left" | "right" | "up" | "down") && p[1].trim_end_matches("px").parse::<u32>().is_ok())
+}
+
+/// How far the dragged thing moved and grew ("dx dy dw dh" from the page), in
+/// words, so the step is checked against what happened ('' when it didn't).
+fn moved_line(moved: &str) -> String {
+    let n: Vec<i64> = moved.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let [dx, dy, dw, dh] = n[..] else { return String::new() };
+    let say = |v: i64, more: &str, less: &str| (v.abs() > 1).then(|| format!("{} px {}", v.abs(), if v > 0 { more } else { less }));
+    let parts: Vec<String> = [say(dx, "right", "left"), say(dy, "down", "up"), say(dw, "wider", "narrower"), say(dh, "taller", "shorter")].into_iter().flatten().collect();
+    if parts.is_empty() { String::new() } else { format!("\nIt is now {}.", parts.join(", ")) }
+}
+
+/// Click thing `n` the way `how` says: "ctrl" or "shift" (to pick several, or
+/// a range), "alt", "double", "right", or "hold" (pressed, then let go after
+/// a moment, for a long press). Then checked, as a click is.
+pub fn click_with(n: u32, how: &str) -> Result<String> {
+    let _one = BUSY.lock();
+    let w = window()?;
+    if let Some(no) = gate(&w, n, false) {
+        return Err(anyhow!("{no}"));
+    }
+    reveal();
+    let what = named(&w, n);
+    let mut result = run(&w, &format!("window.__izukiPage.clickWith({n}, {})", serde_json::to_string(how.trim())?))?;
+    if result == "hold" {
+        std::thread::sleep(Duration::from_millis(800));
+        result = run(&w, "window.__izukiPage.release()")?;
+    }
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
     let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
     let page = snapshot(&w)?;
-    let did = did_line(&format!("drag the {what} onto the {onto}"), unchanged) + &change_line(&w);
+    let did = did_line(&format!("{} click the {what}", how.trim()), unchanged) + &change_line(&w);
     Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
@@ -647,6 +697,17 @@ fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drag by a distance is told apart from a place, and what moved is said in words.
+    #[test]
+    fn drags_by_a_distance_and_says_how_far_it_moved() {
+        assert!(by_distance("right 120 down 40") && by_distance("Left 30px, up 5") && by_distance("down 10 and right 2"));
+        assert!(!by_distance("Done") && !by_distance("right column") && !by_distance("right") && !by_distance(""));
+        assert_eq!(moved_line(" 120 40 0 0"), "\nIt is now 120 px right, 40 px down.");
+        assert_eq!(moved_line(" -3 0 80 -20"), "\nIt is now 3 px left, 80 px wider, 20 px shorter.");
+        assert_eq!(moved_line(" 1 0 0 0"), "", "a pixel of jitter isn't a move");
+        assert_eq!(moved_line(""), "", "a thing the page replaced has nothing to measure");
+    }
 
     /// A click that downloads says where the file went once it's there, and says so when it failed.
     #[test]

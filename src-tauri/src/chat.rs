@@ -344,9 +344,11 @@ it says you don't know, ask them rather than guess one).\n\
 NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
-(end the text with ⏎ to press Enter).\n\
+(end the text with ⏎ to press Enter). [CLICK: n | ctrl] (or shift, alt, double, right, hold) clicks it that way: \
+ctrl or shift to pick several items or a range, double to open or edit, right for its menu, hold for a long press.\n\
 [DRAG: n | m] — drag thing n onto thing m: put a \"draggable\" item in a new place in its list. Onto a place that isn't \
-numbered (a column, a drop zone), name the words it shows: [DRAG: n | Done]. [SELECT: n | text] selects that text inside thing n, [SELECT: text] anywhere on the page: for a page \
+numbered (a column, a drop zone), name the words it shows: [DRAG: n | Done]. To resize or move something (a \
+\"draggable\" handle, edge or panel), drag it a distance: [DRAG: n | right 120 down 40]. [SELECT: n | text] selects that text inside thing n, [SELECT: text] anywhere on the page: for a page \
 that acts on what's selected (to copy text, use [COPY: text]).\n\
 [UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
 person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
@@ -934,6 +936,8 @@ enum Tool {
     Read(String),
     Browse(String),
     Click(u32),
+    /// A click done a particular way: "ctrl", "shift", "double", "right", "hold".
+    ClickWith(u32, String),
     Type(u32, String, bool),
     /// A file into upload item n of the page, after the approval card (browser::upload).
     Upload(u32, String),
@@ -966,6 +970,7 @@ impl Tool {
             Tool::Read(a) => format!("[READ: {a}]"),
             Tool::Browse(a) => format!("[BROWSE: {a}]"),
             Tool::Click(n) => format!("[CLICK: #{n}]"),
+            Tool::ClickWith(n, how) => format!("[CLICK: #{n} | {how}]"),
             Tool::Type(n, t, _) => format!("[TYPE: #{n} | {t}]"),
             Tool::Upload(n, f) => format!("[UPLOAD: #{n} | {f}]"),
             Tool::Drag(n, to) => format!("[DRAG: #{n} | {to}]"),
@@ -989,7 +994,7 @@ impl Tool {
             Tool::Search(_) => "🔎 Searching the web…",
             Tool::Read(_) => "📄 Reading the page…",
             Tool::Browse(_) => "🌐 Opening it in the Izuki browser…",
-            Tool::Click(_) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Working on the page…",
+            Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Working on the page…",
             Tool::Upload(..) => "📎 Attaching the file (check the approval card)…",
             Tool::Clipboard => "📋 Reading the clipboard…",
             Tool::Copy(_) => "📋 Copying…",
@@ -1009,7 +1014,7 @@ impl Tool {
             Tool::Search(_) => "web_search",
             Tool::Read(_) => "read_page",
             Tool::Browse(_) => "browse",
-            Tool::Click(_) => "click",
+            Tool::Click(_) | Tool::ClickWith(..) => "click",
             Tool::Type(..) => "type",
             Tool::Upload(..) => "upload",
             Tool::Drag(..) => "drag",
@@ -1047,6 +1052,7 @@ impl Tool {
             Tool::Read(u) => ("Read page", u.clone()),
             Tool::Browse(u) => ("Browser", u.clone()),
             Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
+            Tool::ClickWith(n, how) => ("Click", did().unwrap_or_else(|| format!("{how} click item {n}"))),
             Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Upload(n, f) => ("Upload", did().unwrap_or_else(|| format!("item {n}: {f}"))),
             Tool::Drag(n, to) => ("Drag", did().unwrap_or_else(|| format!("item {n} onto {to}"))),
@@ -1087,7 +1093,7 @@ impl Tool {
         match self {
             Tool::Search(q) => format!("🔎 Searched the web: {}", clip(q)),
             Tool::Read(u) | Tool::Browse(u) => format!("🌐 Read {}", clip(u)),
-            Tool::Click(_) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Worked on the page".into(),
+            Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Worked on the page".into(),
             Tool::Upload(_, f) => format!("📎 Attached {}", clip(f)),
             Tool::Clipboard => "📋 Read the clipboard".into(),
             Tool::Copy(t) => format!("📋 Copied {}", clip(t)),
@@ -1321,7 +1327,12 @@ fn parse_tool(reply: &str) -> Option<Tool> {
         "SEARCH" if !arg.is_empty() => Some(Tool::Search(arg.to_string())),
         "READ" if !arg.is_empty() => Some(Tool::Read(arg.to_string())),
         "BROWSE" if !arg.is_empty() => Some(Tool::Browse(arg.to_string())),
-        "CLICK" => arg.trim_matches('#').parse().ok().map(Tool::Click),
+        // [CLICK: 4], or [CLICK: 4 | ctrl] for a click done a particular way.
+        "CLICK" => match arg.split_once('|') {
+            Some((n, how)) if !how.trim().is_empty() => Some(Tool::ClickWith(n.trim().trim_matches('#').parse().ok()?, how.trim().to_lowercase())),
+            Some(_) => None,
+            None => arg.trim_matches('#').parse().ok().map(Tool::Click),
+        },
         "FIND" if !arg.is_empty() => Some(Tool::Find(arg.to_string())),
         "FILES" => Some(Tool::Files(arg.to_string())),
         "OPEN" if !arg.is_empty() => Some(Tool::Open(arg.to_string())),
@@ -1401,6 +1412,7 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         Tool::Read(u) => crate::web::read(u),
         Tool::Browse(u) => crate::browser::browse(u),
         Tool::Click(n) => crate::browser::click(*n),
+        Tool::ClickWith(n, how) => crate::browser::click_with(*n, how),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
         Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
         Tool::Drag(n, to) => crate::browser::drag(*n, to),
@@ -2749,6 +2761,9 @@ mod tool_tests {
         assert_eq!(classify("[WEATHER: Ab"), Some(true));
         assert_eq!(parse_tool("[calm] [READ: https://x.com/a]"), Some(Tool::Read("https://x.com/a".into())));
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
+        assert_eq!(parse_tool("[CLICK: #4 | Ctrl]"), Some(Tool::ClickWith(4, "ctrl".into())));
+        assert_eq!(parse_tool("[CLICK: 4 | ]"), None, "a way to click that's missing is a step written wrong");
+        assert_eq!(parse_tool("[DRAG: 5 | right 120 down 40]"), Some(Tool::Drag(5, "right 120 down 40".into())));
         assert_eq!(parse_tool("[DRAG: 3 | 1]"), Some(Tool::Drag(3, "1".into())));
         assert_eq!(parse_tool("[DRAG: #3 onto #1]"), Some(Tool::Drag(3, "#1".into())));
         assert_eq!(parse_tool("[DRAG: 3 | “Done”]"), Some(Tool::Drag(3, "Done".into())));

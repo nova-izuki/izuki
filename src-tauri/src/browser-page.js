@@ -20,10 +20,10 @@
     for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) if (!actionable(w.frameElement)) return false;
     return true;
   };
-  // Something a person drags (a list item to reorder, a card): marked
-  // draggable, or drawn with a grab or move pointer. Its inside inherits the
-  // pointer, so only the outermost one counts.
-  const grabs = (el) => el.getAttribute('draggable') === 'true' || ['grab', 'move', '-webkit-grab'].includes(getComputedStyle(el).cursor);
+  // Something a person drags (a list item to reorder, a card, a resize
+  // handle, a splitter): marked draggable, or drawn with a grab, move or
+  // resize pointer. Its inside inherits the pointer, so only the outermost counts.
+  const grabs = (el) => el.getAttribute('draggable') === 'true' || /^(-webkit-)?grab$|^move$|resize$/.test(getComputedStyle(el).cursor);
   const grabbable = (el) => grabs(el) && !(el.parentElement && grabs(el.parentElement));
   const deep = (root, out = []) => {
     out.push(...root.querySelectorAll(SEL));
@@ -120,6 +120,19 @@
   };
   // Where the last select() put its selection (a document, or a field).
   let selDoc = null;
+  // A drag under way, a step at a time (dragOn), and a button held down (release).
+  let dragging = null, held = null;
+  // "right 120", "left 40 down 20": a distance to drag by (to resize or move
+  // something), in screen pixels; null when it's a place instead.
+  const offsetOf = (s) => {
+    const t = String(s).toLowerCase();
+    if (!/^\s*((left|right|up|down)\s*\d+\s*(px|pixels)?\s*(,|and)?\s*)+$/.test(t)) return null;
+    const by = { x: 0, y: 0 };
+    for (const [, way, n] of t.matchAll(/(left|right|up|down)\s*(\d+)/g)) {
+      if (way === 'left' || way === 'right') by.x += way === 'left' ? -n : +n; else by.y += way === 'up' ? -n : +n;
+    }
+    return by;
+  };
   const watch = (el) => {
     changed = '';
     let changes = 0;
@@ -262,47 +275,92 @@
       for (const [Kind, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) p.el.dispatchEvent(new Kind(type, at));
       return 'ok';
     },
-    // Drag item n onto item `onto` (a number), or onto the place showing those
-    // words (a column, a drop zone: they're seldom controls), with the events a
-    // person's pointer makes: the page's own drag-and-drop for a draggable
-    // item, otherwise a press, a move across and a release.
+    // Drag item n onto item `onto` (a number), onto the place showing those
+    // words (a column, a drop zone: they're seldom controls), or by a distance
+    // ("right 120 down 40": to resize or move it), with the events a person's
+    // pointer makes: the page's own drag-and-drop for a draggable item,
+    // otherwise a press, a move across and a release. This presses; dragOn()
+    // does the rest a step at a time, so a page that waits between them (a
+    // hold before dragging, a move per frame) sees a hand, not a jump.
     drag(n, onto) {
+      if (dragging) dragging.end();
       // Izuki's own toolbar floats over the page: out of the way while dragging,
       // or the page sees the pointer over it instead of the list.
       const nav = document.getElementById('__izuki_nav'), shown = nav?.style.visibility ?? '';
       if (nav) nav.style.visibility = 'hidden';
+      const restore = () => { if (nav) nav.style.visibility = shown; };
       try {
-        const from = resolve(n), to = typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
-        if (from === to) return 'Pick two different things: what to drag, and where to drop it.';
+        const from = resolve(n), by = typeof onto === 'number' ? null : offsetOf(onto);
+        const to = by ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
+        if (from === to) { restore(); return 'Pick two different things: what to drag, and where to drop it.'; }
+        if (by && !by.x && !by.y) { restore(); return 'Say how far to drag it, e.g. right 120.'; }
         from.scrollIntoView({ block: 'center' });
-        const doc = from.ownerDocument, box = to.getBoundingClientRect();
-        if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' });
+        const doc = from.ownerDocument;
+        if (to) { const box = to.getBoundingClientRect(); if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' }); }
         const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-        const a = centre(from), b = centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y);
+        const a = centre(from), b = by ? { x: a.x + by.x, y: a.y + by.y } : centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y) || to || from;
+        const along = (i, of) => ({ x: a.x + (b.x - a.x) * i / of, y: a.y + (b.y - a.y) * i / of });
+        const start = from.getBoundingClientRect(), steps = [];
         pending?.stop(); pending = watch(from);
         if (from.getAttribute('draggable') === 'true') {
           const data = new DataTransfer();
           const fire = (el, type, p) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: p.x, clientY: p.y }));
-          fire(from, 'dragstart', a);
-          const over = hit(b) || to;
-          for (const type of ['dragenter', 'dragover', 'drop']) fire(over, type, b);
-          fire(from, 'dragend', b);
+          steps.push(() => fire(from, 'dragstart', a));
+          for (let i = 1; i <= 5; i++) steps.push(() => { const p = along(i, 5), over = hit(p); fire(over, 'dragenter', p); fire(over, 'dragover', p); });
+          steps.push(() => { fire(hit(b), 'drop', b); fire(from, 'dragend', b); });
         } else {
           const fire = (el, type, p) => {
             const o = { bubbles: true, cancelable: true, composed: true, button: 0, buttons: type.endsWith('up') ? 0 : 1, clientX: p.x, clientY: p.y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
             el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, o) : new MouseEvent(type, o));
           };
-          fire(from, 'pointerdown', a); fire(from, 'mousedown', a);
-          for (let i = 1; i <= 10; i++) {
-            const p = { x: a.x + (b.x - a.x) * i / 10, y: a.y + (b.y - a.y) * i / 10 }, el = hit(p) || to;
-            fire(el, 'pointermove', p); fire(el, 'mousemove', p);
-          }
-          const end = hit(b) || to;
-          fire(end, 'pointerup', b); fire(end, 'mouseup', b);
+          steps.push(() => { fire(from, 'pointerdown', a); fire(from, 'mousedown', a); });
+          for (let i = 1; i <= 10; i++) steps.push(() => { const p = along(i, 10), el = hit(p); fire(el, 'pointermove', p); fire(el, 'mousemove', p); });
+          steps.push(() => { const end = hit(b); fire(end, 'pointerup', b); fire(end, 'mouseup', b); });
         }
-        return 'ok';
-      } catch (e) { return String(e.message); } finally { if (nav) nav.style.visibility = shown; }
+        dragging = { steps, i: 0, from, start, end: () => { dragging = null; restore(); } };
+        return this.dragOn();
+      } catch (e) { restore(); return String(e.message); }
     },
+    // The next step of the drag: 'more', or when it's dropped, how far the
+    // dragged thing moved and grew ("ok dx dy dw dh", in pixels).
+    dragOn() {
+      const d = dragging;
+      if (!d) return 'The drag was interrupted. Read the page again.';
+      try { d.steps[d.i++](); } catch (e) { d.end(); return String(e.message); }
+      if (d.i < d.steps.length) return 'more';
+      d.end();
+      const r = d.from.getBoundingClientRect(), s = d.start;
+      return d.from.isConnected ? `ok ${Math.round(r.left - s.left)} ${Math.round(r.top - s.top)} ${Math.round(r.width - s.width)} ${Math.round(r.height - s.height)}` : 'ok';
+    },
+    // Click item n the way `how` says: with ctrl, shift or alt held (to pick
+    // several, or a range), a double or right click, or press and hold (then
+    // release()). The events a person's mouse makes, with those keys down.
+    clickWith(n, how) {
+      try {
+        const w = String(how).toLowerCase();
+        const keys = { ctrlKey: /ctrl|control/.test(w), shiftKey: /shift/.test(w), altKey: /\balt\b/.test(w), metaKey: /meta|cmd|command/.test(w) };
+        const kind = /double/.test(w) ? 'double' : /right/.test(w) ? 'right' : /hold|long/.test(w) ? 'hold' : '';
+        if (!kind && !Object.values(keys).some(Boolean)) return `Say how to click: ctrl, shift, alt, double, right or hold (not \u201C${how}\u201D).`;
+        const el = resolve(n);
+        el.scrollIntoView({ block: 'center' });
+        pending?.stop(); pending = watch(el);
+        const r = el.getBoundingClientRect(), button = kind === 'right' ? 2 : 0;
+        const at = { bubbles: true, cancelable: true, composed: true, button, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: el.ownerDocument.defaultView, ...keys };
+        const fire = (type, more = {}) => el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { ...at, buttons: type.endsWith('down') ? 1 << (button && 1) : 0, ...more }));
+        const down = () => { fire('pointerdown'); fire('mousedown'); };
+        const up = () => { fire('pointerup'); fire('mouseup'); };
+        if (kind !== 'right') el.focus?.({ preventScroll: true });
+        down();
+        if (kind === 'hold') { held = () => { up(); fire('click', { detail: 1 }); }; return 'hold'; }
+        up();
+        if (kind === 'right') { fire('contextmenu'); return 'ok'; }
+        fire('click', { detail: 1 });
+        if (kind === 'double') { down(); up(); fire('click', { detail: 2 }); fire('dblclick', { detail: 2 }); }
+        return 'ok';
+      } catch (e) { return String(e.message); }
+    },
+    // Let go of the button clickWith(n, 'hold') pressed.
+    release() { const h = held; held = null; if (!h) return 'Nothing was held.'; h(); return 'ok'; },
     // Select text as a person sweeps across it: `text` inside item n, or
     // anywhere on the page when n is 0; all of item n when `text` is empty.
     select(n, text) {

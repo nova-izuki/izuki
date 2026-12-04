@@ -54,12 +54,26 @@ const move = '<!doctype html><body><style>.grab{cursor:grab;padding:6px}</style>
   + '<div id=todo><h3>To do</h3><div draggable=true id=card>Invoice card</div></div><div id=done style="min-height:60px"><h3>Done</h3></div>'
   + '<div id=ref>Consignment reference ND-4821 is ready\n for collection.</div><div id=sel>Nothing selected</div>'
   + '<input id=codes aria-label="Codes" value="alpha beta gamma">'
+  + '<div id=panel style="position:relative;width:200px;height:100px;border:1px solid">Notes panel<span id=grip aria-label="Resize notes" style="position:absolute;right:0;bottom:0;width:12px;height:12px;cursor:nwse-resize"></span></div>'
+  + '<div id=files><div role=option tabindex=0>a.txt</div><div role=option tabindex=0>b.txt</div><div role=option tabindex=0>c.txt</div><div role=option tabindex=0>d.txt</div></div><div id=picked></div>'
+  + '<button id=hold>Hold to record</button><div id=menu hidden>Rename</div>'
   + '<script>let dragging=null;'
-  + 'route.addEventListener("pointerdown",(e)=>{dragging=e.target.closest("li")});'
-  + 'route.addEventListener("pointermove",(e)=>{const over=document.elementFromPoint(e.clientX,e.clientY)?.closest("li");if(dragging&&over&&over!==dragging&&over.parentElement===route)route.insertBefore(dragging,over)});'
+  + 'let downAt=0;route.addEventListener("pointerdown",(e)=>{dragging=e.target.closest("li");downAt=performance.now()});'
+  + 'route.addEventListener("pointermove",(e)=>{if(performance.now()-downAt<120)return;const over=document.elementFromPoint(e.clientX,e.clientY)?.closest("li");if(dragging&&over&&over!==dragging&&over.parentElement===route)route.insertBefore(dragging,over)});'
   + 'route.addEventListener("pointerup",()=>{dragging=null});'
   + 'card.addEventListener("dragstart",(e)=>e.dataTransfer.setData("text/plain","card"));'
   + 'for(const col of [todo,done]){col.addEventListener("dragover",(e)=>e.preventDefault());col.addEventListener("drop",(e)=>{e.preventDefault();if(e.dataTransfer.getData("text/plain")==="card")col.append(card)})}'
+  + 'let grab=null;grip.addEventListener("pointerdown",(e)=>{grab={x:e.clientX,y:e.clientY,w:panel.offsetWidth,h:panel.offsetHeight}});'
+  + 'document.addEventListener("pointermove",(e)=>{if(grab){panel.style.width=(grab.w+e.clientX-grab.x-2)+"px";panel.style.height=(grab.h+e.clientY-grab.y-2)+"px"}});'
+  + 'document.addEventListener("pointerup",()=>{grab=null});'
+  + 'let last=null;const opts=[...files.children];files.addEventListener("click",(e)=>{const o=e.target.closest("[role=option]");if(!o)return;'
+  + 'if(e.shiftKey&&last){const [i,j]=[opts.indexOf(last),opts.indexOf(o)].sort((x,y)=>x-y);opts.forEach((x,k)=>x.setAttribute("aria-selected",k>=i&&k<=j))}'
+  + 'else if(e.ctrlKey){o.setAttribute("aria-selected",o.getAttribute("aria-selected")!=="true");last=o}'
+  + 'else{opts.forEach((x)=>x.setAttribute("aria-selected",x===o));last=o}'
+  + 'picked.textContent="Picked: "+opts.filter((x)=>x.getAttribute("aria-selected")==="true").map((x)=>x.textContent).join(", ")});'
+  + 'files.addEventListener("dblclick",(e)=>{picked.textContent="Opened "+e.target.textContent});'
+  + 'files.addEventListener("contextmenu",(e)=>{e.preventDefault();menu.hidden=false});'
+  + 'let pressed=0;hold.addEventListener("pointerdown",()=>{pressed=performance.now()});hold.addEventListener("pointerup",()=>{hold.textContent=performance.now()-pressed>500?"Recorded":"Held too briefly"});'
   + 'document.addEventListener("selectionchange",()=>{const t=String(getSelection()).trim();if(t)sel.textContent="Selected: "+t});</script>'
   + '<script src="/src-tauri/src/browser-page.js"></script>';
 const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;form.onsubmit=e=>{e.preventDefault();window.submits++}</script><script src="/src-tauri/src/browser-page.js"></script>';
@@ -257,13 +271,46 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(moving.filter((l) => /Blue/.test(l)).length, 1, 'a draggable item is listed once, not again for its inside: ' + moving.join(' | '));
   mv(/\[draggable\] Blue stop/); mv(/\[draggable\] Invoice card/);
   const order = () => evaluate('[...route.children].map((li) => li.dataset.stop).join()');
-  assert.equal(await evaluate(`window.__izukiPage.drag(${mv(/Red stop/)}, ${mv(/Blue stop/)})`), 'ok');
+  // As browser.rs drives it: the press, a short hold, then a step every frame or two.
+  const dragAll = async (expr) => {
+    let r = await evaluate(expr), gap = 200;
+    while (r === 'more') { await pause(gap); gap = 25; r = await evaluate('window.__izukiPage.dragOn()'); }
+    return r;
+  };
+  assert.match(await dragAll(`window.__izukiPage.drag(${mv(/Red stop/)}, ${mv(/Blue stop/)})`), /^ok/);
   assert.equal(await order(), 'red,blue,green', 'pointer drag puts the red stop before the blue one');
   assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok', 'and the move is seen');
-  assert.equal(await evaluate(`window.__izukiPage.drag(${mv(/Invoice card/)}, "Done")`), 'ok');
+  assert.match(await dragAll(`window.__izukiPage.drag(${mv(/Invoice card/)}, "Done")`), /^ok/);
   assert.equal(await evaluate('card.parentElement.id'), 'done', 'drag-and-drop moves the card onto the column named by its words');
   assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok');
   assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, "Archive")`), /Nothing on the page says/);
+  assert.match(await evaluate('window.__izukiPage.dragOn()'), /interrupted/, 'a refused drag leaves nothing half-done');
+  // Resizing by a distance, with a handle the page draws with a resize pointer.
+  const grip = mv(/\[draggable\] Resize notes/);
+  const size = () => evaluate('panel.offsetWidth + "x" + panel.offsetHeight');
+  assert.equal(await size(), '202x102');
+  assert.equal(await dragAll(`window.__izukiPage.drag(${grip}, "right 120 down 40")`), 'ok 120 40 0 0', 'the handle moved as far as asked');
+  assert.equal(await size(), '322x142', 'and the panel grew by that much');
+  assert.match(await evaluate(`window.__izukiPage.drag(${grip}, "up 0")`), /how far/);
+  // Clicking several ways: ctrl and shift to pick, double to open, right for the menu, hold for a long press.
+  const opt = (name) => mv(new RegExp('\\[option\\] ' + name));
+  const how = (n, w) => evaluate(`window.__izukiPage.clickWith(${n}, "${w}")`);
+  assert.equal(await evaluate(`window.__izukiPage.click(${opt('a.txt')})`), 'ok');
+  assert.equal(await how(opt('c.txt'), 'ctrl'), 'ok');
+  assert.equal(await evaluate('picked.textContent'), 'Picked: a.txt, c.txt', 'ctrl adds to the selection');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok', 'and the pick is seen');
+  assert.equal(await how(opt('d.txt'), 'shift'), 'ok');
+  assert.equal(await evaluate('picked.textContent'), 'Picked: c.txt, d.txt', 'shift picks the range from the last one');
+  assert.equal(await how(opt('b.txt'), 'double'), 'ok');
+  assert.equal(await evaluate('picked.textContent'), 'Opened b.txt');
+  assert.equal(await how(opt('a.txt'), 'right'), 'ok');
+  assert.equal(await evaluate('menu.hidden'), false, 'a right click opens its menu');
+  assert.match(await how(opt('a.txt'), 'gently'), /Say how to click/);
+  assert.equal(await how(mv(/Hold to record/), 'hold'), 'hold');
+  await pause(800);
+  assert.equal(await evaluate('window.__izukiPage.release()'), 'ok');
+  assert.equal(await evaluate('hold.textContent'), 'Recorded', 'a long press is held, then let go');
+  assert.match(await evaluate('window.__izukiPage.release()'), /Nothing was held/);
   assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, ${mv(/Green stop/)})`), /two different things/);
   assert.equal(await evaluate('window.__izukiPage.select(0, "nd-4821")'), 'ok');
   assert.equal(await evaluate('window.__izukiPage.selected()'), 'ND-4821', 'text is selected anywhere on the page, whatever its case');
@@ -274,7 +321,7 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`window.__izukiPage.select(${mv(/Codes/)}, "beta")`), 'ok');
   assert.equal(await evaluate('window.__izukiPage.selected()'), 'beta', 'inside a field');
   assert.match(await evaluate('window.__izukiPage.select(0, "ZZ-0000")'), /isn't on the page/);
-  console.log('Browser: drag to reorder, drag-and-drop onto a named column, and text selection pass.');
+  console.log('Browser: drag to reorder after a hold, drag-and-drop onto a named column, resize by a distance, ctrl/shift/double/right/hold clicks and text selection pass.');
   await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("pause")')).paused, true);
