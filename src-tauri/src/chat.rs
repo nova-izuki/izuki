@@ -817,6 +817,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 return emit(String::new(), true, Some("the answer got muddled — try again".into()));
             };
             let seen = repeated_look(&tool, &ran).map(str::to_string);
+            let twice = repeated_act(&tool, &ran, asked);
             ran.push((tool.clone(), String::new()));
             // "I'll take care of it" before the work: in the Chat tab the step
             // line says that, and the answer comes once — never twice.
@@ -892,6 +893,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 look_only(&tool)
             } else if let Some(before) = seen {
                 looked_again(&before)
+            } else if let Some(note) = twice {
+                note.to_string()
             } else {
                 run_tool(&tool, asked, &|| !cancelled(id))
             };
@@ -1227,6 +1230,25 @@ fn repeated_look<'a>(tool: &Tool, ran: &'a [(Tool, String)]) -> Option<&'a str> 
     ran.iter().rev().take_while(|(t, _)| t.reads_only()).find(|(t, r)| t == tool && !step_failed(r)).map(|(_, r)| r.as_str())
 }
 
+/// The same action again, straight after it was done, with no look in
+/// between: a slip that would do it twice (a second order, a second box).
+/// Unless repeating is the point: the request asks for it ("twice",
+/// "again") or the control is one people press again and again ("+",
+/// Next): the screen's own rule (vision.rs drop_repeats). What to tell the AI.
+fn repeated_act(tool: &Tool, ran: &[(Tool, String)], asked: &str) -> Option<&'static str> {
+    let (last, result) = ran.last()?;
+    if tool.reads_only() || last != tool || step_failed(result) {
+        return None;
+    }
+    // The control's name, from the step's own record ("Did: click the button “+”").
+    let name = result.lines().next().and_then(|l| l.split_once('\u{201C}')).and_then(|(_, r)| r.split_once('\u{201D}')).map_or("", |(n, _)| n);
+    if crate::vision::wants_repeat(asked) || crate::vision::pressed_again(name) {
+        return None;
+    }
+    Some("(Not done again: you just did exactly this step, and doing it again would do it twice. Its result is above. \
+          If it seems not to have worked, look first ([BROWSE: here]) and decide from what the page shows; otherwise carry on or answer.)")
+}
+
 fn looked_again(before: &str) -> String {
     format!("(You already did exactly this step and nothing has changed since, so it wasn't repeated. Its result:)\n{before}")
 }
@@ -1458,6 +1480,8 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
                     FILES_HERE_ONLY.to_string()
                 } else if let Some(before) = repeated_look(&tool, &ran) {
                     looked_again(before)
+                } else if let Some(note) = repeated_act(&tool, &ran, last_user) {
+                    note.to_string()
                 } else {
                     run_tool(&tool, last_user, &|| true)
                 };
@@ -2540,7 +2564,18 @@ mod tool_tests {
         assert_eq!(repeated_look(&search, &clicked), None, "after a click the page may differ");
         let failed = vec![(search.clone(), "That didn't work: offline".to_string())];
         assert_eq!(repeated_look(&search, &failed), None, "a failed look may be tried again");
-        assert_eq!(repeated_look(&Tool::Click(3), &clicked), None, "an action is never skipped as a repeat");
+        assert_eq!(repeated_look(&Tool::Click(3), &clicked), None, "an action is never reused as a look");
+        // The same action straight after it: a slip, unless repeating is the point.
+        let order = vec![(Tool::Click(7), "Did: click the button \u{201C}Place order\u{201D}\nPage: Shop".to_string())];
+        assert!(repeated_act(&Tool::Click(7), &order, "order the blue mug").is_some(), "no second order");
+        assert!(repeated_act(&Tool::Click(7), &order, "add it twice").is_none(), "asked for twice");
+        assert!(repeated_act(&Tool::Click(8), &order, "order the blue mug").is_none(), "another control");
+        let plus = vec![(Tool::Click(2), "Did: click the button \u{201C}+\u{201D}".to_string())];
+        assert!(repeated_act(&Tool::Click(2), &plus, "make it 3 cups").is_none(), "a + is pressed again and again");
+        let looked = vec![order[0].clone(), (Tool::Browse("here".into()), "Page: Shop".to_string())];
+        assert!(repeated_act(&Tool::Click(7), &looked, "order the blue mug").is_none(), "after a fresh look it's a decision, not a slip");
+        let failed = vec![(Tool::Click(7), "That didn't work: The page changed. Read it again before acting.".to_string())];
+        assert!(repeated_act(&Tool::Click(7), &failed, "order the blue mug").is_none(), "a step that didn't run may be tried");
         // A tag after prose, then an invented result: the real step is found, the rest dropped.
         let (prose, tool) = find_tool("Let me check. [SEARCH: depot hours] It opens at 9.").unwrap();
         assert_eq!((prose.as_str(), tool), ("Let me check.", Tool::Search("depot hours".into())));
