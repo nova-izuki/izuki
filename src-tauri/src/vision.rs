@@ -779,6 +779,9 @@ pub fn ask(cfg: &ProviderConfig, req: &VisionRequest) -> Result<VisionPlan> {
 }
 
 fn ask_raw(cfg: &ProviderConfig, req: &VisionRequest, style: Style) -> Result<String> {
+    if crate::brain::is_starter(cfg) && !crate::brain::starter_turn(&crate::automation::aborted) {
+        bail!("stopped");
+    }
     Ok(match cfg.id {
         ProviderId::Ollama => ask_ollama(cfg, req, style)?,
         ProviderId::Gemini => ask_gemini(cfg, req, style)?,
