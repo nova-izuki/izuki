@@ -6,10 +6,9 @@
 //! is meant to do (on a page: the page and the control's name; else the
 //! file, command or workflow), before it runs ("started": still so after a
 //! crash, so its result is unknown), then with what came of it, a short
-//! excerpt of what it returned, and whether that was checked: confirmed (the
-//! page changed, a proof check passed), unconfirmed (it ran, its effect
-//! wasn't seen) or failed. Steps outside any task (a change allowed on its
-//! card later) are kept too, as run 0. When the
+//! excerpt of what it returned, and how it ended (`Done::outcome`). Steps
+//! outside any task (a change allowed on its card later) are kept too, as
+//! run 0. When the
 //! same task runs again, a step it already did in an earlier run is refused
 //! before it runs, unless the request asks for that many ("add two boxes":
 //! one more Add after one, never a third). The AI is also told the record at
@@ -32,8 +31,16 @@ struct Done {
     run: u64,
     /// When (ms since epoch).
     at: i64,
-    /// What came of it: "started" until it returns, then "confirmed",
-    /// "unconfirmed" or "failed". (Older records were kept only once done.)
+    /// How it ended:
+    /// - "started": still running, or interrupted (a crash, a close) if it stays so;
+    /// - "awaiting": waiting for the person's approval (not done);
+    /// - "declined": the person said no (not done);
+    /// - "done": it ran and said so, but its effect wasn't checked;
+    /// - "confirmed": done and verified (the page changed, the file reads back, a proof check passed);
+    /// - "unconfirmed": uncertain (it ran, but its effect wasn't seen, or a check failed);
+    /// - "failed": it didn't happen.
+    ///
+    /// Older records were kept only once done, as "confirmed".
     #[serde(default = "confirmed")]
     outcome: String,
     #[serde(default)]
@@ -189,10 +196,13 @@ pub fn earlier() -> String {
     with(|l| {
         for d in l.iter().filter(|d| d.task == task && d.run != run) {
             let how = match d.outcome.as_str() {
-                "confirmed" => "done and checked",
-                "unconfirmed" => "done, but its effect wasn't seen: unknown whether it worked",
+                "confirmed" => "done and verified",
+                "done" => "done, not verified",
+                "unconfirmed" => "uncertain: it ran, but its effect wasn't seen",
                 "failed" => "tried; it didn't work",
-                _ => "started when it was interrupted: unknown whether it happened",
+                "awaiting" => "was waiting for the person's approval: not done",
+                "declined" => "the person said no: not done",
+                _ => "interrupted: started, unknown whether it happened",
             };
             match seen.iter_mut().find(|(s, h, ..)| *s == d.step && *h == how) {
                 Some((_, _, n, said)) => (*n, *said) = (*n + 1, d.said.clone()),
@@ -216,11 +226,13 @@ pub fn earlier() -> String {
 /// step acts on a page, so reading the page settles a result unknown.
 pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
     let (run, task) = NOW.with(|n| n.borrow().clone())?;
-    // A step that failed didn't happen; one started but never confirmed may have.
+    // Failed, declined or left waiting: it didn't happen. Done (verified or
+    // not) did. Interrupted or uncertain: it may have.
     let (before, unsure, here) = with(|l| {
-        let mine = l.iter().filter(|d| d.task == task && d.step == step && d.outcome != "failed");
+        let mine = l.iter().filter(|d| d.task == task && d.step == step && !matches!(d.outcome.as_str(), "failed" | "awaiting" | "declined"));
         let earlier = mine.clone().filter(|d| d.run != run);
-        (earlier.clone().filter(|d| d.outcome == "confirmed").count(), earlier.filter(|d| d.outcome != "confirmed").count(), mine.filter(|d| d.run == run).count())
+        let happened = |d: &&Done| matches!(d.outcome.as_str(), "confirmed" | "done");
+        (earlier.clone().filter(happened).count(), earlier.filter(|d| !happened(d)).count(), mine.filter(|d| d.run == run).count())
     });
     // Off a page nothing Izuki can read settles it: the person says.
     if unsure > 0 && !(page && LOOKED.with(|l| l.get())) {
@@ -230,7 +242,7 @@ pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
             "Don't do it again now: tell the person, and ask whether it happened or should be done again."
         };
         return Some(format!(
-            "That didn't work: Izuki's record shows this task started that step before it was interrupted ({step}), \
+            "That didn't work: Izuki's record shows this task started that step before ({step}), \
              but not whether it worked. {then}"
         ));
     }
@@ -275,8 +287,9 @@ pub fn start(step: &str) -> Option<u64> {
     Some(id)
 }
 
-/// What came of step `id`: "confirmed", "unconfirmed" or "failed", and
-/// what it returned (`said`, kept short).
+/// How step `id` ended (an outcome `Done::outcome` lists), and what it
+/// returned (`said`, kept short). "started" again: it is under way after all
+/// (a step that waited for approval and got it).
 pub fn finish(id: u64, outcome: &str, said: &str) {
     with(|l| {
         if let Some(d) = l.iter_mut().find(|d| d.id == id) {
@@ -371,6 +384,21 @@ mod tests {
         finish(start(run).unwrap(), "unconfirmed", "  Directory:\n  C:\\work\n reports ");
         begin("keep going");
         assert!(earlier().contains("its effect wasn't seen") && earlier().contains("Directory: C:\\work reports"), "{}", earlier());
+
+        // Done but not verified happened; waiting for approval or turned down didn't.
+        let flow = "workflow Post update: the release";
+        let pay = "click | http://shop.example | [button] Pay";
+        let wipe = "run Remove-Item old.log";
+        begin("Post the release update, pay, and clear the old log");
+        finish(start(flow).unwrap(), "done", "The \"Post update\" workflow ran. It answered: ok");
+        finish(start(pay).unwrap(), "awaiting", "");
+        finish(start(wipe).unwrap(), "declined", "The person said no");
+        begin("keep going");
+        assert!(super::check(flow, "keep going", false).is_some_and(|no| no.contains("already did")), "posted once");
+        assert_eq!(check(pay, "keep going"), None, "never paid: its card was still waiting");
+        assert_eq!(super::check(wipe, "keep going", false), None, "turned down: nothing happened");
+        let told = earlier();
+        assert!(told.contains("done, not verified") && told.contains("approval: not done") && told.contains("said no"), "{told}");
 
         // A change allowed on its card after its request ended: on the record, no task's.
         end();

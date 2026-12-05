@@ -111,23 +111,36 @@ pub struct ActionAsk {
 }
 
 /// Changes waiting for the user's Allow, by id.
-static PENDING: Mutex<Vec<(u64, Tool)>> = Mutex::new(Vec::new());
+/// (its id, the change, its step on the record: waiting for approval).
+static PENDING: Mutex<Vec<(u64, Tool, Option<u64>)>> = Mutex::new(Vec::new());
+
+/// A change shown for approval: on the step record as waiting (ledger.rs),
+/// so a restart before the answer knows it was never done.
+fn awaiting(tool: &Tool) -> Option<u64> {
+    let id = crate::ledger::start(&change_step(tool)?)?;
+    crate::ledger::finish(id, "awaiting", "");
+    Some(id)
+}
 
 /// The user answered an Allow / No card. Returns what happened, for the
 /// chat to carry on from.
 pub fn answer_action(id: u64, allow: bool) -> anyhow::Result<String> {
-    let tool = {
+    let (tool, entry) = {
         let mut p = PENDING.lock();
-        let i = p.iter().position(|(k, _)| *k == id).ok_or_else(|| anyhow::anyhow!("that request has expired — ask again"))?;
-        p.remove(i).1
+        let i = p.iter().position(|(k, ..)| *k == id).ok_or_else(|| anyhow::anyhow!("that request has expired — ask again"))?;
+        let (_, tool, entry) = p.remove(i);
+        (tool, entry)
     };
     if !allow {
+        if let Some(entry) = entry {
+            crate::ledger::finish(entry, "declined", "The person said no.");
+        }
         return Ok("The user said no — it wasn't done.".into());
     }
     eprintln!("[chat] allowed: {tool:?}");
     // Its request ended when the card showed: the change is no task's step.
     crate::ledger::end();
-    do_change(&tool).map(|c| c.said)
+    do_change_as(&tool, entry).map(|c| c.said)
 }
 
 /// Save the file / run the command — only once it's allowed (the card, a
@@ -159,21 +172,31 @@ struct Changed {
 /// A save, an edit or a command, on the step record (ledger.rs) before it
 /// runs and with what came of it, and in the person's "What Izuki did".
 fn do_change(tool: &Tool) -> anyhow::Result<Changed> {
-    let step = match tool {
+    do_change_as(tool, None)
+}
+
+/// A save, an edit or a command as the step record names it.
+fn change_step(tool: &Tool) -> Option<String> {
+    Some(match tool {
         Tool::Write(path, _) => format!("save {path}"),
         Tool::Edit(path, _) => format!("edit {path} into a copy"),
         Tool::Run(cmd) => format!("run {cmd}"),
-        _ => anyhow::bail!("nothing to do"),
+        _ => return None,
+    })
+}
+
+/// [`do_change`] for a change already on the record (`entry`: its card waited).
+fn do_change_as(tool: &Tool, entry: Option<u64>) -> anyhow::Result<Changed> {
+    let step = change_step(tool).ok_or_else(|| anyhow::anyhow!("nothing to do"))?;
+    let entry = match entry {
+        Some(id) => {
+            crate::ledger::finish(id, "started", "");
+            Some(id)
+        }
+        None => crate::ledger::start(&step),
     };
-    let entry = crate::ledger::start(&step);
     let done = change_now(tool);
-    // A command is checked only by its proof check; a save, by the file system saying so.
-    let outcome = match &done {
-        Err(_) => "failed",
-        Ok(c) if c.said.contains("\u{26A0} Checked") => "unconfirmed",
-        Ok(c) if matches!(tool, Tool::Run(_)) && !c.said.contains("\u{2713} Checked") => "unconfirmed",
-        Ok(_) => "confirmed",
-    };
+    let outcome = change_outcome(tool, &done);
     let said = match &done {
         Ok(c) => c.said.clone(),
         Err(e) => format!("That didn't work: {e}"),
@@ -185,11 +208,41 @@ fn do_change(tool: &Tool) -> anyhow::Result<Changed> {
     done
 }
 
+/// What a save, an edit or a command really did, looked at after it ran
+/// rather than taken from its own report: a save reads back the same, an
+/// edit's copy is there, a command passed its proof check or wrote the files
+/// it names. A command with nothing to check is "done", not verified.
+fn change_outcome(tool: &Tool, done: &anyhow::Result<Changed>) -> &'static str {
+    let Ok(c) = done else { return "failed" };
+    let said = c.said.as_str();
+    match tool {
+        Tool::Write(path, content) => {
+            let p = crate::files::resolve(path);
+            // A new Word, Excel or PowerPoint file is built from the words, not them.
+            let office = crate::officeedit::is_office(&p);
+            match std::fs::read(&p) {
+                Ok(back) if if office { !back.is_empty() } else { back == content.as_bytes() } => "confirmed",
+                _ => "unconfirmed",
+            }
+        }
+        Tool::Edit(..) => match c.made.as_deref().map(std::fs::metadata) {
+            Some(Ok(m)) if m.len() > 0 => "confirmed",
+            _ => "unconfirmed",
+        },
+        Tool::Run(_) if said.starts_with("It didn't work") || step_failed(said) => "failed",
+        Tool::Run(_) if said.starts_with("It took over") || said.starts_with("It ran, but") || said.contains("\u{26A0} Checked") => "unconfirmed",
+        // files::run checks the files a command names were really written.
+        Tool::Run(cmd) if said.contains("\u{2713} Checked") || !crate::files::files_it_makes(cmd).is_empty() => "confirmed",
+        _ => "done",
+    }
+}
+
 /// A step's outcome, for the person's list.
 fn outcome_words(outcome: &str) -> &'static str {
     match outcome {
-        "confirmed" => "done, checked",
-        "unconfirmed" => "done, not checked",
+        "confirmed" => "done, verified",
+        "done" => "done, not verified",
+        "unconfirmed" => "uncertain",
         _ => "didn't work",
     }
 }
@@ -887,7 +940,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 let auto = crate::state::store().settings().chat_auto_run && !tool.needs_yes_anyway();
                 if !files && !auto {
                     let action_id = rand::random::<u32>() as u64 + 1;
-                    PENDING.lock().push((action_id, tool));
+                    let entry = awaiting(&tool);
+                    PENDING.lock().push((action_id, tool, entry));
                     *VOICE_PENDING.lock() = Some(action_id);
                     let what = if ask.kind == "save" { "save this" } else { "run this" };
                     return emit(format!("I'd like to {what}: {} — say or type “allow” to go ahead, or “no”.", ask.detail), true, None);
@@ -912,7 +966,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 }
                 let action_id = rand::random::<u32>() as u64 + 1;
                 let lead = if ask.kind == "save" { "Here's what I'll save — okay?" } else { "I'd like to run this — okay?" };
-                PENDING.lock().push((action_id, tool));
+                let entry = awaiting(&tool);
+                PENDING.lock().push((action_id, tool, entry));
                 let mut p = PENDING.lock();
                 let n = p.len();
                 if n > 20 {
@@ -1474,7 +1529,18 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     let entry = done.as_ref().and_then(|(step, _)| crate::ledger::start(step));
     let said = run_tool_now(tool, last_user, alive);
     if let (Some(id), Some((step, _))) = (entry, &done) {
-        let outcome = if step_failed(&said) { "failed" } else if said.contains("(not confirmed") { "unconfirmed" } else { "confirmed" };
+        // A page step is verified by the page changing (browser.rs says when it
+        // didn't); a copy by reading the clipboard back. A workflow or an
+        // ability only reports: done, not verified.
+        let outcome = if step_failed(&said) {
+            "failed"
+        } else if said.contains("(not confirmed") {
+            "unconfirmed"
+        } else if matches!(tool, Tool::Flow(..) | Tool::Izuki(_)) {
+            "done"
+        } else {
+            "confirmed"
+        };
         crate::ledger::finish(id, outcome, &said);
         // Izuki's own abilities are mostly questions: the person's list is for changes.
         if !matches!(tool, Tool::Izuki(_)) {
@@ -1518,6 +1584,7 @@ fn on_record(tool: &Tool) -> Option<(String, bool)> {
         Tool::Select(n, choice) => (format!("choose \u{201C}{choice}\u{201D} in {}", thing(n)?), false),
         Tool::Flow(name, what) => (format!("workflow {name}: {}", crate::web::clip(what, 80)), true),
         Tool::Izuki(ask) => (format!("Izuki's own ability: {}", crate::web::clip(ask, 80)), false),
+        Tool::Copy(text) => (format!("copy {} characters to the clipboard", text.chars().count()), false),
         _ => return None,
     })
 }
@@ -3305,6 +3372,26 @@ mod fit_tests {
         assert!(!once, "an ability (mostly a question) may be asked again");
         assert_eq!(on_record(&Tool::Search("kettles".into())), None, "a look changes nothing");
         assert_eq!(on_record(&Tool::Write("a.txt".into(), "x".into())), None, "a save is recorded where it runs (do_change)");
+    }
+
+    /// A change is judged by looking after it ran, not by its own report.
+    #[test]
+    fn a_change_is_verified_by_looking_not_by_its_report() {
+        let said = |s: &str| -> anyhow::Result<Changed> { Ok(Changed { said: s.into(), made: None }) };
+        let file = std::env::temp_dir().join(format!("izuki-verify-{}.txt", rand::random::<u32>()));
+        let path = file.to_string_lossy().to_string();
+        std::fs::write(&file, "two boxes").unwrap();
+        assert_eq!(change_outcome(&Tool::Write(path.clone(), "two boxes".into()), &said("Saved it.")), "confirmed");
+        assert_eq!(change_outcome(&Tool::Write(path.clone(), "three boxes".into()), &said("Saved it.")), "unconfirmed", "reads back different");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(change_outcome(&Tool::Write(path, "two boxes".into()), &said("Saved it.")), "unconfirmed", "not there");
+        let run = |cmd: &str, out: &str| change_outcome(&Tool::Run(cmd.into()), &said(out));
+        assert_eq!(run("git push", "It finished with an error (code 1).\n"), "failed", "a failed command came back as text, not an error");
+        assert_eq!(run("npm test", "It ran, but PowerShell reported an error (below), so it may not have worked.\n"), "unconfirmed");
+        assert_eq!(run("Stop-Process -Name notepad", "Done.\n[Proof check: \u{2713} Checked: notepad is closed]"), "confirmed");
+        assert_eq!(run("Stop-Process -Name notepad", "Done.\n[Proof check: \u{26A0} Checked: notepad is still running]"), "unconfirmed");
+        assert_eq!(run("git commit -m wip", "Done.\n"), "done", "nothing to check it by: done, not verified");
+        assert_eq!(change_outcome(&Tool::Run("x".into()), &Err(anyhow::anyhow!("no PowerShell"))), "failed");
     }
 
     #[test]
