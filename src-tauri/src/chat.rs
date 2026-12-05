@@ -2015,6 +2015,29 @@ pub fn complete(messages: &[Value]) -> anyhow::Result<String> {
     complete_streaming(messages, 1_000_000_000 + rand::random::<u32>() as u64, &|_| {})
 }
 
+/// A debug test copy's scripted AI, for live checks with no real AI (or none
+/// of its allowance left): IZUKI_TEST_REPLIES names a JSON file of rules,
+/// `[{"if": "text", "say": "reply", "wait": seconds}]`. The first rule whose
+/// "if" is in the last message (the person's words, or what a step found)
+/// answers after its wait (a slow brain); "!fail why" is a brain failing. No
+/// rule: a failure, never the real AI. Never in a release build.
+fn scripted(messages: &[Value]) -> Option<(u64, Result<String, String>)> {
+    if !cfg!(debug_assertions) || !crate::instance::is_test() {
+        return None;
+    }
+    let path = std::env::var_os("IZUKI_TEST_REPLIES")?;
+    let rules: Vec<Value> = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    Some(scripted_reply(&rules, messages.last().and_then(|m| m["content"].as_str()).unwrap_or_default()))
+}
+
+fn scripted_reply(rules: &[Value], last: &str) -> (u64, Result<String, String>) {
+    let Some(rule) = rules.iter().find(|r| r["if"].as_str().is_some_and(|w| last.contains(w))) else {
+        return (0, Err("the test script has no reply for this".into()));
+    };
+    let say = rule["say"].as_str().unwrap_or_default();
+    (rule["wait"].as_u64().unwrap_or(0), say.strip_prefix("!fail").map_or(Ok(say.to_string()), |why| Err(why.trim().to_string())))
+}
+
 /// Hold only a possible tool tag while ordinary answer text keeps streaming
 /// (the Island's web answers, and spoken replies). A model may put prose
 /// before a tag, or split its name over several chunks.
@@ -2200,6 +2223,19 @@ enum Event {
 fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(String, bool, Option<String>)) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc};
+
+    if let Some((wait, reply)) = scripted(messages) {
+        let until = Instant::now() + Duration::from_secs(wait);
+        while Instant::now() < until && !cancelled(id) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        eprintln!("[chat] scripted reply after {wait}s: {}", reply.as_ref().map_or_else(|e| format!("fails ({e})"), |s| crate::web::clip(s, 80)));
+        match reply {
+            Ok(t) => emit(t, true, None),
+            Err(e) => emit(String::new(), true, Some(e)),
+        }
+        return;
+    }
 
     let winner = Arc::new(AtomicUsize::new(usize::MAX));
     // Brains given up on ("my brain + backup" moved on after 20 s of nothing):
@@ -3269,6 +3305,12 @@ mod tool_tests {
         assert_eq!(classify("[WEATHER: Ab"), Some(true));
         assert_eq!(parse_tool("[calm] [READ: https://x.com/a]"), Some(Tool::Read("https://x.com/a".into())));
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
+        // A test copy's scripted brain: the first rule found in the last message answers.
+        let rules = json!([{ "if": "refused", "say": "!fail out of credit", "wait": 3 }, { "if": "Boxes: 1", "say": "[CLICK: 1]" }]);
+        let rules = rules.as_array().unwrap();
+        assert_eq!(scripted_reply(rules, "[result]\nBoxes: 1"), (0, Ok("[CLICK: 1]".into())));
+        assert_eq!(scripted_reply(rules, "Boxes: 1, refused"), (3, Err("out of credit".into())));
+        assert!(scripted_reply(rules, "hello").1.is_err(), "no rule: a failure, never a real brain");
         assert_eq!(parse_tool("[CLICK: #4 | Ctrl]"), Some(Tool::ClickWith(4, "ctrl".into())));
         assert_eq!(parse_tool("[CLICK: 4 | ]"), None, "a way to click that's missing is a step written wrong");
         assert_eq!(parse_tool("[DRAG: 5 | right 120 down 40]"), Some(Tool::Drag(5, "right 120 down 40".into())));

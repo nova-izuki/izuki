@@ -18,6 +18,9 @@
 //
 // --plus: the button is a bare "+" and the task says "press + twice", so a
 // control named by a sign keeps the count asked for across the restart.
+// --scripted: no real AI. The copy's brain is a script (chat.rs `scripted`)
+// that reads the page, presses as asked, and then carelessly tries a third
+// box: Izuki's record must refuse it. Proves the engine, not an AI's sense.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,6 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const plus = process.argv.includes('--plus');
+const scripted = process.argv.includes('--scripted');
 const [exe, given] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 // The same name instance.rs makes of it (at most 24 characters), for launch and cleanup alike.
 const name = (given || (plus ? 'restartplus' : 'restart')).replace(/[^a-z0-9-]/gi, '').toLowerCase().slice(0, 24);
@@ -60,6 +64,22 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/`;
+if (scripted) {
+  // First match wins: a refusal (no page in it) before the page's state. 8 s a reply, as a slow brain.
+  const rules = [
+    { if: "Izuki's record shows", say: '[CLICK: 2]' },
+    { if: 'Not done again', say: '[CLICK: 2]' },
+    { if: 'Step 2 of 2', say: 'Done: the order has its boxes and is on the review step.' },
+    { if: 'Boxes in this order: 2', say: '[CLICK: 1]' },
+    { if: 'Boxes in this order: 1', say: '[CLICK: 1]' },
+    { if: 'Boxes in this order: 0', say: '[CLICK: 1]' },
+    { if: 'keep going', say: `[BROWSE: ${url}]` },
+    { if: url, say: `[BROWSE: ${url}]` },
+  ].map((r) => ({ ...r, wait: 8 }));
+  const file = path.join(os.tmpdir(), `izuki-${name}-replies.json`);
+  fs.writeFileSync(file, JSON.stringify(rules));
+  process.env.IZUKI_TEST_REPLIES = file;
+}
 
 // A clean test copy: only its own folders, found by its own name.
 const roots = [process.env.APPDATA, process.env.LOCALAPPDATA].filter(Boolean);
