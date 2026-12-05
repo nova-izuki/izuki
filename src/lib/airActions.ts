@@ -89,7 +89,7 @@ export function parseAirVoice(said: string): AirVoice | null {
     const word = game[2] || game[9] || game[10] || "";
     return { kind: "game", on: word === "on" || word === "start" };
   }
-  const aboutAir = /\b(air|hand|gesture|gestures|pinch|flick|swipe|finger)\b/.test(t);
+  const aboutAir = /\b(air|hand|gesture|gestures|pinch|flick|swipe|finger|quick\s*touch)\b/.test(t);
   if (!aboutAir) return null;
   if (/\b(reset|restore|put back|go back to)\b.*\b(air|gesture|gestures)\b|\b(air|gesture|gestures)\b.*\b(back to normal|to default|defaults)\b/.test(t)) return { kind: "reset" };
   if (/\bwhat\b.*\b(my|the)\s+(air\s+)?gestures?\b.*\bdo\b|\b(list|show)\b.*\b(air\s+)?gestures\b/.test(t)) return { kind: "list" };
