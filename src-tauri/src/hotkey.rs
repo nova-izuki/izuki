@@ -491,6 +491,7 @@ pub fn rebind(app: &AppHandle, settings: &Settings) {
         (settings.hotkey_quickdraw.clone(), Action::Quickdraw),
         (settings.hotkey_dictate.clone(), Action::Dictate),
         (settings.hotkey_ask.clone(), Action::Ask),
+        (settings.hotkey_quick_touch.clone(), Action::QuickTouch),
     ] {
         // A shortcut left unset is not a failure to report — it's a shortcut
         // nobody asked for.
@@ -552,6 +553,19 @@ pub fn rebind(app: &AppHandle, settings: &Settings) {
                             DICTATE_DOWN.store(false, Ordering::SeqCst);
                             let _ = handle.emit(events::DICTATE_RELEASE, ());
                         }
+                        // Quick Touch: press opens the capsule. In hold
+                        // mode the release ends the recording; in click mode
+                        // the capsule keeps listening after the key is up.
+                        (Action::QuickTouch, ShortcutState::Pressed) => {
+                            if crate::quicktouch::manual_enabled() {
+                                crate::quicktouch::activate(&handle, "shortcut", "press");
+                            }
+                        }
+                        (Action::QuickTouch, ShortcutState::Released) => {
+                            if crate::quicktouch::manual_enabled() {
+                                crate::quicktouch::activate(&handle, "shortcut", "release");
+                            }
+                        }
                         (_, ShortcutState::Pressed) => action.run(&handle),
                         _ => {}
                     }
@@ -598,6 +612,8 @@ enum Action {
     Quickdraw,
     /// Same: both edges matter, so it never reaches `Action::run`.
     Dictate,
+    /// Quick Touch: both edges reach `quicktouch::activate`.
+    QuickTouch,
     /// The ask bar (AskBar.tsx): open it, or close it again.
     Ask,
 }
@@ -607,7 +623,7 @@ impl Action {
         match self {
             // Both of these are handled on press AND release in `rebind`, so
             // they never reach here.
-            Action::Quickdraw | Action::Dictate => {}
+            Action::Quickdraw | Action::Dictate | Action::QuickTouch => {}
             Action::Draw => crate::open_draw_overlay(app),
             Action::Replay => {
                 let store = crate::state::store();

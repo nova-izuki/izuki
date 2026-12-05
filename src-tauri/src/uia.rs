@@ -2091,6 +2091,40 @@ pub fn document_text(_max_chars: usize) -> String {
     String::new()
 }
 
+/// The words selected in the control that has keyboard focus, straight from
+/// UI Automation. Never reads a password field. Empty when nothing is
+/// selected (or the app does not expose a text pattern).
+#[cfg(windows)]
+pub fn selected_text(max_chars: usize) -> String {
+    use uiautomation::patterns::UITextPattern;
+    use uiautomation::UIAutomation;
+    let Ok(automation) = UIAutomation::new().or_else(|_| UIAutomation::new_direct()) else { return String::new() };
+    let Ok(focused) = automation.get_focused_element() else { return String::new() };
+    if focused.is_password().unwrap_or(false) {
+        return String::new();
+    }
+    let Ok(pattern) = focused.get_pattern::<UITextPattern>() else { return String::new() };
+    let Ok(ranges) = pattern.get_selection() else { return String::new() };
+    let mut out = String::new();
+    for range in ranges {
+        if let Ok(text) = range.get_text(-1) {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(text.trim());
+        }
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    out.chars().take(max_chars).collect()
+}
+
+#[cfg(not(windows))]
+pub fn selected_text(_max_chars: usize) -> String {
+    String::new()
+}
+
 /// Whether what's in front is still loading, and how that shows: the
 /// mouse's busy cursor, or the browser's Reload button having turned into
 /// "Stop" while a page loads. A person waits for that before deciding a

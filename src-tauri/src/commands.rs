@@ -22,6 +22,45 @@ use crate::{automation, planner};
 
 type R<T> = Result<T, String>;
 
+/// The smallest useful picture of what the person is pointing at. Quick Touch
+/// shows the app and control as a quiet caption; the brain still receives
+/// the normal screen/selection context through the existing request path.
+#[derive(serde::Serialize)]
+pub struct QuickTouchContext {
+    x: i32,
+    y: i32,
+    app: String,
+    title: String,
+    control: String,
+    selection: String,
+}
+
+#[tauri::command]
+pub fn quick_touch_show(app: AppHandle) {
+    crate::quicktouch::activate(&app, "command", "press");
+}
+
+#[tauri::command]
+pub async fn quick_touch_context() -> R<QuickTouchContext> {
+    blocking(|| {
+        let (x, y) = capture::cursor_pos();
+        let controls = uia::list_controls(180);
+        let under = controls
+            .iter()
+            .find(|c| x >= c.rect.x && x < c.rect.x + c.rect.w && y >= c.rect.y && y < c.rect.y + c.rect.h)
+            .or_else(|| controls.iter().find(|c| c.focused));
+        QuickTouchContext {
+            x,
+            y,
+            app: uia::foreground_app(),
+            title: uia::foreground_title(),
+            control: under.map(|c| c.name.clone()).unwrap_or_default(),
+            selection: uia::selected_text(1600),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn read_chat_attachment(name: String, data: String) -> R<crate::attachments::DocumentText> {
     blocking(move || {
@@ -87,6 +126,7 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
         settings.air_enabled = false;
     }
     let saved = state::store().set_settings(settings);
+    crate::quicktouch::apply(&saved);
     crate::bugs::set_enabled(saved.send_bug_reports);
     // A changed key: what its old key was refused doesn't hold for the new one.
     for p in &saved.providers {

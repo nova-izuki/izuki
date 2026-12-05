@@ -1,0 +1,103 @@
+# Quick Touch handoff — 2026-12-05 (Freebuff)
+
+Branch: `freebuff/quick-touch`, based on `main` after PR #265 merged
+(`5e099d96`, the shared pillar renderer). No version bump and no release.
+
+## What landed
+
+**Activation.** A global shortcut (default `Ctrl+Alt+Q`), a configurable
+pointer gesture, and an explicit **Open Quick Touch** button in Settings.
+Gestures: Ctrl + right-click (plain right-click is untouched), middle-button
+hold, side button 1, side button 2, or off. A Ctrl+right drag is rejected by
+distance/time; middle and side gestures use a short hold or the chosen side
+button. The mouse hook is a separate `WH_MOUSE_LL` thread and re-registers
+itself like the existing Esc watcher. `quicktouch::apply` updates the flags on
+every settings save, so no restart is needed.
+
+**Preferences.** `quick_touch_activation` is `manual` (default), `manual_hey`
+or `hey`. `heal` enforces privacy: Manual only always turns
+`voice_wake_enabled` off; Hey Nova only turns it on; an invalid value falls
+back to Manual. Manual gestures and the shortcut are suppressed in Hey only.
+`quick_touch_recording` is `click` (default), `hold` or `continuous`.
+
+**Capsule.** `src/components/QuickTouch.tsx` is 112 × 32 px compact, expands
+to 306 px only when clicked, and uses the shared `docs/app/pillars.js`
+renderer at 64 × 18 with real `useDictation` levels. It shows listening,
+transcribing, thinking, sent and idle states, a cancel `X`, a finish `✓`, and
+an expand/send surface with context and selection preview. Click-to-record
+keeps the microphone open while the person uses other apps. It does not call
+`setOverlayInteractive(true)` while compact, so only the capsule is clickable
+through hit-testing; only the expanded text box takes the overlay mouse and
+keyboard. `Escape`, cancel, finish, auto-silence and the close timer all use
+one cleanup path.
+
+**Context.** `quick_touch_context` returns cursor, foreground process and
+title, the control under the pointer (from the existing UIA control list) and
+selected text (UIA TextPattern, password fields excluded). The full screen,
+DOM and visual context still come from the existing engine when the request
+is sent; this command is only the quiet caption and a fast hint.
+
+**Execution.** Sending calls `sendChatCommand`, the same pipeline as chat,
+push-to-talk, the ask bar and the screen agent. No new executor, ledger,
+approval path or model was added.
+
+**Settings.** `QuickTouchCard` exposes the three activation preferences, the
+gesture, recording mode and a "Try it" button; the shortcut is a normal
+`HotkeyRow`. Settings → Shortcuts shows it as **Quick Touch capsule**.
+
+## Verification
+
+- `npx tsc --noEmit` — pass.
+- `npm run build` — pass (Vite chunks > 500 kB warning only).
+- `cargo check` — pass.
+- `IZUKI_TEST_MANIFEST=1 CARGO_TARGET_DIR=target cargo test --lib` —
+  **865 passed, 0 failed, 52 ignored** (12.89 s).
+- `cargo test --lib quicktouch` — 1 passed.
+- The full suite includes the new `quick_touch_preferences_guard_the_microphone`
+  and the default-chord uniqueness test with Quick Touch added.
+
+Not verified: the actual Tauri window, mouse hook, global shortcut, microphone,
+waveform appearance, multi-monitor/DPI placement or settings click-through.
+Nothing was opened on the owner's desktop; the previous full-app test captured
+unrelated active content, so this slice stopped at compile/unit/build until an
+idle desktop or isolated session is available. The handoff must not be read as
+a runtime pass.
+
+## Known gaps / next
+
+1. **Hey Nova routing.** Wake detection still opens the existing full voice
+   session (`VoiceEngine.onWake`), not this capsule. Manual and manual+Hey
+   work through Quick Touch; Hey-only needs a deliberate bridge that does not
+   run two microphones. Do not claim it is done.
+2. **Continuous conversation** keeps the capsule open after a send but does
+   not auto-open the microphone while Izuki may still be speaking. It is
+   intentionally tap-to-next turn until a quiet/answer-finished signal is
+   wired.
+3. **Optional annotations** (circle, rectangle, arrow, pen, multiple regions)
+   still use the existing draw overlay; Quick Touch does not stage marks.
+4. **Floating desktop button** is not added. The only always-available manual
+   controls are the shortcut, the chosen pointer gesture and the Settings
+   button.
+5. **Pen/touch** is inherited from Windows pointer input but not separately
+   tested; waveform style selection is fixed to pillars.
+6. Runtime acceptance still required: ordinary right-click, Ctrl+right
+   activation, movement rejection, middle hold, side buttons, shortcut press
+   and release in click/hold modes, real mic and finish/cancel, app switching
+   while recording, selected text, app/control caption, negative-coordinate
+   monitor and DPI scaling, Escape/Stop, and no focus theft. Use an idle
+   desktop or a separate Windows session; do not run a full-app capture on the
+   owner's active page.
+
+## Safe runtime recipe
+
+1. Build the debug app on this branch (`cargo build` in `src-tauri`, or the
+   project's Tauri dev command) during an idle period.
+2. Open Settings → Quick Touch, choose **Click to record** and **Ctrl +
+   right-click**, press **Try it**.
+3. Verify the capsule beside the pointer, speak, click `✓`, then verify the
+   existing chat/screen pipeline receives the text. Repeat with a plain
+   right-click (the normal menu must appear) and a Ctrl+right drag (nothing
+   should open). Switch to **Hold to talk** and test press/release, then
+   **Manual only** and confirm no wake stream starts.
+4. Test on a second monitor with a different scale factor and with the taskbar
+   near the capsule; move the capsule if it covers the target.

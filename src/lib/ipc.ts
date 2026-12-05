@@ -1411,6 +1411,17 @@ export const api = {
 
   cursorPos: () => call<[number, number]>("cursor_pos", undefined, () => [0, 0]),
 
+  /** Open the compact capsule now (the Settings "Try it" button). */
+  quickTouchShow: () => call<void>("quick_touch_show", undefined, () => undefined),
+
+  /** The app, control and selection under the pointer when Quick Touch opens. */
+  quickTouchContext: () =>
+    call<{ x: number; y: number; app: string; title: string; control: string; selection: string }>(
+      "quick_touch_context",
+      undefined,
+      () => ({ x: 0, y: 0, app: "", title: "", control: "", selection: "" })
+    ),
+
   clipRegion: (region: { x: number; y: number; w: number; h: number }) =>
     call<string>("clip_region", { region }, () => ""),
 
@@ -1473,6 +1484,8 @@ export const EV = {
   cursor: "izuki://cursor",
   pushToTalk: "izuki://push-to-talk",
   pushToTalkRelease: "izuki://push-to-talk-release",
+  /** Rust opens the overlay and asks for the compact Quick Touch capsule. */
+  quickTouch: "izuki://quick-touch",
   dictate: "izuki://dictate",
   /** Rust → overlay: a live picture of Izuki's own window while a task works there ("" clears it). */
   taskShot: "izuki://task-shot",

@@ -181,6 +181,23 @@ pub struct Settings {
     /// type and Enter) — like the ChatGPT/Gemini/Claude desktop apps.
     #[serde(default = "default_hotkey_ask")]
     pub hotkey_ask: String,
+    /// Quick Touch: press once to open the compact capsule, then speak or
+    /// type. It is a separate chord from push-to-talk because the capsule is
+    /// a place you can stay in, not a single held recording.
+    #[serde(default = "default_hotkey_quick_touch")]
+    pub hotkey_quick_touch: String,
+    /// "manual_hey" (gestures, keys and Hey Nova), "manual" (no wake
+    /// listening) or "hey" (wake word only).
+    #[serde(default = "default_quick_touch_activation")]
+    pub quick_touch_activation: String,
+    /// Which pointer gesture opens Quick Touch: ctrl_right, middle_hold,
+    /// side1, side2 or off. Plain right-click is never touched.
+    #[serde(default = "default_quick_touch_gesture")]
+    pub quick_touch_gesture: String,
+    /// "click" records until you click finish, "hold" records while the
+    /// gesture is held, "continuous" keeps the conversation open.
+    #[serde(default = "default_quick_touch_recording")]
+    pub quick_touch_recording: String,
     /// Tidy dictation before it's typed: fillers ("um", "you know"), false
     /// starts and repeated words taken out, grammar and punctuation fixed.
     /// Off: exactly the words heard.
@@ -957,6 +974,26 @@ fn default_hotkey_quickdraw() -> String {
     "Ctrl+D".into()
 }
 
+fn default_hotkey_quick_touch() -> String {
+    // Not Ctrl+Alt+Space (dictate), Ctrl+Shift+Space (draw) or Alt+Space
+    // (ask bar): one chord, one action.
+    "Ctrl+Alt+Q".into()
+}
+
+fn default_quick_touch_activation() -> String {
+    // Privacy first: no wake-word stream until the person chooses a mode
+    // that includes it.
+    "manual".into()
+}
+
+fn default_quick_touch_gesture() -> String {
+    "ctrl_right".into()
+}
+
+fn default_quick_touch_recording() -> String {
+    "click".into()
+}
+
 impl Settings {
     pub fn provider(&self, id: ProviderId) -> Option<&ProviderConfig> {
         self.providers.iter().find(|p| p.id == id)
@@ -1080,6 +1117,22 @@ impl Settings {
         if self.move_duration_ms == 0 {
             self.move_duration_ms = 320;
         }
+        if !matches!(self.quick_touch_activation.as_str(), "manual_hey" | "manual" | "hey") {
+            self.quick_touch_activation = default_quick_touch_activation();
+        }
+        if !matches!(self.quick_touch_gesture.as_str(), "ctrl_right" | "middle_hold" | "side1" | "side2" | "off") {
+            self.quick_touch_gesture = default_quick_touch_gesture();
+        }
+        if !matches!(self.quick_touch_recording.as_str(), "click" | "hold" | "continuous") {
+            self.quick_touch_recording = default_quick_touch_recording();
+        }
+        if self.quick_touch_activation == "manual" {
+            // Manual-only is a microphone privacy promise: no wake stream.
+            self.voice_wake_enabled = false;
+        }
+        if self.quick_touch_activation == "hey" {
+            self.voice_wake_enabled = true;
+        }
         if self.hotkey_draw.trim().is_empty() {
             self.hotkey_draw = defaults.hotkey_draw.clone();
         }
@@ -1103,7 +1156,7 @@ impl Settings {
     fn unclash_hotkeys(&mut self) {
         let defaults = Settings::default();
         // Most important first: whoever is earlier keeps the chord.
-        let mine: [(fn(&mut Settings) -> &mut String, fn(&Settings) -> &String); 7] = [
+        let mine: [(fn(&mut Settings) -> &mut String, fn(&Settings) -> &String); 8] = [
             (|s| &mut s.hotkey_draw, |d| &d.hotkey_draw),
             (|s| &mut s.hotkey_voice, |d| &d.hotkey_voice),
             (|s| &mut s.hotkey_panic, |d| &d.hotkey_panic),
@@ -1111,6 +1164,7 @@ impl Settings {
             (|s| &mut s.hotkey_dictate, |d| &d.hotkey_dictate),
             (|s| &mut s.hotkey_replay, |d| &d.hotkey_replay),
             (|s| &mut s.hotkey_ask, |d| &d.hotkey_ask),
+            (|s| &mut s.hotkey_quick_touch, |d| &d.hotkey_quick_touch),
         ];
         let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
         let mut taken: Vec<String> = Vec::new();
@@ -1263,6 +1317,10 @@ impl Default for Settings {
             hotkey_quickdraw: default_hotkey_quickdraw(),
             hotkey_dictate: default_hotkey_dictate(),
             hotkey_ask: default_hotkey_ask(),
+            hotkey_quick_touch: default_hotkey_quick_touch(),
+            quick_touch_activation: default_quick_touch_activation(),
+            quick_touch_gesture: default_quick_touch_gesture(),
+            quick_touch_recording: default_quick_touch_recording(),
             dictate_tidy: true,
             freeze_screen: true,
             magnetic_hand: true,
@@ -1486,6 +1544,7 @@ mod tests {
             ("quickdraw", &s.hotkey_quickdraw),
             ("dictate", &s.hotkey_dictate),
             ("ask", &s.hotkey_ask),
+            ("quick touch", &s.hotkey_quick_touch),
         ];
         for (i, (name, combo)) in all.iter().enumerate() {
             assert!(!combo.trim().is_empty(), "{name} has no default shortcut");
@@ -1497,6 +1556,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn quick_touch_preferences_guard_the_microphone() {
+        let mut s = Settings::default();
+        assert_eq!(s.quick_touch_activation, "manual", "the default is manual-only");
+        s.quick_touch_activation = "manual".into();
+        s.voice_wake_enabled = true;
+        s.heal();
+        assert!(!s.voice_wake_enabled, "Manual only must never leave wake listening on");
+
+        s.quick_touch_activation = "hey".into();
+        s.voice_wake_enabled = false;
+        s.heal();
+        assert!(s.voice_wake_enabled, "Hey Nova only needs the wake stream");
+
+        s.quick_touch_activation = "nonsense".into();
+        s.heal();
+        assert_eq!(s.quick_touch_activation, "manual");
     }
 
     #[test]

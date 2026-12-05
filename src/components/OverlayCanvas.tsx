@@ -35,6 +35,7 @@ import { useDictation } from "../hooks/useDictation";
 import { VoiceSphere } from "./VoiceSphere";
 import { TranscriptBar } from "./TranscriptBar";
 import { QuickAsk, QUICK_ASK_WIDTH } from "./QuickAsk";
+import { QuickTouch } from "./QuickTouch";
 import { EdgeGlow } from "./EdgeGlow";
 import { cx } from "./ui";
 import type {
@@ -910,6 +911,7 @@ export function OverlayCanvas() {
         <ApprovalCard />
         <IslandChatWorkspace />
         <AskBar />
+        <QuickTouch desktop={desktop} />
         {islandOn && <Island
             always={islandAlways}
             free={islandFree}
