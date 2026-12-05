@@ -40,6 +40,13 @@ pub fn quick_touch_show(app: AppHandle) {
     crate::quicktouch::activate(&app, "command", "press");
 }
 
+/// Hey-only activation: the wake detector already decided this was
+/// intentional, so it bypasses the manual-gesture switch.
+#[tauri::command]
+pub fn quick_touch_wake(app: AppHandle) {
+    crate::quicktouch::wake(&app);
+}
+
 #[tauri::command]
 pub async fn quick_touch_context() -> R<QuickTouchContext> {
     blocking(|| {

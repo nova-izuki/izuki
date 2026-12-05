@@ -198,6 +198,10 @@ pub struct Settings {
     /// gesture is held, "continuous" keeps the conversation open.
     #[serde(default = "default_quick_touch_recording")]
     pub quick_touch_recording: String,
+    /// Keep a small Quick Touch button at the bottom-right of the desktop.
+    /// Off by default; it is an optional always-available route, not chrome.
+    #[serde(default)]
+    pub quick_touch_floating: bool,
     /// Tidy dictation before it's typed: fillers ("um", "you know"), false
     /// starts and repeated words taken out, grammar and punctuation fixed.
     /// Off: exactly the words heard.
@@ -1321,6 +1325,7 @@ impl Default for Settings {
             quick_touch_activation: default_quick_touch_activation(),
             quick_touch_gesture: default_quick_touch_gesture(),
             quick_touch_recording: default_quick_touch_recording(),
+            quick_touch_floating: false,
             dictate_tidy: true,
             freeze_screen: true,
             magnetic_hand: true,

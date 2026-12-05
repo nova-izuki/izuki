@@ -65,7 +65,17 @@ pub fn apply(settings: &Settings) {
 /// click mode the frontend treats the release as a no-op, so the recording
 /// keeps going while the person uses the rest of the PC.
 pub fn activate(app: &AppHandle, source: &str, phase: &str) {
-    if !MANUAL.load(Ordering::SeqCst) {
+    emit_activation(app, source, phase, false);
+}
+
+/// The wake word is its own manual route: Hey-only deliberately disables
+/// pointer gestures but still allows the phrase the person just said.
+pub fn wake(app: &AppHandle) {
+    emit_activation(app, "wake", "press", true);
+}
+
+fn emit_activation(app: &AppHandle, source: &str, phase: &str, force: bool) {
+    if !force && !MANUAL.load(Ordering::SeqCst) {
         return;
     }
     let (x, y) = crate::capture::cursor_pos();

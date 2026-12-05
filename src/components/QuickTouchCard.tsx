@@ -1,7 +1,7 @@
 import { MousePointer2, Mic, Sparkles } from "lucide-react";
 import { useIzuki } from "../lib/store";
 import { api } from "../lib/ipc";
-import { Row, Section } from "./ui";
+import { Row, Section, Toggle } from "./ui";
 
 /**
  * The three choices people actually make about Quick Touch. Everything else
@@ -84,6 +84,16 @@ export function QuickTouchCard() {
           <option value="side2">Side button 2</option>
           <option value="off">Off</option>
         </select>
+      </Row>
+      <div className="izk-divider" />
+      <Row
+        label="Floating button"
+        hint="A small Quick Touch button at the bottom-right of the desktop. Off by default so the screen stays clear."
+      >
+        <Toggle
+          checked={!!settings.quick_touch_floating}
+          onChange={(v) => patch({ quick_touch_floating: v })}
+        />
       </Row>
       <div className="izk-divider" />
       <Row

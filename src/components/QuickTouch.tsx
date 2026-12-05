@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, Mic, MicOff, X } from "lucide-react";
-import { api, EV, on } from "../lib/ipc";
+import { api, emit, EV, on } from "../lib/ipc";
 import { useDictation } from "../hooks/useDictation";
 import { useIzuki } from "../lib/store";
 import { sendChatCommand } from "./VoiceEngine";
@@ -59,6 +59,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     setDraft("");
     setPartial("");
     setError("");
+    void emit(EV.quickTouchActive, false);
     void api.setOverlayInteractive(false).catch(() => undefined);
   };
 
@@ -131,6 +132,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     startedAt.current = Date.now();
     setPoint(p);
     setOpen(true);
+    void emit(EV.quickTouchActive, true);
     setPhase("listening");
     setError("");
     setDraft("");
@@ -252,7 +254,20 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const selection = context?.selection?.trim() || "";
 
   return (
-    <AnimatePresence>
+    <>
+      {!open && settings.quick_touch_floating && settings.quick_touch_activation !== "hey" && (
+        <button
+          type="button"
+          data-izk-hit
+          onClick={() => void api.quickTouchShow().catch(() => undefined)}
+          aria-label="Open Quick Touch"
+          title="Quick Touch"
+          className="fixed bottom-5 right-5 z-[2147482350] grid h-9 w-9 place-items-center rounded-full border border-white/15 bg-[#090d14]/90 text-izk-teal shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-xl transition-transform hover:scale-105"
+        >
+          <Mic size={15} strokeWidth={2.2} />
+        </button>
+      )}
+      <AnimatePresence>
       {open && (
         <motion.div
           key="quick-touch"
@@ -368,7 +383,8 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
           )}
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </>
   );
 }
 

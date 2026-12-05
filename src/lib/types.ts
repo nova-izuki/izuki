@@ -274,6 +274,8 @@ export interface Settings {
   quick_touch_gesture?: "ctrl_right" | "middle_hold" | "side1" | "side2" | "off";
   /** click-to-record (default), hold-to-talk or continuous conversation. */
   quick_touch_recording?: "click" | "hold" | "continuous";
+  /** Keep a small Quick Touch button at the bottom-right of the desktop. */
+  quick_touch_floating?: boolean;
   /** Tidy dictation (fillers, false starts, grammar) before typing it. */
   dictate_tidy: boolean;
 

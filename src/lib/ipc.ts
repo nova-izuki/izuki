@@ -1414,6 +1414,9 @@ export const api = {
   /** Open the compact capsule now (the Settings "Try it" button). */
   quickTouchShow: () => call<void>("quick_touch_show", undefined, () => undefined),
 
+  /** Hey-only activation, after the wake detector has already fired. */
+  quickTouchWake: () => call<void>("quick_touch_wake", undefined, () => undefined),
+
   /** The app, control and selection under the pointer when Quick Touch opens. */
   quickTouchContext: () =>
     call<{ x: number; y: number; app: string; title: string; control: string; selection: string }>(
@@ -1486,6 +1489,8 @@ export const EV = {
   pushToTalkRelease: "izuki://push-to-talk-release",
   /** Rust opens the overlay and asks for the compact Quick Touch capsule. */
   quickTouch: "izuki://quick-touch",
+  /** Frontend-only, overlay → config panel: pause wake while the capsule is open. */
+  quickTouchActive: "izuki://quick-touch-active",
   dictate: "izuki://dictate",
   /** Rust → overlay: a live picture of Izuki's own window while a task works there ("" clears it). */
   taskShot: "izuki://task-shot",

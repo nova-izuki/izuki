@@ -668,6 +668,9 @@ export function VoiceEngine() {
   const [sessionOn, setSessionOn] = useState(false);
   /** The wake word rests a moment after a session, so it can't re-trigger on the goodbye. */
   const [wakeNap, setWakeNap] = useState(false);
+  /** The Quick Touch capsule is open: it owns the microphone, so the wake
+   *  detector must not open a second one behind it. */
+  const [quickTouchActive, setQuickTouchActive] = useState(false);
   /** Words caught with the wake word while you were still talking. */
   const pendingPrefix = useRef("");
   /** Working on a request (thinking, looking, clicking) — the orb says "Thinking…". */
@@ -1733,6 +1736,12 @@ ${result}`);
   // one you just talk), and rests for a moment after one ends.
   const onWake = () => {
     if (session.current.on) return;
+    // Hey-Nova-only means the compact capsule is the whole interaction. The
+    // full orb session is not also started: one phrase, one microphone.
+    if (useIzuki.getState().settings.quick_touch_activation === "hey") {
+      void api.quickTouchWake().catch(() => undefined);
+      return;
+    }
     // A linked TV or phone heard "Hey Nova" first — it answers, not this PC.
     if (Date.now() < wakeHeardElsewhereUntil) {
       void api.log("wake: heard here too, but a linked device already answered");
@@ -1762,8 +1771,13 @@ ${result}`);
     return () => clearInterval(t);
   }, [sessionOn]);
 
-  const wakeActive = enabled && !sessionOn && !wakeNap && !ptTListening && !transcribing;
+  const wakeActive = enabled && !sessionOn && !wakeNap && !ptTListening && !transcribing && !quickTouchActive;
   const [customWake, setCustomWake] = useState<string[]>([]);
+  useEffect(() => {
+    const off = on<boolean>(EV.quickTouchActive, (active) => setQuickTouchActive(!!active));
+    return () => void off.then((stop) => stop());
+  }, []);
+
   useEffect(() => {
     const load = () => void api.listWakewords().then(setCustomWake).catch(() => undefined);
     load();

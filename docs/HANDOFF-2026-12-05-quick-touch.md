@@ -6,8 +6,9 @@ Branch: `freebuff/quick-touch`, based on `main` after PR #265 merged
 ## What landed
 
 **Activation.** A global shortcut (default `Ctrl+Alt+Q`), a configurable
-pointer gesture, and an explicit **Open Quick Touch** button in Settings.
-Gestures: Ctrl + right-click (plain right-click is untouched), middle-button
+pointer gesture, an explicit **Open Quick Touch** button in Settings, and an
+optional 36 px floating button at the bottom-right of the desktop (off by
+default). Gestures: Ctrl + right-click (plain right-click is untouched), middle-button
 hold, side button 1, side button 2, or off. A Ctrl+right drag is rejected by
 distance/time; middle and side gestures use a short hold or the chosen side
 button. The mouse hook is a separate `WH_MOUSE_LL` thread and re-registers
@@ -17,8 +18,12 @@ every settings save, so no restart is needed.
 **Preferences.** `quick_touch_activation` is `manual` (default), `manual_hey`
 or `hey`. `heal` enforces privacy: Manual only always turns
 `voice_wake_enabled` off; Hey Nova only turns it on; an invalid value falls
-back to Manual. Manual gestures and the shortcut are suppressed in Hey only.
-`quick_touch_recording` is `click` (default), `hold` or `continuous`.
+back to Manual. Manual gestures and the shortcut are suppressed in Hey only;
+its wake detector calls `quick_touch_wake`, which opens this capsule and emits
+`quickTouchActive` so `VoiceEngine` pauses the wake stream behind it. Manual +
+Hey Nova still uses the existing full voice session on wake.
+`quick_touch_recording` is `click` (default), `hold` or `continuous`;
+`quick_touch_floating` keeps the optional floating button on screen.
 
 **Capsule.** `src/components/QuickTouch.tsx` is 112 × 32 px compact, expands
 to 306 px only when clicked, and uses the shared `docs/app/pillars.js`
@@ -65,19 +70,21 @@ a runtime pass.
 
 ## Known gaps / next
 
-1. **Hey Nova routing.** Wake detection still opens the existing full voice
-   session (`VoiceEngine.onWake`), not this capsule. Manual and manual+Hey
-   work through Quick Touch; Hey-only needs a deliberate bridge that does not
-   run two microphones. Do not claim it is done.
+1. **Hey Nova routing.** Hey-only now opens this capsule through
+   `quick_touch_wake` and pauses `VoiceEngine` wake detection while it is
+   open. Manual + Hey Nova still opens the existing full voice session (the
+   greeting/orb path); route it here too only after deciding whether that
+   replaces the established wake behaviour. The Hey-only path is compiled but
+   not runtime-tested.
 2. **Continuous conversation** keeps the capsule open after a send but does
    not auto-open the microphone while Izuki may still be speaking. It is
    intentionally tap-to-next turn until a quiet/answer-finished signal is
    wired.
 3. **Optional annotations** (circle, rectangle, arrow, pen, multiple regions)
    still use the existing draw overlay; Quick Touch does not stage marks.
-4. **Floating desktop button** is not added. The only always-available manual
-   controls are the shortcut, the chosen pointer gesture and the Settings
-   button.
+4. **Floating desktop button** is optional and off by default; when enabled
+   it is a 36 px microphone button at the bottom-right. It relies on the
+   overlay staying up, so verify it with Island/follow disabled too.
 5. **Pen/touch** is inherited from Windows pointer input but not separately
    tested; waveform style selection is fixed to pillars.
 6. Runtime acceptance still required: ordinary right-click, Ctrl+right

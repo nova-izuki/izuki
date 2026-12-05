@@ -351,6 +351,7 @@ pub fn run() {
             commands::save_settings,
             commands::quick_touch_context,
             commands::quick_touch_show,
+            commands::quick_touch_wake,
             commands::list_flows,
             commands::run_flow,
             commands::delete_flow,
