@@ -41,6 +41,9 @@ For each item, record pass/fail and the exact gesture used.
 - [ ] Ctrl + right-click opens the capsule only on release in click mode; a
       Ctrl + right-click drag across a document opens nothing and leaves the
       document selection alone.
+- [ ] Opt-in **Right-button hold**: a normal short right-click still opens
+      the normal menu; holding the right button still for ~550 ms opens the
+      capsule. Repeat in Explorer, Notepad and a browser.
 - [ ] A quick middle-click still pastes on a text selection and starts/stops
       autoscroll in a browser. A deliberate middle hold for ~320 ms opens the
       capsule.
@@ -125,6 +128,10 @@ for evidence.
 
 ## 4. Activation preferences
 
+- [ ] Before testing modes, change the gesture/recording settings while the
+      capsule is closed and reopen it. The capsule must reflect the newly
+      saved mode (it reads the real settings, not the overlay's placeholder
+      store).
 - [ ] **Manual only**: wake-word listening is off in Settings and no mic
       stream starts when idle. Shortcuts/gestures still open the capsule and
       intentional recording works. Say "Hey Nova" repeatedly: nothing opens.

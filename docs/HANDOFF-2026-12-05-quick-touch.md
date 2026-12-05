@@ -8,10 +8,11 @@ Branch: `freebuff/quick-touch`, based on `main` after PR #265 merged
 **Activation.** A global shortcut (default `Ctrl+Alt+Q`), a configurable
 pointer gesture, an explicit **Open Quick Touch** button in Settings, and an
 optional 36 px floating button at the bottom-right of the desktop (off by
-default). Gestures: Ctrl + right-click (plain right-click is untouched), middle-button
-hold, side button 1, side button 2, or off. A Ctrl+right drag is rejected by
-distance/time; middle and side gestures use a short hold or the chosen side
-button. The mouse hook is a separate `WH_MOUSE_LL` thread and re-registers
+default). Gestures: Ctrl + right-click, an opt-in stationary right-button
+hold (a normal short right-click still opens its menu), middle-button hold,
+side button 1, side button 2, or off. A Ctrl+right drag is rejected by
+distance/time; the right and middle holds use a short threshold; side
+gestures use the chosen button. The mouse hook is a separate `WH_MOUSE_LL` thread and re-registers
 itself like the existing Esc watcher. `quicktouch::apply` updates the flags on
 every settings save, so no restart is needed.
 
@@ -23,7 +24,11 @@ its wake detector calls `quick_touch_wake`, which opens this capsule and emits
 `quickTouchActive` so `VoiceEngine` pauses the wake stream behind it. Manual +
 Hey Nova still uses the existing full voice session on wake.
 `quick_touch_recording` is `click` (default), `hold` or `continuous`;
-`quick_touch_floating` keeps the optional floating button on screen.
+`quick_touch_floating` keeps the optional floating button on screen. The
+overlay window deliberately keeps the shared store on placeholders, so the
+capsule reads the real settings directly and refreshes on
+`izuki://settings-changed`; it does not mark the overlay as the config owner
+(which would break the hand-off that sends requests).
 
 **Capsule.** `src/components/QuickTouch.tsx` is 112 × 32 px compact, expands
 to 306 px only when clicked, and uses the shared `docs/app/pillars.js`
@@ -134,8 +139,9 @@ The handoff must not be read as a runtime pass.
 6. **Pen/touch** is inherited from Windows pointer input but not separately
    tested; waveform style selection is fixed to pillars.
 7. Runtime acceptance still required: ordinary right-click, Ctrl+right
-   activation, movement rejection, middle hold, side buttons, shortcut press
-   and release in click/hold modes, real mic and finish/cancel, app switching
+   activation, opt-in right-button hold, movement rejection, middle hold, side
+   buttons, shortcut press and release in click/hold modes, real mic and
+   finish/cancel, app switching
    while recording, automatic end-of-speech and continuous follow-ups,
    speaking/working transitions, selected text reaching the request, Mark and
    multiple regions, negative-coordinate monitor and DPI scaling, Escape/Stop,
@@ -157,7 +163,7 @@ recorded above.
 1. Build the debug app on this branch (`cargo build` in `src-tauri`, or the
    project's Tauri dev command) during an idle period.
 2. Open Settings → Quick Touch, choose **Click to record** and **Ctrl +
-   right-click**, press **Try it**.
+   right-click** (or the opt-in right-button hold), press **Try it**.
 3. Verify the capsule beside the pointer, speak, click `✓`, then verify the
    existing chat/screen pipeline receives the text. Repeat with a plain
    right-click (the normal menu must appear) and a Ctrl+right drag (nothing
