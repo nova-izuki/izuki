@@ -102,7 +102,7 @@ export function AirCard() {
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
   const [cam, setCam] = useState<string>(savedCamera() ?? "");
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<"keys" | "type" | "say">("keys");
+  const [kind, setKind] = useState<"keys" | "type" | "say" | "quick_touch">("keys");
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
   const [camNote, setCamNote] = useState("");
@@ -149,10 +149,10 @@ export function AirCard() {
   const teach = () => {
     const n = name.trim();
     const v = value.trim();
-    if (!n || !v) return setNote("Give it a name and what it should do.");
+    if (!n || (kind !== "quick_touch" && !v)) return setNote("Give it a name and what it should do.");
     if (!settings.air_enabled) return setNote("Turn Air control on first — it learns through the camera.");
     if (mode !== "hand") return setNote("Hand Control must be selected to teach a hand pose.");
-    void emit(EV.airRecord, { name: n, action: `${kind}:${v}` });
+    void emit(EV.airRecord, { name: n, action: kind === "quick_touch" ? "quick_touch" : `${kind}:${v}` });
     setNote(`Now show “${n}” to the camera and hold it still for a moment.`);
     setName("");
     setValue("");
@@ -252,7 +252,7 @@ export function AirCard() {
         <>
           <div className="py-2">
             <div className="text-[13px] font-medium text-izk-ink">What your quick gestures do</div>
-            <div className="mt-0.5 text-[11px] text-izk-muted">Or just say it: “Hey Nova, make my pinky pinch take a screenshot.” Thumb + pointing finger is always click and drag — pinch twice quickly to double-click (opens desktop icons and files); a peace sign scrolls; an open hand closed into a fist pauses; the 🤙 “call me” hand starts talking to Izuki.</div>
+            <div className="mt-0.5 text-[11px] text-izk-muted">Or just say it: “Hey Nova, make my pinky pinch take a screenshot.” Choose “Quick Touch” to open the capsule with a hand instead of a mouse or key. Thumb + pointing finger is always click and drag — pinch twice quickly to double-click (opens desktop icons and files); a peace sign scrolls; an open hand closed into a fist pauses; the 🤙 “call me” hand starts talking to Izuki.</div>
             <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               {AIR_SLOTS.map((s) => (
                 <label key={s.id} className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-2.5 py-1.5 text-[11.5px]">
@@ -345,28 +345,32 @@ export function AirCard() {
           <div className="mb-1 text-[11.5px] font-semibold text-izk-ink">Your own gestures</div>
           <p className="mb-2 text-[10.5px] leading-snug text-izk-muted">Teach it a hand pose (a peace sign, rock on, three fingers…) and what it does. Hold the pose for a moment to use it.</p>
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
-            <input className="izk-field izk-no-drag w-[110px] py-1 text-[11.5px]" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-            <select aria-label="Does" className="izk-field izk-no-drag py-1 text-[11.5px]" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            <input className="izk-field izk-no-drag w-[110px] py-1 text-[11.5px]" aria-label="Name this hand gesture" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            <select aria-label="What this hand gesture does" className="izk-field izk-no-drag py-1 text-[11.5px]" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
               <option value="keys">Presses keys</option>
               <option value="type">Types words</option>
               <option value="say">Asks Izuki</option>
+              <option value="quick_touch">Opens Quick Touch</option>
             </select>
-            <input
-              className="izk-field izk-no-drag min-w-[140px] flex-1 py-1 text-[11.5px]"
-              placeholder={kind === "keys" ? "ctrl+s" : kind === "type" ? "On my way!" : "play my afrobeats playlist"}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && teach()}
-            />
+            {kind !== "quick_touch" && (
+              <input
+                className="izk-field izk-no-drag min-w-[140px] flex-1 py-1 text-[11.5px]"
+                aria-label="Keys, words or request for this hand gesture"
+                placeholder={kind === "keys" ? "ctrl+s" : kind === "type" ? "On my way!" : "play my afrobeats playlist"}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && teach()}
+              />
+            )}
             <button type="button" className="izk-btn-primary izk-no-drag h-[28px] px-3 text-[11.5px]" onClick={teach}>
               Teach
             </button>
           </div>
-          {note && <p className="mb-2 text-[10.5px] text-izk-accent">{note}</p>}
+          {note && <p className="mb-2 text-[10.5px] text-izk-accent" role="status">{note}</p>}
           {settings.air_gestures.map((g) => (
             <div key={g.name} className="flex items-center justify-between gap-2 py-1 text-[11.5px]">
               <span className="text-izk-ink">✨ {g.name}</span>
-              <span className="flex-1 truncate text-right text-izk-muted">{g.action.replace(/^keys:/, "keys ").replace(/^type:/, "types ").replace(/^say:/, "asks ")}</span>
+              <span className="flex-1 truncate text-right text-izk-muted">{g.action === "quick_touch" ? "opens Quick Touch" : g.action.replace(/^keys:/, "keys ").replace(/^type:/, "types ").replace(/^say:/, "asks ")}</span>
               <button
                 type="button"
                 aria-label={`Forget ${g.name}`}

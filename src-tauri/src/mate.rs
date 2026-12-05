@@ -81,7 +81,7 @@ fn ensure(app: &AppHandle) -> Result<WebviewWindow> {
         let _ = w.set_position(PhysicalPosition::new(wa.position.x + wa.size.width as i32 - pw - (40.0 * scale) as i32, wa.position.y + wa.size.height as i32 - ph));
     }
     let _ = w.set_size(LogicalSize::new(W, H));
-    w.set_ignore_cursor_events(true).ok();
+    let _ = crate::overlay::ignore_cursor(&w, true);
     Ok(w)
 }
 
@@ -149,7 +149,7 @@ pub fn spawn(app: AppHandle) {
                 };
                 if over != catching {
                     catching = over;
-                    let _ = w.set_ignore_cursor_events(!over);
+                    let _ = crate::overlay::ignore_cursor(&w, !over);
                 }
             }
             if tick % 30 >= if shown { 1 } else { 15 } {

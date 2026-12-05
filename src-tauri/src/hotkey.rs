@@ -269,11 +269,17 @@ fn watch_esc_key() {
             }
             continue;
         }
-        if esc_pressed && esc_armed() && !crate::automation::pressed_esc_just_now() && !key_repeat_of_last_stop() {
-            ESC_ON.store(false, Ordering::SeqCst);
+        if esc_pressed && !crate::automation::pressed_esc_just_now() && !key_repeat_of_last_stop() {
             if let Some(app) = ESC_APP.get() {
-                eprintln!("[hotkey] Esc pressed (key watch) — stopping");
-                stop_current(app);
+                // Escape must also close Quick Touch. Its capsule is open and
+                // listening without a task, so the "busy" guard below never
+                // covered it; the wake pause would wait for the backstop.
+                crate::quicktouch::cancel(app);
+                if esc_armed() {
+                    ESC_ON.store(false, Ordering::SeqCst);
+                    eprintln!("[hotkey] Esc pressed (key watch) — stopping");
+                    stop_current(app);
+                }
             }
         }
     }
@@ -313,6 +319,11 @@ unsafe extern "system" fn esc_hook(
             let now=START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
             let trigger=SEQUENCE.lock().event(matches!(msg,WM_KEYDOWN|WM_SYSKEYDOWN),ours,now);
             if trigger { if let Some(app)=ESC_APP.get(){crate::rescue::dispatch(app);} }
+            // The capsule closes on a plain Escape too, even though nothing
+            // is "busy" and the rescue sequence stays quiet.
+            if matches!(msg,WM_KEYDOWN|WM_SYSKEYDOWN) && !ours {
+                if let Some(app)=ESC_APP.get(){crate::quicktouch::cancel(app);}
+            }
         }
     }
     // The talk key, when Windows wouldn't give it to Izuki (see VOICE_HOOK):
@@ -491,6 +502,7 @@ pub fn rebind(app: &AppHandle, settings: &Settings) {
         (settings.hotkey_quickdraw.clone(), Action::Quickdraw),
         (settings.hotkey_dictate.clone(), Action::Dictate),
         (settings.hotkey_ask.clone(), Action::Ask),
+        (settings.hotkey_quick_touch.clone(), Action::QuickTouch),
     ] {
         // A shortcut left unset is not a failure to report — it's a shortcut
         // nobody asked for.
@@ -552,6 +564,19 @@ pub fn rebind(app: &AppHandle, settings: &Settings) {
                             DICTATE_DOWN.store(false, Ordering::SeqCst);
                             let _ = handle.emit(events::DICTATE_RELEASE, ());
                         }
+                        // Quick Touch: press opens the capsule. In hold
+                        // mode the release ends the recording; in click mode
+                        // the capsule keeps listening after the key is up.
+                        (Action::QuickTouch, ShortcutState::Pressed) => {
+                            if crate::quicktouch::manual_enabled() {
+                                crate::quicktouch::activate(&handle, "shortcut", "press");
+                            }
+                        }
+                        (Action::QuickTouch, ShortcutState::Released) => {
+                            if crate::quicktouch::manual_enabled() {
+                                crate::quicktouch::activate(&handle, "shortcut", "release");
+                            }
+                        }
                         (_, ShortcutState::Pressed) => action.run(&handle),
                         _ => {}
                     }
@@ -598,6 +623,8 @@ enum Action {
     Quickdraw,
     /// Same: both edges matter, so it never reaches `Action::run`.
     Dictate,
+    /// Quick Touch: both edges reach `quicktouch::activate`.
+    QuickTouch,
     /// The ask bar (AskBar.tsx): open it, or close it again.
     Ask,
 }
@@ -607,7 +634,7 @@ impl Action {
         match self {
             // Both of these are handled on press AND release in `rebind`, so
             // they never reach here.
-            Action::Quickdraw | Action::Dictate => {}
+            Action::Quickdraw | Action::Dictate | Action::QuickTouch => {}
             Action::Draw => crate::open_draw_overlay(app),
             Action::Replay => {
                 let store = crate::state::store();
@@ -660,6 +687,9 @@ fn halt(app: &AppHandle) {
         }
     };
     safe("the task", &|| crate::brain::cancel_task());
+    // Stop must hand the PC back at once, even if Air/Eye or an automated
+    // drag is holding a mouse button or keys. The watchdog is only a backstop.
+    safe("held input", &|| crate::airsafe::release_now());
     safe("the apps lane", &|| crate::composio::stop());
     safe("the missions", &|| crate::missions::stop());
     safe("the ad watch", &|| crate::youtube::stop_watching_ads());
@@ -669,6 +699,11 @@ fn halt(app: &AppHandle) {
     safe("the orb", &|| crate::overlay::orb_closed());
     safe("the pen", &|| {
         let _ = app.emit("izuki://pen-clear", ());
+    });
+    // Close the Quick Touch capsule too, so its wake pause is released even
+    // when Stop hides the overlay before the frontend can finish.
+    safe("quick touch", &|| {
+        let _ = app.emit(events::QUICK_TOUCH, serde_json::json!({ "phase": "cancel", "source": "stop" }));
     });
     safe("the overlay", &|| {
         let _ = crate::overlay::hide_overlay(app);

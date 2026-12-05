@@ -41,6 +41,7 @@ pub mod follow;
 pub mod headsup;
 pub mod ghost;
 pub mod hotkey;
+pub mod quicktouch;
 pub mod instance;
 pub mod instant;
 pub mod intent;
@@ -348,6 +349,10 @@ pub fn run() {
             devmode::dev_stop_all,
             commands::get_settings,
             commands::save_settings,
+            commands::quick_touch_context,
+            commands::quick_touch_show,
+            commands::quick_touch_wake,
+            commands::quick_touch_gesture,
             commands::list_flows,
             commands::run_flow,
             commands::delete_flow,
@@ -711,6 +716,7 @@ pub fn run() {
             if desktop {
                 tray::build(&handle)?;
                 hotkey::rebind(&handle, &settings);
+                quicktouch::install(&handle, &settings);
                 hotkey::install_escape_watch(&handle);
                 // Air and Eye control's emergency stop and watchdog (airsafe.rs).
                 airsafe::install(&handle, &settings.eye_stop_hotkey, settings.air_control_mode == "eye");
