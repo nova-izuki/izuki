@@ -71,12 +71,16 @@ export async function startCopy(exe, name) {
   const ask = async (text, ready = () => true, minutes = 6) => {
     await say(text);
     let reply = '';
-    for (let i = 0; i < minutes * 120; i++) {
+    // A deadline in time, not turns: a slow page read can't stretch it.
+    const until = Date.now() + minutes * 60_000;
+    const within = (p, fallback) => Promise.race([p, pause(Math.max(0, until - Date.now())).then(() => fallback)]);
+    for (let i = 0; Date.now() < until; i++) {
       await pause(500);
-      reply = await chat();
-      const busy = await evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => true);
-      if (!busy && i > 10 && (ready() || /COULDN'T FINISH|didn't answer|Try again/i.test(reply))) break;
+      reply = await within(chat(), reply);
+      const busy = await within(evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => true), true);
+      if (!busy && i > 10 && (ready() || /COULDN'T FINISH|didn't answer|Try again/i.test(reply))) return reply.split(text).pop();
     }
+    log(`no finished reply in ${minutes} min`);
     return reply.split(text).pop();
   };
   return { evaluate, invoke, say, ask, close: () => close(evaluate) };

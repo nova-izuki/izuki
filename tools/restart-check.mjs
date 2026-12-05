@@ -23,7 +23,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const exe = process.argv[2];
-const name = (process.argv[3] || 'restart').replace(/[^a-z0-9-]/gi, '').toLowerCase();
+// The same name instance.rs makes of it (at most 24 characters), for launch and cleanup alike.
+const name = (process.argv[3] || 'restart').replace(/[^a-z0-9-]/gi, '').toLowerCase().slice(0, 24);
 assert(exe && fs.existsSync(exe), 'usage: node tools/restart-check.mjs <izuki.exe> [name]');
 assert(name && name !== 'izuki', 'a test copy needs its own name');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));

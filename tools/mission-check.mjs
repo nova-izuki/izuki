@@ -32,6 +32,7 @@ try {
     if (m && !['waiting', 'running'].includes(m.state)) break;
   }
   log('state:', m?.state, '| result:', (m?.result || '').slice(0, 300));
+  assert.equal(m?.state, 'done', 'only a verified finish passes');
   const steps = (m?.checkpoint?.evidence || []).map((e) => `${e.kind}:${e.operation}:${e.outcome}`);
   log('steps in the journal:', steps.join(', ') || '(none)');
   assert(steps.some((s) => s.startsWith('chat_tool:')), 'the chat steps are in the journal');

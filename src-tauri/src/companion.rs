@@ -787,7 +787,7 @@ pub fn notify_everywhere(text: &str) {
 /// PC" on), and the list of what Izuki did (only reads).
 fn style_on_pc(said: &str) -> Option<String> {
     // "Every weekday at 9, set up my Work layout" is a routine, made below.
-    if crate::routines::scheduled(said) {
+    if crate::routines::scheduled(said) || crate::routines::later_without_time(said) {
         return None;
     }
     let on_pc = |run: &dyn Fn() -> String| pc_allowed().unwrap_or_else(run);
@@ -809,6 +809,10 @@ fn pc_allowed() -> Option<String> {
     }
     if crate::uia::screen_locked() {
         return Some("Your PC is locked, so I can't do that right now — unlock it and ask again.".into());
+    }
+    // A background mission while the person uses the PC: their windows stay as they are.
+    if !crate::execution::desktop_allowed() {
+        return Some(crate::missions::NEEDS_SCREEN.into());
     }
     None
 }

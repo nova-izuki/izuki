@@ -174,21 +174,6 @@ impl Drop for Pinned {
     }
 }
 
-/// Task `from` goes on as task `to` (an interrupted mission retried under a
-/// new id): its record comes with it.
-pub fn carry(from: &str, to: &str) {
-    with(|l| {
-        let mut moved = false;
-        for d in l.iter_mut().filter(|d| d.task == from) {
-            d.task = to.to_string();
-            moved = true;
-        }
-        if moved {
-            let _ = save(l);
-        }
-    });
-}
-
 /// What this task did in earlier runs, in words, for the AI ("" if nothing).
 pub fn earlier() -> String {
     let Some((run, task)) = NOW.with(|n| n.borrow().clone()) else { return String::new() };
@@ -514,9 +499,8 @@ mod tests {
             begin("Book the van for Friday");
             assert!(check("click | http://vans.example | [button] Book", "Book the van for Friday").is_some());
         }
-        // Retried under a new id after the interruption, it is still the same task.
-        carry("mission m-1", "mission m-2");
-        let _pin = pin("mission m-2".into());
+        // Retried under a new id, it keeps its record's name (missions.rs `record`): the same task.
+        let _pin = pin("mission m-1".into());
         begin("Book the van for Friday");
         assert!(earlier().contains("[button] Book"));
         assert!(check("click | http://vans.example | [button] Book", "Book the van for Friday").is_some());

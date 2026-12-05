@@ -44,6 +44,10 @@ pub struct Mission {
     /// the PC's files or clipboard (execution::local_data_allowed).
     #[serde(default)]
     pub from_phone: bool,
+    /// Its task on the step record (ledger.rs), when it picks up an unfinished
+    /// one under a new id: saved with the mission, so a crash can't split them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub record: String,
 }
 
 /// What a mission says when it needs the real screen while the person is
@@ -146,7 +150,7 @@ fn add_from(text: &str, from_phone: bool) -> Vec<Mission> {
     // Never silently shorten the user's objective into a different mission.
     if !text.is_empty() && text.chars().count() <= 400 {
         all.push(Mission { id: uuid::Uuid::new_v4().to_string(), text: text.into(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0, desktop_ok: false, from_phone });
+            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0, desktop_ok: false, from_phone, record: String::new() });
         if !write(&all) { all.pop(); }
     }
     all
@@ -222,6 +226,8 @@ fn claim(id: &str) -> Result<Option<Mission>, &'static str> {
         return if write(&all) { Ok(None) } else { Err("I couldn't save the blocked mission's state.") };
     }
     let claimed = m.clone();
+    // Under the same lock as cancel(): an older request is cleared, one made once this runs is kept.
+    *CANCEL.lock() = None;
     if !write(&all) { return Err("I couldn't save the mission checkpoint, so I didn't start its actions."); }
     Ok(Some(claimed))
 }
@@ -271,16 +277,31 @@ pub fn retry(id: &str) -> Vec<Mission> {
     again(id, false)
 }
 
-/// "Do it on my screen": a fresh copy that may take the screen now.
-pub fn on_screen(id: &str) -> Vec<Mission> {
-    again(id, true)
+/// "Do it on my screen": a fresh copy that may take the screen now; Err when
+/// it can't be handed over (gone, running, or not saved).
+pub fn on_screen(id: &str) -> Result<Vec<Mission>, String> {
+    let all = again(id, true);
+    if all.iter().any(|m| m.id == id) {
+        return Err("That mission can't be handed the screen now (it's running, waiting, or its change wasn't saved).".into());
+    }
+    Ok(all)
 }
 
+/// The step record's name for mission `m` (ledger.rs pins it while it runs).
+fn record_of(m: &Mission) -> String {
+    if m.record.is_empty() { format!("mission {}", m.id) } else { m.record.clone() }
+}
+
+/// A fresh copy of mission `id`, if it's still `only` (any finished state when None).
 fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
+    again_if(id, desktop_ok, None)
+}
+
+fn again_if(id: &str, desktop_ok: bool, only: Option<&str>) -> Vec<Mission> {
     let _g = LOCK.lock();
     let mut all = read();
     let original = all.clone();
-    let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting") else { return original };
+    let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting" && only.is_none_or(|s| m.state == s)) else { return original };
     let text = all[i].text.clone();
     let fresh = uuid::Uuid::new_v4().to_string();
     // Retrying a mission that didn't finish (interrupted, the AI failing or
@@ -288,9 +309,9 @@ fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
     // stays done (ledger.rs). Retrying one verified done is asking for it again.
     let resumed = all[i].outcome != TaskOutcome::Verified;
     all[i] = Mission { id: fresh.clone(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone };
+        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone,
+        record: if resumed { record_of(&all[i]) } else { String::new() } };
     if !write(&all) { return original; }
-    if resumed { crate::ledger::carry(&format!("mission {id}"), &format!("mission {fresh}")); }
     if crate::mission_journal::remove(&journal_root(), id).is_err() { eprintln!("[missions] could not remove a retried mission's evidence journal"); }
     for m in &mut all { load_evidence(m, &journal_root()); }
     all
@@ -351,7 +372,8 @@ pub fn spawn_away_watch(app: AppHandle) {
                     .filter(|m| m.state == "needs_screen")
                     .filter_map(|mut m| { load_evidence(&mut m, &journal_root()); only_looked(&m).then_some(m.id) })
                     .collect();
-                for id in &screen_waits { on_screen(id); }
+                // Still waiting for the screen when it's picked up (not cancelled or retried meanwhile).
+                for id in &screen_waits { again_if(id, true, Some("needs_screen")); }
                 let waiting = { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") };
                 if waiting && run_all(&app) {
                     eprintln!("[missions] you've been away {} min — starting your missions", idle / 60);
@@ -363,23 +385,23 @@ pub fn spawn_away_watch(app: AppHandle) {
 }
 
 /// Hold a waiting mission ("paused"): the queue goes on without it.
-pub fn pause(id: &str) -> Vec<Mission> {
+pub fn pause(id: &str) -> Result<Vec<Mission>, String> {
     change(|all| switch(all, id, "waiting", "paused"))
 }
 
 /// Put a paused mission back in the queue.
-pub fn resume(id: &str) -> Vec<Mission> {
+pub fn resume(id: &str) -> Result<Vec<Mission>, String> {
     change(|all| switch(all, id, "paused", "waiting"))
 }
 
 /// "Do this one first": to the front of the waiting queue.
-pub fn first(id: &str) -> Vec<Mission> {
+pub fn first(id: &str) -> Result<Vec<Mission>, String> {
     change(|all| put_first(all, id))
 }
 
 /// Cancel one mission: one not started yet is marked stopped; the running
 /// one stops at its next step (what it already did stays done). The rest go on.
-pub fn cancel(id: &str) -> Vec<Mission> {
+pub fn cancel(id: &str) -> Result<Vec<Mission>, String> {
     change(|all| match all.iter_mut().find(|m| m.id == id) {
         Some(m) if m.state == "running" => { *CANCEL.lock() = Some(id.to_string()); false }
         Some(m) => cancel_queued(m),
@@ -387,12 +409,15 @@ pub fn cancel(id: &str) -> Vec<Mission> {
     })
 }
 
-/// Change the saved list under the lock; if saving fails, what is saved.
-fn change(f: impl FnOnce(&mut Vec<Mission>) -> bool) -> Vec<Mission> {
+/// Change the saved list under the lock. A change that couldn't be saved is
+/// an error: the person must know the pause or cancel didn't hold.
+fn change(f: impl FnOnce(&mut Vec<Mission>) -> bool) -> Result<Vec<Mission>, String> {
     let _g = LOCK.lock();
     let mut all = read();
-    if f(&mut all) && !write(&all) { return read(); }
-    all
+    if f(&mut all) && !write(&all) {
+        return Err("Izuki couldn't save that change to your missions, so nothing changed.".into());
+    }
+    Ok(all)
 }
 
 fn switch(all: &mut [Mission], id: &str, from: &str, to: &str) -> bool {
@@ -435,7 +460,7 @@ const LOOKS: &[&str] = &["web_search", "read_page", "browse", "find_files", "lis
 
 fn only_looked(m: &Mission) -> bool {
     m.checkpoint.as_ref().is_some_and(|c| !c.journal_incomplete
-        && c.evidence.iter().all(|e| LOOKS.contains(&e.operation.as_str()) || e.outcome == crate::mission_journal::EvidenceOutcome::Failed))
+        && c.evidence.iter().all(|e| LOOKS.contains(&e.operation.as_str())))
 }
 
 /// A reply that's waiting on the user: a draft to approve, or a question.
@@ -474,16 +499,18 @@ pub fn run_all(app: &AppHandle) -> bool {
         }
         let mut report: Vec<String> = Vec::new();
         eprintln!("[missions] starting");
+        // The queue ran out (not a Stop, an error or the free AI's wait).
+        let mut idle = false;
         loop {
             if STOPS.load(Ordering::SeqCst) != started {
                 break;
             }
-            if now() < AI_BACK_AT.load(Ordering::SeqCst) as i64 {
+            if now() < AI_BACK_AT.load(Ordering::SeqCst) as i64 && crate::brain::chat_chain().iter().all(crate::brain::is_starter) {
                 report.push(AI_WAIT.into());
                 break;
             }
             let next = { let _g = LOCK.lock(); read().into_iter().find(|m| m.state == "waiting") };
-            let Some(m) = next else { break };
+            let Some(m) = next else { idle = true; break };
             // Do not execute unless the running checkpoint is durable.
             let m = match claim(&m.id) {
                 Ok(Some(m)) => m,
@@ -498,7 +525,6 @@ pub fn run_all(app: &AppHandle) -> bool {
                 Ok(journal) => std::sync::Arc::new(journal),
                 Err(_) => { set(&m.id, "blocked", "I couldn't create the execution journal, so this mission's executor was not started. Check the saved state before retrying.", TaskOutcome::Blocked, None); break; }
             };
-            *CANCEL.lock() = None;
             let id = m.id.clone();
             let cancelled = move || STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().as_deref() == Some(id.as_str());
             let scope = match Scope::enter_recorded(m.contract.as_ref().expect("claim saves a validated contract"), cancelled, journal) {
@@ -516,7 +542,7 @@ pub fn run_all(app: &AppHandle) -> bool {
             let _ = app.emit(CHANGED, ());
             eprintln!("[missions] doing: {}", m.text.chars().take(80).collect::<String>());
             // Picked up after a restart, a mission is the same task: what it already did isn't done twice (ledger.rs).
-            let pinned = crate::ledger::pin(format!("mission {}", m.id));
+            let pinned = crate::ledger::pin(record_of(&m));
             // Its own conversation: not the person's phone chat, in or out.
             let talk = crate::companion::own_talk(format!("mission {}", m.id));
             let mut reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::companion::respond(&app, &m.text, false, &|_| {})))
@@ -551,6 +577,10 @@ pub fn run_all(app: &AppHandle) -> bool {
             }
         }
         drop(_running);
+        // One queued while this runner was ending ("Do it on my screen") starts now.
+        if idle && { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") } {
+            run_all(&app);
+        }
         let _ = app.emit(CHANGED, ());
         eprintln!("[missions] finished ({} looked at)", report.len());
         if !report.is_empty() && crate::state::store().settings().heads_up_missions {
@@ -614,7 +644,9 @@ mod tests {
         assert!(!m.desktop_ok, "older saved missions load without the screen");
         assert!(!only_looked(&m), "no record of what it did: not again by itself");
         m.checkpoint = Some(Checkpoint { started_at: 1, updated_at: 2, phase: "returned".into(), usage: Usage::default(), journal_version: Some(1), evidence: vec![step("web_search", crate::mission_journal::EvidenceOutcome::Returned), step("click", crate::mission_journal::EvidenceOutcome::Failed)], journal_incomplete: false });
-        assert!(only_looked(&m), "a search and a click that didn't work: nothing to repeat");
+        assert!(!only_looked(&m), "a click that failed may still have happened: the person decides");
+        m.checkpoint.as_mut().unwrap().evidence.pop();
+        assert!(only_looked(&m), "a search only: nothing to repeat");
         m.checkpoint.as_mut().unwrap().evidence.push(step("click", crate::mission_journal::EvidenceOutcome::Returned));
         assert!(!only_looked(&m), "a click that worked would be repeated");
     }

@@ -1916,27 +1916,30 @@ pub fn mission_retry(app: AppHandle, id: String) -> Vec<crate::missions::Mission
     all
 }
 
-/// One mission: "pause", "resume", "cancel" or "first".
+/// One mission: "pause", "resume", "cancel" or "first". Off the UI thread
+/// (the missions file); a change that wasn't saved comes back as an error.
 #[tauri::command]
-pub fn mission_control(app: AppHandle, id: String, action: String) -> Result<Vec<crate::missions::Mission>, String> {
-    let all = match action.as_str() {
+pub async fn mission_control(app: AppHandle, id: String, action: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = blocking(move || match action.as_str() {
         "pause" => crate::missions::pause(&id),
         "resume" => crate::missions::resume(&id),
         "cancel" => crate::missions::cancel(&id),
         "first" => crate::missions::first(&id),
-        _ => return Err(format!("unknown mission action {action}")),
-    };
+        _ => Err(format!("unknown mission action {action}")),
+    })
+    .await??;
     let _ = app.emit(crate::missions::CHANGED, ());
     Ok(all)
 }
 
 /// "Do it on my screen": the person hands a waiting mission the screen, and it starts now.
 #[tauri::command]
-pub fn mission_on_screen(app: AppHandle, id: String) -> Vec<crate::missions::Mission> {
-    let all = crate::missions::on_screen(&id);
+pub async fn mission_on_screen(app: AppHandle, id: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = blocking(move || crate::missions::on_screen(&id)).await??;
+    // Only a hand-off that happened starts the queue (never some other waiting mission).
     crate::missions::run_all(&app);
     let _ = app.emit(crate::missions::CHANGED, ());
-    all
+    Ok(all)
 }
 
 /// A mission's result into Izuki Notes.

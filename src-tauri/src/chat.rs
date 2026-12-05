@@ -770,7 +770,12 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
         let mut last_step: Option<(bool, String)> = None;
-        for round in 0..=TOOL_ROUNDS {
+        // A wait for a busy AI asks again in the same round: it isn't a step (two at most).
+        for turn in 0..=TOOL_ROUNDS + 2 {
+            let round: usize = turn - busy_retries;
+            if round > TOOL_ROUNDS {
+                break;
+            }
             let last = round == TOOL_ROUNDS;
             if last {
                 messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
@@ -961,7 +966,10 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // Unless auto-run is on (like Claude Code's auto mode): it still
             // shows the exact command/file, but runs without the card.
             let only_looks = matches!(&tool, Tool::Run(c) if looks_only(c)) && style != Style::Phone;
-            if let Some(ask) = tool.needs_ok().filter(|_| !only_looks) {
+            // A save, edit or command this task already made before it was
+            // interrupted isn't offered again (ledger.rs; run_tool's check is for page steps).
+            let recorded = change_step(&tool).filter(|_| !only_looks).and_then(|step| crate::ledger::check(&step, asked, false));
+            if let Some(ask) = tool.needs_ok().filter(|_| !only_looks && recorded.is_none()) {
                 // From the phone: never run things on the PC this way.
                 if style == Style::Phone {
                     return emit("I can only do that from the Chat tab on your PC.".into(), true, None);
@@ -1024,6 +1032,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             }
             let result = if style == Style::Phone && tool.is_files() {
                 FILES_HERE_ONLY.into()
+            } else if let Some(no) = recorded {
+                no
             } else if only_looks {
                 look_only(&tool)
             } else if let Some(before) = seen {
@@ -2252,6 +2262,8 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
     let mut launched = 1;
     let mut failed = 0;
     let mut errors = Vec::new();
+    // When the free starter's turn comes, the latest seen: its answer time counts from then.
+    let mut ready_at = began;
     loop {
         // Stopped: no more waiting on anyone.
         if cancelled(id) {
@@ -2268,7 +2280,9 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         } else {
             Duration::ZERO
         };
-        let first_words = first_words_budget(local, deep, starter_wait);
+        // Anchored, not recomputed: its wait shrinking as it runs mustn't shorten the answer's time.
+        ready_at = ready_at.max(Instant::now() + starter_wait);
+        let first_words = first_words_budget(local, deep, ready_at.saturating_duration_since(since));
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());
             return emit(String::new(), true, Some(errors.join("; ")));

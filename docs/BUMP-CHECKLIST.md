@@ -61,10 +61,10 @@ All three must pass.
 
 Each starts its own test copy (its own data, ports and storage; never the
 installed app) and closes it. Build once, then run all three on the release
-commit:
+commit. Run them only if both builds succeeded:
 
 ```
-npm run -s build; cd src-tauri; cargo build --features tauri/custom-protocol; cd ..
+npm run -s build && (cd src-tauri && cargo build --features tauri/custom-protocol) && echo BUILT
 node tools/frame-check.mjs src-tauri/target/debug/izuki.exe --ai  # frames from other sites, nested, changing; a mission presses a frame's button
 node tools/restart-check.mjs src-tauri/target/debug/izuki.exe     # a web task cut off by a close isn't redone
 node tools/mission-check.mjs src-tauri/target/debug/izuki.exe     # a background mission runs, its steps on the record
