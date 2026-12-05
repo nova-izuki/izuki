@@ -629,6 +629,40 @@ pub enum Behind<'a> {
     Scroll { x: i32, y: i32, amount: i32, horizontal: bool },
 }
 
+/// A fingerprint of what window `root` shows (its title, its controls' kinds
+/// and names, read for at most ~300 ms) and how many windows its app (`pid`)
+/// has open, so a dialog it opened counts. None once the window is gone.
+#[cfg(windows)]
+fn window_print(a: &uiautomation::UIAutomation, walker: &uiautomation::UITreeWalker, root: &uiautomation::UIElement, pid: u32) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    root.get_name().ok()?.hash(&mut h);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    let mut stack = vec![root.clone()];
+    let mut seen = 0;
+    while let Some(el) = stack.pop() {
+        seen += 1;
+        if seen > 1500 || std::time::Instant::now() > deadline {
+            break;
+        }
+        el.get_control_type().map(|c| format!("{c:?}")).unwrap_or_default().hash(&mut h);
+        el.get_name().unwrap_or_default().hash(&mut h);
+        let mut child = walker.get_first_child(&el).ok();
+        while let Some(c) = child {
+            child = walker.get_next_sibling(&c).ok();
+            stack.push(c);
+        }
+    }
+    let mut windows = 0;
+    let mut top = a.get_root_element().ok().and_then(|desk| walker.get_first_child(&desk).ok());
+    while let Some(w) = top {
+        windows += usize::from(w.get_process_id().is_ok_and(|p| p == pid));
+        top = walker.get_next_sibling(&w).ok();
+    }
+    windows.hash(&mut h);
+    Some(h.finish())
+}
+
 /// Do it in window `win` without the mouse or keyboard. Ok(None) when it
 /// can't be done that way (the step needs the real mouse or keys).
 #[cfg(windows)]
@@ -698,6 +732,18 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             // as untouched (the brain keeps a Send remembered, and nothing
             // presses it again another way).
             let unsure = |e: uiautomation::Error| anyhow::anyhow!("{}pressing \"{label}\" in the background may have worked ({e}) — take a fresh look before trying it again", crate::ext::UNCONFIRMED);
+            // What the press should change: the control's own state (on/off,
+            // chosen, open), or something in its window or a new window of
+            // the same app (a dialog). Read before, compared after.
+            let own_state = |el: &uiautomation::UIElement| {
+                let toggle = el.get_pattern::<UITogglePattern>().ok().and_then(|p| p.get_toggle_state().ok()).map(|s| format!("{s:?}"));
+                let chosen = el.get_pattern::<UISelectionItemPattern>().ok().and_then(|p| p.is_selected().ok());
+                let open = el.get_pattern::<UIExpandCollapsePattern>().ok().and_then(|p| p.get_state().ok()).map(|s| format!("{s:?}"));
+                format!("{toggle:?}{chosen:?}{open:?}")
+            };
+            let pid = el.get_process_id().unwrap_or(0);
+            let print = || window_print(&a, &walker, &root, pid);
+            let (state_before, before) = (own_state(&el), print());
             let done = if let Ok(p) = el.get_pattern::<UIInvokePattern>() {
                 p.invoke().map_err(unsure)?;
                 true
@@ -715,7 +761,21 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             } else {
                 el.get_pattern::<UILegacyIAccessiblePattern>().is_ok_and(|p| p.do_default_action().is_ok())
             };
-            Ok(done.then(|| format!("pressed \"{label}\" in the background")))
+            if !done {
+                return Ok(None);
+            }
+            // The control answering isn't the app doing it: something must change.
+            let changed = [300u64, 700, 1500].iter().any(|ms| {
+                std::thread::sleep(std::time::Duration::from_millis(*ms));
+                own_state(&el) != state_before || print() != before
+            });
+            if !changed {
+                return Err(anyhow::anyhow!(
+                    "{}pressed \"{label}\" in the background, but nothing in the app changed, so it may not have worked — take a fresh look before trying it again",
+                    crate::ext::UNCONFIRMED
+                ));
+            }
+            Ok(Some(format!("pressed \"{label}\" in the background, and the app changed")))
         }
         Behind::Type { name, identity, x, y, text } => {
             let takes_text = |el: &uiautomation::UIElement| el.get_pattern::<UIValuePattern>().is_ok_and(|p| !p.is_readonly().unwrap_or(true));
@@ -728,7 +788,17 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
                 return Ok(None);
             }
             p.set_value(text)?;
-            Ok(Some(format!("typed into \"{}\" in the background", el.get_name().unwrap_or_default())))
+            // Read back: the box itself says what it holds now.
+            let shown = p.get_value().unwrap_or_default();
+            let n = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            if !n(&shown).contains(&n(text)) {
+                return Err(anyhow::anyhow!(
+                    "typed_mismatch: typed into \"{}\" in the background, but it shows \"{}\"",
+                    el.get_name().unwrap_or_default(),
+                    shown.chars().take(80).collect::<String>()
+                ));
+            }
+            Ok(Some(format!("typed into \"{}\" in the background, and it shows it", el.get_name().unwrap_or_default())))
         }
         Behind::Scroll { x, y, amount, horizontal } => {
             let scrolls = |el: &uiautomation::UIElement| el.get_pattern::<UIScrollPattern>().is_ok();

@@ -233,6 +233,13 @@ pub struct Settings {
     pub chat_mode: bool,
     #[serde(default = "default_execution_mode")]
     pub execution_mode: ExecutionMode,
+    /// Automatic: each step takes the least disruptive way that works (the
+    /// page or the app's own controls first), and the real mouse only when
+    /// nothing else can and the person has paused. Overrides execution_mode.
+    /// Its own field, not a third mode, so an older version reading this
+    /// file just ignores it.
+    #[serde(default)]
+    pub execution_auto: bool,
 
     /// Keep the floating chat available. Legacy serialized name retained.
     #[serde(default)]
@@ -1284,6 +1291,7 @@ impl Default for Settings {
             voice_wake_enabled: false,
             chat_mode: false,
             execution_mode: ExecutionMode::Focus,
+            execution_auto: false,
             follow_mode_enabled: false,
             action_hand_enabled: false,
             island_enabled: true,

@@ -738,6 +738,28 @@ pub fn execute_in(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool
     done
 }
 
+/// How a step reaches the screen (Settings → While it works):
+/// - Focus: the overlay up, the hand pointing, the mouse and keys as needed.
+/// - Background: never the person's mouse, keys or active window.
+/// - Automatic: the least disruptive way that works for each step. In order:
+///   Izuki's own abilities and app integrations (`Intent::Do`), the page
+///   itself (the extension), the app's own controls (UI Automation), then
+///   the screen with the real mouse, only once the person has paused.
+pub fn background_mode() -> bool {
+    crate::state::try_store().is_some_and(|s| {
+        let s = s.settings();
+        !s.execution_auto && matches!(s.execution_mode, crate::settings::ExecutionMode::Background)
+    })
+}
+
+/// Automatic is on (see [`background_mode`]).
+pub fn auto_mode() -> bool {
+    crate::state::try_store().is_some_and(|s| s.settings().execution_auto)
+}
+
+/// No input from the person for this long: they've paused, and the mouse may be borrowed.
+const PAUSED: Duration = Duration::from_millis(2500);
+
 fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, planned_window: Option<isize>) -> Result<String> {
     // Never act on the lock screen: a keystroke there goes into the PIN or
     // password box.
@@ -775,6 +797,35 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
     if !dry_run {
         if let Some(win) = uia::working_behind() {
             return execute_behind(step, win);
+        }
+        // Background mode: the window in front is worked the same way, so the
+        // person's cursor, keys and active window are never touched. A step
+        // that needs them comes back `needs_front:` (brain.rs finds another way).
+        if background_mode() {
+            let win = uia::target_window().ok_or_else(|| anyhow!("needs_front: there's no window to work in without the mouse"))?;
+            return execute_behind(step, win);
+        }
+        // Automatic: that way first here too; the real mouse and keys below
+        // only when it can't, and only once the person has paused (a moment
+        // at most; past that, brain.rs waits longer and borrows the window).
+        if auto_mode() {
+            if let Some(win) = uia::target_window() {
+                match execute_behind(step, win) {
+                    Err(e) if e.to_string().starts_with("needs_front:") => {
+                        let until = std::time::Instant::now() + Duration::from_secs(3);
+                        while !crate::brain::person_paused(PAUSED) && std::time::Instant::now() < until && !aborted() {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        if aborted() {
+                            return Err(anyhow!("stopped"));
+                        }
+                        if !crate::brain::person_paused(PAUSED) {
+                            return Err(e);
+                        }
+                    }
+                    done => return done,
+                }
+            }
         }
     }
 
@@ -1670,6 +1721,22 @@ pub fn make_dpi_aware() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Working without the person's mouse and keys, a step that would need
+    /// them (a key press, typing into whatever has focus, a drag) does
+    /// nothing and says so, so the brain can find another way.
+    #[test]
+    fn without_the_mouse_a_step_that_needs_it_does_nothing_and_says_so() {
+        for v in [
+            serde_json::json!({ "action": "key", "x": 0, "y": 0, "key": "ctrl+s" }),
+            serde_json::json!({ "action": "type", "x": 0, "y": 0, "text_to_type": "hello" }),
+            serde_json::json!({ "action": "drag", "x": 10, "y": 10, "x2": 90, "y2": 90 }),
+        ] {
+            let step: ActionStep = serde_json::from_value(v.clone()).unwrap();
+            let said = execute_behind(&step, 0).expect_err("never done with the mouse or keys").to_string();
+            assert!(said.starts_with("needs_front:"), "{v}: {said}");
+        }
+    }
 
     #[test]
     fn scrolls_go_the_way_they_are_asked() {
