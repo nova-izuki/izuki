@@ -167,6 +167,17 @@ export interface DoneReply {
 /** A reply Izuki closed in the middle of, after it had done something (ChatTab tidy). */
 export const CUT_SHORT = "Izuki closed before I finished. Say “keep going” and I'll check what's already done, then carry on.";
 
+/**
+ * The message a bare "keep going" sends when Izuki closed mid-task: the task,
+ * what it had already done, and an explicit instruction to check before
+ * repeating. Sending the original request again let the model replay steps
+ * that had already landed (a second click on an added box, #228 phase 4).
+ */
+export function resumePrompt(objective: string, record: string): string {
+  const done = record.replace(/^[\s\n]+/, "").replace(/\n+/g, " ").trim();
+  return `Resume the task Izuki was doing when it closed: ${objective.trim()}\nAlready done before it closed: ${done || "[Done for real: nothing confirmed]"}\nCheck the page first. Do not repeat anything that already happened; finish only what is left.`;
+}
+
 export function doneRecord(m: DoneReply): string {
   if (m.role !== "assistant") return "";
   const used = (m.calls ?? []).map((c) => `${c.name}: ${c.input.split("\n")[0].slice(0, 160)}${c.ok ? "" : " (didn't work)"}`);

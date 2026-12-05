@@ -14,7 +14,7 @@ const { outputFiles } = await build({
 });
 const mod = { exports: {} };
 new Function('require', 'module', 'exports', outputFiles[0].text)(require, mod, mod.exports);
-const { chatTitle, timeAgo, orderSessions, pinSession, rememberSession, removeSession, renameSession, clearSessions, searchSessions, startingMessages, doneRecord, CUT_SHORT, RECENT_CHAT_LIMIT } = mod.exports;
+const { chatTitle, timeAgo, orderSessions, pinSession, rememberSession, removeSession, renameSession, clearSessions, searchSessions, startingMessages, doneRecord, resumePrompt, CUT_SHORT, RECENT_CHAT_LIMIT } = mod.exports;
 
 const msg = (role, content) => ({ role, content });
 
@@ -111,5 +111,14 @@ assert.match(doneRecord({ ...reply, content: '' }), /cut off here.*Look at the p
 assert.match(doneRecord({ ...reply, content: 'Stopped.' }), /cut off here/);
 assert.match(doneRecord({ ...reply, content: CUT_SHORT }), /cut off here/, 'reopened after Izuki closed mid-reply');
 assert.doesNotMatch(doneRecord(reply), /cut off/);
+
+// "keep going" after a close resumes the task with its completed steps, so the model checks instead of replaying.
+const cut = { ...reply, content: CUT_SHORT };
+const resume = resumePrompt('Open the order page and add two boxes', doneRecord(cut));
+assert.match(resume, /^Resume the task Izuki was doing when it closed: Open the order page and add two boxes/);
+assert.match(resume, /Already done before it closed: \[Done for real: Browser: http:\/\/127\.0\.0\.1\/shop \| Click: click the button “Add box”/);
+assert.match(resume, /Do not repeat anything that already happened; finish only what is left\.$/);
+assert.doesNotMatch(resume, /Continue with my last request/);
+assert.match(resumePrompt('  Tidy the desk  ', ''), /Tidy the desk[\s\S]*nothing confirmed/);
 
 console.log('chat history: ok (titles, relative times, ordering, cap, pin, search, removal and which saved copy is newer, what a reply did)');
