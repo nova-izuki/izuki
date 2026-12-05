@@ -17,7 +17,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const CONTROLLER = path.join(ROOT, "src-tauri/src/browser-page.js");
 
 function args(argv) {
-  const out = { plan: "", controller: CONTROLLER, seed: 228, headed: false, out: "" };
+  const out = { plan: "", controller: CONTROLLER, seed: null, headed: false, out: "" };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--plan") out.plan = path.resolve(process.cwd(), argv[++i]);
     else if (argv[i] === "--controller") out.controller = path.resolve(ROOT, argv[++i]);
@@ -36,18 +36,34 @@ async function findItem(snap, target) {
   return line ? Number(String(line).match(/^(\d+)\./)?.[1]) : null;
 }
 
+// A plan is done only when the fixture's own control says so. Page text is
+// not enough: clicking a custom combobox opens a list whose options already
+// contain the target word, which once made an unselected dropdown look done.
+const POSTCONDITIONS = {
+  standard: "document.getElementById('standardResult')?.textContent === 'Archived'",
+  checkbox: "document.getElementById('fragile')?.checked === true",
+  switch: "document.getElementById('autoSwitch')?.getAttribute('aria-checked') === 'true'",
+  combo: "document.getElementById('comboResult')?.textContent === 'north' && document.getElementById('depotCombo')?.getAttribute('aria-expanded') === 'false'",
+  slider: "document.getElementById('weightSlider')?.getAttribute('aria-valuenow') === '70'",
+  heldout: "document.getElementById('heldoutResult')?.textContent === 'Batch forwarded'",
+  interrupt: "document.getElementById('interruptResult')?.textContent === 'Resumed'",
+  duplicate: "document.querySelectorAll('#parcelList li').length === 1",
+};
+
 async function main() {
   const options = args(process.argv.slice(2));
   const plan = JSON.parse(fs.readFileSync(options.plan, "utf8"));
+  // A plan carries the seed it was made from; a CLI --seed may override it.
+  const seed = options.seed ?? plan.seed ?? 228;
   const source = fs.readFileSync(options.controller, "utf8");
-  const server = await startFixtures({ seed: options.seed, caseId: plan.case || "standard" });
+  const server = await startFixtures({ seed, caseId: plan.case || "standard" });
   const cdp = new Cdp({ headless: !options.headed });
   cdp.pageController = source;
   const results = [];
   let completed = false;
   try {
     await cdp.start();
-    await cdp.navigate(`${server.origin}/?case=${encodeURIComponent(plan.case || "standard")}&seed=${options.seed}`);
+    await cdp.navigate(`${server.origin}/?case=${encodeURIComponent(plan.case || "standard")}&seed=${seed}`);
     for (const step of plan.steps || []) {
       const started = process.hrtime.bigint();
       const snap = await cdp.snapshot();
@@ -64,16 +80,27 @@ async function main() {
       await sleep(60);
     }
     const after = await cdp.snapshot();
-    completed = Boolean(plan.expect) && (String(after.text || "").includes(plan.expect) || (after.items || []).some((line) => String(line).includes(plan.expect)));
+    const caseId = plan.case || "standard";
+    const check = POSTCONDITIONS[caseId];
+    let state = null;
+    if (check) {
+      try { state = await cdp.evaluate(`Boolean(${check})`); } catch (e) { state = { error: String(e) }; }
+      completed = state === true;
+    } else {
+      completed = Boolean(plan.expect) && (String(after.text || "").includes(plan.expect) || (after.items || []).some((line) => String(line).includes(plan.expect)));
+    }
     const report = {
       schema: "izuki.interface-bench.plan.v1",
       plan: path.relative(ROOT, options.plan).replace(/\\/g, "/"),
       requested: plan.requested,
+      seed,
       model: plan.model || null,
       madeBy: plan.madeBy || null,
       steps: results,
       completed,
       expect: plan.expect,
+      postcondition: check || "page text/items",
+      state,
       text: String(after.text || "").slice(-400),
     };
     if (options.out) fs.writeFileSync(options.out, JSON.stringify(report, null, 2) + "\n");
