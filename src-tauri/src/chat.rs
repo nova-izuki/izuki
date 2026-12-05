@@ -2479,7 +2479,8 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     // [SCREEN] (the desktop) for a web page the chat's own browser opens: the
     // free AI did it for "In the Izuki browser, open http://… and add two boxes".
     // Another browser named ("in Chrome") is the desktop's.
-    if a.trim() == "[screen]" {
+    // As companion::hands_over reads it: the tag first, words or a mood around it or not.
+    if after_mood(&a).starts_with("[screen]") {
         if let Some(ask) = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()) {
             let ask = ask.to_lowercase();
             let web = ask.contains("izuki browser") || ask.contains("http://") || ask.contains("https://") || ask.contains("www.");
@@ -2867,6 +2868,9 @@ mod tool_tests {
         // Live: [SCREEN] for a page the Izuki browser opens.
         let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
         assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
+        // With words after it, or a mood first, it is still the same handover (seen live in a mission).
+        assert!(needs_correction("[SCREEN] I'll do that on your screen.", &web).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("[calm] [SCREEN]", &web).unwrap().contains("[BROWSE:"));
         assert!(needs_correction("[SCREEN]", &asked("open https://x.com in Chrome")).is_none(), "another browser is the desktop's");
         assert!(needs_correction("[SCREEN]", &asked("open Spotify")).is_none());
         assert_eq!(sizes_in("about 4.5 GB and 800MB (≈1 TB)"), vec!["4.5", "800", "≈1".trim_start_matches('≈')]);
