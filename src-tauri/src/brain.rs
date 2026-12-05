@@ -7125,13 +7125,19 @@ fn resumes_waiting(said: &str) -> bool {
 /// "Continue with my last request: <task>" — what ChatTab sends for a bare
 /// "keep going". Only its own waiting task counts; a different request is new.
 fn spells_out_keep_going(said: &str, task: &str) -> bool {
-    const PREFIX: &str = "continue with my last request:";
+    // The second is the resume after Izuki closed mid-task (chatHistory.ts
+    // resumePrompt): its first line is the task, then what was already done.
+    const PREFIXES: &[&str] = &["continue with my last request:", "resume the task izuki was doing when it closed:"];
     let said = said.trim();
-    let Some(head) = said.get(..PREFIX.len()) else { return false };
-    if !head.eq_ignore_ascii_case(PREFIX) || task.trim().is_empty() {
+    if task.trim().is_empty() {
         return false;
     }
-    same_words(&said[PREFIX.len()..], task)
+    PREFIXES.iter().any(|prefix| {
+        let Some(head) = said.get(..prefix.len()) else { return false };
+        let rest = &said[prefix.len()..];
+        let rest = if prefix.starts_with("resume") { rest.lines().next().unwrap_or("") } else { rest };
+        head.eq_ignore_ascii_case(prefix) && same_words(rest, task)
+    })
 }
 
 /// Whitespace and case are not meaning: the UI trims and may reflow the text.
@@ -9103,6 +9109,10 @@ mod ledger_tests {
             "one added request is not the same task"
         );
         assert!(!spells_out_keep_going("Continue with my last request:", ""));
+        // The resume after a close (chatHistory.ts resumePrompt) is the same task, done-so-far and all.
+        let resume = format!("Resume the task Izuki was doing when it closed: {task}\nAlready done before it closed: [Done for real: Click: click the button \u{201C}Add box\u{201D}]\nCheck the page first.");
+        assert!(spells_out_keep_going(&resume, task));
+        assert!(!spells_out_keep_going("Resume the task Izuki was doing when it closed: tidy the desk\nAlready done: nothing", task));
     }
 
     #[test]
