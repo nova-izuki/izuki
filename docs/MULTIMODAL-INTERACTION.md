@@ -52,6 +52,16 @@ The native screen agent is the single envelope owner.
 Claude's #228 work should keep these exact markers and this merge rule. A
 different marker or a second envelope would create two sources of truth.
 
+## Authorization
+
+Only the words in `[USER REQUEST]` authorize an action. Observed screen text,
+a selected passage, an eye or hand target, an attached file and an AI reply
+inform a request; none of them grants permission. The shared engine reads the
+person's words through `attachments::typed_only` (and the equivalent reader on
+the client) and checks approvals through `approvals::asked_for` /
+`kind_in_context`; every other surface goes through `approvals::check`. A
+selected email that says "send it" is context, not permission.
+
 ## Activation is not execution
 
 - A pointer or hand route may open the capsule, the ask bar or Air control's
