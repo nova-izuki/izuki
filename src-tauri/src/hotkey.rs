@@ -269,11 +269,17 @@ fn watch_esc_key() {
             }
             continue;
         }
-        if esc_pressed && esc_armed() && !crate::automation::pressed_esc_just_now() && !key_repeat_of_last_stop() {
-            ESC_ON.store(false, Ordering::SeqCst);
+        if esc_pressed && !crate::automation::pressed_esc_just_now() && !key_repeat_of_last_stop() {
             if let Some(app) = ESC_APP.get() {
-                eprintln!("[hotkey] Esc pressed (key watch) — stopping");
-                stop_current(app);
+                // Escape must also close Quick Touch. Its capsule is open and
+                // listening without a task, so the "busy" guard below never
+                // covered it; the wake pause would wait for the backstop.
+                crate::quicktouch::cancel(app);
+                if esc_armed() {
+                    ESC_ON.store(false, Ordering::SeqCst);
+                    eprintln!("[hotkey] Esc pressed (key watch) — stopping");
+                    stop_current(app);
+                }
             }
         }
     }
@@ -313,6 +319,11 @@ unsafe extern "system" fn esc_hook(
             let now=START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
             let trigger=SEQUENCE.lock().event(matches!(msg,WM_KEYDOWN|WM_SYSKEYDOWN),ours,now);
             if trigger { if let Some(app)=ESC_APP.get(){crate::rescue::dispatch(app);} }
+            // The capsule closes on a plain Escape too, even though nothing
+            // is "busy" and the rescue sequence stays quiet.
+            if matches!(msg,WM_KEYDOWN|WM_SYSKEYDOWN) && !ours {
+                if let Some(app)=ESC_APP.get(){crate::quicktouch::cancel(app);}
+            }
         }
     }
     // The talk key, when Windows wouldn't give it to Izuki (see VOICE_HOOK):

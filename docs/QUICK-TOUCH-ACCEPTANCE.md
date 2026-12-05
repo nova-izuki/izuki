@@ -18,15 +18,31 @@ Run on the branch under test:
 npm ci
 npx tsc --noEmit
 npm run build
+npm run test:quick-touch
 cd src-tauri
 $env:IZUKI_TEST_MANIFEST = "1"
 $env:CARGO_TARGET_DIR = "target"
 cargo test --lib
 ```
 
-Expected: typecheck/build pass; **865 passed, 0 failed, 52 ignored** at the
-time of this handoff. The PR's `web`, `hand-overlay` and `windows` checks must
-also be green. Automated checks do not replace any step below.
+Expected: typecheck/build and the observed-context check pass; the full Rust
+suite passes (**871 passed, 0 failed, 52 ignored** on this branch, including
+the new envelope, migration and context tests). The PR's
+`web`, `hand-overlay` and `windows` checks must also be green. Automated
+checks do not replace any step below.
+
+### AI-free end-to-end pass (local mock brain)
+
+When no provider allowance remains, the send/Stop/Mark paths can still be
+tested with a local OpenAI-compatible stub — it never leaves the PC. Point
+only the isolated copy's `custom` provider at `http://127.0.0.1:8765/v1`
+(model `mock-1`, `brain_mode: backup`), run the stub, and drive the overlay
+through WebView2's CDP port. This verifies request plumbing and UI state, not
+model quality. Already observed: typed general request with no selection sent
+exactly once; one observed block with the instruction last; capsule close;
+Stop mid-request with no late answer; drag and edge clamping; Mark prompt plain
+and the screen request merged into one envelope. It does **not** verify a
+physical pointer, microphone, hold/continuous turn-taking, DPI or takeover.
 
 Launch the debug app in the isolated session (`npm run app:dev`, or the built
 debug executable). Check the single-instance guard first if the owner's Izuki

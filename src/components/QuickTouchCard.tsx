@@ -65,7 +65,7 @@ export function QuickTouchCard() {
             : gesture === "right_hold"
               ? "Hold the right button still for a moment. A normal short right-click still opens the normal menu."
               : gesture === "middle_hold"
-              ? "Hold the middle button for a moment. Middle-click autoscroll is paused while this gesture is chosen."
+              ? "Hold the middle button for a moment. A short middle-click still pastes and starts autoscroll."
               : gesture === "off"
                 ? "No pointer gesture. Use the keyboard shortcut, the floating control or Hey Nova."
                 : "Press the chosen side button; the other side button keeps its normal back/forward behaviour."

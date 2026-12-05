@@ -29,6 +29,7 @@ import { VoiceOrb } from "./VoiceOrb";
 import { CursorWave, type TalkWaveState } from "./CursorWave";
 import { createDrawSurface, TOOL_COLOUR, type DrawSurface } from "../lib/draw";
 import { takeMark } from "../lib/quickTouchBridge";
+import { withObservedContext, type ObservedContext } from "../lib/observedContext";
 import { workArea } from "../lib/floating";
 import { hitTest, reassertHit, resetHit, scrollableAt } from "../lib/hitTest";
 import { api, EV, emit, on } from "../lib/ipc";
@@ -79,6 +80,13 @@ export function OverlayCanvas() {
    * `hotkey_quickdraw` handling further down.
    */
   const [mode, setMode] = useState<"draw" | "watch" | "preview" | "follow" | "quickdraw">("draw");
+  // Quick Touch can be the very first thing the overlay is ever shown for, so
+  // its mode event is not a safe way to arm hit-testing: the page may not have
+  // loaded yet. Its capsule reports being open instead, exactly so a compact
+  // widget stays clickable in whatever mode the overlay happens to be in.
+  const [quickTouchOpen, setQuickTouchOpen] = useState(false);
+  const quickTouchOpenRef = useRef(false);
+  quickTouchOpenRef.current = quickTouchOpen;
   const [frozen, setFrozen] = useState<string | null>(null);
   const [desktop, setDesktop] = useState<DesktopBounds>({ x: 0, y: 0, w: 0, h: 0, scale: 1 });
   const [tool, setTool] = useState<ShapeKind>("pen");
@@ -98,6 +106,9 @@ export function OverlayCanvas() {
   }, [drawing]);
   const [menu, setMenu] = useState<{ x: number; y: number; markId: string | null } | null>(null);
   const [prompt, setPrompt] = useState("");
+  /** Context handed over with a Quick Touch Mark, attached when it is sent —
+   *  never shown in the prompt box. */
+  const markContext = useRef<ObservedContext | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; confidence: number } | null>(null);
@@ -245,10 +256,10 @@ export function OverlayCanvas() {
   // Outside drawing, the overlay must never swallow the whole screen's
   // clicks (it looked like a frozen, blurred screen). Re-check it steadily.
   useEffect(() => {
-    if (mode !== "follow" && mode !== "preview") return;
+    if (mode !== "follow" && mode !== "preview" && !quickTouchOpen) return;
     const t = setInterval(reassertHit, 1500);
     return () => clearInterval(t);
-  }, [mode]);
+  }, [mode, quickTouchOpen]);
 
   /**
    * Quickdraw's oval chat, beside the mark, once the keys are let go
@@ -299,6 +310,7 @@ export function OverlayCanvas() {
     setCallouts([]);
     setMarks([]);
     setPrompt("");
+    markContext.current = null;
     setMenu(null);
     setFrozen(null);
     setBusy(false);
@@ -310,8 +322,8 @@ export function OverlayCanvas() {
 
   const commit = useCallback(async (said?: string) => {
     const current = marksRef.current;
-    const text = (said ?? prompt).trim();
-    if (!current.length && !text) {
+    const spoken = (said ?? prompt).trim();
+    if (!current.length && !spoken) {
       if (helpRef.current) {
         setHelp(null);
         void api.answerHelp(null);
@@ -319,6 +331,11 @@ export function OverlayCanvas() {
       close();
       return;
     }
+    // A Quick Touch Mark carries the app, window, control and selection it was
+    // opened over. Attach them through the one observed envelope at the moment
+    // of sending; the prompt the person sees stays just their words.
+    const text = markContext.current ? withObservedContext(spoken, markContext.current) : spoken;
+    markContext.current = null;
 
     setBusy(true);
 
@@ -488,12 +505,16 @@ export function OverlayCanvas() {
         setCallouts([]);
         setMarks([]);
         setPrompt("");
+        markContext.current = null;
         // Quick Touch's Mark button hands the words it already heard to this
         // same draw session, so circles, arrows, pen and regions add context
         // to one instruction instead of starting a second request.
         if (p.mode === "draw") {
           const held = takeMark();
-          if (held) setPrompt(held.text);
+          if (held) {
+            setPrompt(held.text);
+            markContext.current = held.context ?? null;
+          }
         }
         setFrozen(null);
         setBusy(false);
@@ -693,7 +714,7 @@ export function OverlayCanvas() {
         mouse.current = { x: cx, y: cy };
         if (waveRef.current) waveRef.current.style.transform = `translate(${cx + 14}px, ${cy + 22}px)`;
         const m = modeRef.current;
-        if (m !== "follow" && m !== "preview") return;
+        if (m !== "follow" && m !== "preview" && !quickTouchOpenRef.current) return;
         islandPointer(cx, cy);
         hitTest(cx, cy);
       }),
@@ -919,7 +940,7 @@ export function OverlayCanvas() {
         <ApprovalCard />
         <IslandChatWorkspace />
         <AskBar />
-        <QuickTouch desktop={desktop} />
+        <QuickTouch desktop={desktop} onOpenChange={setQuickTouchOpen} />
         {islandOn && <Island
             always={islandAlways}
             free={islandFree}

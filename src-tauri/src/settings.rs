@@ -188,7 +188,12 @@ pub struct Settings {
     pub hotkey_quick_touch: String,
     /// "manual_hey" (gestures, keys and Hey Nova), "manual" (no wake
     /// listening) or "hey" (wake word only).
-    #[serde(default = "default_quick_touch_activation")]
+    ///
+    /// Files written before Quick Touch existed have no such key; they read as
+    /// empty and heal() carries their existing Hey Nova choice over. Never give
+    /// a missing key the "manual" value directly — that would silently switch
+    /// a person's wake word off just because they updated.
+    #[serde(default = "legacy_quick_touch_activation")]
     pub quick_touch_activation: String,
     /// Which pointer gesture opens Quick Touch: ctrl_right, middle_hold,
     /// side1, side2 or off. Plain right-click is never touched.
@@ -990,6 +995,13 @@ fn default_quick_touch_activation() -> String {
     "manual".into()
 }
 
+/// A settings file from before Quick Touch has no activation key. Leave it
+/// empty so heal() can tell "never chosen" apart from an explicit "manual"
+/// and preserve the wake-word choice the person already had.
+fn legacy_quick_touch_activation() -> String {
+    String::new()
+}
+
 fn default_quick_touch_gesture() -> String {
     "ctrl_right".into()
 }
@@ -1122,7 +1134,14 @@ impl Settings {
             self.move_duration_ms = 320;
         }
         if !matches!(self.quick_touch_activation.as_str(), "manual_hey" | "manual" | "hey") {
-            self.quick_touch_activation = default_quick_touch_activation();
+            // Absent (a settings file from before Quick Touch) or unreadable:
+            // derive the activation choice from the wake-word preference the
+            // person already had, so Hey Nova survives an update untouched.
+            self.quick_touch_activation = if self.voice_wake_enabled {
+                "manual_hey".into()
+            } else {
+                "manual".into()
+            };
         }
         if !matches!(
             self.quick_touch_gesture.as_str(),
@@ -1567,6 +1586,43 @@ mod tests {
     }
 
     #[test]
+    fn hey_nova_survives_an_update_from_before_quick_touch() {
+        // A settings file written by an older Izuki: wake word on, no Quick
+        // Touch activation key at all. Start from a real settings object so
+        // every other required field is present, then remove the new key —
+        // exactly what an old settings.json looks like to serde.
+        let legacy = |wake: bool| {
+            let mut old = Settings::default();
+            old.voice_wake_enabled = wake;
+            let mut json = serde_json::to_value(&old).expect("settings serialize");
+            json.as_object_mut()
+                .expect("settings is an object")
+                .remove("quick_touch_activation");
+            serde_json::from_value::<Settings>(json).expect("legacy settings parse")
+        };
+
+        let mut old = legacy(true);
+        assert_eq!(old.quick_touch_activation, "", "an absent key is not a manual choice");
+        old.heal();
+        assert_eq!(old.quick_touch_activation, "manual_hey", "Hey Nova is carried over");
+        assert!(old.voice_wake_enabled, "updating must not mute a wake word that was on");
+
+        // The same file with wake off stays manual-only.
+        let mut quiet = legacy(false);
+        quiet.heal();
+        assert_eq!(quiet.quick_touch_activation, "manual");
+        assert!(!quiet.voice_wake_enabled);
+
+        // An explicit mode from a file that does have the key is respected.
+        let mut chosen = Settings::default();
+        chosen.voice_wake_enabled = true;
+        chosen.quick_touch_activation = "manual".into();
+        chosen.heal();
+        assert_eq!(chosen.quick_touch_activation, "manual");
+        assert!(!chosen.voice_wake_enabled, "manual-only still promises no wake stream");
+    }
+
+    #[test]
     fn quick_touch_preferences_guard_the_microphone() {
         let mut s = Settings::default();
         assert_eq!(s.quick_touch_activation, "manual", "the default is manual-only");
@@ -1580,9 +1636,16 @@ mod tests {
         s.heal();
         assert!(s.voice_wake_enabled, "Hey Nova only needs the wake stream");
 
+        // An unreadable mode is derived from the wake choice, so a damaged
+        // value never mutes a wake word that was on.
         s.quick_touch_activation = "nonsense".into();
+        s.voice_wake_enabled = false;
         s.heal();
         assert_eq!(s.quick_touch_activation, "manual");
+        s.quick_touch_activation = "nonsense".into();
+        s.voice_wake_enabled = true;
+        s.heal();
+        assert_eq!(s.quick_touch_activation, "manual_hey");
     }
 
     #[test]

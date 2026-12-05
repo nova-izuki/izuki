@@ -82,6 +82,14 @@ pub fn explicit(app: &AppHandle) {
     emit_activation(app, "command", "press", true);
 }
 
+/// Close an open capsule from the global Escape/Stop path. Escape would
+/// otherwise only reach Izuki while a task was busy, and the capsule is a
+/// listening surface, not a task — its wake pause would stay held until the
+/// three-minute backstop.
+pub fn cancel(app: &AppHandle) {
+    let _ = app.emit(events::QUICK_TOUCH, serde_json::json!({ "phase": "cancel", "source": "escape" }));
+}
+
 fn emit_activation(app: &AppHandle, source: &str, phase: &str, force: bool) {
     if !force && !MANUAL.load(Ordering::SeqCst) {
         return;

@@ -13,6 +13,50 @@ use crate::settings::BackdropMode;
 pub const CONFIG_LABEL: &str = "main";
 pub const OVERLAY_LABEL: &str = "overlay";
 
+/// Hand a window's click-through state to its WebView2 child tree as well.
+///
+/// `set_ignore_cursor_events` only styles the Tauri window. The mouse is
+/// actually taken by WebView2's own `Chrome_RenderWidgetHostHWND`, which is
+/// created with `WS_EX_TRANSPARENT` already set — so a widget that looks
+/// clickable still lets every click fall through to the app behind it. Keep
+/// that bit on the whole child tree in step with the window's state.
+pub fn ignore_cursor(w: &WebviewWindow, ignore: bool) -> Result<()> {
+    w.set_ignore_cursor_events(ignore)?;
+    #[cfg(windows)]
+    if let Ok(hwnd) = w.hwnd() {
+        apply_click_through(hwnd.0 as isize, ignore);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn apply_click_through(root: isize, ignore: bool) {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows_core::BOOL;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumChildWindows, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TRANSPARENT,
+    };
+
+    unsafe extern "system" fn child(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ignore = lparam.0 != 0;
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let bit = WS_EX_TRANSPARENT.0 as isize;
+        let next = if ignore { ex | bit } else { ex & !bit };
+        if next != ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        }
+        BOOL(1)
+    }
+
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(HWND(root as *mut core::ffi::c_void)),
+            Some(child),
+            LPARAM(ignore as isize),
+        );
+    }
+}
+
 /// Whether the overlay window is currently up, in any mode. The follow
 /// thread keeps streaming cursor positions while this is set — not just in
 /// follow mode — because that's what lets the overlay hit-test its floating
@@ -339,7 +383,7 @@ pub fn ensure_overlay(app: &AppHandle) -> Result<WebviewWindow> {
         return Err(anyhow!("Windows could not register the overlay's native emergency escape."));
     }
     // Idle overlays must not eat clicks meant for the app underneath.
-    w.set_ignore_cursor_events(true).ok();
+    let _ = ignore_cursor(&w, true);
     Ok(w)
 }
 
@@ -356,7 +400,7 @@ pub fn show_overlay(app: &AppHandle, interactive: bool) -> Result<WebviewWindow>
     rescue_check()?;
     let w = ensure_overlay(app)?;
     fit_to_desktop(&w)?;
-    w.set_ignore_cursor_events(!interactive).ok();
+    let _ = ignore_cursor(&w, !interactive);
     w.set_always_on_top(true).ok();
     checked_show(&w)?;
     OVERLAY_SHOWN.store(true, Ordering::Relaxed);
@@ -375,7 +419,7 @@ pub fn hide_overlay(app: &AppHandle) -> Result<()> {
     // The orb is up: back to the plain click-through state, orb and all.
     let follow = stays_up(&crate::state::store().settings()) || ORB_UP.load(Ordering::Relaxed);
     if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
-        w.set_ignore_cursor_events(true).ok();
+        let _ = ignore_cursor(&w, true);
         if follow {
             drop(w);
             return show_follow(app);
@@ -402,7 +446,7 @@ pub fn show_follow(app: &AppHandle) -> Result<()> {
     rescue_check()?;
     let w = ensure_overlay(app)?;
     fit_to_desktop(&w)?;
-    w.set_ignore_cursor_events(true).ok();
+    let _ = ignore_cursor(&w, true);
     w.set_always_on_top(true).ok();
     checked_show(&w)?;
     OVERLAY_SHOWN.store(true, Ordering::Relaxed);
@@ -431,7 +475,7 @@ pub fn begin_quickdraw(app: &AppHandle) -> Result<()> {
     rescue_check()?;
     let w = ensure_overlay(app)?;
     fit_to_desktop(&w)?;
-    w.set_ignore_cursor_events(false).ok();
+    let _ = ignore_cursor(&w, false);
     w.set_always_on_top(true).ok();
     checked_show(&w)?;
     OVERLAY_SHOWN.store(true, Ordering::Relaxed);
@@ -499,12 +543,12 @@ pub fn set_overlay_hit(app: &AppHandle, hit: bool, task: bool) -> Result<()> {
     ) {
         OVERLAY_CLICKABLE.store(false, Ordering::Relaxed);
         if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
-            w.set_ignore_cursor_events(true)?;
+            ignore_cursor(&w, true)?;
         }
         return Ok(());
     }
     if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
-        w.set_ignore_cursor_events(!hit)?;
+        ignore_cursor(&w, !hit)?;
     }
     OVERLAY_CLICKABLE.store(hit, Ordering::Relaxed);
     Ok(())
@@ -521,7 +565,7 @@ pub fn shield_pointer() -> PointerShield {
     OVERLAY_CLICKABLE.store(false, Ordering::Relaxed);
     if let Some(app) = crate::state::app() {
         if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
-            let _ = w.set_ignore_cursor_events(true);
+            let _ = ignore_cursor(&w, true);
         }
     }
     PointerShield
@@ -576,7 +620,7 @@ pub fn acting(app: &AppHandle) -> Acting {
     ACTING.store(true, std::sync::atomic::Ordering::SeqCst);
     OVERLAY_CLICKABLE.store(false, Ordering::Relaxed);
     if let Some(w) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = w.set_ignore_cursor_events(true);
+        let _ = ignore_cursor(&w, true);
     }
     Acting(app.clone())
 }
@@ -607,7 +651,7 @@ impl Drop for Yours {
             ACTING.store(true, std::sync::atomic::Ordering::SeqCst);
             OVERLAY_CLICKABLE.store(false, Ordering::Relaxed);
             if let Some(w) = self.app.get_webview_window(OVERLAY_LABEL) {
-                let _ = w.set_ignore_cursor_events(true);
+                let _ = ignore_cursor(&w, true);
             }
         }
     }
@@ -629,7 +673,7 @@ pub fn set_overlay_interactive(app: &AppHandle, interactive: bool) -> Result<()>
     let w = app
         .get_webview_window(OVERLAY_LABEL)
         .ok_or_else(|| anyhow!("the overlay is not open"))?;
-    w.set_ignore_cursor_events(!interactive)?;
+    ignore_cursor(&w, !interactive)?;
     OVERLAY_CLICKABLE.store(interactive, Ordering::Relaxed);
     if interactive {
         w.set_focus().ok();
