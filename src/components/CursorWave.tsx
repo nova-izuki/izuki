@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useRef } from "react";
 import { EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, clamp01, smoothLevel } from "../lib/audioVisual";
+import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
 
 /**
  * Hold-to-talk, the HeyClicky way: while the talk key is held, a tiny live
@@ -15,12 +16,16 @@ const HEIGHT = 16;
 
 export type TalkWaveState = "listening" | "loading";
 
-export const CursorWave = forwardRef<HTMLDivElement, { state: TalkWaveState; x: number; y: number }>(function CursorWave({ state, x, y }, ref) {
+export const CursorWave = forwardRef<
+  HTMLDivElement,
+  { state: TalkWaveState; x?: number; y?: number; inline?: boolean }
+>(function CursorWave({ state, x = 0, y = 0, inline = false }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (state !== "listening") return;
     const target = { value: 0 };
     const history = new LevelHistory(24);
+    const waveState: { env?: Float32Array } = {};
     const element = canvas.current;
     const ctx = element?.getContext("2d");
     if (!element || !ctx) return;
@@ -43,17 +48,18 @@ export const CursorWave = forwardRef<HTMLDivElement, { state: TalkWaveState; x: 
       last = now;
       shown = smoothLevel(shown, target.value, FRAME_MS);
       history.push(shown);
-      ctx.clearRect(0, 0, WIDTH, HEIGHT);
-      const gap = WIDTH / BARS;
-      const bar = 3;
-      for (let i = 0; i < BARS; i++) {
-        const measured = history.sample(i / (BARS - 1));
-        const h = 3 + (0.08 + 0.92 * measured) * (HEIGHT - 3);
-        ctx.fillStyle = `rgba(94, 234, 212, ${0.48 + measured * 0.52})`;
-        ctx.beginPath();
-        ctx.roundRect(i * gap + (gap - bar) / 2, (HEIGHT - h) / 2, bar, h, bar / 2);
-        ctx.fill();
-      }
+      drawPillars(ctx, {
+        width: WIDTH,
+        height: HEIGHT,
+        count: BARS,
+        barWidth: 3,
+        sample: (lag) => history.sample(1 - lag),
+        colors: PILLAR_COLORS,
+        live: true,
+        gain: 1.5,
+        time: now / 1000,
+        state: waveState,
+      });
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
@@ -63,7 +69,11 @@ export const CursorWave = forwardRef<HTMLDivElement, { state: TalkWaveState; x: 
     };
   }, [state]);
   return (
-    <div ref={ref} className="pointer-events-none fixed left-0 top-0 z-50 will-change-transform" style={{ transform: `translate(${x + 14}px, ${y + 22}px)` }}>
+    <div
+      ref={ref}
+      className={inline ? "pointer-events-none shrink-0" : "pointer-events-none fixed left-0 top-0 z-50 will-change-transform"}
+      style={inline ? undefined : { transform: `translate(${x + 14}px, ${y + 22}px)` }}
+    >
       <div className="flex h-[22px] items-center gap-[2px] rounded-full border border-white/15 bg-[rgba(10,12,18,0.84)] px-2 shadow-[0_6px_18px_rgba(0,0,0,0.45)] backdrop-blur-md">
         {state === "listening" ? (
           <canvas ref={canvas} aria-hidden style={{ width: WIDTH, height: HEIGHT }} />

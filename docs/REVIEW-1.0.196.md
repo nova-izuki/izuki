@@ -197,6 +197,20 @@ Local review follow-ups repaired: paragraph browser regression failed as draft b
 
 Local CodeRabbit completed the committed v1.0.224..06a5a08 scope with 22 findings (major/minor). Claimed for verification: phone agent findings 1–3 (Codex); handoff/release wording 4–6 (Codex); live graphics 7–9 and 21–22 (live_field_review); VR 10–15 (vr_review); native assessment/provider selection 16–20 (rust_review). Findings against superseded intermediate commits are checked against the final source, not applied blindly. Publication is held until confirmed bugs are repaired and checked. Browser regression also exposed a stale test that tried to render the phone Orb Studio while its settings section was collapsed; the check must open that section through its real heading control.
 
+## Independent review of PR #237 (merged without CodeRabbit), commit `a9f2c7b`, 2026-12-04
+
+CodeRabbit can't review a merged PR, so a separate Claude reviewer read the diff and its callers. Nothing must be fixed; 7 should/nice findings. Claude claims all; follow-up PR `claude/fit-review`.
+
+| # | Sev. | Where | Finding | Claimed by | Status |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Should | `vision.rs` `fitted` | A named page link ("Grades → https://…") or a partial name ("submit" for "Submit assignment") isn't 'wanted', so it is cut first | Claude | fixed: the name before the arrow, and the ask's own words (4+ letters, not filler), mark a control wanted; test |
+| 2 | Should | `vision.rs` `fitted` | The tab-mode instruction at the start of the page text can be cut away | Claude | fixed: the page text's first line (instruction or address, up to 600) is never cut; test |
+| 3 | Nice | `vision.rs` `fitted` | The size is counted as raw bytes, not as sent (JSON escapes) | Claude | fixed: measured as a JSON string, in UTF-16 units |
+| 4 | Nice | `vision.rs` | Byte counting over-trims non-Latin screens | Claude | fixed with 3 (UTF-16 units) |
+| 5 | Nice | `vision.rs` `fitted` | The loop rebuilds the text twice per pass and can spin on page text Easy Mode never shows | Claude | fixed: page text is capped at the 1,500 Easy shows up front; one measure per pass |
+| 6 | Nice | `vision.rs` `fitted` | 79 + "…" can be longer in bytes | Claude | fixed: 77 + "…" |
+| 7 | Nice | tests | No test for links, partial names, the tab prefix or the sent size | Claude | fixed: `fitting_keeps_the_link_the_ask_names_and_the_tab_instruction` |
+
 ## CodeRabbit on PR #246 (duplicate actions, #228): 2026-12-04
 
 Five findings, all in Claude's `drop_repeats` (vision.rs). Claude claims all five.

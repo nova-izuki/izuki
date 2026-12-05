@@ -10,6 +10,7 @@ import { useDictation } from "../../hooks/useDictation";
 import { useSmartIdeas } from "../../lib/smartIdeas";
 import { sendChatCommand } from "../VoiceEngine";
 import { VoiceOrb } from "../VoiceOrb";
+import { CursorWave } from "../CursorWave";
 import { NovaOrb } from "../NovaOrb";
 import { cx } from "../ui";
 import type { Reminder } from "../../lib/types";
@@ -1988,6 +1989,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 <Mic size={15} strokeWidth={2.3} className="text-izk-ink" />
               )}
             </button>
+            {dictation.listening && <CursorWave state="listening" inline />}
             <button
               type="button"
               onClick={() => void typeText(draft)}

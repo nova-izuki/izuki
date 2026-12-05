@@ -6,16 +6,16 @@
 //   IzukiOrb.add(canvas)      draw an orb in this canvas (any number of them)
 //   IzukiOrb.mode("listening") idle | listening | thinking | speaking
 //   IzukiOrb.level(0.4, "mic") a live sound level, 0..1 — "mic" or "voice"
-//   IzukiOrb.wave(canvas)     a flowing ribbon that follows the same level
+//   IzukiOrb.wave(canvas)     the shared sound picture that follows the same level
 //   IzukiOrb.kick(0.6)        a word event (it just wakes the loop)
 //
 // All orbs share one animation loop, which only runs while one is on screen
 // and the page is visible — and slows down when nothing is happening.
 (() => {
   "use strict";
-  let material, motionModule, physics;
-  Promise.all([import('./water-orb.js'), import('./orb-materials.js'), import('./orb-motion.js'), import('./glass-orb.js')]).then(([water, looks, motion, glass]) => {
-    material = { ...water, ...looks, ...glass }; motionModule=motion; physics=motion.createOrbMotion(); wake();
+  let material, motionModule, physics, pillarsLib;
+  Promise.all([import('./water-orb.js'), import('./orb-materials.js'), import('./orb-motion.js'), import('./glass-orb.js'), import('./pillars.js')]).then(([water, looks, motion, glass, pillars]) => {
+    material = { ...water, ...looks, ...glass }; motionModule=motion; physics=motion.createOrbMotion(); pillarsLib=pillars; wake();
   }).catch(() => {});
   let response = 1, audioTrack = null, audioGeneration = 0;
   try { const value=Number(localStorage.getItem('izuki.orbResponse') || 1); if(Number.isFinite(value)) response=Math.max(.5,Math.min(1.5,value)); } catch {}
@@ -38,6 +38,20 @@
     return STYLES.includes(v) || v === "toon" || /^toon:[a-z0-9]{1,24}$/i.test(v) || /^model:[a-z0-9-]{1,40}$/i.test(v) ? v : "liquid";
   };
   try { style = known(localStorage.getItem("izuki.orbStyle") || "liquid"); } catch {}
+  // ---- one shared sound picture -----------------------------------------
+  // "auto" reads the surface: compact strips (chat, calls, the Island) get the
+  // rounded IZUKI pillars; a large showcase canvas keeps the flowing current.
+  // A person can pin one look for every surface in Settings. Every attached
+  // canvas shares this module's measurement, history and single animation
+  // loop, so a new screen inherits the picture instead of copying the code.
+  const LOOKS = ["auto", "bars", "current", "minimal", "off"];
+  let waveLook = "auto";
+  try { const saved = localStorage.getItem("izuki.waveLook"); if (LOOKS.includes(saved)) waveLook = saved; } catch {}
+  let muted = false;
+  // Real band energy when the capture offers it (the call meter does). When it
+  // doesn't, the bars use the measured level alone — never a random number.
+  const band = { low: 0.5, mid: 0.5, high: 0.5, at: { low: 0, mid: 0, high: 0 } };
+  const bandNow = (name, now) => (now - band.at[name] <= 500 ? band[name] : 0.5);
   let mode = "idle", level = 0, t = 0, turn = 0, last = performance.now(), raf = 0, frame = 0;
   // The two live sources are kept apart: the microphone moves the orb while
   // the person talks, and Izuki's own voice (the decoded reply WAV, or the
@@ -94,6 +108,13 @@
   };
 
   const visible = (o) => { const r=o.canvas.getBoundingClientRect();return o.canvas.isConnected && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight; };
+  /** Which picture a surface shows now. Nothing is drawn for "off". */
+  const resolveLook = (r) => {
+    if (r?.look && r.look !== "auto") return r.look;
+    if (waveLook !== "auto") return waveLook;
+    const h = r ? r.h || r.canvas.clientHeight || 0 : 0;
+    return h >= 90 ? "current" : "bars";
+  };
 
   function visualState(o) {
     if (!o.preview || !o.physics) return { level, t, turn, mix, glowMix };
@@ -232,7 +253,18 @@
     }
     for (const r of ribbons) if (!r.canvas.isConnected) ribbons.delete(r);
     const shown = [...orbs].filter(visible);
-    const flowing = [...ribbons].filter((r) => r.canvas.isConnected && r.canvas.getBoundingClientRect().width > 0);
+    // A ribbon only costs frames while it is really on screen. The chat's
+    // current is `height: 0` whenever no voice turn is running, so counting
+    // its width alone kept the whole orb loop awake at 30 fps on Home and in
+    // every chat. A collapsed or scrolled-away ribbon sleeps until it is shown
+    // again; `.live` changes the level/mode, and those wake the loop.
+    const viewport = window.innerHeight || 0;
+    const flowing = [...ribbons].filter((r) => {
+      if (!r.canvas.isConnected) return false;
+      if (resolveLook(r) === "off") return false;
+      const box = r.canvas.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.bottom > 0 && (!viewport || box.top < viewport);
+    });
     if ((!shown.length && !flowing.length) || document.hidden) return; // woken again by add/mode/visibility
     raf = requestAnimationFrame(tick);
     // Resting: half the frames are plenty (and kinder to the battery).
@@ -264,7 +296,7 @@
     mix = mix.map((col, i) => ease(col, pal.colors[i]));
     glowMix = ease(glowMix, pal.glow);
     for (const o of shown) paint(o, now);
-    for (const r of flowing) paintRibbon(r, now);
+    for (const r of flowing) paintWave(r, now);
   }
 
   /** Keep a ribbon canvas sharp without paying for a 3x buffer on a phone. */
@@ -276,6 +308,77 @@
     r.w = w; r.h = h; r.dpr = dpr;
     r.canvas.width = Math.round(w * dpr); r.canvas.height = Math.round(h * dpr);
     r.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /**
+   * The IZUKI pillars: rounded vertical bars that rise and fall with the
+   * measured level. The newest sound is at the middle and each step outward
+   * reads a little further back in the same history, so the row looks like
+   * sound spreading from the speaker. Real band energy (when the capture
+   * gives it) tilts the outer, middle and centre bars; with no bands the
+   * measured level alone still drives every bar. Nothing here is random.
+   */
+  function paintBars(r, now) {
+    fitRibbon(r);
+    const { ctx, w, h } = r;
+    if (!w || !h) return;
+    if (!pillarsLib) { ctx.clearRect(0, 0, w, h); return; }
+    const live = mode === "listening" || mode === "speaking";
+    // One renderer, shared with the desktop Island, the hold-to-talk cursor,
+    // the desktop chat and the TV. Only the measured history and the palette
+    // are ours; the geometry and motion live in pillars.js.
+    pillarsLib.drawPillars(ctx, {
+      width: w,
+      height: h,
+      count: Math.max(11, Math.min(44, Math.round(w / 8))),
+      sample: (lag) => {
+        const at = (historyAt - 1 - Math.round(lag * history.length) + history.length * 2) % history.length;
+        const earlier = (at - 3 + history.length) % history.length;
+        return live ? Math.max(history[at], history[earlier] * 0.85) : 0;
+      },
+      bands: { low: bandNow("low", now), mid: bandNow("mid", now), high: bandNow("high", now) },
+      colors: [mix[1], mix[0], mix[3], mix[2]].map((col) => rgba(col, 0.93)),
+      live,
+      muted: muted && mode === "speaking",
+      thinking: mode === "thinking",
+      reduced,
+      time: now / 1000,
+      state: (r.pillarState ||= {}),
+    });
+  }
+
+  /** Minimal: one measured line, no bloom. For people who want the calmest option. */
+  function paintMinimal(r) {
+    fitRibbon(r);
+    const { ctx, w, h } = r;
+    if (!w || !h) return;
+    ctx.clearRect(0, 0, w, h);
+    const mid = h / 2;
+    const live = mode === "listening" || mode === "speaking";
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    [mix[1], mix[0], mix[2]].forEach((col, i) => grad.addColorStop(i / 2, rgba(col, 0.9)));
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = Math.max(1.6, Math.min(2.4, h * 0.05));
+    ctx.lineCap = "round";
+    ctx.globalAlpha = muted && mode === "speaking" ? 0.32 : live ? 0.95 : 0.6;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 2) {
+      const p = x / w;
+      const at = (historyAt - 1 - Math.round(p * 30) + history.length * 2) % history.length;
+      const lvl = live ? history[at] : 0.035;
+      const sway = reduced ? 0 : Math.sin(p * Math.PI * 2.4 + t * 1.4) * 0.28;
+      const y = mid + (Math.pow(lvl, 0.7) * (0.55 + sway) - 0.03) * h * 0.82 * Math.sin(p * Math.PI);
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function paintWave(r, now) {
+    const kind = resolveLook(r);
+    if (kind === "bars") paintBars(r, now);
+    else if (kind === "minimal") paintMinimal(r);
+    else paintRibbon(r, now);
   }
 
   /**
@@ -384,12 +487,36 @@
       try { localStorage.setItem("izuki.orbStyle", style); } catch {}
       wake();
     },
-    wave(canvas) {
+    /** Attach a sound surface. `look` may pin bars/current/minimal/off for this canvas. */
+    wave(canvas, lookAt) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return canvas;
-      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0 });
+      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0, look: LOOKS.includes(lookAt) ? lookAt : "auto" });
       wake();
       return canvas;
+    },
+    /** Every attached surface follows one look: auto, bars, current, minimal or off. */
+    look(value) {
+      const v = String(value || "");
+      waveLook = LOOKS.includes(v) ? v : "auto";
+      try { localStorage.setItem("izuki.waveLook", waveLook); } catch {}
+      for (const r of ribbons) {
+        r.env = null; // a look change starts from a clean bar envelope
+        if (resolveLook(r) === "off") { fitRibbon(r); r.ctx.clearRect(0, 0, r.w, r.h); }
+      }
+      wake();
+    },
+    /** Muted is a state, not silence: the picture says so instead of pretending. */
+    mute(on) { muted = !!on; wake(); },
+    /** Real band energy (0..1 each), from the capture that is already running. */
+    bands(next) {
+      if (!next) return;
+      const now = performance.now();
+      for (const k of ["low", "mid", "high"]) {
+        const v = Number(next[k]);
+        if (Number.isFinite(v)) { band[k] = Math.max(0, Math.min(1, v)); band.at[k] = now; }
+      }
+      wake();
     },
     add(canvas) {
       const scratch = document.createElement("canvas");
@@ -433,9 +560,32 @@
         micAgeMs: heard.micAt ? Math.round(now - heard.micAt) : null,
         voiceAgeMs: heard.voiceAt ? Math.round(now - heard.voiceAt) : null,
         events: { mic: micEvents, voice: voiceEvents },
-        ribbons: [...ribbons].map((r) => ({ connected: r.canvas.isConnected, w: r.w, h: r.h, dpr: r.dpr })),
+        look: waveLook,
+        muted,
+        bands: { low: band.low, mid: band.mid, high: band.high },
+        ribbons: [...ribbons].map((r) => ({ connected: r.canvas.isConnected, w: r.w, h: r.h, dpr: r.dpr, look: resolveLook(r) })),
       };
     },
     wake,
+  };
+
+  // The shared component every screen can use. `attach` returns the canvas so
+  // a caller can lay out around it; mode/level/bands are the same measured
+  // pipeline the orb uses, not a second microphone or a second timer.
+  window.IzukiWave = {
+    attach: (canvas, look) => window.IzukiOrb.wave(canvas, look),
+    detach(canvas) {
+      for (const r of [...ribbons]) {
+        if (r.canvas !== canvas) continue;
+        ribbons.delete(r);
+        try { r.ctx.clearRect(0, 0, r.w, r.h); } catch {}
+      }
+    },
+    look: (value) => window.IzukiOrb.look(value),
+    level: (value, source) => window.IzukiOrb.level(value, source),
+    bands: (value) => window.IzukiOrb.bands(value),
+    mode: (value) => window.IzukiOrb.mode(value),
+    mute: (on) => window.IzukiOrb.mute(on),
+    state: () => window.IzukiOrb.state(),
   };
 })();
