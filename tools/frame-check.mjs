@@ -82,8 +82,19 @@ try {
   await step(`[TYPE: ${numberOf(again, 'Your initials')} | JD]`);
   assert.equal(hits.typedText, 'JD', 'typed into the field in the nested frame');
   const typed = await step('[BROWSE: here]');
-  await step(`[CLICK: ${numberOf(typed, 'Accept terms')}]`);
-  assert.equal(hits['/accept'], 1, 'the nested frame\'s button was pressed once');
+  // Accepting terms is an agreement the person didn't ask for here: a card first
+  // (approvals.rs), nothing pressed until the yes, then exactly one press.
+  const accepting = step(`[CLICK: ${numberOf(typed, 'Accept terms')}]`);
+  let card = null;
+  for (let i = 0; i < 60 && !card; i++) {
+    await pause(250);
+    card = (await copy.invoke('approvals_list')).find((a) => a.state === 'waiting' && JSON.stringify(a).includes('Accept terms')) ?? null;
+  }
+  assert(card, 'no approval card for the nested frame\'s "Accept terms"');
+  assert.equal(hits['/accept'] || 0, 0, 'pressed before the yes');
+  await copy.invoke('approval_answer', { id: card.id, allow: true });
+  await accepting;
+  assert.equal(hits['/accept'], 1, 'the nested frame\'s button was pressed once, after the yes');
 
   // A stale target: the slip swaps its buttons by itself after this look.
   const before = await step('[BROWSE: here]');
