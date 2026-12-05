@@ -41,7 +41,7 @@ pub fn typed_only(content: &str) -> &str {
 /// words after the request line. Only those words are the person speaking:
 /// a selected email saying "send it" is something read, not asked. A block
 /// with no end gives nothing, never the observed text.
-fn without_observed(content: &str) -> &str {
+pub(crate) fn without_observed(content: &str) -> &str {
     if !content.trim_start().starts_with("[OBSERVED CONTEXT") {
         return content;
     }
