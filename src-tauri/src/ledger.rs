@@ -95,7 +95,9 @@ fn resumes(asked: &str) -> Option<String> {
     let low = said.to_lowercase();
     for prefix in RESUME {
         if low.starts_with(prefix) {
-            let named = format!("{}#", norm(said[prefix.len()..].lines().next().unwrap_or("")));
+            // The task may span lines; what was already done follows it (chatHistory.ts resumePrompt).
+            let rest = &said[prefix.len()..];
+            let named = format!("{}#", norm(rest.rsplit_once("\nAlready done before it closed:").map_or(rest, |(task, _)| task)));
             return with(|l| l.iter().rev().find(|d| d.task.starts_with(&named)).map(|d| d.task.clone()));
         }
     }
@@ -243,12 +245,19 @@ mod tests {
         record(add);
         assert_eq!(check(add, order), None, "the second box, in the same run");
         // Izuki closes here, one box added. The resume is a new run of the same task.
-        begin("Resume the task Izuki was doing when it closed: Open http://127.0.0.1:5000/shop and add two boxes, then press Next\nAlready done: …");
+        begin("Resume the task Izuki was doing when it closed: Open http://127.0.0.1:5000/shop and add two boxes, then press Next\nAlready done before it closed: …");
         assert!(earlier().contains("[button] Add box"), "the AI is told what was done: {}", earlier());
         assert_eq!(check(add, "keep going"), None, "one more box: two were asked for");
         record(add);
         assert!(check(add, "keep going").is_some_and(|no| no.contains("2 times")), "never a third");
         assert_eq!(check(next, "keep going"), None, "Next hadn't been pressed");
+        // A task over several lines is picked up whole.
+        let long = "Open http://127.0.0.1:5000/shop\nand press Pay";
+        let pay = "click | http://127.0.0.1:5000/shop | [button] Pay";
+        begin(long);
+        record(pay);
+        begin(&format!("Resume the task Izuki was doing when it closed: {long}\nAlready done before it closed: [Done for real: Click: Pay]\nCheck the page first."));
+        assert!(check(pay, "keep going").is_some(), "Pay isn't pressed twice");
 
         // One order, placed before a close, is not placed again on "keep going".
         let buy = "Buy the blue mug on http://shop.example/mug";
