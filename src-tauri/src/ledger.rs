@@ -91,18 +91,19 @@ fn with<T>(f: impl FnOnce(&mut Vec<Done>) -> T) -> T {
     f(list)
 }
 
-fn save(list: &[Done]) {
+/// Whether the record reached the disk.
+fn save(list: &[Done]) -> bool {
     if cfg!(test) {
-        return;
+        return true;
     }
-    if let Ok(json) = serde_json::to_string(list) {
-        // Written whole to a side file, then swapped in: a crash mid-write
-        // leaves the old record, never a broken one.
-        let tmp = file().with_extension("json.tmp");
-        if std::fs::write(&tmp, json).is_ok() {
-            let _ = std::fs::rename(&tmp, file());
-        }
+    // Written whole to a side file, then swapped in: a crash mid-write
+    // leaves the old record, never a broken one.
+    let tmp = file().with_extension("json.tmp");
+    let saved = serde_json::to_string(list).is_ok_and(|json| std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, file()).is_ok());
+    if !saved {
+        eprintln!("[ledger] couldn't save the step record");
     }
+    saved
 }
 
 /// The task a request resumes, if it resumes one with a record: "Resume the
@@ -183,7 +184,7 @@ pub fn carry(from: &str, to: &str) {
             moved = true;
         }
         if moved {
-            save(l);
+            let _ = save(l);
         }
     });
 }
@@ -247,15 +248,16 @@ pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
         ));
     }
     // After a look, an unknown step is judged from the page, not counted.
-    if before == 0 {
+    // Next, + and the like move through pages: the page says where things stand.
+    if before == 0 || crate::vision::pressed_again(control(step)) {
         return None;
     }
     // The count is in the task's own words, not "keep going" ("keep" isn't "more").
     // A pinned task's name ("mission <id>") isn't words: its count is in what it asks.
     let own = task.rsplit_once('#').map_or(asked, |(t, _)| t);
-    let more = match times_asked(own).or_else(|| times_asked(asked)) {
+    let more = match times_asked(&about(step, own)).or_else(|| times_asked(&about(step, asked))) {
         Some(n) => before + here < n,
-        None => crate::vision::wants_repeat(if only_resumes(asked) { own } else { asked }),
+        None => repeat_asked(step, if only_resumes(asked) { own } else { asked }),
     };
     (!more).then(|| {
         format!(
@@ -272,19 +274,20 @@ pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
 }
 
 /// Step `step` is about to run: noted on disk first, so a crash before it
-/// returns leaves "started" (unknown) on the record. Its id is for `finish`.
+/// returns leaves "started" (unknown) on the record. Its id is for `finish`;
+/// None when the record couldn't be saved (nothing would survive a restart).
 pub fn start(step: &str) -> Option<u64> {
     let (run, task) = NOW.with(|n| n.borrow().clone()).unwrap_or_default();
     let at = now_ms();
     let id = rand::random::<u64>() | 1;
-    with(|l| {
+    with(|l| -> bool {
         l.retain(|d| at - d.at < KEEP_MS);
         l.push(Done { task, step: step.to_string(), run, at, outcome: "started".into(), id, said: String::new() });
         let n = l.len();
         l.drain(..n.saturating_sub(KEEP_MAX));
-        save(l);
-    });
-    Some(id)
+        save(l)
+    })
+    .then_some(id)
 }
 
 /// How step `id` ended (an outcome `Done::outcome` lists), and what it
@@ -296,9 +299,49 @@ pub fn finish(id: u64, outcome: &str, said: &str) {
             d.outcome = outcome.to_string();
             let one = said.split_whitespace().collect::<Vec<_>>().join(" ");
             d.said = if one.chars().count() > 160 { format!("{}\u{2026}", one.chars().take(159).collect::<String>()) } else { one };
-            save(l);
+            let _ = save(l);
         }
     });
+}
+
+/// A step's control, by name ("Place order" in "click | url | [button] Place order").
+fn control(step: &str) -> &str {
+    step.rsplit_once(']').map_or(step, |(_, name)| name).trim()
+}
+
+/// The parts of `asked` that name step `step`'s control: in "add two boxes,
+/// then place the order", the "two" is for Add box, never for Place order.
+fn about(step: &str, asked: &str) -> String {
+    const SKIP: [&str; 8] = ["and", "the", "press", "enter", "into", "onto", "click", "with"];
+    let name = control(step).to_lowercase();
+    let names: Vec<&str> = name.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 3 && !SKIP.contains(w)).collect();
+    let low = asked.to_lowercase();
+    let parts: Vec<&str> = low
+        .split([',', ';', '\n'])
+        .flat_map(|c| c.split(". "))
+        .flat_map(|c| c.split(" and "))
+        .flat_map(|c| c.split(" then "))
+        .filter(|c| !c.trim().is_empty())
+        .collect();
+    // Named, or pointed at in a one-part request ("click it twice").
+    let pointed = parts.len() == 1;
+    parts
+        .into_iter()
+        .filter(|c| {
+            c.split(|ch: char| !ch.is_alphanumeric())
+                .any(|w| (pointed && ["it", "this", "that"].contains(&w)) || names.iter().any(|n| w.starts_with(n) || (w.chars().count() >= 4 && n.starts_with(w))))
+        })
+        .collect::<Vec<_>>()
+        .join(". ")
+}
+
+/// The request asks for step `step` again: where it names that step ("add
+/// more boxes", "press + twice"), or a plain "again" / "repeat" ("buy it again").
+pub fn repeat_asked(step: &str, asked: &str) -> bool {
+    let named = about(step, asked);
+    times_asked(&named).is_some()
+        || crate::vision::wants_repeat(&named)
+        || asked.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w == "again" || w == "repeat")
 }
 
 /// How many times the request asks for ("add two boxes", "3 times",
@@ -324,8 +367,13 @@ pub fn times_asked(asked: &str) -> Option<usize> {
 mod tests {
     use super::*;
 
-    fn fresh() {
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    /// An empty record, this test's alone while the guard lives.
+    fn fresh() -> parking_lot::MutexGuard<'static, ()> {
+        let one = SERIAL.lock();
         *RECORD.lock() = Some(Vec::new());
+        one
     }
 
     fn record(step: &str) {
@@ -342,7 +390,7 @@ mod tests {
     /// happen, and one that changed nothing visible is not counted as sure.
     #[test]
     fn every_step_has_its_outcome_on_the_record() {
-        fresh();
+        let _one = fresh();
         let buy = "Buy the red kettle on http://shop.example/kettle";
         let place = "click | http://shop.example/kettle | [button] Place order";
         begin(buy);
@@ -420,7 +468,7 @@ mod tests {
     /// for, never one already done when one was asked, whatever the AI writes.
     #[test]
     fn a_resumed_task_never_redoes_what_it_already_did() {
-        fresh();
+        let _one = fresh();
         let order = "Open http://127.0.0.1:5000/shop and add two boxes, then press Next";
         let add = "click | http://127.0.0.1:5000/shop | [button] Add box";
         let next = "click | http://127.0.0.1:5000/shop | [button] Next";
@@ -472,6 +520,30 @@ mod tests {
         begin("Book the van for Friday");
         assert!(earlier().contains("[button] Book"));
         assert!(check("click | http://vans.example | [button] Book", "Book the van for Friday").is_some());
+    }
+
+    /// "Add two boxes, then place the order": two boxes, one order, and
+    /// Next as often as the pages need, after a restart too.
+    #[test]
+    fn a_count_belongs_to_the_step_it_names() {
+        let _one = fresh();
+        let order = "Open http://shop.example and add two boxes, then place the order";
+        let add = "click | http://shop.example | [button] Add box";
+        let place = "click | http://shop.example | [button] Place order";
+        let next = "click | http://shop.example | [button] Next";
+        begin(order);
+        record(add);
+        record(next);
+        record(place);
+        begin("keep going");
+        assert_eq!(check(add, "keep going"), None, "the second box");
+        assert!(check(place, "keep going").is_some(), "never a second order");
+        assert_eq!(check(next, "keep going"), None, "a wizard's next page");
+        assert_eq!(check(place, "place the order again"), None, "unless asked for again");
+        assert!(!repeat_asked("[button] Place order", "add two boxes and place the order"));
+        assert!(!repeat_asked("[button] Place order", "add it twice and place the order"));
+        assert!(repeat_asked("[button] Place order", "click it twice"));
+        assert!(repeat_asked("[button] Add box", "add two boxes and place the order"));
     }
 
     #[test]

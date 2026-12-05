@@ -137,7 +137,8 @@ pub fn answer_action(id: u64, allow: bool) -> anyhow::Result<String> {
         }
         return Ok("The user said no — it wasn't done.".into());
     }
-    eprintln!("[chat] allowed: {tool:?}");
+    // The step's kind only: its text can be what the person typed or copied.
+    eprintln!("[chat] allowed: {}", tool.slug());
     // Its request ended when the card showed: the change is no task's step.
     crate::ledger::end();
     do_change_as(&tool, entry).map(|c| c.said)
@@ -229,8 +230,10 @@ fn change_outcome(tool: &Tool, done: &anyhow::Result<Changed>) -> &'static str {
             Some(Ok(m)) if m.len() > 0 => "confirmed",
             _ => "unconfirmed",
         },
-        Tool::Run(_) if said.starts_with("It didn't work") || step_failed(said) => "failed",
+        Tool::Run(_) if said.starts_with("It didn't work") || said.starts_with("It finished with an error") => "failed",
+        // Before the "Errors:" below: "It ran, but" shows PowerShell's error and may still have worked.
         Tool::Run(_) if said.starts_with("It took over") || said.starts_with("It ran, but") || said.contains("\u{26A0} Checked") => "unconfirmed",
+        Tool::Run(_) if step_failed(said) => "failed",
         // files::run checks the files a command names were really written.
         Tool::Run(cmd) if said.contains("\u{2713} Checked") || !crate::files::files_it_makes(cmd).is_empty() => "confirmed",
         _ => "done",
@@ -243,6 +246,7 @@ fn outcome_words(outcome: &str) -> &'static str {
         "confirmed" => "done, verified",
         "done" => "done, not verified",
         "unconfirmed" => "uncertain",
+        "declined" => "you said no",
         _ => "didn't work",
     }
 }
@@ -269,7 +273,10 @@ fn change_now(tool: &Tool) -> anyhow::Result<Changed> {
 /// ("✓ Zoom is no longer installed"), or None for commands it can't check.
 pub fn proof(cmd: &str) -> Option<String> {
     let (check, name, want_gone, what) = proof_plan(cmd)?;
-    let out = crate::files::run(&check).unwrap_or_default().to_lowercase();
+    // A check that couldn't run proves nothing either way.
+    let Ok(out) = crate::files::run(&check).map(|o| o.to_lowercase()) else {
+        return Some(format!("\u{26A0} Checked: couldn't look whether {name} changed"));
+    };
     let present = match what {
         "app" => !out.contains("no installed package") && out.contains(&name.to_lowercase().split_whitespace().next().unwrap_or("").to_string()),
         "path" | "running" => out.trim().contains("true") || (what == "running" && !out.trim().is_empty()),
@@ -1173,7 +1180,7 @@ impl Tool {
     }
 
     fn is_files(&self) -> bool {
-        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) | Tool::Clipboard | Tool::Copy(_))
+        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) | Tool::Clipboard | Tool::Copy(_) | Tool::Upload(..))
     }
 
     /// The Allow / No card for a change, if this is one.
@@ -1347,7 +1354,7 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         // Typed text, a command or a flow may hold a "]": theirs ends at the
         // "]" before the next tag ("[TYPE: 4 | see [note] below] [CLICK: 2]"),
         // or at the last one.
-        let holds_brackets = ["[TYPE:", "[RUN:", "[FLOW:", "[IZUKI:"].iter().any(|t| carries_body(t));
+        let holds_brackets = ["[TYPE:", "[RUN:", "[FLOW:", "[IZUKI:", "[COPY:"].iter().any(|t| carries_body(t));
         let ends = || tail.match_indices(']').map(|(i, _)| i);
         let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
             tail
@@ -1387,7 +1394,7 @@ fn repeated_act(tool: &Tool, ran: &[(Tool, String)], asked: &str) -> Option<&'st
     }
     // The control's name, from the step's own record ("Did: click the button “+”").
     let name = result.lines().next().and_then(|l| l.split_once('\u{201C}')).and_then(|(_, r)| r.split_once('\u{201D}')).map_or("", |(n, _)| n);
-    if crate::vision::wants_repeat(asked) || crate::vision::pressed_again(name) {
+    if crate::ledger::repeat_asked(name, asked) || crate::vision::pressed_again(name) {
         return None;
     }
     Some("(Not done again: you just did exactly this step, and doing it again would do it twice. Its result is above. \
@@ -1562,6 +1569,10 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         Err(reason) => return format!("That didn't work: {}", reason.explanation()),
     };
     let entry = done.as_ref().and_then(|(step, _)| crate::ledger::start(step));
+    // A send or an order not on the record could be done twice after a restart.
+    if entry.is_none() && done.as_ref().is_some_and(|(_, once)| *once) {
+        return "That didn't work: Izuki couldn't save its record of this step (the disk may be full), so it wasn't done. Tell the person.".into();
+    }
     let said = run_tool_now(tool, last_user, alive);
     if let (Some(id), Some((step, _))) = (entry, &done) {
         // A page step is verified by the page changing (browser.rs says when it
@@ -1569,6 +1580,8 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         // ability only reports: done, not verified.
         let outcome = if step_failed(&said) {
             "failed"
+        } else if said.starts_with(&format!("{}nothing:", crate::browser::DID)) {
+            "declined"
         } else if said.contains("(not confirmed") {
             "unconfirmed"
         } else if matches!(tool, Tool::Flow(..) | Tool::Izuki(_)) {
@@ -1576,7 +1589,12 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         } else {
             "confirmed"
         };
-        crate::ledger::finish(id, outcome, &said);
+        // What was typed stays off the record (on_record keeps only a mark).
+        let kept = match tool {
+            Tool::Type(_, text, _) if !text.is_empty() => said.replace(text.as_str(), "\u{2026}"),
+            _ => said.clone(),
+        };
+        crate::ledger::finish(id, outcome, &kept);
         // Izuki's own abilities are mostly questions: the person's list is for changes.
         if !matches!(tool, Tool::Izuki(_)) {
             crate::actlog::record(if page { "browser" } else { "apps" }, &format!("{step} ({})", outcome_words(outcome)));
@@ -1642,10 +1660,7 @@ fn begin_record(asked: &str, messages: &mut [Value]) {
 }
 
 fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
-    match tool {
-        Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
-        _ => eprintln!("[chat] tool: {tool:?}"),
-    }
+    eprintln!("[chat] tool: {}", tool.slug());
     let r = match tool {
         Tool::Search(q) => crate::web::search_text(q),
         Tool::Read(u) => crate::web::read(u),
@@ -1798,7 +1813,12 @@ fn keep_route(asked: &str, ran: &[(Tool, String)], answer: &str) {
             }
         })
         .collect();
-    crate::recipes::remember(asked, ROUTE_APP, &steps);
+    // The request kept for matching, without what it had typed ("enter 4417 …").
+    let task = ran.iter().fold(asked.to_string(), |task, (t, _)| match t {
+        Tool::Type(_, text, _) if !text.trim().is_empty() => task.replace(text.trim(), "\u{2026}"),
+        _ => task,
+    });
+    crate::recipes::remember(&task, ROUTE_APP, &steps);
 }
 
 /// A task like one that went well before: its route, as a hint. The pages are
@@ -2401,13 +2421,27 @@ fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
     let mut room = limit.saturating_sub(rules.iter().map(|m| size(m)).sum::<usize>() + 400);
     let mut kept = Vec::new();
     for m in turns.iter().rev() {
-        let cap = if kept.is_empty() { room * 3 / 4 } else { room.min(1200) };
+        // The newest turn whole when it fits beside the rules.
+        if kept.is_empty() && size(m) <= room {
+            room -= size(m);
+            kept.push((*m).clone());
+            continue;
+        }
+        let mut cap = if kept.is_empty() { room * 3 / 4 } else { room.min(1200) };
         if cap < 200 {
             break;
         }
-        let m = cut_turn(m, cap);
-        room = room.saturating_sub(size(&m));
-        kept.push(m);
+        let mut cut = cut_turn(m, cap);
+        // Sent, line breaks and quotes are escaped: longer than the words.
+        while size(&cut) > room && cap >= 200 {
+            cap = cap.saturating_sub(size(&cut) - room + 100);
+            cut = cut_turn(m, cap);
+        }
+        if size(&cut) > room {
+            break;
+        }
+        room -= size(&cut);
+        kept.push(cut);
     }
     rules.into_iter().cloned().chain(kept.into_iter().rev()).collect()
 }
@@ -2644,6 +2678,10 @@ fn named_page(asked: &str) -> Option<String> {
     let low = asked.to_lowercase();
     if OTHER_BROWSERS.iter().any(|b| low.contains(b))
         || ["safe", "scam", "phish", "legit", "virus", "malware", "suspicious", "trust"].iter().any(|w| low.contains(w))
+        // "Don't open …", "if …", "unless …": opening it isn't plainly asked.
+        || low.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '\u{2019}').any(|w| {
+            ["don't", "don\u{2019}t", "dont", "not", "never", "without", "if", "unless", "whether", "avoid"].contains(&w)
+        })
     {
         return None;
     }
@@ -2978,6 +3016,10 @@ mod tool_tests {
         let system = messages[0]["content"].as_str().unwrap();
         assert!(system.contains("open https://depot.example/slips; fill in the field \u{201C}Slip number\u{201D}; click the button \u{201C}Confirm quokka pickup\u{201D}"), "{system}");
         assert!(!system.contains("ND-4821") && !system.contains("session"), "what was typed and the address's query stay out");
+        // Typed into the request itself, it stays out of the saved request too.
+        keep_route("confirm the quokka parcel pickup for slip ND-4821", &ran, "Confirmed.");
+        let kept = crate::recipes::recall("confirm the quokka parcel pickup for slip").expect("kept");
+        assert!(!kept.task.contains("ND-4821"), "{}", kept.task);
         // Owned up to, or its last step not seen to work: not a route to follow.
         keep_route("cancel the wombat booking", &[(Tool::Click(2), "Did: click the button \u{201C}Cancel\u{201D}".to_string())], "I couldn't cancel it.");
         keep_route("book the wombat van", &[(Tool::Click(2), "Did: click the button \u{201C}Book\u{201D} (not confirmed: nothing on the page changed)".to_string())], "Booked!");
@@ -3248,6 +3290,7 @@ mod tool_tests {
         // In a plan of several steps too, the typed text keeps its brackets.
         assert_eq!(first_tool("[TYPE: 4 | show [note] below] [CLICK: 2]"), Some((String::new(), Tool::Type(4, "show [note] below".into(), false))));
         assert_eq!(first_tool("Typing it. [TYPE: 4 | show [note] below]"), Some(("Typing it.".into(), Tool::Type(4, "show [note] below".into(), false))));
+        assert_eq!(first_tool("Copying it. [COPY: ref [A-7] ok]"), Some(("Copying it.".into(), Tool::Copy("ref [A-7] ok".into()))));
         // A click is kept by its control's name (numbers mean nothing on a reloaded page).
         let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
         assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));
@@ -3478,6 +3521,8 @@ mod fit_tests {
         assert_eq!(named_page("open https://x.example in Chrome"), None);
         assert_eq!(named_page("is https://prize-claim.example safe to open?"), None);
         assert_eq!(named_page("add two boxes"), None);
+        assert_eq!(named_page("don't open https://x.example, just tell me what it is"), None);
+        assert_eq!(named_page("if https://x.example is down, use the other one"), None);
 
         // The same for the weather and a search asked for in so many words.
         let step = |s: &str| first_step(s).map(|t| t.tag());
@@ -3510,5 +3555,18 @@ mod fit_tests {
         assert!(fit.len() > 2, "an older turn still fits, shortened");
         let turns: Vec<&str> = fit[1..fit.len() - 1].iter().map(|m| m["content"].as_str().unwrap()).collect();
         assert!(turns.windows(2).all(|w| w[0] < w[1]), "oldest first, as asked");
+
+        // Text full of line breaks and quotes grows when sent: still within the limit.
+        let mut escaped = vec![messages[0].clone()];
+        for _ in 0..4 {
+            escaped.push(json!({ "role": "user", "content": "\"a\"\n".repeat(2000) }));
+        }
+        let size = |v: &[Value]| v.iter().map(|m| m.to_string().chars().count()).sum::<usize>();
+        assert!(size(&fitted(&escaped, 16_000)) <= 16_000);
+        // A question that fits beside the rules is kept whole.
+        let mut short = vec![messages[0].clone(), messages[1].clone()];
+        let ask = format!("Please {} and press Pay.", "y".repeat(5000));
+        short.push(json!({ "role": "user", "content": ask }));
+        assert_eq!(fitted(&short, 16_000).last().unwrap()["content"].as_str(), Some(ask.as_str()));
     }
 }
