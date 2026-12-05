@@ -81,7 +81,8 @@ export async function startCopy(exe, name) {
     const within = (p, fallback) => Promise.race([p, pause(Math.max(0, until - Date.now())).then(() => fallback)]);
     for (let i = 0; Date.now() < until; i++) {
       await pause(500);
-      if (how) { log(`the test copy ended by itself (${how})`); return reply.split(text).pop(); }
+      // Never a partial reply as if it were the answer: the caller reports it and cleans up.
+      if (how) throw new Error(`the test copy ended by itself (${how})`);
       reply = await within(chat(), reply);
       const busy = await within(evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => true), true);
       if (!busy && i > 10 && (ready() || /COULDN'T FINISH|didn't answer|Try again/i.test(reply))) return reply.split(text).pop();

@@ -328,8 +328,8 @@ fn about(step: &str, asked: &str) -> String {
         .filter(|c| {
             c.split(|ch: char| !ch.is_alphanumeric())
                 .any(|w| (pointed && ["it", "this", "that"].contains(&w)) || names.iter().any(|n| w.starts_with(n) || (w.chars().count() >= 4 && n.starts_with(w))))
-                // A control named by a sign ("+"): the part that shows it.
-                || (names.is_empty() && !name.is_empty() && c.contains(name.as_str()))
+                // A control named by a sign ("+"), not a number: the part that shows it.
+                || (!name.is_empty() && !name.chars().any(char::is_alphanumeric) && c.contains(name.as_str()))
         })
         .collect::<Vec<_>>()
         .join(". ")
@@ -571,6 +571,17 @@ mod tests {
         assert_eq!(check(plus, "keep going"), None, "the second press");
         record(plus);
         assert!(check(plus, "keep going").is_some(), "never a third");
+    }
+
+    /// A button labelled "2" pressed once: its label is not a count.
+    #[test]
+    fn a_number_label_is_not_a_count() {
+        let _one = fresh();
+        let two = "click | http://shop.example | [button] 2";
+        begin("Open http://shop.example and press the button labelled 2 once");
+        record(two);
+        begin("keep going");
+        assert!(check(two, "keep going").is_some());
     }
 
     #[test]
