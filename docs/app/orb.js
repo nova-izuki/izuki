@@ -232,7 +232,17 @@
     }
     for (const r of ribbons) if (!r.canvas.isConnected) ribbons.delete(r);
     const shown = [...orbs].filter(visible);
-    const flowing = [...ribbons].filter((r) => r.canvas.isConnected && r.canvas.getBoundingClientRect().width > 0);
+    // A ribbon only costs frames while it is really on screen. The chat's
+    // current is `height: 0` whenever no voice turn is running, so counting
+    // its width alone kept the whole orb loop awake at 30 fps on Home and in
+    // every chat. A collapsed or scrolled-away ribbon sleeps until it is shown
+    // again; `.live` changes the level/mode, and those wake the loop.
+    const viewport = window.innerHeight || 0;
+    const flowing = [...ribbons].filter((r) => {
+      if (!r.canvas.isConnected) return false;
+      const box = r.canvas.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && box.bottom > 0 && (!viewport || box.top < viewport);
+    });
     if ((!shown.length && !flowing.length) || document.hidden) return; // woken again by add/mode/visibility
     raf = requestAnimationFrame(tick);
     // Resting: half the frames are plenty (and kinder to the battery).

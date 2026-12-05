@@ -71,12 +71,15 @@ const debug = { events: 0, lastEventAt: 0, lastLevel: 0, frames: 0, lastFrameAt:
 let debugPublishedAt = 0;
 let debugRateStart = 0;
 let debugRateEvents = 0;
+// Read once. This is called on every level event and animation frame, and a
+// synchronous localStorage read 30-60 times a second is pointless work in a
+// release build. Turning diagnostics on is a reload, as documented.
+let debugWanted = false;
+try { debugWanted = typeof window !== "undefined" && localStorage.getItem("izukiAudioDebug") === "1"; } catch { debugWanted = false; }
+const debugBuild = !!(import.meta as { env?: { DEV?: boolean } }).env?.DEV;
 
 function publishAudioDebug(): void {
-  if (typeof window === "undefined") return;
-  let wanted = false;
-  try { wanted = localStorage.getItem("izukiAudioDebug") === "1"; } catch { wanted = false; }
-  if (!wanted && !(import.meta as { env?: { DEV?: boolean } }).env?.DEV) return;
+  if (!debugWanted && !debugBuild) return;
   const now = performance.now();
   if (!debugRateStart) { debugRateStart = now; debugRateEvents = debug.events; }
   if (now - debugPublishedAt < 400) return;

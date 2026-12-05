@@ -127,4 +127,21 @@ check(typeof next === "function", "the loop keeps a frame scheduled while visibl
 next(1066);
 check(win.IzukiOrb.state().source === "voice", "a speaking frame reports Izuki's own source");
 
+// A chat current collapsed by CSS (height 0) must not keep the shared animation
+// loop awake. Its width is still the full composer width, so the old width-only
+// test animated a one-pixel ribbon at 30 fps for the whole time the page was open.
+check(/box\.height > 0/.test(orb), "the loop ignores a ribbon collapsed to zero height");
+const pending = frames.shift();
+check(typeof pending === "function", "a frame is pending while the ribbon is visible");
+canvas.isConnected = false;
+const collapsed = {
+  ...canvas,
+  clientHeight: 0,
+  getBoundingClientRect: () => ({ width: 320, height: 0, top: 0, bottom: 0 }),
+};
+win.IzukiOrb.wave(collapsed);
+win.IzukiOrb.kick();
+pending(1100);
+check(frames.length === 0, "a collapsed ribbon does not schedule another frame");
+
 console.log(`audio-visual: ${checks} checks passed`);
