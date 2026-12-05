@@ -153,7 +153,7 @@ const PHRASES: &[(&str, Kind)] = &[
 ];
 
 /// " words like this " — lower-case, punctuation gone, padded for whole words.
-fn words_of(s: &str) -> String {
+pub(crate) fn words_of(s: &str) -> String {
     let w: String = s.to_lowercase().replace('\u{2019}', "'").chars().map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' }).collect();
     format!(" {} ", w.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -181,6 +181,19 @@ pub fn kind_of_control(name: &str, place: Place) -> Option<Kind> {
         (Kind::Submit | Kind::Publish, Place::SchoolWork) => Kind::SchoolSubmit,
         (Kind::Publish, Place::GradedTest) => Kind::GradedTest,
         (k, _) => *k,
+    })
+}
+
+/// Whether the person's own words ask for pressing `name`: a phrase naming the
+/// control ("send" for "Send message") said, and not "don't send". Give it only
+/// what the person typed or said. Text Izuki read (a page, a file, an email, an
+/// AI's reply) that asks for a press is information, not the person asking:
+/// that press waits for their yes or a permission they gave, never refused.
+pub fn asked_for(name: &str, said: &str) -> bool {
+    let (name, said) = (words_of(name), words_of(said));
+    PHRASES.iter().map(|(p, _)| words_of(p)).filter(|p| name.contains(p.as_str())).any(|p| {
+        let negated = ["don't", "dont", "do not", "never", "without", "not"].iter().any(|n| said.contains(&format!(" {n}{p}")));
+        said.contains(&p) && !negated
     })
 }
 
@@ -863,7 +876,8 @@ pub fn void(id: &str) {
 pub fn finish(id: &str, ok: bool, result: &str) {
     let r = {
         let mut list = LIST.lock();
-        let Some(r) = list.iter_mut().find(|x| x.id == id) else { return };
+        // A yes voided before it ran stays void.
+        let Some(r) = list.iter_mut().find(|x| x.id == id && !finished(&x.state)) else { return };
         r.state = if ok { "done" } else { "failed" }.into();
         r.result = result.into();
         r.clone()
@@ -1177,6 +1191,17 @@ mod tests {
 
     fn act(kind: Kind, app: &str, target: &str) -> Action {
         Action { kind, surface: "screen".into(), app: app.into(), target: target.into(), prepared: "hello".into(), task: 7, ..Default::default() }
+    }
+
+    /// Only the person's own words ask: whole words, and not "don't send".
+    #[test]
+    fn asked_for_reads_the_persons_words() {
+        assert!(asked_for("Send message", "reply and send it"));
+        assert!(asked_for("Send message", "send the message"), "the verb alone names it");
+        assert!(!asked_for("Send", "don't send it yet"));
+        assert!(!asked_for("Send", "write a reply"));
+        assert!(!asked_for("Delete", "read the deleted items folder"), "whole words");
+        assert!(!asked_for("Next", "next"), "not a control that needs asking");
     }
 
     #[test]

@@ -833,7 +833,6 @@ fn find_gate(steps: &[ActionStep], prompt: &str, look: &Look, mode: crate::appro
     use crate::approvals::{kind_of_control, Kind, Mode, Place, Tier};
     let place = place_of(look);
     let asked = latest_request(prompt).to_lowercase();
-    let said = words_of(&asked);
     let school = look.school_page || look.test_page || look.practice_page;
     let terminal = TERMINALS.contains(&front);
     steps.iter().enumerate().find_map(|(i, s)| {
@@ -856,13 +855,8 @@ fn find_gate(steps: &[ActionStep], prompt: &str, look: &Look, mode: crate::appro
                 Place::Ordinary => Kind::Submit,
             })
         })?;
-        if kind.tier() == Tier::Consequential && mode != Mode::Manual {
-            if let Some(phrase) = final_phrase(&name) {
-                let negated = ["don't ", "dont ", "do not ", "never ", "without ", "not "].iter().any(|n| said.contains(&format!(" {n}{phrase} ")));
-                if said.contains(&format!(" {phrase} ")) && !negated {
-                    return None;
-                }
-            }
+        if kind.tier() == Tier::Consequential && mode != Mode::Manual && crate::approvals::asked_for(&name, &asked) {
+            return None;
         }
         Some((i, Gate { steps: vec![s.clone()], kind, name }))
     })
