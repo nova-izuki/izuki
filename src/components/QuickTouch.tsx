@@ -43,6 +43,13 @@ function contextBrief(c: { app: string; title: string; control: string; selectio
   return `[Quick Touch context — optional. The request may involve other applications, earlier content or no selection at all; use this only when it helps.\n${bits.join("\n")}]`;
 }
 
+function within<T>(p: Promise<T | null>, fallback: T | null, ms = 1200): Promise<T | null> {
+  return Promise.race([
+    p.catch(() => fallback),
+    new Promise<T | null>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 const W = 112;
 const H = 32;
 const BARS = 9;
@@ -127,9 +134,9 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     // to another app while recording, and that app is the relevant one. If
     // the focused window is our own overlay (the expanded box), keep the
     // context captured at activation instead of captioning Izuki itself.
-    const atOpen = await (contextReady.current ?? Promise.resolve(context));
+    const atOpen = await within(contextReady.current ?? Promise.resolve(context), context);
     if (session.current !== id) return;
-    const fresh = await api.quickTouchContext().catch(() => atOpen);
+    const fresh = await within(api.quickTouchContext(), atOpen);
     if (session.current !== id) return;
     const ownWindow = /izuki|webview2?|msedgewebview/i.test(fresh?.app || "");
     const next = fresh && fresh.app && !ownWindow ? fresh : atOpen || context;
