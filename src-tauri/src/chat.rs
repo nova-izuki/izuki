@@ -345,7 +345,9 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
 (end the text with ⏎ to press Enter). [CLICK: n | ctrl] (or shift, alt, double, right, hold) clicks it that way: \
-ctrl or shift to pick several items or a range, double to open or edit, right for its menu, hold for a long press.\n\
+ctrl or shift to pick several items or a range, double to open or edit, right for its menu, hold for a long press. \
+A \"drawing area\" (a canvas: drawing, a map, a chart, an editor) has nothing inside to number: act at a point in it, \
+measured from its top-left, [CLICK: n | at 120 40], or drag along it, [DRAG: n | from 10 10 to 200 150].\n\
 [DRAG: n | m] — drag thing n onto thing m: put a \"draggable\" item in a new place in its list. Onto a place that isn't \
 numbered (a column, a drop zone), name the words it shows: [DRAG: n | Done]. To resize or move something (a \
 \"draggable\" handle, edge or panel), drag it a distance: [DRAG: n | right 120 down 40]. [SELECT: n | text] selects that text inside thing n, [SELECT: text] anywhere on the page: for a page \

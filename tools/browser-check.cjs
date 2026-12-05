@@ -64,6 +64,8 @@ const move = '<!doctype html><body><style>.grab{cursor:grab;padding:6px}</style>
   + '<input id=codes aria-label="Codes" value="alpha beta gamma">'
   + '<div id=panel style="position:relative;width:200px;height:100px;border:1px solid">Notes panel<span id=grip aria-label="Resize notes" style="position:absolute;right:0;bottom:0;width:12px;height:12px;cursor:nwse-resize"></span></div>'
   + '<div id=files><div role=option tabindex=0>a.txt</div><div role=option tabindex=0>b.txt</div><div role=option tabindex=0>c.txt</div><div role=option tabindex=0>d.txt</div></div><div id=picked></div>'
+  + '<canvas id=sketch aria-label="Sketch pad" width=300 height=150></canvas><div role=application aria-label="Depot map" style="position:relative;width:200px;height:100px"><span id=pin style="position:absolute;left:150px;top:60px;width:20px;height:20px"></span></div>'
+  + '<script>window.cvLog=[];const at=(e)=>{const r=sketch.getBoundingClientRect();return Math.round(e.clientX-r.left)+" "+Math.round(e.clientY-r.top)};sketch.addEventListener("pointerdown",(e)=>cvLog.push("down "+at(e)));sketch.addEventListener("pointerup",(e)=>cvLog.push("up "+at(e)));sketch.addEventListener("click",()=>cvLog.push("click"));pin.addEventListener("click",()=>cvLog.push("pin"));</script>'
   + '<button id=hold>Hold to record</button><div id=menu hidden>Rename</div>'
   + '<script>let dragging=null;'
   + 'let downAt=0;route.addEventListener("pointerdown",(e)=>{dragging=e.target.closest("li");downAt=performance.now()});'
@@ -343,6 +345,19 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`window.__izukiPage.select(${mv(/Codes/)}, "beta")`), 'ok');
   assert.equal(await evaluate('window.__izukiPage.selected()'), 'beta', 'inside a field');
   assert.match(await evaluate('window.__izukiPage.select(0, "ZZ-0000")'), /isn't on the page/);
+  // A drawing area (a canvas, a map) has nothing inside to list: it is
+  // listed with its size and acted on at points from its top-left.
+  const drawn = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  const spot = (re) => Number((drawn.find((l) => re.test(l)) || assert.fail(`${re} isn't listed: ${drawn.join(' | ')}`)).split('.')[0]);
+  assert(drawn.some((l) => /\[drawing area, 300\u00D7150, points from its top-left\] Sketch pad$/.test(l)), 'a canvas is listed with its size');
+  assert.equal(await how(spot(/Sketch pad/), 'at 40 30'), 'ok');
+  assert.deepEqual(await evaluate('cvLog.splice(0)'), ['down 40 30', 'up 40 30', 'click'], 'clicked at that point of the canvas');
+  assert.match(await dragAll(`window.__izukiPage.drag(${spot(/Sketch pad/)}, "from 10 10 to 200 120")`), /^ok/);
+  const stroke = await evaluate('cvLog.splice(0)');
+  assert.deepEqual([stroke[0], stroke.at(-1)], ['down 10 10', 'up 200 120'], 'a stroke from one point to the other');
+  assert.match(await how(spot(/Sketch pad/), 'at 400 10'), /outside it: it is 300\u00D7150/, 'a point off the canvas is refused, not clamped');
+  assert.equal(await how(spot(/Depot map/), 'at 160 70'), 'ok');
+  assert.deepEqual(await evaluate('cvLog.splice(0)'), ['pin'], 'at a point, the part of it that is there gets the click');
   // The phone runs the PC's missions: each state has its own buttons, and each sends what it says.
   await navigate('/docs/app/', '!!window.IzukiTouch');
   await evaluate("IzukiTouch.open(location.origin + '/pc/', { pass: 'test-pass' })");

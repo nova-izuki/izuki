@@ -413,7 +413,8 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
     let what = named(&w, n);
     let (target, place) = match other {
         Ok(m) => { let m = m?; (m.to_string(), format!("onto the {}", named(&w, m))) }
-        Err(_) if by_distance(onto) => (serde_json::to_string(onto.trim())?, onto.trim().to_string()),
+        // A distance, or a path inside a drawing area ("from 10 10 to 200 150").
+        Err(_) if by_distance(onto) || onto.trim().to_lowercase().starts_with("from ") => (serde_json::to_string(onto.trim())?, onto.trim().to_string()),
         Err(_) => (serde_json::to_string(onto.trim())?, format!("onto the place “{}”", onto.trim())),
     };
     // A hand: a short hold after the press (pages that wait before a drag

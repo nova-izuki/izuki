@@ -11,7 +11,7 @@
   // used to be listed and "clicked" while nobody could see it.
   const actionable = (el) => visible(el) && getComputedStyle(el).pointerEvents !== 'none'
     && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
-  const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=option],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable=true]';
+  const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=option],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable=true],canvas,[role=application]';
   // Every control, also inside open shadow parts and same-site frames. A
   // cross-site frame can't be read from the page; the screen view still has it.
   // A see-through or hidden frame shows nothing inside it (checkVisibility
@@ -38,6 +38,9 @@
   const kindOf = (el) => {
     const r = roleOf(el), t = (el.getAttribute('type') || '').toLowerCase();
     if (el.tagName === 'INPUT' && t === 'file') return 'file upload';
+    // A canvas (drawing, maps, charts, editors): nothing inside to list, so
+    // it is acted on at points (clickWith "at x y", drag "from x y to x y").
+    if (el.tagName === 'CANVAS' || r === 'application') return 'drawing area';
     if (t === 'checkbox' || r === 'checkbox' || r === 'menuitemcheckbox') return 'checkbox';
     if (t === 'radio' || r === 'radio' || r === 'menuitemradio') return 'choice';
     if (r === 'switch') return 'switch';
@@ -60,6 +63,7 @@
     if (a('aria-expanded')) s.push(a('aria-expanded') === 'true' ? 'open' : 'closed');
     if (a('aria-selected') === 'true') s.push('selected');
     if (el.disabled || a('aria-disabled') === 'true') s.push('disabled');
+    if (el.matches('canvas,[role=application]')) { const r = el.getBoundingClientRect(); s.push(`${Math.round(r.width)}\u00D7${Math.round(r.height)}, points from its top-left`); }
     return s;
   };
   const valueOf = (el) => {
@@ -133,6 +137,13 @@
     }
     return by;
   };
+  // A point inside `el`, `x y` from its top-left, or an error if outside it.
+  const pointIn = (el, x, y) => {
+    const r = el.getBoundingClientRect();
+    if (x > r.width || y > r.height) throw Error(`That point is outside it: it is ${Math.round(r.width)}\u00D7${Math.round(r.height)}.`);
+    return { x: r.left + x, y: r.top + y };
+  };
+  const AT = /\bat\s*(\d+)\s*[, x]\s*(\d+)/, ALONG = /^\s*from\s*(\d+)\s*[, x]\s*(\d+)\s*to\s*(\d+)\s*[, x]\s*(\d+)\s*$/i;
   const watch = (el) => {
     changed = '';
     let changes = 0;
@@ -205,7 +216,7 @@
         const hiddenFile = el.matches('input[type=file]') && el.isConnected && framesShown(el);
         if ((!actionable(el) && !hiddenFile) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
         const name = label(el), kind = kindOf(el);
-        if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch'].includes(kind)) continue;
+        if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch', 'drawing area'].includes(kind)) continue;
         targets.set(++n, { el, label: name });
         const state = stateOf(el);
         items.push(`${n}. [${kind}${state.length ? ', ' + state.join(', ') : ''}] ${name || '(empty)'}${valueOf(el)}`);
@@ -296,15 +307,17 @@
       if (nav) nav.style.visibility = 'hidden';
       const restore = () => { if (nav) nav.style.visibility = shown; };
       try {
-        const from = resolve(n), by = typeof onto === 'number' ? null : offsetOf(onto);
-        const to = by ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
+        const from = resolve(n), route = typeof onto === 'string' ? ALONG.exec(onto) : null;
+        const by = route || typeof onto === 'number' ? null : offsetOf(onto);
+        const to = by || route ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
         if (from === to) { restore(); return 'Pick two different things: what to drag, and where to drop it.'; }
         if (by && !by.x && !by.y) { restore(); return 'Say how far to drag it, e.g. right 120.'; }
         from.scrollIntoView({ block: 'center' });
         const doc = from.ownerDocument;
         if (to) { const box = to.getBoundingClientRect(); if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' }); }
         const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-        const a = centre(from), b = by ? { x: a.x + by.x, y: a.y + by.y } : centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y) || to || from;
+        const a = route ? pointIn(from, +route[1], +route[2]) : centre(from);
+        const b = route ? pointIn(from, +route[3], +route[4]) : by ? { x: a.x + by.x, y: a.y + by.y } : centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y) || to || from;
         const along = (i, of) => ({ x: a.x + (b.x - a.x) * i / of, y: a.y + (b.y - a.y) * i / of });
         const start = from.getBoundingClientRect(), steps = [];
         pending?.stop(); pending = watch(from);
@@ -346,13 +359,17 @@
         const w = String(how).toLowerCase();
         const keys = { ctrlKey: /ctrl|control/.test(w), shiftKey: /shift/.test(w), altKey: /\balt\b/.test(w), metaKey: /meta|cmd|command/.test(w) };
         const kind = /double/.test(w) ? 'double' : /right/.test(w) ? 'right' : /hold|long/.test(w) ? 'hold' : '';
-        if (!kind && !Object.values(keys).some(Boolean)) return `Say how to click: ctrl, shift, alt, double, right or hold (not \u201C${how}\u201D).`;
+        const spot = AT.exec(w);
+        if (!kind && !spot && !Object.values(keys).some(Boolean)) return `Say how to click: ctrl, shift, alt, double, right, hold, or at a point (not \u201C${how}\u201D).`;
         const el = resolve(n);
         el.scrollIntoView({ block: 'center' });
         pending?.stop(); pending = watch(el);
         const r = el.getBoundingClientRect(), button = kind === 'right' ? 2 : 0;
-        const at = { bubbles: true, cancelable: true, composed: true, button, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: el.ownerDocument.defaultView, ...keys };
-        const fire = (type, more = {}) => el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { ...at, buttons: type.endsWith('down') ? 1 << (button && 1) : 0, ...more }));
+        const p = spot ? pointIn(el, +spot[1], +spot[2]) : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        // At a point, whatever part of it is there gets the click (a map's pin, a layer).
+        const under = spot ? el.ownerDocument.elementFromPoint(p.x, p.y) : null, target = under && el.contains(under) ? under : el;
+        const at = { bubbles: true, cancelable: true, composed: true, button, clientX: p.x, clientY: p.y, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: el.ownerDocument.defaultView, ...keys };
+        const fire = (type, more = {}) => target.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { ...at, buttons: type.endsWith('down') ? 1 << (button && 1) : 0, ...more }));
         const down = () => { fire('pointerdown'); fire('mousedown'); };
         const up = () => { fire('pointerup'); fire('mouseup'); };
         if (kind !== 'right') el.focus?.({ preventScroll: true });
