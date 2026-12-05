@@ -307,6 +307,13 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.match(await dragAll(`window.__izukiPage.drag(${mv(/Invoice card/)}, "Done")`), /^ok/);
   assert.equal(await evaluate('card.parentElement.id'), 'done', 'drag-and-drop moves the card onto the column named by its words');
   assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok');
+  // Something else covers the place mid-drag (a banner, a pop-up): nothing is dropped on it.
+  let r = await evaluate(`window.__izukiPage.drag(${mv(/Invoice card/)}, "To do")`);
+  await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id=cover style="position:fixed;inset:0;background:#fff">Sale!</div>')`);
+  while (r === 'more') r = await evaluate('window.__izukiPage.dragOn()');
+  assert.match(r, /moved or is gone/, 'a covered place refuses the drop: ' + r);
+  assert.equal(await evaluate('card.parentElement.id'), 'done', 'and the card stayed where it was');
+  await evaluate('cover.remove()');
   assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, "Archive")`), /Nothing on the page says/);
   assert.match(await evaluate('window.__izukiPage.dragOn()'), /interrupted/, 'a refused drag leaves nothing half-done');
   // Resizing by a distance, with a handle the page draws with a resize pointer.

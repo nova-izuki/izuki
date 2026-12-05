@@ -271,7 +271,7 @@
     },
     fileFor(n) {
       const t = targets.get(n);
-      if (!t || !t.el.isConnected || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
+      if (!t || !t.el.isConnected || !framesShown(t.el) || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
       const el = t.el, isFile = (x) => !!x?.matches?.('input[type=file]');
       if (isFile(el)) return el;
       const own = [el.control, el.querySelector?.('input[type=file]'), el.closest?.('label')?.control].find(isFile);
@@ -339,10 +339,17 @@
         const along = (i, of) => ({ x: a.x + (b.x - a.x) * i / of, y: a.y + (b.y - a.y) * i / of });
         const start = from.getBoundingClientRect(), steps = [];
         let cancel = () => {};
-        // Before the drop: the place is still on the page (a list that reorders
-        // as the hand passes moves it on purpose, so where it sits isn't checked).
-        const stillThere = () => !to || to.isConnected;
-        const MOVED = 'The place to drop it is gone from the page, so nothing was dropped. Read the page again.';
+        // Before the drop: the place is still on the page, and what the hand is
+        // over is that place, in it, or its list (a list that reorders as the
+        // hand passes shifts the place on purpose, so the item itself, or a
+        // neighbour when both are in that list, counts). Anything else there:
+        // the page moved, nothing is dropped.
+        const stillThere = () => {
+          if (!to) return true;
+          const over = to.isConnected && doc.elementFromPoint(b.x, b.y), list = to.parentElement;
+          return !!over && (to.contains(over) || over.contains(to) || from.contains(over) || over.contains(from) || (over.parentElement === list && from.parentElement === list));
+        };
+        const MOVED = 'The place to drop it moved or is gone, so nothing was dropped. Read the page again.';
         pending?.stop(); pending = watch(from);
         if (from.getAttribute('draggable') === 'true') {
           const data = new DataTransfer();
