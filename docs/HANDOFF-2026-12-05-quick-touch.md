@@ -59,11 +59,11 @@ applications, earlier content or no selection.
 
 **Execution.** Sending calls `sendChatCommand`, the same pipeline as chat,
 push-to-talk, the ask bar and the screen agent. No new executor, ledger,
-approval path or model was added. **Mark** passes the draft through a tiny
-in-memory bridge to the draw overlay (not localStorage); the optional
-context briefly to local storage and opens the existing draw overlay, where
-circles, boxes, arrows, freehand, highlighting and multiple regions commit
-through `runDraw` as before.
+approval path or model was added. **Mark** passes the draft and optional
+context through a tiny in-memory bridge to the draw overlay (not
+localStorage), then opens the existing draw overlay, where circles, boxes,
+arrows, freehand, highlighting and multiple regions commit through `runDraw`
+as before.
 
 **Settings.** `QuickTouchCard` exposes the three activation preferences, the
 gesture, recording mode and a "Try it" button (explicit even in Hey-only); the
@@ -81,6 +81,8 @@ capsule**.
 - `cargo test --lib quicktouch` — 1 passed.
 - The full suite includes the new `quick_touch_preferences_guard_the_microphone`
   and the default-chord uniqueness test with Quick Touch added.
+- Latest PR #269 checks on `c493e2e9`: **web, windows and hand-overlay all
+  pass** (CodeRabbit skipped).
 
 The overlay was also rendered in a Vite browser preview at a 431 px viewport
 by dispatching the same `overlay-open` and `quick-touch` events the Tauri
@@ -104,6 +106,18 @@ handoff, all covered by the compile/build/suite above:
 - Send had a double-click race and a late reply could close a newer capsule.
   A per-session id plus an in-flight guard now ignores stale completions, and
   a successful send clears the draft so it cannot be sent twice.
+- The overlay never hydrated real settings, so gesture/recording/floating/
+  follow-up modes all read placeholders. The capsule now fetches the real
+  settings itself and refreshes on `settings-changed` without marking the
+  overlay as the config owner.
+- An empty Send in continuous mode could leave a closed microphone because
+  `cancel()` had not rendered yet; a forced resume now overrides the stale
+  flag. A missed `speaking=false` event cannot wedge follow-ups forever, and
+  typing cancels the follow-up microphone instead of being overwritten.
+- Quick Touch context is now also present on the chat lane and in recent
+  history; the expanded card is measured instead of using a fixed 210 px
+  clamp; and the opt-in right-button hold covers the requested gesture while
+  preserving normal short right-click menus.
 
 Stop now also emits a Quick Touch cancel so the wake pause cannot stay wedged,
 and the pause has a three-minute backstop.
