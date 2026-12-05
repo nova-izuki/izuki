@@ -37,7 +37,7 @@ pub struct QuickTouchContext {
 
 #[tauri::command]
 pub fn quick_touch_show(app: AppHandle) {
-    crate::quicktouch::activate(&app, "command", "press");
+    crate::quicktouch::explicit(&app);
 }
 
 /// Hey-only activation: the wake detector already decided this was
@@ -143,6 +143,15 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
     }
     if saved.mate_enabled != previous.mate_enabled {
         crate::mate::apply(&app);
+    }
+    // Turning the optional floating button on/off should take effect now,
+    // without a restart. Never hide an overlay that still has another job.
+    if saved.quick_touch_floating != previous.quick_touch_floating {
+        if saved.quick_touch_floating && saved.quick_touch_activation != "hey" {
+            let _ = crate::overlay::show_follow(&app);
+        } else if !crate::overlay::stays_up(&saved) {
+            let _ = crate::overlay::hide_overlay(&app);
+        }
     }
 
     if saved.backdrop != previous.backdrop {

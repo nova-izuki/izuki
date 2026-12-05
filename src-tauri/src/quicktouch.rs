@@ -74,6 +74,12 @@ pub fn wake(app: &AppHandle) {
     emit_activation(app, "wake", "press", true);
 }
 
+/// An explicit click in Settings: manual-only gestures do not apply, because
+/// the person just asked for it.
+pub fn explicit(app: &AppHandle) {
+    emit_activation(app, "command", "press", true);
+}
+
 fn emit_activation(app: &AppHandle, source: &str, phase: &str, force: bool) {
     if !force && !MANUAL.load(Ordering::SeqCst) {
         return;
