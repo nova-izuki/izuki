@@ -2825,6 +2825,23 @@ fn todo_line(todo: &[(String, bool)]) -> String {
 /// The snag left when Izuki waited ten minutes for you to come back to its tab.
 const TAB_WAIT_OVER: &str = "tab_wait_over: you stayed on another tab";
 
+/// The same failure again, often enough that trying on is a loop: three
+/// times, or twice for a step only the mouse could do in Background mode.
+/// seen: every failure of this task so far, this one included.
+fn stuck(why: &str, seen: &[String]) -> bool {
+    let times = seen.iter().filter(|s| s.as_str() == why).count();
+    times >= 3 || (why == BACKGROUND_ONLY && times >= 2)
+}
+
+/// What the person is told when the same way keeps failing (stopped early).
+fn stuck_summary(why: &str) -> String {
+    if why == BACKGROUND_ONLY {
+        return "This step needs your mouse or keyboard, and Background mode leaves those alone, so I've stopped instead of trying again. Switch to Automatic or Focus (Settings → While it works) and say “keep going”.".into();
+    }
+    let plain = why.split_once(": ").map_or(why, |(_, rest)| rest);
+    format!("I tried that three times and it didn't work ({plain}), so I've stopped rather than keep trying the same way. Tell me how to continue, or say “keep going” to try again.")
+}
+
 /// A step that needed the mouse or keys, in Background mode: never taken.
 const BACKGROUND_ONLY: &str = "background: that step needs the real mouse or keyboard, and Background mode never \
     touches the person's cursor, keys or active window. Do it another way that needs neither: press the control by \
@@ -4167,6 +4184,12 @@ fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
 /// When Izuki last moved the mouse or typed (shared across a task's rounds).
 static LAST_OWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
+/// The person isn't using the mouse or keys right now: untouched since
+/// Izuki's own last move, or for `quiet` (Izuki's own input doesn't count).
+pub(crate) fn person_paused(quiet: Duration) -> bool {
+    crate::buddy::idle_duration() >= quiet || LAST_OWN.lock().is_some_and(|own| !person_touched(own))
+}
+
 /// The person touched the keyboard or mouse after Izuki's own last move.
 fn person_touched(own: std::time::Instant) -> bool {
     crate::buddy::idle_duration() + Duration::from_millis(250) < own.elapsed()
@@ -4905,7 +4928,7 @@ fn run_task(
     // that arrived in 1.2 s and waited ~30 s for brains that then failed.
     let wants_action = (!resumed.is_empty() || crate::companion::asks_to_do(&prompt)) && !direct_answer_requested(&prompt);
 
-    let focus = matches!(settings.execution_mode, crate::settings::ExecutionMode::Focus);
+    let focus = matches!(settings.execution_mode, crate::settings::ExecutionMode::Focus) && !settings.execution_auto;
 
     // Look first, before any Izuki UI goes up, so the model sees the user's
     // screen rather than Izuki's own overlay. (A drawing brings the screen
@@ -5987,6 +6010,19 @@ fn run_task(
             let mut plan = last_plan.take().unwrap_or_default();
             plan.summary = "I'll leave this step with you. Say \"keep going\" when you've done it, or \"do it for me\".".into();
             plan.mood = Some("calm".into());
+            last_plan = Some(plan);
+            break;
+        }
+        // The same way failing again doesn't start working: stop early with
+        // the reason (a step only the mouse could do, twice in Background
+        // mode; any one failure three times) instead of trying until the
+        // step limit.
+        if let Some(why) = snag.as_deref().filter(|why| stuck(why, &snags_seen)) {
+            set_unfinished((prompt.clone(), done_so_far.clone()));
+            let mut plan = last_plan.take().unwrap_or_default();
+            plan.summary = stuck_summary(why);
+            plan.mood = Some("calm".into());
+            final_word = Some(plan.summary.clone());
             last_plan = Some(plan);
             break;
         }
@@ -8551,6 +8587,23 @@ mod honesty_tests {
         assert_eq!(after_input_wait(true, Duration::from_secs(2), Some(7), Some(8)), Yielded::Moved);
         assert_eq!(after_input_wait(true, Duration::from_secs(2), None, None), Yielded::Moved);
         assert_eq!(after_input_wait(false, Duration::from_secs(2), Some(7), Some(7)), Yielded::Moved);
+    }
+
+    /// The same way failing again isn't tried until the step limit: three
+    /// of one failure stops, twice for a step only the mouse could do in
+    /// Background mode; different failures are different tries.
+    #[test]
+    fn the_same_failure_again_stops_early() {
+        use crate::brain::{stuck, stuck_summary, BACKGROUND_ONLY};
+        let covered = "covered: a popup is over the Save button".to_string();
+        assert!(!stuck(&covered, &[covered.clone(), covered.clone()]));
+        assert!(stuck(&covered, &[covered.clone(), "disabled: Next".into(), covered.clone(), covered.clone()]));
+        assert!(!stuck(&covered, &[covered.clone(), "covered: a popup is over Next".into(), covered.clone()]), "a different spot is a different try");
+        let bg = BACKGROUND_ONLY.to_string();
+        assert!(!stuck(&bg, &[bg.clone()]), "one: another way is tried");
+        assert!(stuck(&bg, &[bg.clone(), bg.clone()]), "two: no third");
+        assert!(stuck_summary(&bg).contains("Automatic or Focus"));
+        assert!(stuck_summary(&covered).starts_with("I tried that three times and it didn't work (a popup is over the Save button)"));
     }
 
     #[test]

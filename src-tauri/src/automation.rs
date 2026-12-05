@@ -738,10 +738,27 @@ pub fn execute_in(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool
     done
 }
 
-/// Background mode is on: steps never use the person's mouse, keys or focus.
+/// How a step reaches the screen (Settings → While it works):
+/// - Focus: the overlay up, the hand pointing, the mouse and keys as needed.
+/// - Background: never the person's mouse, keys or active window.
+/// - Automatic: the least disruptive way that works for each step. In order:
+///   Izuki's own abilities and app integrations (`Intent::Do`), the page
+///   itself (the extension), the app's own controls (UI Automation), then
+///   the screen with the real mouse, only once the person has paused.
 pub fn background_mode() -> bool {
-    crate::state::try_store().is_some_and(|s| matches!(s.settings().execution_mode, crate::settings::ExecutionMode::Background))
+    crate::state::try_store().is_some_and(|s| {
+        let s = s.settings();
+        !s.execution_auto && matches!(s.execution_mode, crate::settings::ExecutionMode::Background)
+    })
 }
+
+/// Automatic is on (see [`background_mode`]).
+pub fn auto_mode() -> bool {
+    crate::state::try_store().is_some_and(|s| s.settings().execution_auto)
+}
+
+/// No input from the person for this long: they've paused, and the mouse may be borrowed.
+const PAUSED: Duration = Duration::from_millis(2500);
 
 fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, planned_window: Option<isize>) -> Result<String> {
     // Never act on the lock screen: a keystroke there goes into the PIN or
@@ -787,6 +804,28 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
         if background_mode() {
             let win = uia::target_window().ok_or_else(|| anyhow!("needs_front: there's no window to work in without the mouse"))?;
             return execute_behind(step, win);
+        }
+        // Automatic: that way first here too; the real mouse and keys below
+        // only when it can't, and only once the person has paused (a moment
+        // at most; past that, brain.rs waits longer and borrows the window).
+        if auto_mode() {
+            if let Some(win) = uia::target_window() {
+                match execute_behind(step, win) {
+                    Err(e) if e.to_string().starts_with("needs_front:") => {
+                        let until = std::time::Instant::now() + Duration::from_secs(3);
+                        while !crate::brain::person_paused(PAUSED) && std::time::Instant::now() < until && !aborted() {
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        if aborted() {
+                            return Err(anyhow!("stopped"));
+                        }
+                        if !crate::brain::person_paused(PAUSED) {
+                            return Err(e);
+                        }
+                    }
+                    done => return done,
+                }
+            }
         }
     }
 

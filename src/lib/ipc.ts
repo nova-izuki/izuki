@@ -214,6 +214,7 @@ export const MOCK_SETTINGS: Settings = {
   voice_wake_enabled: false,
   chat_mode: false,
   execution_mode: "focus",
+  execution_auto: false,
   follow_mode_enabled: false,
   action_hand_enabled: false,
   island_enabled: true,

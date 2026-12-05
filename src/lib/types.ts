@@ -311,6 +311,8 @@ export interface Settings {
    * the same overlay the draw flow uses and may use the mouse and keys.
    */
   execution_mode: "background" | "focus";
+  /** Automatic: the least disruptive way per step; the mouse only when nothing else works and you've paused. Overrides execution_mode. */
+  execution_auto: boolean;
 
   /** Floating chat availability; legacy setting name retained. */
   follow_mode_enabled: boolean;

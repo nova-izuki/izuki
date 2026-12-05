@@ -426,16 +426,19 @@ export function TalkToIzuki() {
           label="While it works"
           icon={<MousePointer2 size={14} strokeWidth={2.3} />}
           hint={
-            settings.execution_mode === "focus"
-              ? "Focus — watch each step on your live screen. Your mouse stays yours while it thinks."
-              : "Background — your mouse, keys and window stay yours. Izuki works through the page or the app itself, and says when a step needs Focus."
+            settings.execution_auto
+              ? "Automatic — the least disruptive way for each step: the page or the app itself first, your mouse only when nothing else works and you've paused."
+              : settings.execution_mode === "focus"
+                ? "Focus — watch each step on your live screen. Your mouse stays yours while it thinks."
+                : "Background — your mouse, keys and window stay yours. Izuki works through the page or the app itself, and says when a step needs Focus."
           }
         >
-          <Segmented<"background" | "focus">
+          <Segmented<"auto" | "background" | "focus">
             size="sm"
-            value={settings.execution_mode}
-            onChange={(v) => patch({ execution_mode: v })}
+            value={settings.execution_auto ? "auto" : settings.execution_mode}
+            onChange={(v) => patch(v === "auto" ? { execution_auto: true } : { execution_mode: v, execution_auto: false })}
             options={[
+              { value: "auto", label: "Automatic" },
               { value: "focus", label: "Focus" },
               { value: "background", label: "Background" },
             ]}
