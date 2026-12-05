@@ -344,7 +344,12 @@ it says you don't know, ask them rather than guess one).\n\
 NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
-(end the text with ⏎ to press Enter).\n\
+(end the text with ⏎ to press Enter). [CLICK: n | ctrl] (or shift, alt, double, right, hold) clicks it that way: \
+ctrl or shift to pick several items or a range, double to open or edit, right for its menu, hold for a long press.\n\
+[DRAG: n | m] — drag thing n onto thing m: put a \"draggable\" item in a new place in its list. Onto a place that isn't \
+numbered (a column, a drop zone), name the words it shows: [DRAG: n | Done]. To resize or move something (a \
+\"draggable\" handle, edge or panel), drag it a distance: [DRAG: n | right 120 down 40]. [SELECT: n | text] selects that text inside thing n, [SELECT: text] anywhere on the page: for a page \
+that acts on what's selected (to copy text, use [COPY: text]).\n\
 [UPLOAD: n | the file's full path] — put a file from this PC into upload n (a \"file upload\" on the page). The \
 person approves it first. It only attaches the file: pressing Submit or Send is a separate step.\n\
 A click that downloads a file says \"Downloaded: the path\": that file is on this PC now, ready for [OPEN:] or [UPLOAD:].\n\
@@ -652,6 +657,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         learn_where(&history);
         if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
         let mut messages = messages_for(&history, style);
+        recall_route(asked, &mut messages);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
         // Times a busy AI was waited for in the middle of the task.
@@ -750,6 +756,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                         None => {
                             if !hold_all {
                                 // Streamed: the end, with anything held back at a possible tag.
+                                keep_route(asked, &ran, &ans);
                                 return emit(gate.into_inner().pending, true, failed.into_inner());
                             }
                             // A genuine answer — for the Chat tab, show it now.
@@ -767,6 +774,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                         continue;
                                     }
                                 }
+                                keep_route(asked, &ran, &ans);
                                 emit(ans, true, None);
                             } else {
                                 // Nothing came back. Never end in silence: after
@@ -930,7 +938,7 @@ const TOOL_ROUNDS: usize = 7;
 /// A saved mission's loop: its budget (16 rounds, execution.rs) is the real limit.
 const MISSION_TOOL_ROUNDS: usize = 15;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
-const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
+const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "DRAG", "SELECT", "UPLOAD", "CLIPBOARD", "COPY", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
 const MOODS: &[&str] = &["cheerful", "excited", "calm", "serious", "sympathetic", "playful", "curious"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -939,9 +947,14 @@ enum Tool {
     Read(String),
     Browse(String),
     Click(u32),
+    /// A click done a particular way: "ctrl", "shift", "double", "right", "hold".
+    ClickWith(u32, String),
     Type(u32, String, bool),
     /// A file into upload item n of the page, after the approval card (browser::upload).
     Upload(u32, String),
+    /// What to drag, and where: a number, or the words a place shows.
+    Drag(u32, String),
+    Select(u32, String),
     /// What's on the clipboard now (never a password or code).
     Clipboard,
     /// Text put on the clipboard, for the person (or the next app) to paste.
@@ -968,8 +981,11 @@ impl Tool {
             Tool::Read(a) => format!("[READ: {a}]"),
             Tool::Browse(a) => format!("[BROWSE: {a}]"),
             Tool::Click(n) => format!("[CLICK: #{n}]"),
+            Tool::ClickWith(n, how) => format!("[CLICK: #{n} | {how}]"),
             Tool::Type(n, t, _) => format!("[TYPE: #{n} | {t}]"),
             Tool::Upload(n, f) => format!("[UPLOAD: #{n} | {f}]"),
+            Tool::Drag(n, to) => format!("[DRAG: #{n} | {to}]"),
+            Tool::Select(n, t) => format!("[SELECT: #{n} | {t}]"),
             Tool::Clipboard => "[CLIPBOARD: read]".into(),
             Tool::Copy(t) => format!("[COPY: {t}]"),
             Tool::Find(a) => format!("[FIND: {a}]"),
@@ -989,7 +1005,7 @@ impl Tool {
             Tool::Search(_) => "🔎 Searching the web…",
             Tool::Read(_) => "📄 Reading the page…",
             Tool::Browse(_) => "🌐 Opening it in the Izuki browser…",
-            Tool::Click(_) | Tool::Type(..) => "🖱️ Working on the page…",
+            Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Working on the page…",
             Tool::Upload(..) => "📎 Attaching the file (check the approval card)…",
             Tool::Clipboard => "📋 Reading the clipboard…",
             Tool::Copy(_) => "📋 Copying…",
@@ -1009,9 +1025,11 @@ impl Tool {
             Tool::Search(_) => "web_search",
             Tool::Read(_) => "read_page",
             Tool::Browse(_) => "browse",
-            Tool::Click(_) => "click",
+            Tool::Click(_) | Tool::ClickWith(..) => "click",
             Tool::Type(..) => "type",
             Tool::Upload(..) => "upload",
+            Tool::Drag(..) => "drag",
+            Tool::Select(..) => "select_text",
             Tool::Clipboard => "read_clipboard",
             Tool::Copy(_) => "copy",
             Tool::Find(_) => "find_files",
@@ -1045,8 +1063,11 @@ impl Tool {
             Tool::Read(u) => ("Read page", u.clone()),
             Tool::Browse(u) => ("Browser", u.clone()),
             Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
+            Tool::ClickWith(n, how) => ("Click", did().unwrap_or_else(|| format!("{how} click item {n}"))),
             Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Upload(n, f) => ("Upload", did().unwrap_or_else(|| format!("item {n}: {f}"))),
+            Tool::Drag(n, to) => ("Drag", did().unwrap_or_else(|| format!("item {n} onto {to}"))),
+            Tool::Select(n, t) => ("Select", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Clipboard => ("Clipboard", "read".into()),
             Tool::Copy(t) => ("Copy", crate::web::clip(t, 600)),
             Tool::Find(w) => ("Find files", w.clone()),
@@ -1083,7 +1104,7 @@ impl Tool {
         match self {
             Tool::Search(q) => format!("🔎 Searched the web: {}", clip(q)),
             Tool::Read(u) | Tool::Browse(u) => format!("🌐 Read {}", clip(u)),
-            Tool::Click(_) | Tool::Type(..) => "🖱️ Worked on the page".into(),
+            Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..) | Tool::Select(..) => "🖱️ Worked on the page".into(),
             Tool::Upload(_, f) => format!("📎 Attached {}", clip(f)),
             Tool::Clipboard => "📋 Read the clipboard".into(),
             Tool::Copy(t) => format!("📋 Copied {}", clip(t)),
@@ -1258,9 +1279,11 @@ fn names_a_step(t: &str) -> bool {
 /// An answer that says a step worked, without owning up to any failure.
 fn claims_success(a: &str) -> bool {
     const WORKED: &[&str] = &["done", "it worked", "successfully", "all set", "completed", "i've saved", "saved it", "i've sent", "been sent", "i clicked", "i've clicked", "i've opened", "uploaded", "attached", "downloaded", "copied"];
-    const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed", "wasn't", "unable", "error", "isn't", "can't", "not done", "hasn't", "haven't"];
     WORKED.iter().any(|w| a.contains(w)) && !OWNS_UP.iter().any(|w| a.contains(w))
 }
+
+/// An answer saying it didn't work (or not fully).
+const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed", "wasn't", "unable", "error", "isn't", "can't", "not done", "hasn't", "haven't"];
 
 /// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
 /// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
@@ -1317,7 +1340,12 @@ fn parse_tool(reply: &str) -> Option<Tool> {
         "SEARCH" if !arg.is_empty() => Some(Tool::Search(arg.to_string())),
         "READ" if !arg.is_empty() => Some(Tool::Read(arg.to_string())),
         "BROWSE" if !arg.is_empty() => Some(Tool::Browse(arg.to_string())),
-        "CLICK" => arg.trim_matches('#').parse().ok().map(Tool::Click),
+        // [CLICK: 4], or [CLICK: 4 | ctrl] for a click done a particular way.
+        "CLICK" => match arg.split_once('|') {
+            Some((n, how)) if !how.trim().is_empty() => Some(Tool::ClickWith(n.trim().trim_matches('#').parse().ok()?, how.trim().to_lowercase())),
+            Some(_) => None,
+            None => arg.trim_matches('#').parse().ok().map(Tool::Click),
+        },
         "FIND" if !arg.is_empty() => Some(Tool::Find(arg.to_string())),
         "FILES" => Some(Tool::Files(arg.to_string())),
         "OPEN" if !arg.is_empty() => Some(Tool::Open(arg.to_string())),
@@ -1342,6 +1370,22 @@ fn parse_tool(reply: &str) -> Option<Tool> {
             }
         }
         "COPY" if !arg.is_empty() => Some(Tool::Copy(arg.to_string())),
+        // [DRAG: 3 | 1] or [DRAG: 3 | Done] (the words a place shows); also "3 onto 1".
+        "DRAG" => {
+            let (n, to) = arg.split_once(['|', '→']).or_else(|| arg.split_once(" onto ")).or_else(|| arg.split_once(" to "))?;
+            let to = to.trim().trim_matches(['"', '“', '”']).trim();
+            (!to.is_empty()).then_some(())?;
+            Some(Tool::Drag(n.trim().trim_matches('#').parse().ok()?, to.to_string()))
+        }
+        // [SELECT: n | text], [SELECT: n] (all of it) or [SELECT: text] (anywhere on the page).
+        "SELECT" => {
+            let (n, text) = match arg.split_once('|') {
+                Some((n, t)) => (n.trim().trim_matches('#').parse().ok()?, t),
+                None => arg.trim_matches('#').parse().map_or((0, arg), |n| (n, "")),
+            };
+            let text = text.trim().trim_matches(['"', '“', '”']).trim();
+            (n > 0 || !text.is_empty()).then(|| Tool::Select(n, text.to_string()))
+        }
         "UPLOAD" => {
             let (n, file) = arg.split_once('|')?;
             let file = file.trim().trim_matches(['"', '“', '”']).trim();
@@ -1381,8 +1425,11 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         Tool::Read(u) => crate::web::read(u),
         Tool::Browse(u) => crate::browser::browse(u),
         Tool::Click(n) => crate::browser::click(*n),
+        Tool::ClickWith(n, how) => crate::browser::click_with(*n, how),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
         Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
+        Tool::Drag(n, to) => crate::browser::drag(*n, to),
+        Tool::Select(n, text) => crate::browser::select(*n, text),
         Tool::Clipboard => crate::automation::read_clipboard().map(|t| clipboard_said(&t)),
         // Read back: copied is what the clipboard holds now, not what was asked.
         Tool::Copy(text) => crate::automation::write_clipboard(text).and_then(|_| match crate::automation::read_clipboard() {
@@ -1441,6 +1488,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     let mission = crate::execution::recorded();
     let rounds = if mission { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
     let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
+    recall_route(last_user, &mut messages);
     for round in 0..=rounds {
         crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
         if round == rounds {
@@ -1475,12 +1523,61 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
                     messages.push(json!({ "role": "assistant", "content": text }));
                     messages.push(json!({ "role": "user", "content": fix }));
                 }
-                None => return Ok(text),
+                None => {
+                    keep_route(last_user, &ran, &text);
+                    return Ok(text);
+                }
             },
             _ => return Ok(text),
         }
     }
     anyhow::bail!("ran out of steps")
+}
+
+/// The web routes kept in recipes.rs (the screen agent keeps its own there).
+const ROUTE_APP: &str = "izuki browser";
+
+/// A web task that ended well, kept by name (never item numbers, never what
+/// was typed, never an address's query), so one like it next time is told
+/// the route (recall_route) and needn't search its way there again. Ended
+/// well: its last page step was seen to work, and the answer doesn't say otherwise.
+fn keep_route(asked: &str, ran: &[(Tool, String)], answer: &str) {
+    let acts = |t: &Tool| matches!(t, Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..));
+    let confirmed = |r: &str| !step_failed(r) && !r.lines().next().unwrap_or("").contains("(not confirmed");
+    let Some((_, last)) = ran.iter().rev().find(|(t, _)| acts(t)) else { return };
+    let a = answer.to_lowercase();
+    if !confirmed(last) || OWNS_UP.iter().any(|w| a.contains(w)) {
+        return;
+    }
+    let steps: Vec<String> = ran
+        .iter()
+        .filter(|(_, r)| confirmed(r))
+        .filter_map(|(t, r)| {
+            let did = r.lines().next().and_then(|l| l.strip_prefix(crate::browser::DID));
+            match t {
+                Tool::Browse(u) if !u.trim().eq_ignore_ascii_case("here") => u.split(['?', '#']).next().map(|u| format!("open {}", u.trim())),
+                // Where it was typed, not what.
+                Tool::Type(..) => did?.split_once("\u{201D} in the ").map(|(_, field)| format!("fill in the {}", field.trim_end_matches(" and submit"))),
+                _ if acts(t) => did.map(str::to_string),
+                _ => None,
+            }
+        })
+        .collect();
+    crate::recipes::remember(asked, ROUTE_APP, &steps);
+}
+
+/// A task like one that went well before: its route, as a hint. The pages are
+/// still read first (numbers change, pages too), so nothing is replayed blindly.
+fn recall_route(asked: &str, messages: &mut [Value]) {
+    let Some(r) = crate::recipes::recall(asked).filter(|r| r.app == ROUTE_APP) else { return };
+    if let Some(Value::String(system)) = messages.first_mut().and_then(|m| m.get_mut("content")) {
+        system.push_str(&format!(
+            "\n\nLAST TIME a task like this (\u{201C}{}\u{201D}) went: {}. Take the same route if the pages still offer it: \
+             read each page before acting (its numbers change), and don't redo a step whose result is already there.",
+            r.task,
+            r.steps.join("; ")
+        ));
+    }
 }
 
 /// What's true about the user's situation that a model would otherwise make up.
@@ -2527,6 +2624,31 @@ pub fn in_plain_words(cmd: &str) -> String {
 mod tool_tests {
     use super::*;
 
+    /// A web task that worked is kept as its route, by name and without what was
+    /// typed, and a task like it is told that route; one that didn't is not kept.
+    #[test]
+    fn a_web_route_that_worked_is_reused_by_name() {
+        let ran = vec![
+            (Tool::Browse("https://depot.example/slips?session=abc123".into()), "Page: Slips".to_string()),
+            (Tool::Type(4, "ND-4821".into(), true), "Did: enter \u{201C}ND-4821\u{201D} in the field \u{201C}Slip number\u{201D} and submit\nPage: Slip".to_string()),
+            (Tool::Click(9), "Did: click the button \u{201C}Confirm quokka pickup\u{201D}\nNow on the page: Confirmed".to_string()),
+        ];
+        keep_route("confirm my quokka parcel pickup at the depot", &ran, "Your pickup is confirmed for Riverside.");
+        let mut messages = vec![json!({ "role": "system", "content": "You are Izuki." })];
+        recall_route("please confirm the quokka parcel pickup at the depot", &mut messages);
+        let system = messages[0]["content"].as_str().unwrap();
+        assert!(system.contains("open https://depot.example/slips; fill in the field \u{201C}Slip number\u{201D}; click the button \u{201C}Confirm quokka pickup\u{201D}"), "{system}");
+        assert!(!system.contains("ND-4821") && !system.contains("session"), "what was typed and the address's query stay out");
+        // Owned up to, or its last step not seen to work: not a route to follow.
+        keep_route("cancel the wombat booking", &[(Tool::Click(2), "Did: click the button \u{201C}Cancel\u{201D}".to_string())], "I couldn't cancel it.");
+        keep_route("book the wombat van", &[(Tool::Click(2), "Did: click the button \u{201C}Book\u{201D} (not confirmed: nothing on the page changed)".to_string())], "Booked!");
+        for asked in ["cancel the wombat booking", "book the wombat van"] {
+            let mut m = vec![json!({ "role": "system", "content": "s" })];
+            recall_route(asked, &mut m);
+            assert_eq!(m[0]["content"], "s", "{asked}");
+        }
+    }
+
     #[test]
     fn a_provider_cooldown_is_not_answer_time() {
         let s = Duration::from_secs;
@@ -2743,6 +2865,18 @@ mod tool_tests {
         assert_eq!(classify("[WEATHER: Ab"), Some(true));
         assert_eq!(parse_tool("[calm] [READ: https://x.com/a]"), Some(Tool::Read("https://x.com/a".into())));
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
+        assert_eq!(parse_tool("[CLICK: #4 | Ctrl]"), Some(Tool::ClickWith(4, "ctrl".into())));
+        assert_eq!(parse_tool("[CLICK: 4 | ]"), None, "a way to click that's missing is a step written wrong");
+        assert_eq!(parse_tool("[DRAG: 5 | right 120 down 40]"), Some(Tool::Drag(5, "right 120 down 40".into())));
+        assert_eq!(parse_tool("[DRAG: 3 | 1]"), Some(Tool::Drag(3, "1".into())));
+        assert_eq!(parse_tool("[DRAG: #3 onto #1]"), Some(Tool::Drag(3, "#1".into())));
+        assert_eq!(parse_tool("[DRAG: 3 | “Done”]"), Some(Tool::Drag(3, "Done".into())));
+        assert_eq!(parse_tool("[DRAG: 3 | ]"), None);
+        assert_eq!(parse_tool("[DRAG: the red stop | 1]"), None, "numbers from the page, not names");
+        assert_eq!(parse_tool("[SELECT: 4 | ND-4821]"), Some(Tool::Select(4, "ND-4821".into())));
+        assert_eq!(parse_tool("[SELECT: “ND-4821”]"), Some(Tool::Select(0, "ND-4821".into())));
+        assert_eq!(parse_tool("[SELECT: 4]"), Some(Tool::Select(4, String::new())));
+        assert_eq!(parse_tool("[SELECT: ]"), None);
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
         assert_eq!(parse_tool("[UPLOAD: #5 | \"C:\\Users\\sam\\Documents\\essay draft.docx\"]"), Some(Tool::Upload(5, "C:\\Users\\sam\\Documents\\essay draft.docx".into())));

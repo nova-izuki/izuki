@@ -20,9 +20,17 @@
     for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) if (!actionable(w.frameElement)) return false;
     return true;
   };
+  // Something a person drags (a list item to reorder, a card, a resize
+  // handle, a splitter): marked draggable, or drawn with a grab, move or
+  // resize pointer. Its inside inherits the pointer, so only the outermost counts.
+  const grabs = (el) => el.getAttribute('draggable') === 'true' || /^(-webkit-)?grab$|^move$|resize$/.test(getComputedStyle(el).cursor);
+  const grabbable = (el) => grabs(el) && !(el.parentElement && grabs(el.parentElement));
   const deep = (root, out = []) => {
     out.push(...root.querySelectorAll(SEL));
-    for (const host of root.querySelectorAll('*')) if (host.shadowRoot) deep(host.shadowRoot, out);
+    for (const host of root.querySelectorAll('*')) {
+      if (host.shadowRoot) deep(host.shadowRoot, out);
+      if (!host.matches(SEL) && grabbable(host)) out.push(host);
+    }
     for (const frame of root.querySelectorAll('iframe,frame')) { try { if (frame.contentDocument && actionable(frame)) deep(frame.contentDocument, out); } catch {} }
     return out;
   };
@@ -40,6 +48,7 @@
     if (el.matches('input,textarea,[contenteditable=true],[role=textbox],[role=searchbox]')) return 'field';
     if (el.tagName === 'A' || r === 'link') return 'link';
     if (r === 'tab') return 'tab';
+    if (grabbable(el)) return 'draggable';
     return 'button';
   };
   // Checked, open, selected, pressed, disabled: what the control is now.
@@ -97,6 +106,33 @@
   // The page's lines, to say in words what a step changed (lastChange()).
   const lines = () => (document.body?.innerText || '').split('\n').map((s) => s.trim()).filter(Boolean);
   let changed = '';
+  // The place showing `words` (a column, a drop zone, a heading), not inside
+  // what's being dragged: the smallest showing exactly them, else containing them.
+  const placeNamed = (words, from) => {
+    const doc = from.ownerDocument, want = String(words).trim().toLowerCase().replace(/\s+/g, ' ');
+    const text = (e) => (e.innerText || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const area = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height; };
+    const all = want ? [...doc.body.querySelectorAll('*')].filter((e) => visible(e) && !from.contains(e) && !e.closest('#__izuki_nav')) : [];
+    const smallest = (list) => list.sort((a, b) => area(a) - area(b))[0];
+    const found = smallest(all.filter((e) => text(e) === want)) || smallest(all.filter((e) => text(e).includes(want)));
+    if (!found) throw Error(`Nothing on the page says \u201C${words}\u201D to drop onto. Read the page again.`);
+    return found;
+  };
+  // Where the last select() put its selection (a document, or a field).
+  let selDoc = null;
+  // A drag under way, a step at a time (dragOn), and a button held down (release).
+  let dragging = null, held = null;
+  // "right 120", "left 40 down 20": a distance to drag by (to resize or move
+  // something), in screen pixels; null when it's a place instead.
+  const offsetOf = (s) => {
+    const t = String(s).toLowerCase();
+    if (!/^\s*((left|right|up|down)\s*\d+\s*(px|pixels)?\s*(,|and)?\s*)+$/.test(t)) return null;
+    const by = { x: 0, y: 0 };
+    for (const [, way, n] of t.matchAll(/(left|right|up|down)\s*(\d+)/g)) {
+      if (way === 'left' || way === 'right') by.x += way === 'left' ? -n : +n; else by.y += way === 'up' ? -n : +n;
+    }
+    return by;
+  };
   const watch = (el) => {
     changed = '';
     let changes = 0;
@@ -178,6 +214,12 @@
         text: (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').slice(0, 9000), items,
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
+    // A frame the page itself can't read into (another site's, or inside
+    // one): browser.rs asks it directly. The page itself and frames it can
+    // read are false (the page's own look already lists them).
+    outside() {
+      try { for (let w = window; w !== w.top; w = w.parent) void w.parent.document.body; return false; } catch { return true; }
+    },
     // Item n as the person reads it ("button “Add box”"): numbers change with the page, names don't.
     named(n) { const t = targets.get(n); return t ? `${kindOf(t.el)} \u201C${t.label || '(empty)'}\u201D` : ''; },
     click(n) {
@@ -238,6 +280,137 @@
       const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: 'mouse', isPrimary: true };
       for (const [Kind, type] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup']]) p.el.dispatchEvent(new Kind(type, at));
       return 'ok';
+    },
+    // Drag item n onto item `onto` (a number), onto the place showing those
+    // words (a column, a drop zone: they're seldom controls), or by a distance
+    // ("right 120 down 40": to resize or move it), with the events a person's
+    // pointer makes: the page's own drag-and-drop for a draggable item,
+    // otherwise a press, a move across and a release. This presses; dragOn()
+    // does the rest a step at a time, so a page that waits between them (a
+    // hold before dragging, a move per frame) sees a hand, not a jump.
+    drag(n, onto) {
+      if (dragging) dragging.end();
+      // Izuki's own toolbar floats over the page: out of the way while dragging,
+      // or the page sees the pointer over it instead of the list.
+      const nav = document.getElementById('__izuki_nav'), shown = nav?.style.visibility ?? '';
+      if (nav) nav.style.visibility = 'hidden';
+      const restore = () => { if (nav) nav.style.visibility = shown; };
+      try {
+        const from = resolve(n), by = typeof onto === 'number' ? null : offsetOf(onto);
+        const to = by ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
+        if (from === to) { restore(); return 'Pick two different things: what to drag, and where to drop it.'; }
+        if (by && !by.x && !by.y) { restore(); return 'Say how far to drag it, e.g. right 120.'; }
+        from.scrollIntoView({ block: 'center' });
+        const doc = from.ownerDocument;
+        if (to) { const box = to.getBoundingClientRect(); if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' }); }
+        const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+        const a = centre(from), b = by ? { x: a.x + by.x, y: a.y + by.y } : centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y) || to || from;
+        const along = (i, of) => ({ x: a.x + (b.x - a.x) * i / of, y: a.y + (b.y - a.y) * i / of });
+        const start = from.getBoundingClientRect(), steps = [];
+        pending?.stop(); pending = watch(from);
+        if (from.getAttribute('draggable') === 'true') {
+          const data = new DataTransfer();
+          const fire = (el, type, p) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: p.x, clientY: p.y }));
+          steps.push(() => fire(from, 'dragstart', a));
+          for (let i = 1; i <= 5; i++) steps.push(() => { const p = along(i, 5), over = hit(p); fire(over, 'dragenter', p); fire(over, 'dragover', p); });
+          steps.push(() => { fire(hit(b), 'drop', b); fire(from, 'dragend', b); });
+        } else {
+          const fire = (el, type, p) => {
+            const o = { bubbles: true, cancelable: true, composed: true, button: 0, buttons: type.endsWith('up') ? 0 : 1, clientX: p.x, clientY: p.y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+            el.dispatchEvent(type.startsWith('pointer') ? new PointerEvent(type, o) : new MouseEvent(type, o));
+          };
+          steps.push(() => { fire(from, 'pointerdown', a); fire(from, 'mousedown', a); });
+          for (let i = 1; i <= 10; i++) steps.push(() => { const p = along(i, 10), el = hit(p); fire(el, 'pointermove', p); fire(el, 'mousemove', p); });
+          steps.push(() => { const end = hit(b); fire(end, 'pointerup', b); fire(end, 'mouseup', b); });
+        }
+        dragging = { steps, i: 0, from, start, end: () => { dragging = null; restore(); } };
+        return this.dragOn();
+      } catch (e) { restore(); return String(e.message); }
+    },
+    // The next step of the drag: 'more', or when it's dropped, how far the
+    // dragged thing moved and grew ("ok dx dy dw dh", in pixels).
+    dragOn() {
+      const d = dragging;
+      if (!d) return 'The drag was interrupted. Read the page again.';
+      try { d.steps[d.i++](); } catch (e) { d.end(); return String(e.message); }
+      if (d.i < d.steps.length) return 'more';
+      d.end();
+      const r = d.from.getBoundingClientRect(), s = d.start;
+      return d.from.isConnected ? `ok ${Math.round(r.left - s.left)} ${Math.round(r.top - s.top)} ${Math.round(r.width - s.width)} ${Math.round(r.height - s.height)}` : 'ok';
+    },
+    // Click item n the way `how` says: with ctrl, shift or alt held (to pick
+    // several, or a range), a double or right click, or press and hold (then
+    // release()). The events a person's mouse makes, with those keys down.
+    clickWith(n, how) {
+      try {
+        const w = String(how).toLowerCase();
+        const keys = { ctrlKey: /ctrl|control/.test(w), shiftKey: /shift/.test(w), altKey: /\balt\b/.test(w), metaKey: /meta|cmd|command/.test(w) };
+        const kind = /double/.test(w) ? 'double' : /right/.test(w) ? 'right' : /hold|long/.test(w) ? 'hold' : '';
+        if (!kind && !Object.values(keys).some(Boolean)) return `Say how to click: ctrl, shift, alt, double, right or hold (not \u201C${how}\u201D).`;
+        const el = resolve(n);
+        el.scrollIntoView({ block: 'center' });
+        pending?.stop(); pending = watch(el);
+        const r = el.getBoundingClientRect(), button = kind === 'right' ? 2 : 0;
+        const at = { bubbles: true, cancelable: true, composed: true, button, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: el.ownerDocument.defaultView, ...keys };
+        const fire = (type, more = {}) => el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { ...at, buttons: type.endsWith('down') ? 1 << (button && 1) : 0, ...more }));
+        const down = () => { fire('pointerdown'); fire('mousedown'); };
+        const up = () => { fire('pointerup'); fire('mouseup'); };
+        if (kind !== 'right') el.focus?.({ preventScroll: true });
+        down();
+        if (kind === 'hold') { held = () => { up(); fire('click', { detail: 1 }); }; return 'hold'; }
+        up();
+        if (kind === 'right') { fire('contextmenu'); return 'ok'; }
+        fire('click', { detail: 1 });
+        if (kind === 'double') { down(); up(); fire('click', { detail: 2 }); fire('dblclick', { detail: 2 }); }
+        return 'ok';
+      } catch (e) { return String(e.message); }
+    },
+    // Let go of the button clickWith(n, 'hold') pressed.
+    release() { const h = held; held = null; if (!h) return 'Nothing was held.'; h(); return 'ok'; },
+    // Select text as a person sweeps across it: `text` inside item n, or
+    // anywhere on the page when n is 0; all of item n when `text` is empty.
+    select(n, text) {
+      try {
+        const want = String(text || '').trim();
+        if (!n && !want) return 'Say which text to select.';
+        const root = n ? resolve(n) : document.body;
+        pending?.stop(); pending = watch(root);
+        if (root.matches('input,textarea')) {
+          const i = want ? root.value.toLowerCase().indexOf(want.toLowerCase()) : 0;
+          if (i < 0) return `\u201C${want}\u201D isn't in that field.`;
+          root.focus(); root.setSelectionRange(i, want ? i + want.length : root.value.length);
+          selDoc = root;
+          return 'ok';
+        }
+        const doc = root.ownerDocument, nodes = [];
+        let all = '';
+        const walk = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let t; (t = walk.nextNode());) if (t.parentElement && visible(t.parentElement)) { nodes.push([t, all.length]); all += t.data; }
+        if (!nodes.length) return 'There is no text there.';
+        let start = 0, end = all.length;
+        if (want) {
+          // Spaces and line breaks on the page needn't match the words exactly.
+          const found = new RegExp(want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'i').exec(all);
+          if (!found) return `\u201C${want}\u201D isn't on ${n ? 'that item' : 'the page'}. Read the page again.`;
+          start = found.index; end = found.index + found[0].length;
+        }
+        const place = (i, isEnd) => {
+          for (const [node, base] of nodes) if (isEnd ? i <= base + node.data.length : i < base + node.data.length) return [node, i - base];
+          const [node, base] = nodes[nodes.length - 1];
+          return [node, Math.min(i - base, node.data.length)];
+        };
+        const range = doc.createRange();
+        range.setStart(...place(start, false)); range.setEnd(...place(end, true));
+        range.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+        const s = doc.getSelection(); s.removeAllRanges(); s.addRange(range);
+        selDoc = doc;
+        return 'ok';
+      } catch (e) { return String(e.message); }
+    },
+    // What is selected now (after select()).
+    selected() {
+      if (selDoc?.matches?.('input,textarea')) return selDoc.value.slice(selDoc.selectionStart, selDoc.selectionEnd);
+      return String(selDoc?.getSelection?.() || '');
     },
     type(n, value, submit) {
       try {
@@ -319,5 +492,8 @@
     button('−', 'Collapse toolbar', () => { const collapsed = address.hidden; for (const el of bar.children) if (el !== brand && el !== bar.lastChild) el.hidden = !collapsed; });
     root.append(style, bar); document.body.append(host);
   };
+  // This runs in every frame (browser.rs reaches a frame from another site
+  // through it); the toolbar belongs to the page itself.
+  if (window !== window.top) return;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', toolbar, { once: true }); else toolbar();
 })();

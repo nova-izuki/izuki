@@ -46,10 +46,50 @@ fn window() -> Result<WebviewWindow> {
         .inner_size(1180.0, 820.0)
         .visible(false)
         .focused(false)
-        .initialization_script(include_str!("browser-page.js"))
+        // Every frame: one from another site (a course tool, a form, a player)
+        // is out of the page's reach, so it's asked itself (add_frames).
+        .initialization_script_for_all_frames(include_str!("browser-page.js"))
         .on_download(|_, event| on_download(event))
         .build()?;
+    watch_frames(&w);
     Ok(w)
+}
+
+/// Item numbers from here up are inside a frame from another site: 1001 is
+/// the first frame's thing 1, 2001 the next frame's.
+const FRAME_BLOCK: u32 = 1000;
+/// The frames the last look listed, in number-block order (WebView2's ids).
+static FRAMES_SEEN: parking_lot::Mutex<Vec<u32>> = parking_lot::Mutex::new(Vec::new());
+/// The frame a step is working in (None: the page itself), while it runs:
+/// every run() of that step, its check included, goes there.
+static IN_FRAME: parking_lot::Mutex<Option<u32>> = parking_lot::Mutex::new(None);
+const PAGE_CHANGED: &str = "The page changed. Read it again before acting.";
+
+/// Thing `n` of the last look: on the page itself, or in a frame from
+/// another site. Until the guard drops, run() talks to that frame; the
+/// number it has there comes back.
+fn enter(n: u32) -> Result<(InFrame, u32)> {
+    if n <= FRAME_BLOCK {
+        return Ok((InFrame, n));
+    }
+    let id = FRAMES_SEEN.lock().get((n / FRAME_BLOCK) as usize - 1).copied().ok_or_else(|| anyhow!(PAGE_CHANGED))?;
+    *IN_FRAME.lock() = Some(id);
+    Ok((InFrame, n % FRAME_BLOCK))
+}
+struct InFrame;
+impl Drop for InFrame {
+    fn drop(&mut self) {
+        *IN_FRAME.lock() = None;
+    }
+}
+
+/// The other thing of a two-thing step (a drag's target): in the same place
+/// as the first, its number there.
+fn same_place(first: u32, other: u32) -> Result<u32> {
+    if first / FRAME_BLOCK != other / FRAME_BLOCK || other % FRAME_BLOCK == 0 {
+        return Err(anyhow!("Those two are in different parts of the page. Pick two in the same part."));
+    }
+    Ok(if other > FRAME_BLOCK { other % FRAME_BLOCK } else { other })
 }
 
 /// A download the browser started: where it goes, and how it ended (None: still going).
@@ -195,6 +235,7 @@ pub fn click(n: u32) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let (_in, n) = enter(n)?;
     let what = named(&w, n);
     let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
@@ -231,6 +272,10 @@ fn change_line(w: &WebviewWindow) -> String {
 /// (approvals.rs: the site gets a copy). Then check the field really holds
 /// it. Handing the form in is a separate step with its own approval.
 pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
+    if n > FRAME_BLOCK {
+        return Err(anyhow!("That upload is inside a part of the page from another site, where Izuki can't hand it a file. \
+                            Open that part on its own ([BROWSE: the address shown for it]) and upload there."));
+    }
     let file = upload_file(path, &crate::store::data_dir())?;
     let name = file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
@@ -353,6 +398,108 @@ fn did_line(what: &str, unchanged: bool) -> String {
 const UNCHANGED: &str = "(Clicked it, but nothing on the page changed, so it may not have worked. \
     Look at the page below before trying again; don't repeat the click blindly.)";
 
+/// Drag thing `n` of the last look onto `onto`: another thing's number, or
+/// the words a place shows ("Done", a drop zone). Then check the page
+/// changed, as a click is.
+pub fn drag(n: u32, onto: &str) -> Result<String> {
+    let _one = BUSY.lock();
+    let w = window()?;
+    if let Some(no) = gate(&w, n, true) {
+        return Err(anyhow!("{no}"));
+    }
+    reveal();
+    let other = onto.trim().trim_start_matches('#').parse::<u32>().map(|m| same_place(n, m));
+    let (_in, n) = enter(n)?;
+    let what = named(&w, n);
+    let (target, place) = match other {
+        Ok(m) => { let m = m?; (m.to_string(), format!("onto the {}", named(&w, m))) }
+        Err(_) if by_distance(onto) => (serde_json::to_string(onto.trim())?, onto.trim().to_string()),
+        Err(_) => (serde_json::to_string(onto.trim())?, format!("onto the place “{}”", onto.trim())),
+    };
+    // A hand: a short hold after the press (pages that wait before a drag
+    // starts), then a move every frame or two, then the drop.
+    let mut result = run(&w, &format!("window.__izukiPage.drag({n}, {target})"))?;
+    let mut gap = Duration::from_millis(200);
+    while result == "more" {
+        std::thread::sleep(gap);
+        gap = Duration::from_millis(25);
+        result = run(&w, "window.__izukiPage.dragOn()")?;
+    }
+    let Some(moved) = result.strip_prefix("ok") else { return Err(anyhow!("{result}")) };
+    settle(&w);
+    let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
+    let page = snapshot(&w)?;
+    let did = did_line(&format!("drag the {what} {place}"), unchanged) + &moved_line(moved) + &change_line(&w);
+    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+}
+
+/// "right 120 down 40": a distance to drag by, not a place (the page reads it the same way).
+fn by_distance(onto: &str) -> bool {
+    let t = onto.trim().to_lowercase();
+    let words: Vec<&str> = t.split([' ', ',']).filter(|w| !w.is_empty() && !matches!(*w, "and" | "px" | "pixels")).collect();
+    !words.is_empty() && words.len() % 2 == 0
+        && words.chunks(2).all(|p| matches!(p[0], "left" | "right" | "up" | "down") && p[1].trim_end_matches("px").parse::<u32>().is_ok())
+}
+
+/// How far the dragged thing moved and grew ("dx dy dw dh" from the page), in
+/// words, so the step is checked against what happened ('' when it didn't).
+fn moved_line(moved: &str) -> String {
+    let n: Vec<i64> = moved.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+    let [dx, dy, dw, dh] = n[..] else { return String::new() };
+    let say = |v: i64, more: &str, less: &str| (v.abs() > 1).then(|| format!("{} px {}", v.abs(), if v > 0 { more } else { less }));
+    let parts: Vec<String> = [say(dx, "right", "left"), say(dy, "down", "up"), say(dw, "wider", "narrower"), say(dh, "taller", "shorter")].into_iter().flatten().collect();
+    if parts.is_empty() { String::new() } else { format!("\nIt is now {}.", parts.join(", ")) }
+}
+
+/// Click thing `n` the way `how` says: "ctrl" or "shift" (to pick several, or
+/// a range), "alt", "double", "right", or "hold" (pressed, then let go after
+/// a moment, for a long press). Then checked, as a click is.
+pub fn click_with(n: u32, how: &str) -> Result<String> {
+    let _one = BUSY.lock();
+    let w = window()?;
+    if let Some(no) = gate(&w, n, false) {
+        return Err(anyhow!("{no}"));
+    }
+    reveal();
+    let (_in, n) = enter(n)?;
+    let what = named(&w, n);
+    let mut result = run(&w, &format!("window.__izukiPage.clickWith({n}, {})", serde_json::to_string(how.trim())?))?;
+    if result == "hold" {
+        std::thread::sleep(Duration::from_millis(800));
+        result = run(&w, "window.__izukiPage.release()")?;
+    }
+    if result != "ok" { return Err(anyhow!("{result}")); }
+    settle(&w);
+    let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
+    let page = snapshot(&w)?;
+    let did = did_line(&format!("{} click the {what}", how.trim()), unchanged) + &change_line(&w);
+    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+}
+
+/// Select text on the page: `text` inside thing `n`, or anywhere with n = 0.
+/// Says what is selected now, read back from the page.
+pub fn select(n: u32, text: &str) -> Result<String> {
+    let _one = BUSY.lock();
+    let w = window()?;
+    if let Some(no) = gate(&w, n, true) {
+        return Err(anyhow!("{no}"));
+    }
+    reveal();
+    let (_in, n) = enter(n)?;
+    let value = serde_json::to_string(text)?;
+    let result = run(&w, &format!("window.__izukiPage.select({n}, {value})"))?;
+    if result != "ok" { return Err(anyhow!("{result}")); }
+    settle(&w);
+    // A selection changes nothing on the page by itself: only what the page did with it is told.
+    let _ = run(&w, "window.__izukiPage.verify()");
+    let got = run(&w, "window.__izukiPage.selected()").unwrap_or_default();
+    let got = got.trim();
+    if got.is_empty() { return Err(anyhow!("nothing ended up selected")); }
+    let page = snapshot(&w)?;
+    let did = did_line(&format!("select “{}”", crate::web::clip(got, 80)), false) + &change_line(&w);
+    Ok(format!("{did}\nSelected now: “{}”\n{page}", crate::web::clip(got, 300)))
+}
+
 /// Type into the exact field from the last snapshot.
 pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let _one = BUSY.lock();
@@ -361,6 +508,7 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let (_in, n) = enter(n)?;
     let what = named(&w, n);
     let value = serde_json::to_string(text)?;
     let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
@@ -433,6 +581,9 @@ struct Snap {
     text: String,
     items: Vec<String>,
     password: bool,
+    /// What frames from other sites say (add_frames), with where they're from.
+    #[serde(default)]
+    frames: String,
 }
 
 /// The page as the chat last read it: [CLICK: n] and [TYPE: n] mean its numbers.
@@ -449,24 +600,29 @@ struct Head {
 /// graded quiz since the last read (a single-page app) is judged as one. Only
 /// the title, address and text are read again, so the numbers keep meaning the
 /// controls the chat saw (CodeRabbit on #245).
-fn gate(w: &WebviewWindow, n: u32, typing: bool) -> Option<&'static str> {
+/// `answering`: typing, dragging or selecting, which answer a question
+/// whatever control they touch (an ordering question is answered by dragging).
+fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
     let last = LAST.lock().clone()?;
-    let now = run(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
+    let now = run_top(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
         .ok()
         .and_then(|r| serde_json::from_str::<Head>(&r).ok());
     let snap = match now {
-        Some(h) => Snap { title: h.title, url: h.url, text: h.text, ..last },
+        // A graded quiz inside a frame (a course tool) counts too.
+        Some(h) => Snap { title: h.title, url: h.url, text: format!("{}\n{}", h.text, last.frames), ..last },
         None => last,
     };
-    quiz_refusal(&snap, n, typing)
+    quiz_refusal(&snap, n, answering)
 }
 
 /// What a graded quiz or test refuses here, as the screen agent's own gate
 /// does (brain.rs Look, assess.rs): picking or typing an answer, and handing
 /// it in. Explaining, and moving to the next question, are fine. Judged from
 /// the page the chat read, so the numbers are the ones it saw.
-fn quiz_refusal(snap: &Snap, n: u32, typing: bool) -> Option<&'static str> {
-    let item = snap.items.iter().find(|l| l.split_once(". ").map(|(k, _)| k) == Some(n.to_string().as_str()))?;
+fn quiz_refusal(snap: &Snap, n: u32, answering: bool) -> Option<&'static str> {
+    // No such item: nothing to click, but selecting anywhere on the page still answers.
+    let found = snap.items.iter().find(|l| l.split_once(". ").map(|(k, _)| k) == Some(n.to_string().as_str()));
+    let item = match found { Some(item) => item.as_str(), None if answering => "", None => return None };
     let kind_of = |line: &str| line.split_once('[').and_then(|(_, r)| r.split([',', ']']).next()).unwrap_or("").trim().to_string();
     let name = item.split_once("] ").map(|(_, r)| r.to_lowercase()).unwrap_or_default();
     let mut kind = crate::assess::kind(&snap.title, &snap.url, &snap.text);
@@ -477,7 +633,7 @@ fn quiz_refusal(snap: &Snap, n: u32, typing: bool) -> Option<&'static str> {
     if kind != crate::assess::Kind::Graded {
         return None;
     }
-    let answer = typing || matches!(kind_of(item).as_str(), "field" | "choice" | "checkbox" | "switch" | "option" | "menu" | "slider");
+    let answer = answering || matches!(kind_of(item).as_str(), "field" | "choice" | "checkbox" | "switch" | "option" | "menu" | "slider");
     let hand_in = ["submit", "turn in", "hand in", "finish", "end test", "end exam", "end quiz"].iter().any(|w| name.contains(w));
     // A button that isn't plainly moving around may be an answer ("[button] 56").
     const MOVES: &[&str] = &["next", "previous", "prev", "back", "question", "help", "hint", "close"];
@@ -490,10 +646,11 @@ fn quiz_refusal(snap: &Snap, n: u32, typing: bool) -> Option<&'static str> {
 
 /// The page as the chat reads it: what it says, then everything it can use.
 fn snapshot(w: &WebviewWindow) -> Result<String> {
-    let raw = run(w, SNAPSHOT_JS)?;
-    let snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
+    let raw = run_top(w, SNAPSHOT_JS)?;
+    let mut snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
+    add_frames(w, &mut snap);
     *LAST.lock() = Some(snap.clone());
-    let mut s = format!("Page: {} ({})\n{}\n", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS));
+    let mut s = format!("Page: {} ({})\n{}\n{}", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS), snap.frames);
     if !snap.items.is_empty() {
         s.push_str(
             "\nThings on the page (use with [CLICK: n] or [TYPE: n | text]; a slider takes [TYPE: n | number], \
@@ -513,13 +670,52 @@ fn snapshot(w: &WebviewWindow) -> Result<String> {
 
 const SNAPSHOT_JS: &str = "window.__izukiPage.snapshot()";
 
+/// Frames from other sites (a course tool, a form, a player) are out of the
+/// page's reach: each is asked itself, and what it has joins the look, its
+/// things numbered from 1001, 2001… (enter() takes a step back there).
+fn add_frames(w: &WebviewWindow, snap: &mut Snap) {
+    let mut seen = Vec::new();
+    for id in frame_ids(w) {
+        // shortcut: the first five frames with something in them; a page of ad frames could crowd out a sixth.
+        if seen.len() == 5 {
+            break;
+        }
+        let ask = "window.__izukiPage && window.__izukiPage.outside() ? window.__izukiPage.snapshot() : ''";
+        let Some(f) = run_frame(w, id, ask, Duration::from_secs(3)).ok().and_then(|raw| serde_json::from_str::<Snap>(&raw).ok()) else { continue };
+        if f.items.is_empty() && f.text.trim().is_empty() {
+            continue;
+        }
+        seen.push(id);
+        let base = seen.len() as u32 * FRAME_BLOCK;
+        snap.items.extend(f.items.iter().filter_map(|l| {
+            let (k, rest) = l.split_once(". ")?;
+            let k = k.parse::<u32>().ok().filter(|k| *k < FRAME_BLOCK)?;
+            Some(format!("{}. {rest}", base + k))
+        }));
+        snap.frames.push_str(&format!(
+            "\n[Part of the page from {} ({}), its things numbered from {}:]\n{}\n",
+            f.url, f.title.trim(), base + 1, crate::web::clip(f.text.trim(), 3000)
+        ));
+        snap.password |= f.password;
+    }
+    *FRAMES_SEEN.lock() = seen;
+}
+
 // ---------------------------------------------------------------------------
 // Running a script in the page and getting its answer back
 // ---------------------------------------------------------------------------
 
-/// Run `script` in the page; its value, as text.
-#[cfg(windows)]
+/// Run `script` where the step is working: the frame it entered, else the page.
 fn run(w: &WebviewWindow, script: &str) -> Result<String> {
+    match *IN_FRAME.lock() {
+        Some(id) => run_frame(w, id, script, Duration::from_secs(15)),
+        None => run_top(w, script),
+    }
+}
+
+/// Run `script` in the page itself; its value, as text.
+#[cfg(windows)]
+fn run_top(w: &WebviewWindow, script: &str) -> Result<String> {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
     let script = script.to_string();
@@ -551,7 +747,121 @@ fn run(w: &WebviewWindow, script: &str) -> Result<String> {
 }
 
 #[cfg(not(windows))]
-fn run(_: &WebviewWindow, _: &str) -> Result<String> {
+fn run_top(_: &WebviewWindow, _: &str) -> Result<String> {
+    Err(anyhow!("the Izuki browser needs Windows"))
+}
+
+#[cfg(windows)]
+thread_local! {
+    /// Every frame the browser has made (on its window's thread), so one from
+    /// another site can be asked directly: the page can't reach into it.
+    static FRAMES: std::cell::RefCell<Vec<(u32, webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame2)>> = Default::default();
+}
+
+/// Note every frame the browser makes, nested ones too.
+#[cfg(windows)]
+fn watch_frames(w: &WebviewWindow) {
+    let _ = w.with_webview(|pw| unsafe {
+        use webview2_com::{FrameCreatedEventHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_4};
+        use wv2_core::Interface;
+        let Ok(core) = pw.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_4>()) else { return };
+        let handler = FrameCreatedEventHandler::create(Box::new(|_, args| {
+            if let Some(args) = args {
+                keep_frame(args.Frame()?);
+            }
+            Ok(())
+        }));
+        let mut token = Default::default();
+        let _ = core.add_FrameCreated(&handler, &mut token);
+    });
+}
+
+#[cfg(windows)]
+fn keep_frame(frame: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame) {
+    use webview2_com::{FrameChildFrameCreatedEventHandler, Microsoft::Web::WebView2::Win32::*};
+    use wv2_core::Interface;
+    unsafe {
+        // WebView2 tells the page's own frames; each frame tells its own.
+        if let Ok(parent) = frame.cast::<ICoreWebView2Frame7>() {
+            let child = FrameChildFrameCreatedEventHandler::create(Box::new(|_, args| {
+                if let Some(args) = args {
+                    keep_frame(args.Frame()?);
+                }
+                Ok(())
+            }));
+            let mut token = Default::default();
+            let _ = parent.add_FrameCreated(&child, &mut token);
+        }
+        let id = frame.cast::<ICoreWebView2Frame5>().and_then(|f| { let mut id = 0; f.FrameId(&mut id).map(|_| id) }).unwrap_or(0);
+        if let (Ok(f), true) = (frame.cast::<ICoreWebView2Frame2>(), id != 0) {
+            FRAMES.with(|all| {
+                let mut all = all.borrow_mut();
+                all.retain(|(_, f)| !frame_gone(f));
+                all.push((id, f));
+            });
+        }
+    }
+}
+
+#[cfg(windows)]
+fn frame_gone(f: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Frame2) -> bool {
+    let mut gone = wv2_core::BOOL(0);
+    unsafe { f.IsDestroyed(&mut gone).is_err() || gone.as_bool() }
+}
+
+/// The frames there are now, oldest first.
+#[cfg(windows)]
+fn frame_ids(w: &WebviewWindow) -> Vec<u32> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asked = w.with_webview(move |_| {
+        let _ = tx.send(FRAMES.with(|all| {
+            let mut all = all.borrow_mut();
+            all.retain(|(_, f)| !frame_gone(f));
+            all.iter().map(|(id, _)| *id).collect::<Vec<u32>>()
+        }));
+    });
+    if asked.is_err() {
+        return Vec::new();
+    }
+    rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+}
+
+/// Run `script` in frame `id`; its value, as text.
+#[cfg(windows)]
+fn run_frame(w: &WebviewWindow, id: u32, script: &str, wait: Duration) -> Result<String> {
+    use std::sync::mpsc;
+    let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
+    let script = script.to_string();
+    w.with_webview(move |_| unsafe {
+        use webview2_com::{CoTaskMemPWSTR, ExecuteScriptCompletedHandler};
+        let Some(frame) = FRAMES.with(|all| all.borrow().iter().find(|(i, f)| *i == id && !frame_gone(f)).map(|(_, f)| f.clone())) else {
+            let _ = tx.send(Err(PAGE_CHANGED.into()));
+            return;
+        };
+        let text = CoTaskMemPWSTR::from(script.as_str());
+        let done = tx.clone();
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(move |hr, result| {
+            let _ = done.send(hr.map(|_| result).map_err(|e| e.to_string()));
+            Ok(())
+        }));
+        if let Err(e) = frame.ExecuteScript(*text.as_ref().as_pcwstr(), &handler) {
+            let _ = tx.send(Err(e.to_string()));
+        }
+    })?;
+    let json = rx.recv_timeout(wait).map_err(|_| anyhow!("that part of the page took too long to answer"))?.map_err(|e| anyhow!("{e}"))?;
+    Ok(serde_json::from_str::<String>(&json).unwrap_or(json))
+}
+
+#[cfg(not(windows))]
+fn watch_frames(_: &WebviewWindow) {}
+
+#[cfg(not(windows))]
+fn frame_ids(_: &WebviewWindow) -> Vec<u32> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+fn run_frame(_: &WebviewWindow, _: u32, _: &str, _: Duration) -> Result<String> {
     Err(anyhow!("the Izuki browser needs Windows"))
 }
 
@@ -595,6 +905,38 @@ fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Things in a frame from another site are numbered from 1001: each number
+    /// leads back to its frame, and a two-thing step stays in one place.
+    #[test]
+    fn frame_numbers_lead_back_to_their_frame() {
+        *FRAMES_SEEN.lock() = vec![41, 57];
+        {
+            let (_in, n) = enter(7).unwrap();
+            assert_eq!((n, *IN_FRAME.lock()), (7, None), "the page itself");
+        }
+        {
+            let (_in, n) = enter(2003).unwrap();
+            assert_eq!((n, *IN_FRAME.lock()), (3, Some(57)), "the second frame's thing 3");
+        }
+        assert_eq!(*IN_FRAME.lock(), None, "and back to the page once the step is done");
+        assert!(enter(3001).is_err(), "a frame the last look didn't list");
+        assert_eq!(same_place(1002, 1005).unwrap(), 5);
+        assert_eq!(same_place(2, 5).unwrap(), 5);
+        assert!(same_place(2, 1005).is_err() && same_place(1002, 2000).is_err());
+        FRAMES_SEEN.lock().clear();
+    }
+
+    /// A drag by a distance is told apart from a place, and what moved is said in words.
+    #[test]
+    fn drags_by_a_distance_and_says_how_far_it_moved() {
+        assert!(by_distance("right 120 down 40") && by_distance("Left 30px, up 5") && by_distance("down 10 and right 2"));
+        assert!(!by_distance("Done") && !by_distance("right column") && !by_distance("right") && !by_distance(""));
+        assert_eq!(moved_line(" 120 40 0 0"), "\nIt is now 120 px right, 40 px down.");
+        assert_eq!(moved_line(" -3 0 80 -20"), "\nIt is now 3 px left, 80 px wider, 20 px shorter.");
+        assert_eq!(moved_line(" 1 0 0 0"), "", "a pixel of jitter isn't a move");
+        assert_eq!(moved_line(""), "", "a thing the page replaced has nothing to measure");
+    }
 
     /// A click that downloads says where the file went once it's there, and says so when it failed.
     #[test]
@@ -649,7 +991,7 @@ mod quiz_gate_tests {
     use super::{quiz_refusal, Snap};
 
     fn page(title: &str, url: &str, text: &str, items: &[&str]) -> Snap {
-        Snap { title: title.into(), url: url.into(), text: text.into(), items: items.iter().map(|s| s.to_string()).collect(), password: false }
+        Snap { title: title.into(), url: url.into(), text: text.into(), items: items.iter().map(|s| s.to_string()).collect(), password: false, frames: String::new() }
     }
 
     #[test]
@@ -660,6 +1002,8 @@ mod quiz_gate_tests {
         assert!(quiz_refusal(&graded, 3, true).is_some(), "no typing an answer");
         assert!(quiz_refusal(&graded, 5, false).is_some(), "no handing it in");
         assert!(quiz_refusal(&graded, 4, false).is_none(), "the next question is fine");
+        // Dragging and selecting answer too (an ordering question, a highlight-the-phrase one), even with no item named.
+        assert!(quiz_refusal(&graded, 4, true).is_some() && quiz_refusal(&graded, 0, true).is_some(), "no dragging or selecting on a graded page");
         // CodeRabbit on #245: an answer drawn as a button is still an answer.
         let buttons = page("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points\nWhat is 7 x 8?", &["1. [button] 54", "2. [button] 56", "3. [button] Previous question", "4. [button] Next"]);
         assert!(quiz_refusal(&buttons, 2, false).is_some(), "no tapping an answer button");
@@ -670,6 +1014,7 @@ mod quiz_gate_tests {
         // Practice, and ordinary pages, are untouched.
         let practice = page("Practice quiz", "", "Practice quiz\nQuestion 1 of 5\nTry it yourself\nCheck your understanding\n", &items);
         assert!(quiz_refusal(&practice, 2, false).is_none());
+        assert!(quiz_refusal(&practice, 0, true).is_none(), "selecting on a practice page is fine");
         let shop = page("Checkout", "https://shop.example/cart", "Your basket", &["1. [checkbox, not checked] Gift wrap", "2. [button] Submit order"]);
         assert!(quiz_refusal(&shop, 1, false).is_none() && quiz_refusal(&shop, 2, false).is_none());
     }

@@ -47,14 +47,66 @@ const operate = '<!doctype html><body>'
   + 'sl.onkeydown=(e)=>{const v=+sl.getAttribute("aria-valuenow"),d=e.key==="ArrowRight"?5:e.key==="ArrowLeft"?-5:0;sl.setAttribute("aria-valuenow",Math.max(0,Math.min(100,v+d)))};'
   + 'for(const c of document.querySelectorAll("[role=gridcell]"))c.onclick=()=>{out.textContent=c.textContent};</script>'
   + '<script src="/src-tauri/src/browser-page.js"></script>';
+// The phone's mission list (#254): one mission in each state the buttons depend on.
+const pcAsked = [];
+const pcMissions = [
+  { id: 'run', text: 'Book the van', state: 'running', result: '' },
+  { id: 'wait', text: 'Check the depot hours', state: 'waiting', result: '' },
+  { id: 'held', text: 'Send the invoice', state: 'paused', result: '' },
+  { id: 'done', text: 'Read the timetable', state: 'done', result: 'Opens 07:40' },
+];
+// Dragging and selecting (#228): a list reordered by pointer, a card moved
+// with the page's drag-and-drop onto a column that isn't a control, and text.
+const move = '<!doctype html><body><style>.grab{cursor:grab;padding:6px}</style>'
+  + '<ul id=route><li class=grab data-stop=blue><b>Blue</b> stop</li><li class=grab data-stop=red>Red stop</li><li class=grab data-stop=green>Green stop</li></ul>'
+  + '<div id=todo><h3>To do</h3><div draggable=true id=card>Invoice card</div></div><div id=done style="min-height:60px"><h3>Done</h3></div>'
+  + '<div id=ref>Consignment reference ND-4821 is ready\n for collection.</div><div id=sel>Nothing selected</div>'
+  + '<input id=codes aria-label="Codes" value="alpha beta gamma">'
+  + '<div id=panel style="position:relative;width:200px;height:100px;border:1px solid">Notes panel<span id=grip aria-label="Resize notes" style="position:absolute;right:0;bottom:0;width:12px;height:12px;cursor:nwse-resize"></span></div>'
+  + '<div id=files><div role=option tabindex=0>a.txt</div><div role=option tabindex=0>b.txt</div><div role=option tabindex=0>c.txt</div><div role=option tabindex=0>d.txt</div></div><div id=picked></div>'
+  + '<button id=hold>Hold to record</button><div id=menu hidden>Rename</div>'
+  + '<script>let dragging=null;'
+  + 'let downAt=0;route.addEventListener("pointerdown",(e)=>{dragging=e.target.closest("li");downAt=performance.now()});'
+  + 'route.addEventListener("pointermove",(e)=>{if(performance.now()-downAt<120)return;const over=document.elementFromPoint(e.clientX,e.clientY)?.closest("li");if(dragging&&over&&over!==dragging&&over.parentElement===route)route.insertBefore(dragging,over)});'
+  + 'route.addEventListener("pointerup",()=>{dragging=null});'
+  + 'card.addEventListener("dragstart",(e)=>e.dataTransfer.setData("text/plain","card"));'
+  + 'for(const col of [todo,done]){col.addEventListener("dragover",(e)=>e.preventDefault());col.addEventListener("drop",(e)=>{e.preventDefault();if(e.dataTransfer.getData("text/plain")==="card")col.append(card)})}'
+  + 'let grab=null;grip.addEventListener("pointerdown",(e)=>{grab={x:e.clientX,y:e.clientY,w:panel.offsetWidth,h:panel.offsetHeight}});'
+  + 'document.addEventListener("pointermove",(e)=>{if(grab){panel.style.width=(grab.w+e.clientX-grab.x-2)+"px";panel.style.height=(grab.h+e.clientY-grab.y-2)+"px"}});'
+  + 'document.addEventListener("pointerup",()=>{grab=null});'
+  + 'let last=null;const opts=[...files.children];files.addEventListener("click",(e)=>{const o=e.target.closest("[role=option]");if(!o)return;'
+  + 'if(e.shiftKey&&last){const [i,j]=[opts.indexOf(last),opts.indexOf(o)].sort((x,y)=>x-y);opts.forEach((x,k)=>x.setAttribute("aria-selected",k>=i&&k<=j))}'
+  + 'else if(e.ctrlKey){o.setAttribute("aria-selected",o.getAttribute("aria-selected")!=="true");last=o}'
+  + 'else{opts.forEach((x)=>x.setAttribute("aria-selected",x===o));last=o}'
+  + 'picked.textContent="Picked: "+opts.filter((x)=>x.getAttribute("aria-selected")==="true").map((x)=>x.textContent).join(", ")});'
+  + 'files.addEventListener("dblclick",(e)=>{picked.textContent="Opened "+e.target.textContent});'
+  + 'files.addEventListener("contextmenu",(e)=>{e.preventDefault();menu.hidden=false});'
+  + 'let pressed=0;hold.addEventListener("pointerdown",()=>{pressed=performance.now()});hold.addEventListener("pointerup",()=>{hold.textContent=performance.now()-pressed>500?"Recorded":"Held too briefly"});'
+  + 'document.addEventListener("selectionchange",()=>{const t=String(getSelection()).trim();if(t)sel.textContent="Selected: "+t});</script>'
+  + '<script src="/src-tauri/src/browser-page.js"></script>';
 const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;form.onsubmit=e=>{e.preventDefault();window.submits++}</script><script src="/src-tauri/src/browser-page.js"></script>';
 
 (async () => {
   assert(fs.existsSync(edge), 'Set IZUKI_TEST_BROWSER to an installed Chromium browser.');
   server = http.createServer((req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    // A stand-in PC for the phone's mission list (touchgrass.js): what the phone asks for is kept.
+    if (pathname.startsWith('/pc/')) {
+      if (req.headers.authorization !== 'Bearer test-pass') { res.writeHead(401); res.end(); return; }
+      res.setHeader('Content-Type', 'application/json');
+      if (pathname === '/pc/touch/status') { res.end(JSON.stringify({ missions: pcMissions, approvals: [], running: true })); return; }
+      if (pathname === '/pc/touch' && req.method === 'POST') {
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', () => { pcAsked.push(JSON.parse(body)); res.end(JSON.stringify({ ok: true })); });
+        return;
+      }
+      res.end('{}');
+      return;
+    }
     if (pathname === '/unfamiliar') { res.setHeader('Content-Type', 'text/html'); res.end(unfamiliar); return; }
     if (pathname === '/operate') { res.setHeader('Content-Type', 'text/html'); res.end(operate); return; }
+    if (pathname === '/move') { res.setHeader('Content-Type', 'text/html'); res.end(move); return; }
     if (pathname === '/fixture') { res.setHeader('Content-Type', 'text/html'); res.end(fixture); return; }
     let file = path.resolve(root, '.' + pathname);
     if (pathname.startsWith('/assets/')) file = path.resolve(root, 'dist', '.' + pathname);
@@ -234,6 +286,83 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Destination depot')}, 'North depot')`), true, 'extension: TYPE picks a drop-down option by name');
   assert.equal(await evaluate('combo.textContent'), 'North depot');
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Destination depot')}, 'west')`), 'no_choice');
+  // Dragging and selecting (#228).
+  await navigate('/move', '!!window.__izukiPage');
+  const moving = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
+  const mv = (re) => { const l = moving.find((x) => re.test(x)); assert(l, 'listed: ' + re + ' in ' + moving.join(' | ')); return Number(l.split('.')[0]); };
+  assert.equal(moving.filter((l) => /Blue/.test(l)).length, 1, 'a draggable item is listed once, not again for its inside: ' + moving.join(' | '));
+  mv(/\[draggable\] Blue stop/); mv(/\[draggable\] Invoice card/);
+  const order = () => evaluate('[...route.children].map((li) => li.dataset.stop).join()');
+  // As browser.rs drives it: the press, a short hold, then a step every frame or two.
+  const dragAll = async (expr) => {
+    let r = await evaluate(expr), gap = 200;
+    while (r === 'more') { await pause(gap); gap = 25; r = await evaluate('window.__izukiPage.dragOn()'); }
+    return r;
+  };
+  assert.match(await dragAll(`window.__izukiPage.drag(${mv(/Red stop/)}, ${mv(/Blue stop/)})`), /^ok/);
+  assert.equal(await order(), 'red,blue,green', 'pointer drag puts the red stop before the blue one');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok', 'and the move is seen');
+  assert.match(await dragAll(`window.__izukiPage.drag(${mv(/Invoice card/)}, "Done")`), /^ok/);
+  assert.equal(await evaluate('card.parentElement.id'), 'done', 'drag-and-drop moves the card onto the column named by its words');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok');
+  assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, "Archive")`), /Nothing on the page says/);
+  assert.match(await evaluate('window.__izukiPage.dragOn()'), /interrupted/, 'a refused drag leaves nothing half-done');
+  // Resizing by a distance, with a handle the page draws with a resize pointer.
+  const grip = mv(/\[draggable\] Resize notes/);
+  const size = () => evaluate('panel.offsetWidth + "x" + panel.offsetHeight');
+  assert.equal(await size(), '202x102');
+  assert.equal(await dragAll(`window.__izukiPage.drag(${grip}, "right 120 down 40")`), 'ok 120 40 0 0', 'the handle moved as far as asked');
+  assert.equal(await size(), '322x142', 'and the panel grew by that much');
+  assert.match(await evaluate(`window.__izukiPage.drag(${grip}, "up 0")`), /how far/);
+  // Clicking several ways: ctrl and shift to pick, double to open, right for the menu, hold for a long press.
+  const opt = (name) => mv(new RegExp('\\[option\\] ' + name));
+  const how = (n, w) => evaluate(`window.__izukiPage.clickWith(${n}, "${w}")`);
+  assert.equal(await evaluate(`window.__izukiPage.click(${opt('a.txt')})`), 'ok');
+  assert.equal(await how(opt('c.txt'), 'ctrl'), 'ok');
+  assert.equal(await evaluate('picked.textContent'), 'Picked: a.txt, c.txt', 'ctrl adds to the selection');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'ok', 'and the pick is seen');
+  assert.equal(await how(opt('d.txt'), 'shift'), 'ok');
+  assert.equal(await evaluate('picked.textContent'), 'Picked: c.txt, d.txt', 'shift picks the range from the last one');
+  assert.equal(await how(opt('b.txt'), 'double'), 'ok');
+  assert.equal(await evaluate('picked.textContent'), 'Opened b.txt');
+  assert.equal(await how(opt('a.txt'), 'right'), 'ok');
+  assert.equal(await evaluate('menu.hidden'), false, 'a right click opens its menu');
+  assert.match(await how(opt('a.txt'), 'gently'), /Say how to click/);
+  assert.equal(await how(mv(/Hold to record/), 'hold'), 'hold');
+  await pause(800);
+  assert.equal(await evaluate('window.__izukiPage.release()'), 'ok');
+  assert.equal(await evaluate('hold.textContent'), 'Recorded', 'a long press is held, then let go');
+  assert.match(await evaluate('window.__izukiPage.release()'), /Nothing was held/);
+  assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, ${mv(/Green stop/)})`), /two different things/);
+  assert.equal(await evaluate('window.__izukiPage.select(0, "nd-4821")'), 'ok');
+  assert.equal(await evaluate('window.__izukiPage.selected()'), 'ND-4821', 'text is selected anywhere on the page, whatever its case');
+  await pause(100);
+  assert.equal(await evaluate('sel.textContent'), 'Selected: ND-4821', 'and the page sees the selection');
+  assert.equal(await evaluate('window.__izukiPage.select(0, "ready for collection")'), 'ok');
+  assert.equal(await evaluate('window.__izukiPage.selected()'), 'ready for collection', 'across a line break, as it reads');
+  assert.equal(await evaluate(`window.__izukiPage.select(${mv(/Codes/)}, "beta")`), 'ok');
+  assert.equal(await evaluate('window.__izukiPage.selected()'), 'beta', 'inside a field');
+  assert.match(await evaluate('window.__izukiPage.select(0, "ZZ-0000")'), /isn't on the page/);
+  // The phone runs the PC's missions: each state has its own buttons, and each sends what it says.
+  await navigate('/docs/app/', '!!window.IzukiTouch');
+  await evaluate("IzukiTouch.open(location.origin + '/pc/', { pass: 'test-pass' })");
+  for (let i = 0; i < 50 && !(await evaluate("document.querySelectorAll('.izt .ms .m').length === 4")); i++) await pause(100);
+  const row = (text) => `[...document.querySelectorAll('.izt .ms .m')].find((m) => m.innerText.includes(${JSON.stringify(text)}))`;
+  const buttons = async (text) => JSON.parse(await evaluate(`JSON.stringify([...${row(text)}.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.textContent))`));
+  assert.deepEqual(await buttons('Book the van'), ['Cancel this mission'], 'a running mission can only be cancelled');
+  assert.deepEqual(await buttons('Check the depot hours'), ['Do this one first', 'Pause this mission', 'Remove this mission']);
+  assert.deepEqual(await buttons('Send the invoice'), ['Resume this mission', 'Remove this mission']);
+  assert.match((await buttons('Read the timetable')).join(), /Try again/, 'a finished one is tried again, not cancelled');
+  assert.match(await evaluate(`${row('Send the invoice')}.innerText`), /Paused/);
+  const tap = async (text, label) => { await evaluate(`${row(text)}.querySelector('[aria-label="${label}"]').click()`); await pause(150); return pcAsked.at(-1); };
+  assert.deepEqual(await tap('Book the van', 'Cancel this mission'), { op: 'cancel', id: 'run' });
+  assert.deepEqual(await tap('Check the depot hours', 'Do this one first'), { op: 'first', id: 'wait' });
+  assert.deepEqual(await tap('Check the depot hours', 'Pause this mission'), { op: 'pause', id: 'wait' });
+  assert.deepEqual(await tap('Send the invoice', 'Resume this mission'), { op: 'resume', id: 'held' });
+  assert.equal(pcAsked.length, 4, 'one request per tap');
+  await evaluate('IzukiTouch.close()');
+  console.log('Phone missions: cancel, first, pause and resume show for the right states and send what they say.');
+  console.log('Browser: drag to reorder after a hold, drag-and-drop onto a named column, resize by a distance, ctrl/shift/double/right/hold clicks and text selection pass.');
   await navigate('/fixture', '!!window.__izukiPage');
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("slow")')).rate, 0.75);
   assert.equal(JSON.parse(await evaluate('window.__izukiPage.video("pause")')).paused, true);
