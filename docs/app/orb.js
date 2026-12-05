@@ -6,16 +6,16 @@
 //   IzukiOrb.add(canvas)      draw an orb in this canvas (any number of them)
 //   IzukiOrb.mode("listening") idle | listening | thinking | speaking
 //   IzukiOrb.level(0.4, "mic") a live sound level, 0..1 — "mic" or "voice"
-//   IzukiOrb.wave(canvas)     a flowing ribbon that follows the same level
+//   IzukiOrb.wave(canvas)     the shared sound picture that follows the same level
 //   IzukiOrb.kick(0.6)        a word event (it just wakes the loop)
 //
 // All orbs share one animation loop, which only runs while one is on screen
 // and the page is visible — and slows down when nothing is happening.
 (() => {
   "use strict";
-  let material, motionModule, physics;
-  Promise.all([import('./water-orb.js'), import('./orb-materials.js'), import('./orb-motion.js'), import('./glass-orb.js')]).then(([water, looks, motion, glass]) => {
-    material = { ...water, ...looks, ...glass }; motionModule=motion; physics=motion.createOrbMotion(); wake();
+  let material, motionModule, physics, pillarsLib;
+  Promise.all([import('./water-orb.js'), import('./orb-materials.js'), import('./orb-motion.js'), import('./glass-orb.js'), import('./pillars.js')]).then(([water, looks, motion, glass, pillars]) => {
+    material = { ...water, ...looks, ...glass }; motionModule=motion; physics=motion.createOrbMotion(); pillarsLib=pillars; wake();
   }).catch(() => {});
   let response = 1, audioTrack = null, audioGeneration = 0;
   try { const value=Number(localStorage.getItem('izuki.orbResponse') || 1); if(Number.isFinite(value)) response=Math.max(.5,Math.min(1.5,value)); } catch {}
@@ -322,60 +322,29 @@
     fitRibbon(r);
     const { ctx, w, h } = r;
     if (!w || !h) return;
-    ctx.clearRect(0, 0, w, h);
-    const mid = h / 2;
-    if (muted && mode === "speaking") {
-      // Muted replies are their own state: a dim, still rule, never a pretend
-      // voice. Listening while muted still shows the person's real microphone.
-      ctx.globalAlpha = 0.34;
-      ctx.fillStyle = "rgba(220,228,245,0.75)";
-      ctx.beginPath(); ctx.roundRect(0, mid - 1, w, 2, 1); ctx.fill();
-      ctx.globalAlpha = 1;
-      return;
-    }
+    if (!pillarsLib) { ctx.clearRect(0, 0, w, h); return; }
     const live = mode === "listening" || mode === "speaking";
-    const count = Math.max(11, Math.min(44, Math.round(w / 8)));
-    if (!r.env || r.env.length !== count) r.env = new Float32Array(count);
-    const pitch = w / count;
-    const barW = Math.max(2, Math.min(4.4, pitch * 0.44));
-    const floor = Math.max(2, h * 0.05);
-    const maxH = h - floor - 2;
-    const center = (count - 1) / 2;
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    [mix[1], mix[0], mix[3], mix[2]].forEach((col, i) => grad.addColorStop(i / 3, rgba(col, 0.93)));
-    const clock = reduced ? 0 : t;
-    for (let i = 0; i < count; i++) {
-      const fromCenter = Math.abs(i - center) / Math.max(1, center);
-      const taper = 0.58 + 0.42 * Math.cos(fromCenter * Math.PI * 0.5);
-      // Each bar reads its own moment in the same measured history; the pair
-      // keeps neighbouring bars from moving as one uniform fence.
-      const at = (historyAt - 1 - Math.round(fromCenter * 30) + history.length * 2) % history.length;
-      const earlier = (at - 3 + history.length) % history.length;
-      const measured = live ? Math.max(history[at], history[earlier] * 0.85) : 0;
-      const energy = fromCenter < 0.34 ? bandNow("high", now) : fromCenter < 0.68 ? bandNow("mid", now) : bandNow("low", now);
-      const spectral = 0.82 + 0.36 * energy;
-      const ripple = 0.05 * Math.sin(i * 1.7 + clock * 2.2) + 0.03 * Math.sin(i * 0.9 - clock * 1.4);
-      let target;
-      if (mode === "thinking") target = 0.16 + 0.1 * Math.sin(i * 0.55 - clock * 2.6);
-      else if (live) target = Math.max(0.05, Math.pow(measured, 0.62) * taper * spectral * (0.95 + ripple));
-      else target = 0.07 + 0.04 * Math.sin(i * 0.4 + clock * 0.8);
-      target = Math.max(0.03, target);
-      const prev = r.env[i];
-      const ease = reduced ? 1 : target > prev ? 0.58 : 0.2;
-      r.env[i] = prev + (target - prev) * ease;
-      const bh = Math.max(floor, r.env[i] * maxH);
-      const x = i * pitch + (pitch - barW) / 2;
-      const y = mid - bh / 2;
-      const rad = barW / 2;
-      const calm = live ? 1 : 0.72;
-      // One wider, transparent copy is the bloom: cheaper than a shadow per bar.
-      ctx.globalAlpha = calm * 0.18;
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.roundRect(x - 1, y - 1, barW + 2, bh + 2, rad + 1); ctx.fill();
-      ctx.globalAlpha = calm;
-      ctx.beginPath(); ctx.roundRect(x, y, barW, bh, rad); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+    // One renderer, shared with the desktop Island, the hold-to-talk cursor,
+    // the desktop chat and the TV. Only the measured history and the palette
+    // are ours; the geometry and motion live in pillars.js.
+    pillarsLib.drawPillars(ctx, {
+      width: w,
+      height: h,
+      count: Math.max(11, Math.min(44, Math.round(w / 8))),
+      sample: (lag) => {
+        const at = (historyAt - 1 - Math.round(lag * history.length) + history.length * 2) % history.length;
+        const earlier = (at - 3 + history.length) % history.length;
+        return live ? Math.max(history[at], history[earlier] * 0.85) : 0;
+      },
+      bands: { low: bandNow("low", now), mid: bandNow("mid", now), high: bandNow("high", now) },
+      colors: [mix[1], mix[0], mix[3], mix[2]].map((col) => rgba(col, 0.93)),
+      live,
+      muted: muted && mode === "speaking",
+      thinking: mode === "thinking",
+      reduced,
+      time: now / 1000,
+      state: (r.pillarState ||= {}),
+    });
   }
 
   /** Minimal: one measured line, no bloom. For people who want the calmest option. */

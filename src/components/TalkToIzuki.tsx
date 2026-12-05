@@ -296,7 +296,7 @@ export function TalkToIzuki() {
                   onClick={() => patch({ island_wave: w })}
                   className={`izk-pill izk-no-drag px-2 py-0.5 text-[10.5px] capitalize ${(settings.island_wave ?? "auto") === w ? "border-izk-teal/70 bg-izk-teal/15" : ""}`}
                 >
-                  {w}
+                  {w === "pillars" ? "Vertical" : w}
                 </button>
               ))}
             </div>

@@ -7,6 +7,7 @@ const assert = require("assert");
 const root = path.resolve(__dirname, "../..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 const orb = read("docs/app/orb.js");
+const pillars = read("docs/app/pillars.js");
 const index = read("docs/app/index.html");
 const native = read("docs/app/native.js");
 const edge = read("docs/app/edge-glow.js");
@@ -146,7 +147,11 @@ check(frames.length === 0, "a collapsed ribbon does not schedule another frame")
 
 // ---- one shared pillar engine, not a per-screen copy --------------------
 check(/function paintBars\(r, now\)/.test(orb), "the rounded pillars are part of the shared engine");
-check(/roundRect\(x, y, barW, bh, rad\)/.test(orb), "every bar has a rounded cap");
+check(/import\('\.\/pillars\.js'\)/.test(orb) && /pillarsLib\.drawPillars/.test(orb), "the phone draws the one shared pillar module");
+check(/export function drawPillars/.test(pillars), "the pillar renderer is one shared implementation");
+check(/ctx\.roundRect\(x, y, barW, bh, rad\)/.test(pillars), "every bar has a rounded cap");
+check(/ctx\.roundRect\(x - 1, y - 1, barW \+ 2, bh \+ 2, rad \+ 1\)/.test(pillars), "the bloom is one wider copy, not a shadow per bar");
+check(/if \(o\.muted\)/.test(pillars) && /roundRect\(0, mid - 1, w, 2, 1\)/.test(pillars), "muted is a still rule in the same renderer");
 check(/const LOOKS = \["auto", "bars", "current", "minimal", "off"\]/.test(orb), "one setting covers every surface");
 check(/function paintMinimal/.test(orb), "the minimal line is a real choice");
 check(/window\.IzukiWave = \{/.test(orb), "the shared component is exposed for future screens");
