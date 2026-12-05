@@ -32,7 +32,7 @@ export function QuickTouchCard() {
       title="Quick Touch"
       group="Keys"
       foldable
-      hint="The small capsule beside your pointer. Plain right-click is never captured; only the gesture you choose opens it."
+      hint="The small capsule beside your pointer. Plain right-click is never captured; only the gesture you choose opens it. Hand users can assign Quick Touch to an Air-control quick gesture."
     >
       <Row
         label="How I open it"
@@ -67,7 +67,7 @@ export function QuickTouchCard() {
               : gesture === "middle_hold"
               ? "Hold the middle button for a moment. A short middle-click still pastes and starts autoscroll."
               : gesture === "off"
-                ? "No pointer gesture. Use the keyboard shortcut, the floating control or Hey Nova."
+                ? "No pointer gesture. Use the keyboard shortcut, a hand gesture in Air control, the floating control or Hey Nova."
                 : "Press the chosen side button; the other side button keeps its normal back/forward behaviour."
         }
         icon={<MousePointer2 size={14} strokeWidth={2.3} />}

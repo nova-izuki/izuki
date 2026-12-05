@@ -195,8 +195,8 @@ pub struct Settings {
     /// a person's wake word off just because they updated.
     #[serde(default = "legacy_quick_touch_activation")]
     pub quick_touch_activation: String,
-    /// Which pointer gesture opens Quick Touch: ctrl_right, middle_hold,
-    /// side1, side2 or off. Plain right-click is never touched.
+    /// Which pointer gesture opens Quick Touch: ctrl_right, right_hold,
+    /// middle_hold, side1, side2 or off. Plain right-click is never touched.
     #[serde(default = "default_quick_touch_gesture")]
     pub quick_touch_gesture: String,
     /// "click" records until you click finish, "hold" records while the

@@ -352,6 +352,7 @@ pub fn run() {
             commands::quick_touch_context,
             commands::quick_touch_show,
             commands::quick_touch_wake,
+            commands::quick_touch_gesture,
             commands::list_flows,
             commands::run_flow,
             commands::delete_flow,

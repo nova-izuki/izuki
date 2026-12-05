@@ -26,7 +26,7 @@ cargo test --lib
 ```
 
 Expected: typecheck/build and the observed-context check pass; the full Rust
-suite passes (**871 passed, 0 failed, 52 ignored** on this branch, including
+suite passes (**872 passed, 0 failed, 52 ignored** on this branch, including
 the new envelope, migration and context tests). The PR's
 `web`, `hand-overlay` and `windows` checks must also be green. Automated
 checks do not replace any step below.
@@ -41,12 +41,46 @@ through WebView2's CDP port. This verifies request plumbing and UI state, not
 model quality. Already observed: typed general request with no selection sent
 exactly once; one observed block with the instruction last; capsule close;
 Stop mid-request with no late answer; drag and edge clamping; Mark prompt plain
-and the screen request merged into one envelope. It does **not** verify a
-physical pointer, microphone, hold/continuous turn-taking, DPI or takeover.
+and the screen request merged into one envelope. The new hand command was also
+invoked through the overlay's CDP session: the capsule opened in Manual, stayed
+closed in Hey-only, and reopened after restoring Manual. That proves the native
+activation gate, not camera gesture recognition. This pass does **not** verify
+a physical pointer, camera hand pose, microphone, hold/continuous turn-taking,
+DPI or takeover.
 
 Launch the debug app in the isolated session (`npm run app:dev`, or the built
 debug executable). Check the single-instance guard first if the owner's Izuki
 is running anywhere else.
+
+### Starting and stopping the isolated copy safely
+
+A test copy has its own app id, data folder and ports (`IZUKI_INSTANCE`), but
+a process is only safe to stop when it is the process this run started. Record
+the PID at launch and verify its executable path before stopping it:
+
+```powershell
+$exe = (Resolve-Path .\src-tauri\target\debug\izuki.exe).Path
+$env:IZUKI_INSTANCE = "quickaccept"
+$env:IZUKI_TEST_DESKTOP = "1"
+$p = Start-Process -FilePath $exe -PassThru
+$p.Id | Set-Content ..\quick-qa\izuki-quickaccept.pid
+```
+
+```powershell
+$exe = (Resolve-Path .\src-tauri\target\debug\izuki.exe).Path
+$testPid = [int](Get-Content ..\quick-qa\izuki-quickaccept.pid)
+$p = Get-Process -Id $testPid -ErrorAction Stop
+if ($p.Path -eq $exe) { Stop-Process -Id $testPid }
+else { Write-Error "PID $testPid is not the isolated Quick Touch build" }
+```
+
+Never choose a process by **port** (`Get-NetTCPConnection … | Stop-Process`),
+by **name** (`Stop-Process -Name izuki`, `taskkill /IM izuki.exe`) or by a
+command-line pattern. Ports are shared and reused, and the owner's installed
+Izuki, another agent's instance and this test copy have the same image name.
+Only the recorded PID plus the expected executable path is yours to stop.
+Stop the mock brain with Ctrl+C in its own terminal; do not kill whatever owns
+port 8765.
 
 ## 1. Activation and pointer safety
 
@@ -68,9 +102,18 @@ For each item, record pass/fail and the exact gesture used.
 - [ ] Default `Ctrl+Alt+Q` opens the capsule with no focused text field. A
       second press in click mode finishes; in hold mode press/release controls
       the recording.
-- [ ] Reassign the shortcut in Settings and verify it takes effect without a
-      restart, and that a conflicting chord is reported instead of silently
-      stealing another action.
+- [ ] Reassign the shortcut in Settings and verify it takes effect **without a
+      restart** (the save now rebinds the Quick Touch chord too), and that a
+      conflicting chord is reported instead of silently stealing another
+      action.
+- [ ] In Settings → Air control, bind a quick hand gesture (thumb + middle,
+      ring or little finger, or a flick) to **Quick Touch**. In Manual and
+      Manual + Hey Nova, hold that gesture: the capsule opens. In Hey Nova
+      only, the same gesture stays quiet. Needs a camera; record it as blocked
+      if none is available.
+- [ ] Teach a custom Air pose whose action is **Opens Quick Touch**, hold it,
+      and verify it opens the same capsule. It must obey the same activation
+      mode as the other manual routes.
 - [ ] Repeat activation 20 times from different apps. Count accidental opens
       (target: 0) and normal right-click regressions (target: 0).
 - [ ] Enable the optional floating button, click it, quit/restart, and verify

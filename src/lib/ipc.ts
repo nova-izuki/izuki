@@ -1417,6 +1417,9 @@ export const api = {
   /** Hey-only activation, after the wake detector has already fired. */
   quickTouchWake: () => call<void>("quick_touch_wake", undefined, () => undefined),
 
+  /** An Air-control hand gesture opens the capsule (manual modes only). */
+  quickTouchGesture: () => call<void>("quick_touch_gesture", undefined, () => undefined),
+
   /** The app, control and selection under the pointer when Quick Touch opens. */
   quickTouchContext: () =>
     call<{

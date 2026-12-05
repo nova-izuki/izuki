@@ -48,6 +48,13 @@ pub fn quick_touch_wake(app: AppHandle) {
     crate::quicktouch::wake(&app);
 }
 
+/// A configured Air-control hand gesture opens Quick Touch. It is a manual
+/// route, so "Hey Nova only" keeps it quiet just like a pointer gesture.
+#[tauri::command]
+pub fn quick_touch_gesture(app: AppHandle) {
+    crate::quicktouch::activate(&app, "hand", "press");
+}
+
 #[tauri::command]
 pub async fn quick_touch_context() -> R<QuickTouchContext> {
     blocking(|| {
@@ -172,6 +179,9 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
         // These two were missing: a new dictate (or ask) key did nothing until a restart.
         || saved.hotkey_dictate != previous.hotkey_dictate
         || saved.hotkey_ask != previous.hotkey_ask
+        // Quick Touch has its own chord; without this a reassignment did
+        // nothing until Izuki restarted.
+        || saved.hotkey_quick_touch != previous.hotkey_quick_touch
     {
         crate::hotkey::rebind(&app, &saved);
     }

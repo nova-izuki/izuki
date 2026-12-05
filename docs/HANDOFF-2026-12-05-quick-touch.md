@@ -227,6 +227,45 @@ The handoff must not be read as a runtime pass.
    and no focus theft. Use an idle desktop or a separate Windows session; do
    not run a full-app capture on the owner's active page.
 
+## Update — shared multimodal contract and activation routes (same day)
+
+The shared boundary is now written down in
+`docs/MULTIMODAL-INTERACTION.md`: every input route (voice, keyboard, pointer,
+hand, eye) supplies activation plus observed context to the **one** existing
+request/approval/Stop engine. It never gets its own model, planner or executor.
+Claude: please keep #228's observation spine on the same markers, merge rule
+and request boundary; Quick Touch does not add a second envelope.
+
+**Keyboard rebinding was broken for Quick Touch.** `save_settings` rebound the
+other shortcuts but not `hotkey_quick_touch`, so a reassigned chord did nothing
+until Izuki restarted. It is now in the rebind condition; activation still
+applies immediately through `quicktouch::apply`.
+
+**Hand activation is first-class.** Air control's quick gestures (thumb +
+middle/ring/little, or a flick) and a taught pose can now be assigned **Quick
+Touch**. The new `quick_touch_gesture` command emits the same capsule press as
+a pointer gesture, so it obeys **Manual** and **Manual + Hey Nova** and stays
+quiet in **Hey Nova only**. It does not press a synthetic chord, so rebinding
+the keyboard shortcut cannot break it. The camera path itself is not yet
+physically verified.
+
+**Test process ownership is strict.** The agent dispatcher no longer sweeps
+processes by command-line pattern; it stops only descendants it recorded, and
+only while their PID and start time still match. The acceptance runbook now
+starts/stops the isolated copy by recorded PID plus verified executable path.
+It explicitly forbids stopping by port, image name or pattern: any of those
+can hit the owner's installed Izuki or another agent's instance. The audit
+found no QA/test script that stops a process by port; the unsafe pattern was
+an ad-hoc cleanup command and is no longer used.
+
+Verified on this pass: full Rust suite **872 passed, 0 failed, 52 ignored**;
+`tsc --noEmit`; production build; `npm run test:quick-touch`; focused
+`quicktouch::tests` 2/2. In the isolated desktop copy, invoking the new hand
+command opened the 112 × 32 capsule in Manual, did **not** open it in Hey-only,
+and opened it again after restoring Manual. Not verified: a real camera hand
+pose, physical pointer, microphone speech, hold/continuous turn-taking,
+multi-monitor/DPI and takeover.
+
 ## Native acceptance is still the gate
 
 No isolated Windows session or spare interactive desktop is available in this

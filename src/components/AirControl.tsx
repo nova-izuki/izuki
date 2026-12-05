@@ -482,6 +482,7 @@ export function AirControl({
     const quick = (action: string) => {
       if (!action || action === "none") return;
       if (action === "click:right") void api.airButton(true, true).then(() => api.airButton(true, false)).catch(() => undefined);
+      else if (action === "quick_touch") void api.quickTouchGesture().catch(() => undefined);
       else if (action.startsWith("keys:")) void api.airKeys(action.slice(5)).catch(() => undefined);
       flash(actionLabel(action));
     };
@@ -490,6 +491,7 @@ export function AirControl({
       const [kind, ...rest] = action.split(":");
       const value = rest.join(":");
       if (kind === "keys") void api.airKeys(value).catch(() => undefined);
+      else if (kind === "quick_touch") void api.quickTouchGesture().catch(() => undefined);
       else if (kind === "type") void api.typeHere(value).catch(() => undefined);
       else if (kind === "say") void emit(EV.runChat, { id: Date.now(), text: value });
     };

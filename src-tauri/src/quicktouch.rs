@@ -54,12 +54,29 @@ fn recording_code(value: &str) -> u8 {
     }
 }
 
+/// Manual routes (pointer, keyboard, hand, floating control) are allowed in
+/// "manual" and "manual_hey"; "hey" deliberately leaves them quiet. An
+/// unreadable value stays allowed (safe for the person: it never silently
+/// disables a route); Settings::heal repairs it before this normally runs.
+fn manual_enabled_for(activation: &str) -> bool {
+    activation != "hey"
+}
+
 /// Keep the hot-path flags in step with saved settings. Called at startup and
 /// after every settings save, so a change takes effect without a restart.
 pub fn apply(settings: &Settings) {
-    MANUAL.store(settings.quick_touch_activation != "hey", Ordering::SeqCst);
-    GESTURE.store(gesture_code(&settings.quick_touch_gesture), Ordering::SeqCst);
-    RECORDING.store(recording_code(&settings.quick_touch_recording), Ordering::SeqCst);
+    MANUAL.store(
+        manual_enabled_for(&settings.quick_touch_activation),
+        Ordering::SeqCst,
+    );
+    GESTURE.store(
+        gesture_code(&settings.quick_touch_gesture),
+        Ordering::SeqCst,
+    );
+    RECORDING.store(
+        recording_code(&settings.quick_touch_recording),
+        Ordering::SeqCst,
+    );
 }
 
 /// A shortcut or pointer gesture reached Quick Touch. `press` opens the
@@ -87,7 +104,10 @@ pub fn explicit(app: &AppHandle) {
 /// listening surface, not a task — its wake pause would stay held until the
 /// three-minute backstop.
 pub fn cancel(app: &AppHandle) {
-    let _ = app.emit(events::QUICK_TOUCH, serde_json::json!({ "phase": "cancel", "source": "escape" }));
+    let _ = app.emit(
+        events::QUICK_TOUCH,
+        serde_json::json!({ "phase": "cancel", "source": "escape" }),
+    );
 }
 
 fn emit_activation(app: &AppHandle, source: &str, phase: &str, force: bool) {
@@ -140,7 +160,9 @@ pub fn install(_app: &AppHandle, _settings: &Settings) {}
 
 #[cfg(windows)]
 unsafe fn watch_mouse() {
-    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, MSG, WH_MOUSE_LL, WM_TIMER,
     };
@@ -173,7 +195,9 @@ unsafe extern "system" fn mouse_hook(
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LCONTROL, VK_RCONTROL};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_LCONTROL, VK_RCONTROL,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, MSLLHOOKSTRUCT, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
         WM_XBUTTONDOWN, WM_XBUTTONUP,
@@ -354,5 +378,19 @@ mod tests {
         assert_eq!(recording_code("click"), 0);
         assert_eq!(recording_code("hold"), 1);
         assert_eq!(recording_code("continuous"), 2);
+    }
+
+    #[test]
+    fn manual_routes_are_quiet_only_in_hey_only() {
+        assert!(manual_enabled_for("manual"));
+        assert!(manual_enabled_for("manual_hey"));
+        assert!(
+            !manual_enabled_for("hey"),
+            "Hey-only leaves pointer, keyboard and hand routes quiet"
+        );
+        assert!(
+            manual_enabled_for("nonsense"),
+            "an unreadable value must not disable every route"
+        );
     }
 }

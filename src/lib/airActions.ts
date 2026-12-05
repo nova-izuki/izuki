@@ -17,9 +17,12 @@ export const AIR_SLOTS: Array<{ id: AirSlot; label: string; words: RegExp }> = [
   { id: "flick_right", label: "Flick right", words: /\b(flick|swipe)\w*\s+(to\s+the\s+)?right\b|\bright\s+(flick|swipe)\b/ },
 ];
 
-/** An action: "click:right", "keys:<combo>" (a combo the PC's key sender knows), or "none". */
+/** An action: "click:right", "keys:<combo>", "quick_touch", or "none". */
 export const AIR_ACTIONS: Array<{ id: string; label: string; words: RegExp }> = [
   { id: "click:right", label: "Right-click", words: /\bright[\s-]?click/ },
+  // A first-class hand route to the same capsule, not a pressed chord: it
+  // still obeys Manual-only / Hey-only exactly like a pointer gesture.
+  { id: "quick_touch", label: "Quick Touch", words: /\bquick[\s-]*touch\b|\btouch\s+capsule\b/ },
   { id: "keys:ctrl+c", label: "Copy", words: /\bcopy\b/ },
   { id: "keys:ctrl+v", label: "Paste", words: /\bpaste\b/ },
   { id: "keys:ctrl+x", label: "Cut", words: /\bcut\b/ },
