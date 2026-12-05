@@ -14,7 +14,7 @@ const { outputFiles } = await build({
 });
 const mod = { exports: {} };
 new Function('require', 'module', 'exports', outputFiles[0].text)(require, mod, mod.exports);
-const { chatTitle, timeAgo, orderSessions, pinSession, rememberSession, removeSession, renameSession, clearSessions, searchSessions, startingMessages, RECENT_CHAT_LIMIT } = mod.exports;
+const { chatTitle, timeAgo, orderSessions, pinSession, rememberSession, removeSession, renameSession, clearSessions, searchSessions, startingMessages, doneRecord, resumePrompt, CUT_SHORT, RECENT_CHAT_LIMIT } = mod.exports;
 
 const msg = (role, content) => ({ role, content });
 
@@ -100,4 +100,25 @@ assert.deepEqual(startingMessages({ rev: 20, session: 'other', messages: A }, 'c
 // rememberSession keeps the write number with the entry.
 assert.equal(rememberSession([], 's', 'S', B, 5, 31)[0].rev, 31);
 
-console.log('chat history: ok (titles, relative times, ordering, cap, pin, search, removal and which saved copy is newer)');
+// What a reply did goes back with the next message: browser calls by name, failures marked.
+const reply = { role: 'assistant', content: 'Added both boxes.', calls: [{ name: 'Browser', input: 'http://127.0.0.1/shop', ok: true }, { name: 'Click', input: 'click the button “Add box”', ok: true }, { name: 'Save file', input: 'C:/notes.txt\nbody', ok: false }] };
+assert.equal(doneRecord(reply), '\n[Done for real: Browser: http://127.0.0.1/shop | Click: click the button “Add box” | Save file: C:/notes.txt (didn\'t work)]');
+assert.equal(doneRecord({ role: 'assistant', content: 'Hi' }), '', 'nothing done, nothing added');
+assert.equal(doneRecord({ role: 'user', content: 'x', calls: reply.calls }), '');
+assert.equal(doneRecord({ role: 'assistant', content: 'Done', steps: ['▶ Ran: dir'], ran: '3 files' }), '\n[Done for real: ▶ Ran: dir | result: 3 files]', 'steps and output as before');
+// Cut off mid-task (Izuki closed: no answer yet; or Stopped): the next turn checks before repeating.
+assert.match(doneRecord({ ...reply, content: '' }), /cut off here.*Look at the page again before repeating/s);
+assert.match(doneRecord({ ...reply, content: 'Stopped.' }), /cut off here/);
+assert.match(doneRecord({ ...reply, content: CUT_SHORT }), /cut off here/, 'reopened after Izuki closed mid-reply');
+assert.doesNotMatch(doneRecord(reply), /cut off/);
+
+// "keep going" after a close resumes the task with its completed steps, so the model checks instead of replaying.
+const cut = { ...reply, content: CUT_SHORT };
+const resume = resumePrompt('Open the order page and add two boxes', doneRecord(cut));
+assert.match(resume, /^Resume the task Izuki was doing when it closed: Open the order page and add two boxes/);
+assert.match(resume, /Already done before it closed: \[Done for real: Browser: http:\/\/127\.0\.0\.1\/shop \| Click: click the button “Add box”/);
+assert.match(resume, /Do not repeat anything that already happened; finish only what is left\.$/);
+assert.doesNotMatch(resume, /Continue with my last request/);
+assert.match(resumePrompt('  Tidy the desk  ', ''), /Tidy the desk[\s\S]*nothing confirmed/);
+
+console.log('chat history: ok (titles, relative times, ordering, cap, pin, search, removal and which saved copy is newer, what a reply did)');

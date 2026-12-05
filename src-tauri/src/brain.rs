@@ -1774,7 +1774,7 @@ fn with_starter(chain: &mut Vec<crate::settings::ProviderConfig>) {
         return;
     }
     let starter = (online() && !rest_until.is_some_and(|u| u > now + STARTER_MAX_WAIT)).then(starter_brain);
-    let wait = starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    let wait = starter_wait(starter_asked(), rest_until, now);
     for brain in keyless_order(starter, local_free_brain(), wait) {
         chain.push(brain);
     }
@@ -1831,6 +1831,13 @@ fn starter_wait(asked: Option<std::time::Instant>, rest_until: Option<std::time:
     gap.max(rest).min(STARTER_MAX_WAIT)
 }
 
+/// How long until the starter brain's turn, right now.
+pub fn starter_wait_now() -> std::time::Duration {
+    let now = std::time::Instant::now();
+    let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
+    starter_wait(starter_asked(), rest_until, now)
+}
+
 /// Wait for the starter brain's turn, then take it. One request at a time
 /// (two looks at once would both be early). False when stopped while waiting.
 pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
@@ -1838,7 +1845,7 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     let _one = ONE.lock();
     let now = std::time::Instant::now();
     let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
-    let until = now + starter_wait(*STARTER_ASKED.lock(), rest_until, now);
+    let until = now + starter_wait(starter_asked(), rest_until, now);
     if until > now {
         eprintln!("[brain] the free starter AI answers once every 45 s: waiting {} s for its turn", until.duration_since(now).as_secs());
     }
@@ -1866,7 +1873,49 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     }
     RESTING.lock().retain(|(p, _)| *p != crate::settings::ProviderId::Openai);
     *STARTER_ASKED.lock() = Some(std::time::Instant::now());
+    if !cfg!(test) {
+        save_starter_asked(&crate::store::data_dir(), std::time::SystemTime::now());
+    }
     true
+}
+
+/// When the starter was last asked: this run's, or the one kept on disk by
+/// the run before. The free tier counts per internet connection, not per run:
+/// asked again right after a restart, it never answered (benched 90 s, and
+/// "keep going" failed). (Tests never read the real data folder.)
+fn starter_asked() -> Option<std::time::Instant> {
+    let mut asked = STARTER_ASKED.lock();
+    if asked.is_none() && !cfg!(test) {
+        *asked = starter_asked_on_disk(&crate::store::data_dir(), std::time::SystemTime::now(), std::time::Instant::now());
+    }
+    *asked
+}
+
+const STARTER_ASKED_FILE: &str = "starter-asked";
+
+fn save_starter_asked(dir: &std::path::Path, at: std::time::SystemTime) {
+    let ms = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    // Unsaved, a restart forgets the turn and may ask too early: say so, on
+    // screen too (a full disk may lose the log). The turn taken still stands.
+    if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join(STARTER_ASKED_FILE), ms.to_string())) {
+        eprintln!("[brain] couldn't save when the free AI was last asked ({e}); after a restart Izuki may ask it too early once");
+        if let Some(app) = crate::state::app() {
+            let _ = app.emit(
+                crate::events::STATUS,
+                crate::model::StatusEvent::info("Izuki couldn't save to its data folder (is the disk full?). It still works; after a restart the free AI may ask you to wait once."),
+            );
+        }
+    }
+}
+
+/// The last request kept on disk, if it was within the last 45 s.
+fn starter_asked_on_disk(dir: &std::path::Path, now_wall: std::time::SystemTime, now: std::time::Instant) -> Option<std::time::Instant> {
+    let ms: u64 = std::fs::read_to_string(dir.join(STARTER_ASKED_FILE)).ok()?.trim().parse().ok()?;
+    let ago = now_wall.duration_since(std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_millis(ms))?).ok()?;
+    if ago >= STARTER_GAP {
+        return None;
+    }
+    now.checked_sub(ago)
 }
 
 fn provider_ready(cfg: &crate::settings::ProviderConfig) -> bool {
@@ -2643,7 +2692,7 @@ fn has_status(e: &str, code: &str) -> bool {
 /// Worth another try in a few seconds: a busy free tier, a queue that timed
 /// out, a connection that blipped. A rejected key or a wrong model name is
 /// not — asking again only makes the person wait for the same failure.
-fn temporary_trouble(err: &str) -> bool {
+pub(crate) fn temporary_trouble(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
     [
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
@@ -7068,9 +7117,45 @@ fn yes_resumes() -> bool {
 /// "keep going …" with more words, or a "yes" moments after it stopped.
 fn resumes_waiting(said: &str) -> bool {
     if UNFINISHED_FROM_DISK.load(std::sync::atomic::Ordering::SeqCst) {
-        return is_bare_keep_going(said);
+        if is_bare_keep_going(said) {
+            return true;
+        }
+        // The Chat tab spells a bare "keep going" out as "Continue with my
+        // last request: <the earlier message>" so the follow-on belongs to its
+        // conversation. When that is the very task in the checkpoint, it is
+        // still the bare command: resume it, never replay the whole request
+        // (which repeats steps that already landed, #228 phase 4).
+        let waiting = UNFINISHED.lock().as_ref().map(|(task, _)| task.clone());
+        return waiting.as_deref().is_some_and(|task| spells_out_keep_going(said, task));
     }
     is_keep_going(said) || (is_yes(said) && yes_resumes())
+}
+
+/// "Continue with my last request: <task>" — what ChatTab sends for a bare
+/// "keep going". Only its own waiting task counts; a different request is new.
+fn spells_out_keep_going(said: &str, task: &str) -> bool {
+    // The second is the resume after Izuki closed mid-task (chatHistory.ts
+    // resumePrompt): the task (any number of lines), then what was already done.
+    const PREFIXES: &[&str] = &["continue with my last request:", "resume the task izuki was doing when it closed:"];
+    let said = said.trim();
+    if task.trim().is_empty() {
+        return false;
+    }
+    PREFIXES.iter().any(|prefix| {
+        let Some(head) = said.get(..prefix.len()) else { return false };
+        let rest = &said[prefix.len()..];
+        let rest = if prefix.starts_with("resume") { rest.rsplit_once(RESUME_DONE).map_or(rest, |(task, _)| task) } else { rest };
+        head.eq_ignore_ascii_case(prefix) && same_words(rest, task)
+    })
+}
+
+/// The line of the resume prompt after the task (chatHistory.ts resumePrompt).
+pub(crate) const RESUME_DONE: &str = "\nAlready done before it closed:";
+
+/// Whitespace and case are not meaning: the UI trims and may reflow the text.
+fn same_words(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    norm(a) == norm(b)
 }
 
 /// The checkpoint on disk was taken or dropped in this run: it's never
@@ -8113,6 +8198,28 @@ mod speed_tests {
     }
 
     #[test]
+    fn the_free_starter_turn_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("izuki-starter-asked-{}", std::process::id()));
+        let wall = std::time::SystemTime::now();
+        let now = std::time::Instant::now();
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None, "never asked");
+        save_starter_asked(&dir, wall - std::time::Duration::from_secs(10));
+        // The next run: asked 10 s ago, so 35 s still to wait.
+        let asked = starter_asked_on_disk(&dir, wall, now).expect("kept on disk");
+        assert!((34..=35).contains(&starter_wait(Some(asked), None, now).as_secs()), "about 35 s (kept to the millisecond)");
+        // Longer ago than its turn: nothing to wait for.
+        save_starter_asked(&dir, wall - std::time::Duration::from_secs(60));
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        // A clock set back (asked "in the future"): not trusted.
+        save_starter_asked(&dir, wall + std::time::Duration::from_secs(600));
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        // A damaged file: no crash, nothing to wait for.
+        std::fs::write(dir.join(STARTER_ASKED_FILE), u64::MAX.to_string()).unwrap();
+        assert_eq!(starter_asked_on_disk(&dir, wall, now), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_free_starter_brain_is_asked_only_on_its_turn() {
         let now = std::time::Instant::now();
         let s = std::time::Duration::from_secs;
@@ -8126,6 +8233,8 @@ mod speed_tests {
         assert_eq!(starter_wait(None, Some(now + s(3600)), now), STARTER_MAX_WAIT);
         assert!(is_starter(&starter_brain()));
         assert!(temporary_trouble("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), "a turn to wait for, so the task tries again");
+        // Restart run 12, mid-task: waited for, not the end of the task (chat.rs).
+        assert!(temporary_trouble("Izuki's free starter brain: HTTP 503 Service Unavailable: {\"status\":503,\"success\":false,\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The Classic API is at its limit right now. Retry after 10s"));
     }
 
     #[test]
@@ -8995,7 +9104,33 @@ mod stop_report_tests {
 
 #[cfg(test)]
 mod ledger_tests {
-    use super::{resume_note, with_unconfirmed, MAYBE_DONE};
+    use super::{resume_note, spells_out_keep_going, with_unconfirmed, MAYBE_DONE};
+
+    #[test]
+    fn a_spelled_out_keep_going_resumes_only_the_waiting_task() {
+        let task = "In the Izuki browser, open the order page and add two boxes";
+        assert!(spells_out_keep_going(&format!("Continue with my last request: {task}"), task));
+        assert!(spells_out_keep_going(
+            "  continue with my last request:  in the izuki BROWSER,\n open the order page and add two boxes ",
+            task
+        ));
+        assert!(!spells_out_keep_going("Continue with my last request: open a different page", task));
+        assert!(!spells_out_keep_going("keep going", task), "the bare form is handled separately");
+        assert!(
+            !spells_out_keep_going(&format!("Continue with my last request: {task} and then send it"), task),
+            "one added request is not the same task"
+        );
+        assert!(!spells_out_keep_going("Continue with my last request:", ""));
+        // The resume after a close (chatHistory.ts resumePrompt) is the same task, done-so-far and all.
+        let resume = format!("Resume the task Izuki was doing when it closed: {task}\nAlready done before it closed: [Done for real: Click: click the button \u{201C}Add box\u{201D}]\nCheck the page first.");
+        assert!(spells_out_keep_going(&resume, task));
+        assert!(!spells_out_keep_going("Resume the task Izuki was doing when it closed: tidy the desk\nAlready done: nothing", task));
+        // A task written over several lines is the whole task, not its first line.
+        let long = "Open the shop page\nadd two boxes\nthen press Next";
+        let resume = format!("Resume the task Izuki was doing when it closed: {long}\nAlready done before it closed: [Done for real: nothing confirmed]\nCheck the page first.");
+        assert!(spells_out_keep_going(&resume, long));
+        assert!(!spells_out_keep_going(&resume, "Open the shop page"));
+    }
 
     #[test]
     fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {

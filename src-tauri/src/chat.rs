@@ -503,7 +503,8 @@ fn written_prompt(phone: bool) -> String {
         s.push_str(
             "They're in the Izuki app on their PC. If they want something done on their computer or \
              need you to look at their screen, reply with exactly [SCREEN] and nothing else — they can \
-             then let you do it.\n",
+             then let you do it. A web page (an address, a site, \"the Izuki browser\") is not that: \
+             use [BROWSE:], then [CLICK:] / [TYPE:].\n",
         );
     }
     s
@@ -648,6 +649,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         let mut messages = messages_for(&history, style);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
+        // Times a busy AI was waited for in the middle of the task.
+        let mut busy_retries = 0;
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
         let mut last_step: Option<(bool, String)> = None;
@@ -669,7 +672,41 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // A brain failing here (busy, rate-limited) must still be told —
             // it used to vanish, leaving the chat silent after a command ran.
             let failed = Mutex::new(None::<String>);
+            // The free starter answers once every 45 s: say so while its turn
+            // comes. Silent, the Chat tab gave up after 20 s mid-task.
+            if chain.first().is_some_and(crate::brain::is_starter) {
+                loop {
+                    let left = crate::brain::starter_wait_now();
+                    if left < std::time::Duration::from_secs(2) || cancelled(id) {
+                        break;
+                    }
+                    status(&starter_status(left.as_secs()));
+                    std::thread::sleep(left.min(std::time::Duration::from_secs(5)));
+                }
+            }
+            // Behind a brain on this PC, the starter waits inside the race: still
+            // say so in the chat (its own STATUS isn't the Chat tab's), until a word comes.
+            let heard = std::sync::atomic::AtomicBool::new(false);
+            let racing = std::sync::atomic::AtomicBool::new(true);
+            std::thread::scope(|s| {
+            if chain.iter().skip(1).any(crate::brain::is_starter) {
+                s.spawn(|| {
+                    let mut said = None::<Instant>;
+                    while racing.load(std::sync::atomic::Ordering::SeqCst) {
+                        let left = crate::brain::starter_wait_now();
+                        if !heard.load(std::sync::atomic::Ordering::SeqCst)
+                            && left >= std::time::Duration::from_secs(2)
+                            && said.map_or(true, |t| t.elapsed() >= std::time::Duration::from_secs(5))
+                        {
+                            status(&starter_status(left.as_secs()));
+                            said = Some(Instant::now());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                });
+            }
             race(&chain, &messages, id, &|t: String, done: bool, err: Option<String>| {
+                heard.store(true, std::sync::atomic::Ordering::SeqCst);
                 let mut m = mode.lock();
                 if *m == Some(false) {
                     drop(m);
@@ -705,10 +742,19 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                     _ => {}
                 }
             });
+            racing.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
-                Some(raw) => (String::new(), parse_tool(&raw)),
+                Some(raw) => match first_tool(&raw) {
+                    Some((prose, tool)) => (prose, Some(tool)),
+                    None => {
+                        // Not its text: it can hold what the person typed (an email, a name).
+                        eprintln!("[chat] request={id} a tag that isn't a tool ({} chars)", raw.chars().count());
+                        (String::new(), None)
+                    }
+                },
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
@@ -734,6 +780,20 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                 // Nothing came back. Never end in silence: after
                                 // a command ran, say it's done; otherwise why.
                                 let failure = failed.into_inner();
+                                // Mid-task, a busy AI ("at its limit, retry after 10 s")
+                                // is waited for, not the end of the task: restart run 12
+                                // stopped one Next short. Its own pause is kept (the
+                                // starter's rest is waited out above), twice at most.
+                                if round > 0 && !last && busy_retries < 2 && failure.as_deref().is_some_and(crate::brain::temporary_trouble) {
+                                    busy_retries += 1;
+                                    eprintln!("[chat] request={id} the AI was busy mid-task: waiting, then asking again ({busy_retries}/2)");
+                                    status("⏳ The AI is busy right now. I'll wait a moment, then carry on…");
+                                    for _ in 0..10 {
+                                        if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
+                                        std::thread::sleep(std::time::Duration::from_secs(1));
+                                    }
+                                    continue;
+                                }
                                 if round > 0 {
                                     if let Some(e) = failure.as_deref() {
                                         eprintln!("[chat] request={id} after-tool summary failed: {e}");
@@ -853,6 +913,11 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
 // Tools the chat can use mid-conversation
 // ---------------------------------------------------------------------------
 
+/// The line shown while the free starter AI's turn comes.
+fn starter_status(secs: u64) -> String {
+    format!("⏳ The free AI answers once every 45 seconds: my turn in {secs} s…")
+}
+
 const TOOL_ROUNDS: usize = 7;
 const NO_MORE_TOOLS: &str = "[No more tools now — answer with what you have.]";
 const TOOL_WORDS: &[&str] = &["SEARCH", "READ", "BROWSE", "CLICK", "TYPE", "FIND", "FILES", "OPEN", "WRITE", "EDIT", "RUN", "WEATHER", "FLOW", "IZUKI"];
@@ -923,12 +988,14 @@ impl Tool {
     /// The Allow / No card for a change, if this is one.
     /// This tool, once run, as a card for the chat (Claude Code style).
     fn as_call(&self, output: &str, made: Option<&std::path::Path>) -> ToolCall {
+        // A click or typing names its control (browser.rs DID): that's the record kept.
+        let did = || output.lines().next().and_then(|l| l.strip_prefix(crate::browser::DID)).map(str::to_string);
         let (name, input) = match self {
             Tool::Search(q) => ("Web search", q.clone()),
             Tool::Read(u) => ("Read page", u.clone()),
             Tool::Browse(u) => ("Browser", u.clone()),
-            Tool::Click(n) => ("Click", format!("item {n}")),
-            Tool::Type(n, t, _) => ("Type", format!("item {n}: {t}")),
+            Tool::Click(n) => ("Click", did().unwrap_or_else(|| format!("item {n}"))),
+            Tool::Type(n, t, _) => ("Type", did().unwrap_or_else(|| format!("item {n}: {t}"))),
             Tool::Find(w) => ("Find files", w.clone()),
             Tool::Files(p) => ("Folder", p.clone()),
             Tool::Open(p) => ("Read file", p.clone()),
@@ -1077,9 +1144,14 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         // first ]. (EDIT used to stop there too: its change lines were cut
         // off, so the Chat tab never offered the edit.)
         let carries_body = |tag: &str| tail.get(..tag.len()).is_some_and(|s| s.eq_ignore_ascii_case(tag));
+        // Typed text, a command or a flow may hold a "]": theirs ends at the
+        // "]" before the next tag ("[TYPE: 4 | see [note] below] [CLICK: 2]"),
+        // or at the last one.
+        let holds_brackets = ["[TYPE:", "[RUN:", "[FLOW:", "[IZUKI:"].iter().any(|t| carries_body(t));
+        let ends = || tail.match_indices(']').map(|(i, _)| i);
         let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
             tail
-        } else if let Some(end) = tail.find(']') {
+        } else if let Some(end) = ends().find(|&i| holds_brackets && tag_follows(&tail[i + 1..])).or_else(|| if holds_brackets { ends().last() } else { ends().next() }) {
             &tail[..=end]
         } else { continue };
         if let Some(tool) = parse_tool(slice) {
@@ -1087,6 +1159,27 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         }
     }
     None
+}
+
+/// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
+/// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
+/// "]" alone may belong to the argument: a command, typed text.)
+fn second_tag(arg: &str) -> bool {
+    arg.match_indices(']').any(|(at, _)| tag_follows(&arg[at + 1..]))
+}
+
+/// What comes next starts a tool tag ("[CLICK: 1").
+fn tag_follows(next: &str) -> bool {
+    let Some(t) = next.trim_start().strip_prefix('[') else { return false };
+    let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
+}
+
+/// A reply that starts with a tag: the tag, or, when a weak model wrote its
+/// whole plan at once ("[BROWSE: …] [CLICK: 1] [CLICK: 1]"), its first one.
+/// The later steps are planned again from the page the first one shows.
+fn first_tool(reply: &str) -> Option<(String, Tool)> {
+    parse_tool(reply).map(|t| (String::new(), t)).or_else(|| find_tool(reply))
 }
 
 fn parse_tool(reply: &str) -> Option<Tool> {
@@ -1114,12 +1207,19 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
     let inner = rest.strip_prefix('[')?;
     let end = inner.rfind(']')?;
-    if !rest[end + 2..].trim().is_empty() {
+    if !rest[end + 2..].trim().is_empty() || second_tag(&inner[..end]) {
         return None;
     }
     let (word, arg) = inner[..end].split_once(':')?;
     let arg = arg.trim();
-    match word.trim().to_uppercase().as_str() {
+    let word = word.trim().to_uppercase();
+    // A one-line tag ends at its first "]": "[BROWSE: url] [discard?]" opened
+    // "url]%20%5Bdiscard" (find_tool takes the tag alone). A command, typed text
+    // or a flow's words may hold a "]".
+    if arg.contains(']') && !["RUN", "TYPE", "FLOW", "IZUKI"].contains(&word.as_str()) {
+        return None;
+    }
+    match word.as_str() {
         "SEARCH" if !arg.is_empty() => Some(Tool::Search(arg.to_string())),
         "READ" if !arg.is_empty() => Some(Tool::Read(arg.to_string())),
         "BROWSE" if !arg.is_empty() => Some(Tool::Browse(arg.to_string())),
@@ -1197,7 +1297,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
             messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
         }
         let text = complete(&messages)?;
-        match parse_tool(&text) {
+        match first_tool(&text).map(|(_, t)| t) {
             Some(tool) if round < TOOL_ROUNDS => {
                 let result = run_tool(&tool, last_user);
                 messages.push(json!({ "role": "assistant", "content": text }));
@@ -1991,17 +2091,57 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
             ));
         }
     }
-    let a = answer.to_lowercase();
+    let a = answer.to_lowercase().replace('\u{2019}', "'");
+    // [SCREEN] (the desktop) for a web page the chat's own browser opens: the
+    // free AI did it for "In the Izuki browser, open http://… and add two boxes".
+    // Another browser named ("in Chrome") is the desktop's.
+    if a.trim() == "[screen]" {
+        if let Some(ask) = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()) {
+            let ask = ask.to_lowercase();
+            let web = ask.contains("izuki browser") || ask.contains("http://") || ask.contains("https://") || ask.contains("www.");
+            if web && !["chrome", "edge", "firefox", "brave", "opera", "my browser"].iter().any(|b| ask.contains(b)) {
+                return Some(
+                    "[That's a web page: do it here. Reply with ONLY [BROWSE: the address] to open it in the Izuki browser, \
+                     then [CLICK: n] / [TYPE: n | text] with the numbers you're shown.]"
+                        .into(),
+                );
+            }
+        }
+    }
+    // "I can't access the browser controls in this chat" with [BROWSE:] in its
+    // own instructions: the free AI said it on "keep going" after a restart,
+    // and the task stopped. Only the claim of having no browser at all, never
+    // an honest "that page needs a login".
+    const NO: &[&str] = &["can't", "cannot", "can not", "unable to", "don't have", "do not have", "no access", "not able to"];
+    const BROWSER: &[&str] = &[
+        "access the browser", "access a browser", "access to the browser", "access to a browser", "browser access", "browser controls",
+        "browse the web", "browse the internet", "browse websites", "access the internet", "access to the internet", "access websites",
+        "open websites", "web browsing", "browsing capabilit",
+    ];
+    if a.split(['.', '!', '?', ';', '\n']).any(|c| NO.iter().any(|n| c.contains(n)) && BROWSER.iter().any(|b| c.contains(b))) {
+        return Some(
+            "[You DO have a browser here. Reply with ONLY [BROWSE: the address] to open the page in the Izuki browser; you'll get its \
+             numbered buttons and fields, then [CLICK: n] or [TYPE: n | text]. Check what's on the page before doing a step again.]"
+                .into(),
+        );
+    }
     // "On it." with no tool: a promise, and nothing happens — then later it
     // claims to be "waiting for your approval" that was never asked for.
     const PROMISE: &[&str] = &[
         "on it", "i'll do", "i will do", "doing it now", "doing that now", "let me do", "working on it", "give me a sec",
         "i'll take care", "i'll delete", "i'll clear", "i'll clean", "i'll run", "i'll remove", "starting now", "right away",
+        // Restart run 11 ended on "I'll try Next once now, as requested." and never pressed it.
+        "i'll click", "i'll press", "let me click", "let me press",
     ];
-    if answer.len() < 200 && !a.contains('?') && PROMISE.iter().any(|w| a.contains(w)) {
+    // "I'll try…", "I'm checking it again…" are only promises in the middle of a
+    // task (a tool already ran). Run 13 ended on "I'm checking it again" and
+    // asked for the page instead of looking ([BROWSE: here]).
+    let trying = proof && ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again"].iter().any(|w| a.contains(w));
+    if !a.contains('?') && (trying || (answer.len() < 200 && PROMISE.iter().any(|w| a.contains(w)))) {
         return Some(
             "[You said you'd do it, but you didn't use a tool — so nothing happened. Do it now: reply with ONLY the tag \
-             that does it (e.g. [RUN: …] — the user will see it run). If you can't do it, say so honestly.]"
+             that does it (e.g. [BROWSE: here] to look at the open page again, [CLICK: n], or [RUN: …] — the user will see it run). \
+             If you can't do it, say so honestly.]"
                 .into(),
         );
     }
@@ -2250,6 +2390,23 @@ mod tool_tests {
         // Honest "not yet" and plain chat: fine.
         assert!(needs_correction("I haven't uninstalled it yet — want me to?", &asked("u done")).is_none());
         assert!(needs_correction("A gigabyte is 1,000 megabytes.", &asked("what is a gb")).is_none());
+        // Live, after a restart: a false "no browser" stops the task.
+        let resumed = asked("Continue with my last request: open the order page and add two boxes");
+        let said = "I'll check the page first so I don't add extra boxes.I can\u{2019}t access the browser controls in this chat right now, so I can\u{2019}t verify what happened. If you open the page and ask me again, I can pick up from what\u{2019}s on screen.";
+        assert!(needs_correction(said, &resumed).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("Sorry, I can't browse the web.", &resumed).is_some());
+        assert!(needs_correction("I can't sign in for you: that page needs your password.", &resumed).is_none(), "an honest limit stays");
+        let mut midway = resumed.clone();
+        midway.push(json!({ "role": "user", "content": "[result]\nDid: click the button “Add box”\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("The page still shows one box. I\u{2019}ll try Next once now, as requested.", &midway).is_some(), "a promised click with no tag");
+        // Live, run 13 (over 200 characters, and it asked to be sent the page).
+        assert!(needs_correction("The page didn\u{2019}t visibly change after that click, so I\u{2019}m checking it again before deciding whether to retry.That update ended without a fresh page result, so I can\u{2019}t safely tell whether \u{201C}Add box\u{201D} worked. Send the current page result and I\u{2019}ll continue without blindly repeating the click.", &midway).is_some());
+        assert!(needs_correction("I'll try to keep it short: a gigabyte is a thousand megabytes.", &asked("what is a gb")).is_none(), "\"I'll try\" in a plain chat is not a promise");
+        // Live: [SCREEN] for a page the Izuki browser opens.
+        let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
+        assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("[SCREEN]", &asked("open https://x.com in Chrome")).is_none(), "another browser is the desktop's");
+        assert!(needs_correction("[SCREEN]", &asked("open Spotify")).is_none());
         assert_eq!(sizes_in("about 4.5 GB and 800MB (≈1 TB)"), vec!["4.5", "800", "≈1".trim_start_matches('≈')]);
     }
 
@@ -2334,6 +2491,26 @@ mod tool_tests {
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
         assert_eq!(parse_tool("[TYPE: 3 | hello there ⏎]"), Some(Tool::Type(3, "hello there".into(), true)));
         assert_eq!(parse_tool("[TYPE: 3 | hi]"), Some(Tool::Type(3, "hi".into(), false)));
+        // A whole plan in one reply: the first step runs (it used to be "muddled").
+        let plan = "[BROWSE: http://127.0.0.1:5000/]\n[CLICK: 1]\n[CLICK: 1]\n[CLICK: 2]";
+        assert_eq!(parse_tool(plan), None);
+        assert_eq!(first_tool(plan), Some((String::new(), Tool::Browse("http://127.0.0.1:5000/".into()))));
+        assert_eq!(first_tool("[CLICK: 3]"), Some((String::new(), Tool::Click(3))));
+        assert_eq!(first_tool("[happy] nothing to run"), None);
+        assert_eq!(first_tool("[BROWSE: http://x/] [CLICK: 2]"), Some((String::new(), Tool::Browse("http://x/".into()))));
+        // Seen live from the free AI: junk after the tag is not part of the address.
+        assert_eq!(first_tool("[BROWSE: http://127.0.0.1:14301/] \n[discard?]"), Some((String::new(), Tool::Browse("http://127.0.0.1:14301/".into()))));
+        // A "]" that belongs to the argument stays in it.
+        assert_eq!(parse_tool("[RUN: Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }]"), Some(Tool::Run("Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }".into())));
+        assert_eq!(parse_tool("[TYPE: 4 | see [note] below]"), Some(Tool::Type(4, "see [note] below".into(), false)));
+        // In a plan of several steps too, the typed text keeps its brackets.
+        assert_eq!(first_tool("[TYPE: 4 | show [note] below] [CLICK: 2]"), Some((String::new(), Tool::Type(4, "show [note] below".into(), false))));
+        assert_eq!(first_tool("Typing it. [TYPE: 4 | show [note] below]"), Some(("Typing it.".into(), Tool::Type(4, "show [note] below".into(), false))));
+        // A click is kept by its control's name (numbers mean nothing on a reloaded page).
+        let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
+        assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));
+        assert_eq!(Tool::Click(4).as_call("That didn't work: The page changed. Read it again before acting.", None).input, "item 4");
+        assert_eq!(Tool::Type(3, "Leeds".into(), false).as_call("Did: enter “Leeds” in the field “City”\n…", None).input, "enter “Leeds” in the field “City”");
         assert_eq!(parse_tool("[SEARCH: x] and some words"), None);
         assert_eq!(parse_tool("Here you go"), None);
         assert_eq!(parse_tool("[SCREEN]"), None);

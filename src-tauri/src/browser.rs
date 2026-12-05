@@ -136,6 +136,7 @@ pub fn click(n: u32) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let what = named(&w, n);
     let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
@@ -149,7 +150,33 @@ pub fn click(n: u32) -> Result<String> {
         outcome = verify(&w);
     }
     let page = snapshot(&w)?;
-    Ok(if outcome == "unchanged" { format!("{UNCHANGED}\n{page}") } else { page })
+    let unchanged = outcome == "unchanged";
+    let did = did_line(&format!("click the {what}"), unchanged) + &change_line(&w);
+    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+}
+
+/// What the step changed, in words ("Now on the page: Boxes in this order: 2."),
+/// so a weak AI checks the result instead of misreading the page and doing
+/// it again (#228: a third box after a restart).
+fn change_line(w: &WebviewWindow) -> String {
+    match run(w, "window.__izukiPage.lastChange()") {
+        Ok(c) if !c.trim().is_empty() => format!("\nNow on the page: {}", c.trim()),
+        _ => String::new(),
+    }
+}
+
+/// Item n of the last snapshot by its name ("button “Add box”").
+fn named(w: &WebviewWindow, n: u32) -> String {
+    run(w, &format!("window.__izukiPage.named({n})")).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("item {n}"))
+}
+
+/// A click's or typing's first line: what was done, to which control by
+/// name. It is kept with the chat, so the turn after a Stop or a restart
+/// knows exactly what already happened (numbers mean nothing on a new page).
+pub(crate) const DID: &str = "Did: ";
+
+fn did_line(what: &str, unchanged: bool) -> String {
+    format!("{DID}{what}{}", if unchanged { " (not confirmed: nothing on the page changed)" } else { "" })
 }
 
 /// A click nothing showed: not a failure to retry, an outcome to check.
@@ -164,6 +191,7 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
         return Err(anyhow!("{no}"));
     }
     reveal();
+    let what = named(&w, n);
     let value = serde_json::to_string(text)?;
     let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
@@ -172,7 +200,9 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     // field typed into has nothing pending: "ok").
     let outcome = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
     let page = snapshot(&w)?;
-    Ok(if outcome == "ok" { page } else { format!("{UNCHANGED}\n{page}") })
+    let shown: String = text.chars().take(60).collect();
+    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), outcome != "ok") + &change_line(&w);
+    Ok(if outcome == "ok" { format!("{did}\n{page}") } else { format!("{did}\n{UNCHANGED}\n{page}") })
 }
 
 /// Control the largest visible video and return its measured state.

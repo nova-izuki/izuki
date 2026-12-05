@@ -36,7 +36,9 @@ const operate = '<!doctype html><body>'
   + '<select id=sel aria-label=Size><option value=s>Small</option><option value=l>Large</option></select>'
   + '<div role=grid><div role=row><div role=gridcell tabindex=0>A1</div><div role=gridcell tabindex=0>B2</div></div></div>'
   + '<button aria-label="Does nothing">Does nothing</button><div id=out>none</div>'
-  + '<script>const flip=(e)=>e.setAttribute("aria-checked",e.getAttribute("aria-checked")==="true"?"false":"true");window.n={sw:0,down:0,lazy:0};'
+  + '<button id=addbox>Add box</button><p id=boxes>Boxes in this order: 0.</p>'
+  + '<script>const flip=(e)=>e.setAttribute("aria-checked",e.getAttribute("aria-checked")==="true"?"false":"true");window.n={sw:0,down:0,lazy:0,box:0};'
+  + 'addbox.onclick=()=>setTimeout(()=>{boxes.textContent="Boxes in this order: "+(++n.box)+"."},120);'
   + 'sw.onclick=()=>{n.sw++;flip(sw)};downsw.onmousedown=()=>{n.down++;flip(downsw)};lazy.onclick=()=>{n.lazy++;setTimeout(()=>flip(lazy),60)};'
   + 'combo.onclick=()=>{list.hidden=false;combo.setAttribute("aria-expanded","true")};'
   + 'for(const o of list.children)o.onclick=()=>{combo.textContent=o.textContent;list.hidden=true;combo.setAttribute("aria-expanded","false")};'
@@ -154,6 +156,9 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   await navigate('/operate', '!!window.__izukiPage');
   let items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
   const at = (re) => { const line = items.find((l) => re.test(l)); assert(line, String(re) + ' in ' + items.join(' | ')); return Number(line.split('.')[0]); };
+  // A step is recorded by its control's name (kept with the chat for "keep going").
+  assert.equal(await evaluate(`window.__izukiPage.named(${at(/Load limit/)})`), 'slider “Load limit”');
+  assert.equal(await evaluate('window.__izukiPage.named(999)'), '', 'an unknown number names nothing');
   const clickVerified = async (re) => {
     const r = await evaluate(`window.__izukiPage.click(${at(re)})`);
     if (r !== 'ok') return r;
@@ -170,6 +175,10 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate('downsw.getAttribute("aria-checked") + n.down'), 'true1');
   assert.equal(await clickVerified(/Broken switch/), 'unchanged', 'a switch that never changes is reported, not called done');
   assert.equal(await clickVerified(/Does nothing/), 'unchanged', 'a button that changes nothing is reported');
+  assert.equal(await evaluate('window.__izukiPage.lastChange()'), '', 'and no change is claimed');
+  // What changed, in words: a weak AI read "1 box" on a page saying 2 and clicked a third time (#228, restart run 11).
+  assert.equal(await clickVerified(/Add box/), 'ok', 'a page that answers a moment later');
+  assert.equal(await evaluate('window.__izukiPage.lastChange()'), 'Boxes in this order: 1.');
   assert.equal(await clickVerified(/Destination depot/), 'ok', 'a custom drop-down opens');
   items = JSON.parse(await evaluate('window.__izukiPage.snapshot()')).items;
   assert.equal(await clickVerified(/\[option\] North depot/), 'ok', 'its option is chosen');
@@ -198,7 +207,7 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate(`(${fn('clickEl')})(${op('Automatic release')})`), true);
   assert.equal(await evaluate(`(${fn('clickEl')})(${op('Late tick')})`), true);
   assert.equal(await evaluate(`(${fn('clickEl')})(${op('Press switch')})`), true);
-  assert.equal(await evaluate('[sw, lazy, downsw].map((e) => e.getAttribute("aria-checked")).join() + JSON.stringify(n)'), 'true,true,true{"sw":1,"down":1,"lazy":1}', 'extension: each once, each on');
+  assert.equal(await evaluate('[sw, lazy, downsw].map((e) => e.getAttribute("aria-checked")).join() + JSON.stringify(n)'), 'true,true,true{"sw":1,"down":1,"lazy":1,"box":0}', 'extension: each once, each on');
   assert.equal(await evaluate(`(${fn('clickEl')})(${op('Broken switch')})`), 'unchanged', 'extension: a switch that never changes is reported');
   assert.equal(await evaluate(`(${fn('typeEl')})(${op('Load limit')}, '70')`), true, 'extension: a custom slider is set');
   assert.equal(await evaluate('sl.getAttribute("aria-valuenow")'), '70');
