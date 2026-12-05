@@ -455,7 +455,10 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const py = desktop.h > 0 ? (anchorY - desktop.y) * scaleY : anchorY;
   const cardW = expanded ? 306 : W;
   const cardH = expanded ? 210 : H;
-  const left = placed?.x ?? Math.max(8, Math.min(window.innerWidth - cardW - 8, px + 14));
+  // Prefer the empty space to the right; flip left instead of clamping over
+  // the control when the right edge is close.
+  const rightRoom = px + 14 + cardW <= window.innerWidth - 8;
+  const left = placed?.x ?? Math.max(8, rightRoom ? px + 14 : px - cardW - 14);
   const top = placed?.y ?? (
     py - cardH / 2 + cardH > window.innerHeight - 8
       ? Math.max(8, Math.min(py - cardH / 2, window.innerHeight - cardH - 8))
