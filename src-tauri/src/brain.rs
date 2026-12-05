@@ -2825,6 +2825,12 @@ fn todo_line(todo: &[(String, bool)]) -> String {
 /// The snag left when Izuki waited ten minutes for you to come back to its tab.
 const TAB_WAIT_OVER: &str = "tab_wait_over: you stayed on another tab";
 
+/// A step that needed the mouse or keys, in Background mode: never taken.
+const BACKGROUND_ONLY: &str = "background: that step needs the real mouse or keyboard, and Background mode never \
+    touches the person's cursor, keys or active window. Do it another way that needs neither: press the control by \
+    its name, act in the web page itself, or open it in Izuki's own browser. If there is no such way, stop and tell \
+    the person this step needs Focus mode (Settings: While it works).";
+
 /// How long the chosen brain gets before a backup is asked as well.
 // Every hedge is an extra request against a free quota; 2 s fired a second
 // (and third) brain on nearly every look and burned through the daily
@@ -4023,6 +4029,16 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             *STEP_SNAG.lock() = Some(
                                 "paused: you were on another tab, so Izuki waited for you to come back to its tab — look again first".into(),
                             );
+                            return false;
+                        }
+                        // Background mode never borrows the window, the mouse or
+                        // the keys, even when the person pauses: another way, or say so.
+                        Err(e) if e.to_string().starts_with("needs_front:") && crate::automation::background_mode() => {
+                            if let Some(attempt) = &final_attempt {
+                                forget_final_tried(attempt);
+                            }
+                            let _ = app.emit(events::STATUS, StatusEvent::working("That step needs the mouse — finding a way that leaves your cursor alone…"));
+                            *STEP_SNAG.lock() = Some(BACKGROUND_ONLY.into());
                             return false;
                         }
                         Err(e) if e.to_string().starts_with("needs_front:") => {

@@ -738,6 +738,11 @@ pub fn execute_in(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool
     done
 }
 
+/// Background mode is on: steps never use the person's mouse, keys or focus.
+pub fn background_mode() -> bool {
+    crate::state::try_store().is_some_and(|s| matches!(s.settings().execution_mode, crate::settings::ExecutionMode::Background))
+}
+
 fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, planned_window: Option<isize>) -> Result<String> {
     // Never act on the lock screen: a keystroke there goes into the PIN or
     // password box.
@@ -774,6 +779,13 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
     }
     if !dry_run {
         if let Some(win) = uia::working_behind() {
+            return execute_behind(step, win);
+        }
+        // Background mode: the window in front is worked the same way, so the
+        // person's cursor, keys and active window are never touched. A step
+        // that needs them comes back `needs_front:` (brain.rs finds another way).
+        if background_mode() {
+            let win = uia::target_window().ok_or_else(|| anyhow!("needs_front: there's no window to work in without the mouse"))?;
             return execute_behind(step, win);
         }
     }
@@ -1670,6 +1682,22 @@ pub fn make_dpi_aware() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Working without the person's mouse and keys, a step that would need
+    /// them (a key press, typing into whatever has focus, a drag) does
+    /// nothing and says so, so the brain can find another way.
+    #[test]
+    fn without_the_mouse_a_step_that_needs_it_does_nothing_and_says_so() {
+        for v in [
+            serde_json::json!({ "action": "key", "x": 0, "y": 0, "key": "ctrl+s" }),
+            serde_json::json!({ "action": "type", "x": 0, "y": 0, "text_to_type": "hello" }),
+            serde_json::json!({ "action": "drag", "x": 10, "y": 10, "x2": 90, "y2": 90 }),
+        ] {
+            let step: ActionStep = serde_json::from_value(v.clone()).unwrap();
+            let said = execute_behind(&step, 0).expect_err("never done with the mouse or keys").to_string();
+            assert!(said.starts_with("needs_front:"), "{v}: {said}");
+        }
+    }
 
     #[test]
     fn scrolls_go_the_way_they_are_asked() {

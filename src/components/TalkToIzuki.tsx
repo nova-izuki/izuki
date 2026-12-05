@@ -428,7 +428,7 @@ export function TalkToIzuki() {
           hint={
             settings.execution_mode === "focus"
               ? "Focus — watch each step on your live screen. Your mouse stays yours while it thinks."
-              : "Background — no freeze, Izuki only takes the cursor for the instant it needs it."
+              : "Background — your mouse, keys and window stay yours. Izuki works through the page or the app itself, and says when a step needs Focus."
           }
         >
           <Segmented<"background" | "focus">

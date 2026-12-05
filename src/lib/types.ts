@@ -304,11 +304,11 @@ export interface Settings {
   /** Show a typed chat box on the Draw tab instead of (or alongside) the mic. */
   chat_mode: boolean;
   /**
-   * How a voice/chat command is carried out. Windows has exactly one cursor,
-   * so "background" cannot literally share it with you — it just skips the
-   * fullscreen freeze/overlay so your window stays visible and gets the
-   * pointer back the instant Izuki is done with it. "focus" puts up the same
-   * overlay the draw flow uses and holds it until the whole plan finishes.
+   * How a voice/chat command is carried out. "background" never touches the
+   * person's cursor, keys or active window: every step goes through the page
+   * (the extension) or Windows UI Automation, and a step that needs the real
+   * mouse is done another way or reported as needing Focus. "focus" puts up
+   * the same overlay the draw flow uses and may use the mouse and keys.
    */
   execution_mode: "background" | "focus";
 
