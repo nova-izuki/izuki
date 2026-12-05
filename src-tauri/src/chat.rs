@@ -1415,9 +1415,14 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         Ok(step) => step,
         Err(reason) => return format!("That didn't work: {}", reason.explanation()),
     };
+    let entry = done.as_deref().and_then(crate::ledger::start);
     let said = run_tool_now(tool, last_user, alive);
-    if let Some(done) = done.filter(|_| !step_failed(&said)) {
-        crate::ledger::record(&done);
+    if let Some(id) = entry {
+        crate::ledger::finish(id, if step_failed(&said) { "failed" } else if said.contains("(not confirmed") { "unconfirmed" } else { "confirmed" });
+    }
+    // The page itself read in the Izuki browser, not a search or a file.
+    if matches!(tool, Tool::Browse(_)) && !step_failed(&said) {
+        crate::ledger::looked();
     }
     if let Some(step) = step {
         let _ = step.finish(if !step_failed(&said) { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
@@ -1452,8 +1457,9 @@ fn begin_record(asked: &str, messages: &mut [Value]) {
     }
     if let Some(Value::String(system)) = messages.first_mut().and_then(|m| m.get_mut("content")) {
         system.push_str(&format!(
-            "\n\nIZUKI'S RECORD: this task was interrupted, and before that it already did: {earlier}. Those happened. \
-             Read the page first, and do only what is left. Izuki refuses to do a recorded step again unless the request asks for more."
+            "\n\nIZUKI'S RECORD of this task before it was interrupted: {earlier}. Steps marked done happened; \
+             ones marked unknown may or may not have. Read the page first, and do only what is left. Izuki refuses \
+             to do a recorded step again unless the request asks for more, and an unknown one until the page is read."
         ));
     }
 }
