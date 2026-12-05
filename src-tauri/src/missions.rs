@@ -283,9 +283,10 @@ fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
     let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting") else { return original };
     let text = all[i].text.clone();
     let fresh = uuid::Uuid::new_v4().to_string();
-    // Retrying an interrupted mission picks it up: what it already did stays done (ledger.rs).
-    // Retrying one that ended is asking for it again.
-    let resumed = all[i].result.starts_with(INTERRUPTED);
+    // Retrying a mission that didn't finish (interrupted, the AI failing or
+    // out for the day, stopped, needing you) picks it up: what it already did
+    // stays done (ledger.rs). Retrying one verified done is asking for it again.
+    let resumed = all[i].outcome != TaskOutcome::Verified;
     all[i] = Mission { id: fresh.clone(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
         contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone };
     if !write(&all) { return original; }
