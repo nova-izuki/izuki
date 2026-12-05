@@ -347,7 +347,10 @@
         const stillThere = () => {
           if (!to) return true;
           const over = to.isConnected && doc.elementFromPoint(b.x, b.y), list = to.parentElement;
-          return !!over && (to.contains(over) || over.contains(to) || from.contains(over) || over.contains(from) || (over.parentElement === list && from.parentElement === list));
+          // The row of that list the hand is over (its text or icon counts as the row).
+          let row = over;
+          while (row && row.parentElement !== list) row = row.parentElement;
+          return !!over && (to.contains(over) || over.contains(to) || from.contains(over) || over.contains(from) || (!!row && from.parentElement === list && list !== doc.body));
         };
         const MOVED = 'The place to drop it moved or is gone, so nothing was dropped. Read the page again.';
         pending?.stop(); pending = watch(from);

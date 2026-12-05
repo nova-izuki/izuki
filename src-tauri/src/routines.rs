@@ -222,7 +222,7 @@ pub fn parse(said: &str) -> Option<Ask> {
     // describes things ("what time does it open on weekdays"), so that form
     // needs a time too ("on weekdays at 8, check my email").
     // "Every morning on weekdays": the daily word says it repeats, "on weekdays" which days.
-    let daily = [" every day", " every morning", " every evening", " every night", " daily", " each morning", " each day", " every afternoon"].iter().any(|w| s.contains(w));
+    let daily = [" every day", " every morning", " every evening", " every night", " daily", " each morning", " each day", " each evening", " each night", " every afternoon", " each afternoon"].iter().any(|w| s.contains(w));
     let repeats = time_in(&s).is_some() || daily;
     let every = if s.contains(" every hour") || s.contains(" hourly") {
         "hourly"
@@ -605,6 +605,7 @@ mod tests {
         assert!(parse("is the gym open on sundays").is_none());
         assert!(matches!(parse("on weekdays at 8 check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"));
         assert!(matches!(parse("every morning on weekdays check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"), "never widened to every day");
+        assert!(matches!(parse("each evening on weekdays check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"));
         assert!(parse("remind me at 5pm to call mum").is_none(), "a one-off reminder isn't a routine");
         assert!(parse("remind me every day at 8 to take my pills").is_none(), "a repeating reminder stays a reminder");
         assert_eq!(parse("pause the email routine"), Some(Ask::Pause("email".into())));

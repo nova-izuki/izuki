@@ -328,6 +328,8 @@ fn about(step: &str, asked: &str) -> String {
         .filter(|c| {
             c.split(|ch: char| !ch.is_alphanumeric())
                 .any(|w| (pointed && ["it", "this", "that"].contains(&w)) || names.iter().any(|n| w.starts_with(n) || (w.chars().count() >= 4 && n.starts_with(w))))
+                // A control named by a sign ("+"): the part that shows it.
+                || (names.is_empty() && !name.is_empty() && c.contains(name.as_str()))
         })
         .collect::<Vec<_>>()
         .join(". ")
@@ -556,6 +558,19 @@ mod tests {
         begin("keep going");
         assert!(check(add, "keep going").is_some(), "one box stays one");
         assert!(check(plus, "keep going").is_some(), "and + isn't pressed again");
+    }
+
+    /// "Press + twice", cut off after the first: the second is still owed.
+    #[test]
+    fn a_sign_keeps_the_count_asked_for() {
+        let _one = fresh();
+        let plus = "click | http://shop.example | [button] +";
+        begin("Open http://shop.example and press + twice");
+        record(plus);
+        begin("keep going");
+        assert_eq!(check(plus, "keep going"), None, "the second press");
+        record(plus);
+        assert!(check(plus, "keep going").is_some(), "never a third");
     }
 
     #[test]
