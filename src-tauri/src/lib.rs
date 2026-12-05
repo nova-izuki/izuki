@@ -133,6 +133,7 @@ pub mod rokudev;
 pub mod roomrec;
 pub mod planner;
 pub mod recipes;
+pub mod ledger;
 pub mod reminders;
 pub mod settings;
 pub mod siteaccess;

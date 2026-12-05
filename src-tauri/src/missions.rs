@@ -226,6 +226,8 @@ fn claim(id: &str) -> Result<Option<Mission>, &'static str> {
     Ok(Some(claimed))
 }
 
+const INTERRUPTED: &str = "Interrupted before a verified result was saved. Check the current result before starting again.";
+
 /// An interrupted mission may already have sent or changed something. Keep
 /// its last result, and require inspection rather than automatically replaying.
 fn recover_interrupted(all: &mut [Mission]) -> bool {
@@ -234,7 +236,7 @@ fn recover_interrupted(all: &mut [Mission]) -> bool {
         let interrupted = m.state == "running";
         m.state = if interrupted { "needs_you" } else { "unverified" }.into();
         m.outcome = TaskOutcome::Unverified;
-        let reason = if interrupted { "Interrupted before a verified result was saved. Check the current result before starting again." }
+        let reason = if interrupted { INTERRUPTED }
             else { "This older mission was marked done without a saved verification verdict. Its result needs checking." };
         m.result = format!("{reason}{}", if m.result.is_empty() { String::new() } else { format!(" Previous result: {}", m.result) });
         m.at = now();
@@ -280,9 +282,14 @@ fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
     let original = all.clone();
     let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting") else { return original };
     let text = all[i].text.clone();
-    all[i] = Mission { id: uuid::Uuid::new_v4().to_string(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
+    let fresh = uuid::Uuid::new_v4().to_string();
+    // Retrying an interrupted mission picks it up: what it already did stays done (ledger.rs).
+    // Retrying one that ended is asking for it again.
+    let resumed = all[i].result.starts_with(INTERRUPTED);
+    all[i] = Mission { id: fresh.clone(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
         contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone };
     if !write(&all) { return original; }
+    if resumed { crate::ledger::carry(&format!("mission {id}"), &format!("mission {fresh}")); }
     if crate::mission_journal::remove(&journal_root(), id).is_err() { eprintln!("[missions] could not remove a retried mission's evidence journal"); }
     for m in &mut all { load_evidence(m, &journal_root()); }
     all
@@ -507,8 +514,11 @@ pub fn run_all(app: &AppHandle) -> bool {
             }
             let _ = app.emit(CHANGED, ());
             eprintln!("[missions] doing: {}", m.text.chars().take(80).collect::<String>());
+            // Picked up after a restart, a mission is the same task: what it already did isn't done twice (ledger.rs).
+            let pinned = crate::ledger::pin(format!("mission {}", m.id));
             let mut reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::companion::respond(&app, &m.text, false, &|_| {})))
                 .unwrap_or_else(|_| crate::companion::Reply { text: "The executor failed. Some actions may already have happened; inspect the current result before retrying.".into(), outcome: TaskOutcome::Failed, ..Default::default() });
+            drop(pinned);
             let usage = scope.finish(&mut reply);
             drop(scope);
             let stopped = STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().take().is_some_and(|c| c == m.id);

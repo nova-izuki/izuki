@@ -589,6 +589,25 @@ struct Snap {
 /// The page as the chat last read it: [CLICK: n] and [TYPE: n] mean its numbers.
 static LAST: parking_lot::Mutex<Option<Snap>> = parking_lot::Mutex::new(None);
 
+/// Thing `n` of the last look as it stays the same after a restart: the page
+/// (without its query) and the control by kind and name, never its number,
+/// state or value ("http://shop/cart | [button] Add box"). For ledger.rs.
+pub(crate) fn thing(n: u32) -> Option<String> {
+    let last = LAST.lock();
+    let snap = last.as_ref()?;
+    thing_in(snap, n)
+}
+
+fn thing_in(snap: &Snap, n: u32) -> Option<String> {
+    let line = snap.items.iter().find(|l| l.split_once(". ").map(|(k, _)| k) == Some(n.to_string().as_str()))?;
+    let (_, rest) = line.split_once(". [")?;
+    let (kind, name) = rest.split_once("] ")?;
+    let kind = kind.split(',').next().unwrap_or(kind).trim();
+    let name = name.split(" = ").next().unwrap_or(name).trim();
+    let page = snap.url.split(['?', '#']).next().unwrap_or(&snap.url);
+    Some(format!("{page} | [{kind}] {name}"))
+}
+
 #[derive(Deserialize)]
 struct Head {
     title: String,
@@ -905,6 +924,18 @@ fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A control is named for the record by page and name, never by number,
+    /// state or value: the same control after a restart is the same thing.
+    #[test]
+    fn a_thing_keeps_its_name_whatever_its_number_or_state() {
+        let mut snap = Snap { url: "http://shop.example/cart?session=9".into(), ..Default::default() };
+        snap.items = vec!["3. [checkbox, checked] Gift wrap".into(), "7. [field] Qty = 2".into(), "12. [button] Add box".into()];
+        assert_eq!(thing_in(&snap, 3).as_deref(), Some("http://shop.example/cart | [checkbox] Gift wrap"));
+        assert_eq!(thing_in(&snap, 7).as_deref(), Some("http://shop.example/cart | [field] Qty"));
+        assert_eq!(thing_in(&snap, 12).as_deref(), Some("http://shop.example/cart | [button] Add box"));
+        assert_eq!(thing_in(&snap, 2), None);
+    }
 
     /// Things in a frame from another site are numbered from 1001: each number
     /// leads back to its frame, and a two-thing step stays in one place.

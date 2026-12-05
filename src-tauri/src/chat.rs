@@ -658,6 +658,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
         let mut messages = messages_for(&history, style);
         recall_route(asked, &mut messages);
+        begin_record(asked, &mut messages);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
         // Times a busy AI was waited for in the middle of the task.
@@ -1395,16 +1396,58 @@ fn parse_tool(reply: &str) -> Option<Tool> {
 }
 
 fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
+    // A step this task already did before it was interrupted isn't done again
+    // (ledger.rs): Izuki knows from its record, the AI needn't remember.
+    let done = on_record(tool);
+    if let Some(no) = done.as_deref().and_then(|step| crate::ledger::check(step, last_user)) {
+        return no;
+    }
     // In a mission, each step is recorded by name before it runs (mission_journal.rs).
     let step = match crate::execution::begin_step(crate::mission_journal::EvidenceKind::ChatTool, tool.slug(), None) {
         Ok(step) => step,
         Err(reason) => return format!("That didn't work: {}", reason.explanation()),
     };
     let said = run_tool_now(tool, last_user, alive);
+    if let Some(done) = done.filter(|_| !step_failed(&said)) {
+        crate::ledger::record(&done);
+    }
     if let Some(step) = step {
         let _ = step.finish(if !step_failed(&said) { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
     }
     said
+}
+
+/// A page action that changes something, as the step ledger names it (by
+/// page and control, never by number); None for a look, and for typing
+/// (typing the same again changes nothing).
+fn on_record(tool: &Tool) -> Option<String> {
+    let thing = |n: &u32| crate::browser::thing(*n);
+    match tool {
+        Tool::Click(n) => Some(format!("click {}", thing(n)?)),
+        Tool::ClickWith(n, how) => Some(format!("{how} click {}", thing(n)?)),
+        Tool::Drag(n, to) => {
+            let onto = to.trim().trim_start_matches('#').parse::<u32>().ok().and_then(|m| thing(&m)).unwrap_or_else(|| to.trim().to_string());
+            Some(format!("drag {} onto {onto}", thing(n)?))
+        }
+        Tool::Upload(n, file) => Some(format!("upload {} into {}", file.rsplit(['/', '\\']).next().unwrap_or(file), thing(n)?)),
+        _ => None,
+    }
+}
+
+/// A request's steps start: a run of its task in the step ledger, and the AI
+/// is told what the task already did in earlier runs, from the record.
+fn begin_record(asked: &str, messages: &mut [Value]) {
+    crate::ledger::begin(asked);
+    let earlier = crate::ledger::earlier();
+    if earlier.is_empty() {
+        return;
+    }
+    if let Some(Value::String(system)) = messages.first_mut().and_then(|m| m.get_mut("content")) {
+        system.push_str(&format!(
+            "\n\nIZUKI'S RECORD: this task was interrupted, and before that it already did: {earlier}. Those happened. \
+             Read the page first, and do only what is left. Izuki refuses to do a recorded step again unless the request asks for more."
+        ));
+    }
 }
 
 fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
@@ -1481,6 +1524,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     let rounds = if mission { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
     let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
     recall_route(last_user, &mut messages);
+    begin_record(last_user, &mut messages);
     for round in 0..=rounds {
         crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
         if round == rounds {
