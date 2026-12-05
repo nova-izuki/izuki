@@ -912,6 +912,23 @@ fn finish_searches(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control]
     }
 }
 
+/// The request asks for a repeat ("twice", "3 times", "again", "increase").
+/// Whole words: "teacher" isn't "each". Shared with the chat's steps (chat.rs).
+pub(crate) fn wants_repeat(asked: &str) -> bool {
+    asked.to_lowercase().split(|ch: char| !ch.is_alphanumeric()).any(|w| {
+        ["twice", "thrice", "times", "again", "repeat", "repeatedly", "each", "every", "increase", "decrease", "increment", "decrement", "keep"].contains(&w)
+    })
+}
+
+/// A control people press again and again ("+", Next, Increase, zoom), by its name.
+pub(crate) fn pressed_again(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    matches!(name.as_str(), "+" | "-" | "−" | "▲" | "▼" | ">" | "<" | "›" | "‹" | "»" | "«" | "up" | "down" | "more" | "less" | "add" | "back" | "forward" | "undo" | "redo")
+        || ["next", "previous", "increase", "decrease", "increment", "decrement", "zoom in", "zoom out", "step up", "step down", "show more", "load more"]
+            .iter()
+            .any(|w| name.starts_with(w))
+}
+
 /// One action said twice in a row is a slip, not a plan. Seen 2026-12-04
 /// (Freebuff, #237): the free starter AI returned "Click 45" twice in one
 /// plan, in two real runs out of two: a double navigation, or a double
@@ -924,10 +941,7 @@ fn finish_searches(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control]
 pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::Control], prompt: &str) -> usize {
     let asked = prompt.to_lowercase();
     let words = |t: &str| t.split(|ch: char| !ch.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>();
-    // Whole words: "teacher" isn't "each".
-    let wants_repeat = words(&asked).iter().any(|w| {
-        ["twice", "thrice", "times", "again", "repeat", "repeatedly", "each", "every", "increase", "decrease", "increment", "decrement", "keep"].contains(&w.as_str())
-    });
+    let wants_repeat = wants_repeat(&asked);
     let name_of = |s: &ActionStep| s.target.and_then(|id| controls.iter().find(|c| c.id == id)).map(|c| c.name.trim().to_lowercase()).unwrap_or_default();
     // A double-click asked for this control: its name comes after "double
     // click", before the next part of the request ("click Folder, then double
@@ -956,13 +970,7 @@ pub(crate) fn drop_repeats(steps: &mut Vec<ActionStep>, controls: &[crate::uia::
             tails.iter().any(|t| aims(t, &name))
         }
     };
-    let pressed_again = |s: &ActionStep| {
-        let name = name_of(s);
-        matches!(name.as_str(), "+" | "-" | "−" | "▲" | "▼" | ">" | "<" | "›" | "‹" | "»" | "«" | "up" | "down" | "more" | "less" | "add" | "back" | "forward" | "undo" | "redo")
-            || ["next", "previous", "increase", "decrease", "increment", "decrement", "zoom in", "zoom out", "step up", "step down", "show more", "load more"]
-                .iter()
-                .any(|w| name.starts_with(w))
-    };
+    let pressed_again = |s: &ActionStep| pressed_again(&name_of(s));
     let same = |a: &ActionStep, b: &ActionStep| {
         a.action == b.action
             && a.target == b.target

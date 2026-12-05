@@ -34,3 +34,5 @@ pub const HELP_DONE: &str = "izuki://help-done";
 pub const ISLAND_MAIL: &str = "izuki://island-mail";
 /// Air/Eye control's safety state changed (airsafe.rs): stopped, paused, ready.
 pub const AIR_SAFETY: &str = "izuki://air-safety";
+/// Eye Control was told "click" or a choice's number (airsafe::voice).
+pub const AIR_EYE_SAY: &str = "izuki://air-eye-say";

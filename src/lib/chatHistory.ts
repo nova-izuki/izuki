@@ -148,3 +148,42 @@ export function searchSessions<T>(sessions: readonly ChatSession<T>[], query: st
     });
   });
 }
+
+/** What a reply really did (its steps, the tools it used, an allowed command's output), for the history sent with the next message. */
+export interface DoneReply {
+  role: string;
+  content: string;
+  steps?: string[];
+  calls?: Array<{ name: string; input: string; ok: boolean }>;
+  ran?: string;
+}
+
+/**
+ * "[Done for real: …]" after a reply, so "u done?" and "keep going" are
+ * answered from what happened, not from memory: a click names its control
+ * (numbers mean nothing on a reloaded page). A reply cut off mid-task (Stop,
+ * or Izuki closed) says so: a step after these may or may not have happened.
+ */
+/** A reply Izuki closed in the middle of, after it had done something (ChatTab tidy). */
+export const CUT_SHORT = "Izuki closed before I finished. Say “keep going” and I'll check what's already done, then carry on.";
+
+/**
+ * The message a bare "keep going" sends when Izuki closed mid-task: the task,
+ * what it had already done, and an explicit instruction to check before
+ * repeating. Sending the original request again let the model replay steps
+ * that had already landed (a second click on an added box, #228 phase 4).
+ */
+export function resumePrompt(objective: string, record: string): string {
+  const done = record.replace(/^[\s\n]+/, "").replace(/\n+/g, " ").trim();
+  return `Resume the task Izuki was doing when it closed: ${objective.trim()}\nAlready done before it closed: ${done || "[Done for real: nothing confirmed]"}\nCheck the page first. Do not repeat anything that already happened; finish only what is left.`;
+}
+
+export function doneRecord(m: DoneReply): string {
+  if (m.role !== "assistant") return "";
+  const used = (m.calls ?? []).map((c) => `${c.name}: ${c.input.split("\n")[0].slice(0, 160)}${c.ok ? "" : " (didn't work)"}`);
+  const did = [...(m.steps ?? []), ...used, ...(m.ran ? [`result: ${m.ran}`] : [])];
+  if (!did.length) return "";
+  const said = m.content.trim();
+  const cut = (used.length > 0 || (m.steps?.length ?? 0) > 0) && (!said || said === "Stopped." || said === CUT_SHORT);
+  return `\n[Done for real: ${did.join(" | ")}]${cut ? "\n[It was cut off here, before it finished: a step after these may or may not have happened. Look at the page again before repeating anything.]" : ""}`;
+}

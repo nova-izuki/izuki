@@ -254,7 +254,7 @@ export function SitesCard() {
   );
 }
 
-const KIND_ICON: Record<string, string> = { screen: "🖱️", apps: "🚀", style: "🎨", files: "🗂️", messages: "✉️", phone: "📱", system: "⚙️" };
+const KIND_ICON: Record<string, string> = { browser: "🌐", screen: "🖱️", apps: "🚀", style: "🎨", files: "🗂️", messages: "✉️", phone: "📱", system: "⚙️" };
 
 /** "Today", "Yesterday", or "Mon 9 Nov" for a day like "2026-11-09". */
 function dayName(day: string): string {
