@@ -111,21 +111,37 @@ pub struct ActionAsk {
 }
 
 /// Changes waiting for the user's Allow, by id.
-static PENDING: Mutex<Vec<(u64, Tool)>> = Mutex::new(Vec::new());
+/// (its id, the change, its step on the record: waiting for approval).
+static PENDING: Mutex<Vec<(u64, Tool, Option<u64>)>> = Mutex::new(Vec::new());
+
+/// A change shown for approval: on the step record as waiting (ledger.rs),
+/// so a restart before the answer knows it was never done.
+fn awaiting(tool: &Tool) -> Option<u64> {
+    let id = crate::ledger::start(&change_step(tool)?)?;
+    crate::ledger::finish(id, "awaiting", "");
+    Some(id)
+}
 
 /// The user answered an Allow / No card. Returns what happened, for the
 /// chat to carry on from.
 pub fn answer_action(id: u64, allow: bool) -> anyhow::Result<String> {
-    let tool = {
+    let (tool, entry) = {
         let mut p = PENDING.lock();
-        let i = p.iter().position(|(k, _)| *k == id).ok_or_else(|| anyhow::anyhow!("that request has expired — ask again"))?;
-        p.remove(i).1
+        let i = p.iter().position(|(k, ..)| *k == id).ok_or_else(|| anyhow::anyhow!("that request has expired — ask again"))?;
+        let (_, tool, entry) = p.remove(i);
+        (tool, entry)
     };
     if !allow {
+        if let Some(entry) = entry {
+            crate::ledger::finish(entry, "declined", "The person said no.");
+        }
         return Ok("The user said no — it wasn't done.".into());
     }
-    eprintln!("[chat] allowed: {tool:?}");
-    do_change(&tool).map(|c| c.said)
+    // The step's kind only: its text can be what the person typed or copied.
+    eprintln!("[chat] allowed: {}", tool.slug());
+    // Its request ended when the card showed: the change is no task's step.
+    crate::ledger::end();
+    do_change_as(&tool, entry).map(|c| c.said)
 }
 
 /// Save the file / run the command — only once it's allowed (the card, a
@@ -154,7 +170,88 @@ struct Changed {
     made: Option<std::path::PathBuf>,
 }
 
+/// A save, an edit or a command, on the step record (ledger.rs) before it
+/// runs and with what came of it, and in the person's "What Izuki did".
 fn do_change(tool: &Tool) -> anyhow::Result<Changed> {
+    do_change_as(tool, None)
+}
+
+/// A save, an edit or a command as the step record names it.
+fn change_step(tool: &Tool) -> Option<String> {
+    Some(match tool {
+        Tool::Write(path, _) => format!("save {path}"),
+        Tool::Edit(path, _) => format!("edit {path} into a copy"),
+        Tool::Run(cmd) => format!("run {cmd}"),
+        _ => return None,
+    })
+}
+
+/// [`do_change`] for a change already on the record (`entry`: its card waited).
+fn do_change_as(tool: &Tool, entry: Option<u64>) -> anyhow::Result<Changed> {
+    let step = change_step(tool).ok_or_else(|| anyhow::anyhow!("nothing to do"))?;
+    let entry = match entry {
+        Some(id) => {
+            crate::ledger::finish(id, "started", "");
+            Some(id)
+        }
+        None => crate::ledger::start(&step),
+    };
+    let done = change_now(tool);
+    let outcome = change_outcome(tool, &done);
+    let said = match &done {
+        Ok(c) => c.said.clone(),
+        Err(e) => format!("That didn't work: {e}"),
+    };
+    if let Some(id) = entry {
+        crate::ledger::finish(id, outcome, &said);
+    }
+    crate::actlog::record("files", &format!("{} ({})", step, outcome_words(outcome)));
+    done
+}
+
+/// What a save, an edit or a command really did, looked at after it ran
+/// rather than taken from its own report: a save reads back the same, an
+/// edit's copy is there, a command passed its proof check or wrote the files
+/// it names. A command with nothing to check is "done", not verified.
+fn change_outcome(tool: &Tool, done: &anyhow::Result<Changed>) -> &'static str {
+    let Ok(c) = done else { return "failed" };
+    let said = c.said.as_str();
+    match tool {
+        Tool::Write(path, content) => {
+            let p = crate::files::resolve(path);
+            // A new Word, Excel or PowerPoint file is built from the words, not them.
+            let office = crate::officeedit::is_office(&p);
+            match std::fs::read(&p) {
+                Ok(back) if if office { !back.is_empty() } else { back == content.as_bytes() } => "confirmed",
+                _ => "unconfirmed",
+            }
+        }
+        Tool::Edit(..) => match c.made.as_deref().map(std::fs::metadata) {
+            Some(Ok(m)) if m.len() > 0 => "confirmed",
+            _ => "unconfirmed",
+        },
+        Tool::Run(_) if said.starts_with("It didn't work") || said.starts_with("It finished with an error") => "failed",
+        // Before the "Errors:" below: "It ran, but" shows PowerShell's error and may still have worked.
+        Tool::Run(_) if said.starts_with("It took over") || said.starts_with("It ran, but") || said.contains("\u{26A0} Checked") => "unconfirmed",
+        Tool::Run(_) if step_failed(said) => "failed",
+        // files::run checks the files a command names were really written.
+        Tool::Run(cmd) if said.contains("\u{2713} Checked") || !crate::files::files_it_makes(cmd).is_empty() => "confirmed",
+        _ => "done",
+    }
+}
+
+/// A step's outcome, for the person's list.
+fn outcome_words(outcome: &str) -> &'static str {
+    match outcome {
+        "confirmed" => "done, verified",
+        "done" => "done, not verified",
+        "unconfirmed" => "uncertain",
+        "declined" => "you said no",
+        _ => "didn't work",
+    }
+}
+
+fn change_now(tool: &Tool) -> anyhow::Result<Changed> {
     match tool {
         Tool::Write(path, content) => crate::files::write(path, content).map(|said| Changed { said, made: None }),
         Tool::Edit(path, body) => crate::files::edit(path, body).map(|(said, copy)| Changed { said, made: Some(copy) }),
@@ -176,7 +273,10 @@ fn do_change(tool: &Tool) -> anyhow::Result<Changed> {
 /// ("✓ Zoom is no longer installed"), or None for commands it can't check.
 pub fn proof(cmd: &str) -> Option<String> {
     let (check, name, want_gone, what) = proof_plan(cmd)?;
-    let out = crate::files::run(&check).unwrap_or_default().to_lowercase();
+    // A check that couldn't run proves nothing either way.
+    let Ok(out) = crate::files::run(&check).map(|o| o.to_lowercase()) else {
+        return Some(format!("\u{26A0} Checked: couldn't look whether {name} changed"));
+    };
     let present = match what {
         "app" => !out.contains("no installed package") && out.contains(&name.to_lowercase().split_whitespace().next().unwrap_or("").to_string()),
         "path" | "running" => out.trim().contains("true") || (what == "running" && !out.trim().is_empty()),
@@ -345,7 +445,9 @@ NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
 (end the text with ⏎ to press Enter). [CLICK: n | ctrl] (or shift, alt, double, right, hold) clicks it that way: \
-ctrl or shift to pick several items or a range, double to open or edit, right for its menu, hold for a long press.\n\
+ctrl or shift to pick several items or a range, double to open or edit, right for its menu, hold for a long press. \
+A \"drawing area\" (a canvas: drawing, a map, a chart, an editor) has nothing inside to number: act at a point in it, \
+measured from its top-left, [CLICK: n | at 120 40], or drag along it, [DRAG: n | from 10 10 to 200 150].\n\
 [DRAG: n | m] — drag thing n onto thing m: put a \"draggable\" item in a new place in its list. Onto a place that isn't \
 numbered (a column, a drop zone), name the words it shows: [DRAG: n | Done]. To resize or move something (a \
 \"draggable\" handle, edge or panel), drag it a distance: [DRAG: n | right 120 down 40]. [SELECT: n | text] selects that text inside thing n, [SELECT: text] anywhere on the page: for a page \
@@ -474,8 +576,10 @@ fn system_prompt(style: Style, apps: bool, ask: &str) -> String {
 /// browser panel. The panel wrote a graded journal with a "2019 healthcare
 /// provider, 30,000 records, $3 million fine" incident that never happened,
 /// presented as fact — the kind of thing an instructor checks.
-pub const HONEST_RULE: &str = "FACTS: never invent a real-world event, incident, company, study, statistic, quote, law, fine, date or source. Use only ones you're sure are real, named so they can be checked; search when unsure; or say plainly that an example is made up (\"imagine a clinic that…\").\n\
-SCHOOL ASSIGNMENTS (a journal, discussion post, essay, report, lab write-up, project or code they hand in): when they ask, write it, complete and in the format asked. No refusal, no lecture, and don't assume AI is banned. Only if the assignment's own instructions (in the chat or on screen) say AI or outside help isn't allowed: say that once, in one short sentence, then help with what it asks for, the key points, real sources, an outline and feedback on their draft instead. Handing it in is a separate step that always asks them first.\n";
+pub const HONEST_RULE: &str = concat!(
+    "FACTS: never invent a real-world event, incident, company, study, statistic, quote, law, fine, date or source. Use only ones you're sure are real, named so they can be checked; search when unsure; or say plainly that an example is made up (\"imagine a clinic that…\").\n\
+SCHOOL ASSIGNMENTS (a journal, discussion post, essay, report, lab write-up, project or code they hand in): when they ask, write it, complete and in the format asked. No refusal, no lecture, and don't assume AI is banned. Only if the assignment's own instructions (in the chat or on screen) say AI or outside help isn't allowed: say that once, in one short sentence, then help with what it asks for, the key points, real sources, an outline and feedback on their draft instead. Handing it in is a separate step that always asks them first.\n"
+);
 
 /// So Izuki can help set ITSELF up. When users ask "how do I connect/set up
 /// X in Izuki", they mean the app's own buttons — never code, API examples or
@@ -658,6 +762,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         if cancelled(id) { return emit(String::new(), true, Some("Stopped.".into())); }
         let mut messages = messages_for(&history, style);
         recall_route(asked, &mut messages);
+        begin_record(asked, &mut messages);
         // Times an answer was sent back for claiming what never happened.
         let mut corrections = 0;
         // Times a busy AI was waited for in the middle of the task.
@@ -667,7 +772,12 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
         let mut last_step: Option<(bool, String)> = None;
-        for round in 0..=TOOL_ROUNDS {
+        // A wait for a busy AI asks again in the same round: it isn't a step (two at most).
+        for turn in 0..=TOOL_ROUNDS + 2 {
+            let round: usize = turn - busy_retries;
+            if round > TOOL_ROUNDS {
+                break;
+            }
             let last = round == TOOL_ROUNDS;
             if last {
                 messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
@@ -704,7 +814,29 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                     std::thread::sleep(left.min(std::time::Duration::from_secs(5)));
                 }
             }
+            // Behind a brain on this PC, the starter waits inside the race: still
+            // say so in the chat (its own STATUS isn't the Chat tab's), until a word comes.
+            let heard = std::sync::atomic::AtomicBool::new(false);
+            let racing = std::sync::atomic::AtomicBool::new(true);
+            std::thread::scope(|s| {
+            if chain.iter().skip(1).any(crate::brain::is_starter) {
+                s.spawn(|| {
+                    let mut said = None::<Instant>;
+                    while racing.load(std::sync::atomic::Ordering::SeqCst) {
+                        let left = crate::brain::starter_wait_now();
+                        if !heard.load(std::sync::atomic::Ordering::SeqCst)
+                            && left >= std::time::Duration::from_secs(2)
+                            && said.map_or(true, |t| t.elapsed() >= std::time::Duration::from_secs(5))
+                        {
+                            status(&starter_status(left.as_secs()));
+                            said = Some(Instant::now());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                });
+            }
             race(&chain, &messages, id, &|t: String, done: bool, err: Option<String>| {
+                heard.store(true, std::sync::atomic::Ordering::SeqCst);
                 let answer = |t: String, err: Option<String>| {
                     answered.lock().push_str(&t);
                     if err.is_some() {
@@ -738,13 +870,16 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                     _ => {}
                 }
             });
+            racing.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
                 Some(raw) => match first_tool(&raw) {
                     Some((prose, tool)) => (prose, Some(tool)),
                     None => {
-                        eprintln!("[chat] request={id} a tag that isn't a tool: {:?}", raw.chars().take(200).collect::<String>());
+                        // Not its text: it can hold what the person typed (an email, a name).
+                        eprintln!("[chat] request={id} a tag that isn't a tool ({} chars)", raw.chars().count());
                         (String::new(), None)
                     }
                 },
@@ -833,7 +968,10 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // Unless auto-run is on (like Claude Code's auto mode): it still
             // shows the exact command/file, but runs without the card.
             let only_looks = matches!(&tool, Tool::Run(c) if looks_only(c)) && style != Style::Phone;
-            if let Some(ask) = tool.needs_ok().filter(|_| !only_looks) {
+            // A save, edit or command this task already made before it was
+            // interrupted isn't offered again (ledger.rs; run_tool's check is for page steps).
+            let recorded = change_step(&tool).filter(|_| !only_looks).and_then(|step| crate::ledger::check(&step, asked, false));
+            if let Some(ask) = tool.needs_ok().filter(|_| !only_looks && recorded.is_none()) {
                 // From the phone: never run things on the PC this way.
                 if style == Style::Phone {
                     return emit("I can only do that from the Chat tab on your PC.".into(), true, None);
@@ -844,7 +982,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 let auto = crate::state::store().settings().chat_auto_run && !tool.needs_yes_anyway();
                 if !files && !auto {
                     let action_id = rand::random::<u32>() as u64 + 1;
-                    PENDING.lock().push((action_id, tool));
+                    let entry = awaiting(&tool);
+                    PENDING.lock().push((action_id, tool, entry));
                     *VOICE_PENDING.lock() = Some(action_id);
                     let what = if ask.kind == "save" { "save this" } else { "run this" };
                     return emit(format!("I'd like to {what}: {} — say or type “allow” to go ahead, or “no”.", ask.detail), true, None);
@@ -869,7 +1008,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 }
                 let action_id = rand::random::<u32>() as u64 + 1;
                 let lead = if ask.kind == "save" { "Here's what I'll save — okay?" } else { "I'd like to run this — okay?" };
-                PENDING.lock().push((action_id, tool));
+                let entry = awaiting(&tool);
+                PENDING.lock().push((action_id, tool, entry));
                 let mut p = PENDING.lock();
                 let n = p.len();
                 if n > 20 {
@@ -894,6 +1034,8 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             }
             let result = if style == Style::Phone && tool.is_files() {
                 FILES_HERE_ONLY.into()
+            } else if let Some(no) = recorded {
+                no
             } else if only_looks {
                 look_only(&tool)
             } else if let Some(before) = seen {
@@ -1050,7 +1192,7 @@ impl Tool {
     }
 
     fn is_files(&self) -> bool {
-        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) | Tool::Clipboard | Tool::Copy(_))
+        matches!(self, Tool::Find(_) | Tool::Files(_) | Tool::Open(_) | Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) | Tool::Clipboard | Tool::Copy(_) | Tool::Upload(..))
     }
 
     /// The Allow / No card for a change, if this is one.
@@ -1221,9 +1363,14 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         // first ]. (EDIT used to stop there too: its change lines were cut
         // off, so the Chat tab never offered the edit.)
         let carries_body = |tag: &str| tail.get(..tag.len()).is_some_and(|s| s.eq_ignore_ascii_case(tag));
+        // Typed text, a command or a flow may hold a "]": theirs ends at the
+        // "]" before the next tag ("[TYPE: 4 | see [note] below] [CLICK: 2]"),
+        // or at the last one.
+        let holds_brackets = ["[TYPE:", "[RUN:", "[FLOW:", "[IZUKI:", "[COPY:"].iter().any(|t| carries_body(t));
+        let ends = || tail.match_indices(']').map(|(i, _)| i);
         let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
             tail
-        } else if let Some(end) = tail.find(']') {
+        } else if let Some(end) = ends().find(|&i| holds_brackets && tag_follows(&tail[i + 1..])).or_else(|| if holds_brackets { ends().last() } else { ends().next() }) {
             &tail[..=end]
         } else { continue };
         if let Some(tool) = parse_tool(slice) {
@@ -1259,7 +1406,7 @@ fn repeated_act(tool: &Tool, ran: &[(Tool, String)], asked: &str) -> Option<&'st
     }
     // The control's name, from the step's own record ("Did: click the button “+”").
     let name = result.lines().next().and_then(|l| l.split_once('\u{201C}')).and_then(|(_, r)| r.split_once('\u{201D}')).map_or("", |(n, _)| n);
-    if crate::vision::wants_repeat(asked) || crate::vision::pressed_again(name) {
+    if crate::ledger::repeat_asked(name, asked) || crate::vision::pressed_again(name) {
         return None;
     }
     Some("(Not done again: you just did exactly this step, and doing it again would do it twice. Its result is above. \
@@ -1289,7 +1436,12 @@ const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed
 /// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
 /// "]" alone may belong to the argument: a command, typed text.)
 fn second_tag(arg: &str) -> bool {
-    arg.match_indices(']').any(|(at, _)| arg[at + 1..].trim_start().strip_prefix('[').is_some_and(names_a_step))
+    arg.match_indices(']').any(|(at, _)| tag_follows(&arg[at + 1..]))
+}
+
+/// What comes next starts a tool tag ("[CLICK: 1").
+fn tag_follows(next: &str) -> bool {
+    next.trim_start().strip_prefix('[').is_some_and(names_a_step)
 }
 
 /// A reply that starts with a tag: the tag, or, when a weak model wrote its
@@ -1402,30 +1554,132 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
 }
 
+/// One Izuki-browser step ("[CLICK: 3]") run as the chat runs it, so a live
+/// check (tools/frame-check.mjs) drives the browser without spending AI
+/// replies. A debug test copy only, and only steps in the Izuki browser.
+pub(crate) fn test_step(tag: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(cfg!(debug_assertions) && crate::instance::is_test(), "only in a test copy");
+    let tool = parse_tool(tag).ok_or_else(|| anyhow::anyhow!("not a step: {tag}"))?;
+    anyhow::ensure!(
+        matches!(tool, Tool::Browse(_) | Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..)),
+        "only Izuki-browser steps"
+    );
+    Ok(run_tool(&tool, "", &|| true))
+}
+
 fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
+    // A step this task already did before it was interrupted isn't done again
+    // (ledger.rs): Izuki knows from its record, the AI needn't remember.
+    let done = on_record(tool);
+    let page = matches!(tool, Tool::Click(_) | Tool::ClickWith(..) | Tool::Drag(..) | Tool::Upload(..) | Tool::Type(..) | Tool::Select(..));
+    if let Some(no) = done.as_ref().filter(|(_, once)| *once).and_then(|(step, _)| crate::ledger::check(step, last_user, page)) {
+        return no;
+    }
     // In a mission, each step is recorded by name before it runs (mission_journal.rs).
     let step = match crate::execution::begin_step(crate::mission_journal::EvidenceKind::ChatTool, tool.slug(), None) {
         Ok(step) => step,
         Err(reason) => return format!("That didn't work: {}", reason.explanation()),
     };
+    let entry = done.as_ref().and_then(|(step, _)| crate::ledger::start(step));
+    // A send or an order not on the record could be done twice after a restart.
+    if entry.is_none() && done.as_ref().is_some_and(|(_, once)| *once) {
+        return "That didn't work: Izuki couldn't save its record of this step (the disk may be full), so it wasn't done. Tell the person.".into();
+    }
     let said = run_tool_now(tool, last_user, alive);
+    if let (Some(id), Some((step, _))) = (entry, &done) {
+        // A page step is verified by the page changing (browser.rs says when it
+        // didn't); a copy by reading the clipboard back. A workflow or an
+        // ability only reports: done, not verified.
+        let outcome = if step_failed(&said) {
+            "failed"
+        } else if said.starts_with(&format!("{}nothing:", crate::browser::DID)) {
+            "declined"
+        } else if said.contains("(not confirmed") {
+            "unconfirmed"
+        } else if matches!(tool, Tool::Flow(..) | Tool::Izuki(_)) {
+            "done"
+        } else {
+            "confirmed"
+        };
+        // What was typed stays off the record (on_record keeps only a mark).
+        let kept = match tool {
+            // browser.rs shows at most its first 60 characters.
+            Tool::Type(_, text, _) if !text.is_empty() => said.replace(&text.chars().take(60).collect::<String>(), "\u{2026}"),
+            _ => said.clone(),
+        };
+        crate::ledger::finish(id, outcome, &kept);
+        // Izuki's own abilities are mostly questions: the person's list is for changes.
+        if !matches!(tool, Tool::Izuki(_)) {
+            crate::actlog::record(if page { "browser" } else { "apps" }, &format!("{step} ({})", outcome_words(outcome)));
+        }
+    }
+    // The page itself read in the Izuki browser, not a search or a file.
+    if matches!(tool, Tool::Browse(_)) && !step_failed(&said) {
+        crate::ledger::looked();
+    }
     if let Some(step) = step {
         let _ = step.finish(if !step_failed(&said) { crate::mission_journal::EvidenceOutcome::Returned } else { crate::mission_journal::EvidenceOutcome::Failed });
     }
     said
 }
 
-fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
-    match tool {
-        Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
-        _ => eprintln!("[chat] tool: {tool:?}"),
+/// A step that changes something, as the step ledger names it (on a page,
+/// by page and control, never by number), and whether it is done only once
+/// per time it's asked for (a click, a send) rather than safe to repeat
+/// (typing the same into a field, picking the same choice). None for a look.
+/// Saves, edits and commands are recorded where they run (do_change).
+fn on_record(tool: &Tool) -> Option<(String, bool)> {
+    let thing = |n: &u32| crate::browser::thing(*n);
+    Some(match tool {
+        Tool::Click(n) => (format!("click {}", thing(n)?), true),
+        Tool::ClickWith(n, how) => (format!("{how} click {}", thing(n)?), true),
+        Tool::Drag(n, to) => {
+            let onto = to.trim().trim_start_matches('#').parse::<u32>().ok().and_then(|m| thing(&m)).unwrap_or_else(|| to.trim().to_string());
+            (format!("drag {} onto {onto}", thing(n)?), true)
+        }
+        Tool::Upload(n, file) => (format!("upload {} into {}", file.rsplit(['/', '\\']).next().unwrap_or(file), thing(n)?), true),
+        // What was typed is never kept, only a mark that tells two texts apart.
+        // Enter sends it: then it is done once.
+        Tool::Type(n, text, submit) => {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            text.hash(&mut h);
+            let sent = if *submit { " and press Enter" } else { "" };
+            (format!("type text #{:04x} into {}{sent}", h.finish() & 0xffff, thing(n)?), *submit)
+        }
+        Tool::Select(n, choice) => (format!("choose \u{201C}{choice}\u{201D} in {}", thing(n)?), false),
+        Tool::Flow(name, what) => (format!("workflow {name}: {}", crate::web::clip(what, 80)), true),
+        Tool::Izuki(ask) => (format!("Izuki's own ability: {}", crate::web::clip(ask, 80)), false),
+        Tool::Copy(text) => (format!("copy {} characters to the clipboard", text.chars().count()), false),
+        _ => return None,
+    })
+}
+
+/// A request's steps start: a run of its task in the step ledger, and the AI
+/// is told what the task already did in earlier runs, from the record.
+fn begin_record(asked: &str, messages: &mut [Value]) {
+    crate::ledger::begin(asked);
+    let earlier = crate::ledger::earlier();
+    if earlier.is_empty() {
+        return;
     }
+    if let Some(Value::String(system)) = messages.first_mut().and_then(|m| m.get_mut("content")) {
+        system.push_str(&format!(
+            "\n\nIZUKI'S RECORD of this task before it was interrupted: {earlier}. Steps marked done happened; \
+             ones marked unknown may or may not have. Read the page first, and do only what is left. Izuki refuses \
+             to do a recorded step again unless the request asks for more, and an unknown one until the page is read."
+        ));
+    }
+}
+
+fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
+    eprintln!("[chat] tool: {}", tool.slug());
     let r = match tool {
         Tool::Search(q) => crate::web::search_text(q),
         Tool::Read(u) => crate::web::read(u),
         Tool::Browse(u) => crate::browser::browse(u),
-        Tool::Click(n) => crate::browser::click(*n),
-        Tool::ClickWith(n, how) => crate::browser::click_with(*n, how),
+        Tool::Click(n) => crate::browser::click(*n, last_user, alive),
+        Tool::ClickWith(n, how) => crate::browser::click_with(*n, how, last_user, alive),
         Tool::Type(n, text, submit) => crate::browser::type_into(*n, text, *submit),
         Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
         Tool::Drag(n, to) => crate::browser::drag(*n, to),
@@ -1489,6 +1743,15 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     let rounds = if mission { MISSION_TOOL_ROUNDS } else { TOOL_ROUNDS };
     let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
     recall_route(last_user, &mut messages);
+    begin_record(last_user, &mut messages);
+    // A request that plainly starts with a look (a page, the weather, a
+    // search): done now, so the AI's first turn acts on what it found.
+    if let Some(tool) = first_step(last_user) {
+        let result = run_tool(&tool, last_user, &|| true);
+        messages.push(json!({ "role": "assistant", "content": tool.tag() }));
+        messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
+        ran.push((tool, result));
+    }
     for round in 0..=rounds {
         crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
         if round == rounds {
@@ -1563,7 +1826,12 @@ fn keep_route(asked: &str, ran: &[(Tool, String)], answer: &str) {
             }
         })
         .collect();
-    crate::recipes::remember(asked, ROUTE_APP, &steps);
+    // The request kept for matching, without what it had typed ("enter 4417 …").
+    let task = ran.iter().fold(asked.to_string(), |task, (t, _)| match t {
+        Tool::Type(_, text, _) if !text.trim().is_empty() => task.replace(text.trim(), "\u{2026}"),
+        _ => task,
+    });
+    crate::recipes::remember(&task, ROUTE_APP, &steps);
 }
 
 /// A task like one that went well before: its route, as a hint. The pages are
@@ -1745,6 +2013,29 @@ fn clarify(history: &[Turn]) -> Option<&'static str> {
 pub fn complete(messages: &[Value]) -> anyhow::Result<String> {
     crate::execution::check().map_err(|r| anyhow::anyhow!(r.explanation()))?;
     complete_streaming(messages, 1_000_000_000 + rand::random::<u32>() as u64, &|_| {})
+}
+
+/// A debug test copy's scripted AI, for live checks with no real AI (or none
+/// of its allowance left): IZUKI_TEST_REPLIES names a JSON file of rules,
+/// `[{"if": "text", "say": "reply", "wait": seconds}]`. The first rule whose
+/// "if" is in the last message (the person's words, or what a step found)
+/// answers after its wait (a slow brain); "!fail why" is a brain failing. No
+/// rule: a failure, never the real AI. Never in a release build.
+fn scripted(messages: &[Value]) -> Option<(u64, Result<String, String>)> {
+    if !cfg!(debug_assertions) || !crate::instance::is_test() {
+        return None;
+    }
+    let path = std::env::var_os("IZUKI_TEST_REPLIES")?;
+    let rules: Vec<Value> = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    Some(scripted_reply(&rules, messages.last().and_then(|m| m["content"].as_str()).unwrap_or_default()))
+}
+
+fn scripted_reply(rules: &[Value], last: &str) -> (u64, Result<String, String>) {
+    let Some(rule) = rules.iter().find(|r| r["if"].as_str().is_some_and(|w| last.contains(w))) else {
+        return (0, Err("the test script has no reply for this".into()));
+    };
+    let say = rule["say"].as_str().unwrap_or_default();
+    (rule["wait"].as_u64().unwrap_or(0), say.strip_prefix("!fail").map_or(Ok(say.to_string()), |why| Err(why.trim().to_string())))
 }
 
 /// Hold only a possible tool tag while ordinary answer text keeps streaming
@@ -1933,6 +2224,19 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc};
 
+    if let Some((wait, reply)) = scripted(messages) {
+        let until = Instant::now() + Duration::from_secs(wait);
+        while Instant::now() < until && !cancelled(id) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        eprintln!("[chat] scripted reply after {wait}s: {}", reply.as_ref().map_or_else(|e| format!("fails ({e})"), |s| crate::web::clip(s, 80)));
+        match reply {
+            Ok(t) => emit(t, true, None),
+            Err(e) => emit(String::new(), true, Some(e)),
+        }
+        return;
+    }
+
     let winner = Arc::new(AtomicUsize::new(usize::MAX));
     // Brains given up on ("my brain + backup" moved on after 20 s of nothing):
     // they stop, and anything they say late is never heard.
@@ -1996,6 +2300,8 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
     let mut launched = 1;
     let mut failed = 0;
     let mut errors = Vec::new();
+    // When the free starter's turn comes, the latest seen: its answer time counts from then.
+    let mut ready_at = began;
     loop {
         // Stopped: no more waiting on anyone.
         if cancelled(id) {
@@ -2012,7 +2318,12 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         } else {
             Duration::ZERO
         };
-        let first_words = first_words_budget(local, deep, starter_wait);
+        // Anchored, not recomputed: its wait shrinking as it runs mustn't shorten the answer's
+        // time. Once the wait is over it stays put: the answer's time counts from then.
+        if !starter_wait.is_zero() {
+            ready_at = ready_at.max(Instant::now() + starter_wait);
+        }
+        let first_words = first_words_budget(local, deep, ready_at.saturating_duration_since(since));
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());
             return emit(String::new(), true, Some(errors.join("; ")));
@@ -2121,17 +2432,77 @@ fn has_images(messages: &[Value]) -> bool {
 /// answer happens at all. Keep the system prompt, the last few turns, and cut
 /// long text with a marker the model can see — enough to actually help, and
 /// small enough to go through.
-fn shrunk(messages: &[Value]) -> Vec<Value> {
-    fn excerpt(text: &str, limit: usize) -> String {
-        if text.chars().take(limit + 1).count() <= limit { return text.into(); }
-        // The actual question is often after the pasted document. Keep both
-        // ends, and make the gap visible instead of silently losing that ask.
-        let head = limit * 2 / 3;
-        let start: String = text.chars().take(head).collect();
-        let end: String = text.chars().rev().take(limit - head).collect::<Vec<_>>().into_iter().rev().collect();
-        format!("{}\n\n[Cut here — middle omitted because the whole thing was too big for this model in one go.]\n\n{}",
-            start, end)
+fn excerpt(text: &str, limit: usize) -> String {
+    if text.chars().take(limit + 1).count() <= limit { return text.into(); }
+    // The actual question is often after the pasted document. Keep both
+    // ends, and make the gap visible instead of silently losing that ask.
+    let head = limit * 2 / 3;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().rev().take(limit - head).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("{}\n\n[Cut here — middle omitted because the whole thing was too big for this model in one go.]\n\n{}",
+        start, end)
+}
+
+/// One turn with its words cut to about `limit` characters.
+fn cut_turn(m: &Value, limit: usize) -> Value {
+    let mut m = m.clone();
+    if let Some(text) = m.get("content").and_then(|c| c.as_str()) {
+        m["content"] = json!(excerpt(text, limit));
+    } else if let Some(parts) = m["content"].as_array_mut() {
+        // A paste with a photo uses content parts rather than a string.
+        // Bound their combined text too; keep the photos with their words.
+        let text_parts = parts.iter().filter(|p| p["type"] == "text").count().max(1);
+        for part in parts {
+            if part["type"] == "text" {
+                if let Some(text) = part["text"].as_str() {
+                    part["text"] = json!(excerpt(text, limit / text_parts));
+                }
+            }
+        }
     }
+    m
+}
+
+/// The conversation cut to `limit` characters, for an AI that refuses more
+/// (the free starter: 16,000). Sent too big, it is refused, and the retry
+/// costs another 45-second turn and a reply from the day's allowance. The
+/// rules stay whole; the newest turn (the ask, or the page just read) keeps
+/// the most; older turns shrink, and the oldest go first.
+fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
+    let size = |m: &Value| m.to_string().chars().count();
+    if messages.iter().map(size).sum::<usize>() <= limit {
+        return messages.to_vec();
+    }
+    let (rules, turns): (Vec<&Value>, Vec<&Value>) = messages.iter().partition(|m| m["role"] == "system");
+    let mut room = limit.saturating_sub(rules.iter().map(|m| size(m)).sum::<usize>() + 400);
+    let mut kept = Vec::new();
+    for m in turns.iter().rev() {
+        // The newest turn whole when it fits beside the rules.
+        if kept.is_empty() && size(m) <= room {
+            room -= size(m);
+            kept.push((*m).clone());
+            continue;
+        }
+        let mut cap = if kept.is_empty() { room * 3 / 4 } else { room.min(1200) };
+        if cap < 200 {
+            break;
+        }
+        let mut cut = cut_turn(m, cap);
+        // Sent, line breaks and quotes are escaped: longer than the words.
+        while size(&cut) > room && cap >= 200 {
+            cap = cap.saturating_sub(size(&cut) - room + 100);
+            cut = cut_turn(m, cap);
+        }
+        if size(&cut) > room {
+            break;
+        }
+        room -= size(&cut);
+        kept.push(cut);
+    }
+    rules.into_iter().cloned().chain(kept.into_iter().rev()).collect()
+}
+
+fn shrunk(messages: &[Value]) -> Vec<Value> {
     let turns = messages.iter().filter(|m| m["role"] != "system").count();
     let keep_from = turns.saturating_sub(4);
     let mut pos = 0;
@@ -2147,23 +2518,7 @@ fn shrunk(messages: &[Value]) -> Vec<Value> {
         if pos <= keep_from {
             continue;
         }
-        let limit = if pos == turns { 3000 } else { 1200 };
-        let mut m = m.clone();
-        if let Some(text) = m.get("content").and_then(|c| c.as_str()) {
-            m["content"] = json!(excerpt(text, limit));
-        } else if let Some(parts) = m["content"].as_array_mut() {
-            // A paste with a photo uses content parts rather than a string.
-            // Bound their combined text too; keep the photos with their words.
-            let text_parts = parts.iter().filter(|p| p["type"] == "text").count().max(1);
-            for part in parts {
-                if part["type"] == "text" {
-                    if let Some(text) = part["text"].as_str() {
-                        part["text"] = json!(excerpt(text, limit / text_parts));
-                    }
-                }
-            }
-        }
-        out.push(m);
+        out.push(cut_turn(m, if pos == turns { 3000 } else { 1200 }));
     }
     out
 }
@@ -2173,6 +2528,18 @@ fn shrunk(messages: &[Value]) -> Vec<Value> {
 pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn() -> bool, on_text: &dyn Fn(String)) -> anyhow::Result<bool> {
     // Includes recursive size/model retries: Stop must not start another POST.
     if stop() { return Ok(false); }
+    // A brain with a known size limit gets a conversation that fits, before it's asked.
+    let fit;
+    let messages = match crate::vision::char_limit(cfg) {
+        Some(limit) => {
+            fit = fitted(messages, limit);
+            if fit.len() != messages.len() || fit != messages {
+                eprintln!("[chat] {} takes {limit} characters: the conversation was cut to fit", cfg.label);
+            }
+            &fit[..]
+        }
+        None => messages,
+    };
     if crate::brain::is_starter(cfg) && !crate::brain::starter_turn(stop) {
         return Ok(false);
     }
@@ -2356,6 +2723,71 @@ const PROOF: &[&str] = &["[result]", "[I allowed it", "[Done for real"];
 
 /// An answer that claims what nothing backs up — the way weak models "finish"
 /// a job they never started. The correction to send back, if so.
+/// Browsers that aren't Izuki's: named, the page is the desktop's.
+const OTHER_BROWSERS: &[&str] = &["chrome", "edge", "firefox", "brave", "opera", "my browser"];
+
+/// The one web address a request names, opened before the AI is asked: its
+/// first step would only be [BROWSE: it], a whole free-AI turn (45 s, and one
+/// of the day's replies). None with no address or several, another browser
+/// named, or a question whether the link is safe (it isn't opened to find out).
+fn named_page(asked: &str) -> Option<String> {
+    let low = asked.to_lowercase();
+    if OTHER_BROWSERS.iter().any(|b| low.contains(b))
+        || ["safe", "scam", "phish", "legit", "virus", "malware", "suspicious", "trust"].iter().any(|w| low.contains(w))
+        // "Don't open …", "if …", "unless …": opening it isn't plainly asked.
+        || low.split(|c: char| !c.is_alphanumeric() && c != '\'' && c != '\u{2019}').any(|w| {
+            ["don't", "don\u{2019}t", "dont", "not", "never", "without", "if", "unless", "whether", "avoid"].contains(&w)
+        })
+    {
+        return None;
+    }
+    let mut urls = asked
+        .split_whitespace()
+        .map(|w| w.trim_start_matches(|c: char| "([{<\"'\u{201C}".contains(c)))
+        .filter(|w| w.starts_with("http://") || w.starts_with("https://"))
+        .map(|w| w.trim_end_matches(|c: char| ".,;:!?)]}\"'\u{201D}".contains(c)));
+    let url = urls.next()?;
+    urls.next().is_none().then(|| url.to_string())
+}
+
+/// The step a request plainly starts with, run before the AI is asked: the
+/// AI's first turn would only name it, a whole free-AI turn (45 s, and one
+/// of the day's replies). Only looks, which change nothing: the one page a
+/// request names, the weather for a place it names, a web search asked for
+/// in so many words. None whenever the AI has to choose.
+fn first_step(asked: &str) -> Option<Tool> {
+    if let Some(url) = named_page(asked) {
+        return Some(Tool::Browse(url));
+    }
+    let low = asked.trim().to_lowercase();
+    // Only the first part of "… and …" / "…, then …" is the look.
+    let first = |s: &str| -> String {
+        let cut = [" and ", " then ", ",", ";", "?", "!"].iter().filter_map(|c| s.find(c)).min().unwrap_or(s.len());
+        s[..cut].trim().trim_end_matches('.').trim().to_string()
+    };
+    for key in ["weather in ", "weather for ", "forecast for ", "forecast in "] {
+        if let Some((_, after)) = low.split_once(key) {
+            let mut place = first(after);
+            for when in [" right now", " now", " today", " tonight", " tomorrow", " this week", " this weekend"] {
+                place = place.trim_end_matches(when).to_string();
+            }
+            let words = place.split_whitespace().count();
+            return (1..=4).contains(&words).then_some(Tool::Weather(place));
+        }
+    }
+    let mut ask = low.as_str();
+    for lead in ["hey nova", "nova", "please", "can you", "could you", "would you"] {
+        ask = ask.strip_prefix(lead).map_or(ask, |r| r.trim_start_matches([',', ' ']));
+    }
+    let query = ["search the web for ", "search online for ", "search google for ", "search for ", "google ", "look up "]
+        .iter()
+        .find_map(|p| ask.strip_prefix(p))
+        .map(first)?;
+    // The PC's own files are [FIND:], not the web.
+    let local = ["my pc", "my computer", "this pc", "my files", "file", "folder", "downloads", "documents", "desktop"];
+    (!query.is_empty() && !local.iter().any(|w| query.contains(w))).then_some(Tool::Search(query))
+}
+
 fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     let recent: Vec<String> = messages.iter().skip(1).rev().take(10).filter_map(|m| m["content"].as_str().map(str::to_string)).collect();
     let proof = recent.iter().any(|c| PROOF.iter().any(|p| c.contains(p)));
@@ -2393,11 +2825,12 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     // [SCREEN] (the desktop) for a web page the chat's own browser opens: the
     // free AI did it for "In the Izuki browser, open http://… and add two boxes".
     // Another browser named ("in Chrome") is the desktop's.
-    if a.trim() == "[screen]" {
+    // As companion::hands_over reads it: the tag first, words or a mood around it or not.
+    if after_mood(&a).starts_with("[screen]") {
         if let Some(ask) = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()) {
             let ask = ask.to_lowercase();
             let web = ask.contains("izuki browser") || ask.contains("http://") || ask.contains("https://") || ask.contains("www.");
-            if web && !["chrome", "edge", "firefox", "brave", "opera", "my browser"].iter().any(|b| ask.contains(b)) {
+            if web && !OTHER_BROWSERS.iter().any(|b| ask.contains(b)) {
                 return Some(
                     "[That's a web page: do it here. Reply with ONLY [BROWSE: the address] to open it in the Izuki browser, \
                      then [CLICK: n] / [TYPE: n | text] with the numbers you're shown.]"
@@ -2639,6 +3072,10 @@ mod tool_tests {
         let system = messages[0]["content"].as_str().unwrap();
         assert!(system.contains("open https://depot.example/slips; fill in the field \u{201C}Slip number\u{201D}; click the button \u{201C}Confirm quokka pickup\u{201D}"), "{system}");
         assert!(!system.contains("ND-4821") && !system.contains("session"), "what was typed and the address's query stay out");
+        // Typed into the request itself, it stays out of the saved request too.
+        keep_route("confirm the quokka parcel pickup for slip ND-4821", &ran, "Confirmed.");
+        let kept = crate::recipes::recall("confirm the quokka parcel pickup for slip").expect("kept");
+        assert!(!kept.task.contains("ND-4821"), "{}", kept.task);
         // Owned up to, or its last step not seen to work: not a route to follow.
         keep_route("cancel the wombat booking", &[(Tool::Click(2), "Did: click the button \u{201C}Cancel\u{201D}".to_string())], "I couldn't cancel it.");
         keep_route("book the wombat van", &[(Tool::Click(2), "Did: click the button \u{201C}Book\u{201D} (not confirmed: nothing on the page changed)".to_string())], "Booked!");
@@ -2781,6 +3218,9 @@ mod tool_tests {
         // Live: [SCREEN] for a page the Izuki browser opens.
         let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
         assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
+        // With words after it, or a mood first, it is still the same handover (seen live in a mission).
+        assert!(needs_correction("[SCREEN] I'll do that on your screen.", &web).unwrap().contains("[BROWSE:"));
+        assert!(needs_correction("[calm] [SCREEN]", &web).unwrap().contains("[BROWSE:"));
         assert!(needs_correction("[SCREEN]", &asked("open https://x.com in Chrome")).is_none(), "another browser is the desktop's");
         assert!(needs_correction("[SCREEN]", &asked("open Spotify")).is_none());
         assert_eq!(sizes_in("about 4.5 GB and 800MB (≈1 TB)"), vec!["4.5", "800", "≈1".trim_start_matches('≈')]);
@@ -2865,6 +3305,12 @@ mod tool_tests {
         assert_eq!(classify("[WEATHER: Ab"), Some(true));
         assert_eq!(parse_tool("[calm] [READ: https://x.com/a]"), Some(Tool::Read("https://x.com/a".into())));
         assert_eq!(parse_tool("[CLICK: 12]"), Some(Tool::Click(12)));
+        // A test copy's scripted brain: the first rule found in the last message answers.
+        let rules = json!([{ "if": "refused", "say": "!fail out of credit", "wait": 3 }, { "if": "Boxes: 1", "say": "[CLICK: 1]" }]);
+        let rules = rules.as_array().unwrap();
+        assert_eq!(scripted_reply(rules, "[result]\nBoxes: 1"), (0, Ok("[CLICK: 1]".into())));
+        assert_eq!(scripted_reply(rules, "Boxes: 1, refused"), (3, Err("out of credit".into())));
+        assert!(scripted_reply(rules, "hello").1.is_err(), "no rule: a failure, never a real brain");
         assert_eq!(parse_tool("[CLICK: #4 | Ctrl]"), Some(Tool::ClickWith(4, "ctrl".into())));
         assert_eq!(parse_tool("[CLICK: 4 | ]"), None, "a way to click that's missing is a step written wrong");
         assert_eq!(parse_tool("[DRAG: 5 | right 120 down 40]"), Some(Tool::Drag(5, "right 120 down 40".into())));
@@ -2903,6 +3349,10 @@ mod tool_tests {
         // A "]" that belongs to the argument stays in it.
         assert_eq!(parse_tool("[RUN: Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }]"), Some(Tool::Run("Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }".into())));
         assert_eq!(parse_tool("[TYPE: 4 | see [note] below]"), Some(Tool::Type(4, "see [note] below".into(), false)));
+        // In a plan of several steps too, the typed text keeps its brackets.
+        assert_eq!(first_tool("[TYPE: 4 | show [note] below] [CLICK: 2]"), Some((String::new(), Tool::Type(4, "show [note] below".into(), false))));
+        assert_eq!(first_tool("Typing it. [TYPE: 4 | show [note] below]"), Some(("Typing it.".into(), Tool::Type(4, "show [note] below".into(), false))));
+        assert_eq!(first_tool("Copying it. [COPY: ref [A-7] ok]"), Some(("Copying it.".into(), Tool::Copy("ref [A-7] ok".into()))));
         // A click is kept by its control's name (numbers mean nothing on a reloaded page).
         let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
         assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));
@@ -3017,6 +3467,7 @@ mod shrink_tests {
             json!({ "role": "user", "content": "what time is it" }),
         ];
         assert_eq!(shrunk(&messages), messages);
+        assert_eq!(super::fitted(&messages, 16_000), messages, "what fits is sent as it is");
     }
 
     #[test]
@@ -3085,5 +3536,99 @@ mod shrink_tests {
             "the composed ask really did misroute before the fix");
         // Sanity: the diagnosis path still exists, for the real question.
         assert!(crate::diagnosis::wants("why are you so slow"));
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    /// One address in a request is opened before the AI is asked; none, two,
+    /// another browser, or a question whether it is safe: not.
+    #[test]
+    fn every_change_is_on_the_record_and_sends_happen_once() {
+        let (flow, once) = on_record(&Tool::Flow("Send invoice".into(), "to Acme".into())).expect("a workflow is recorded");
+        assert!(flow.starts_with("workflow Send invoice") && once, "a workflow may send: never twice unasked");
+        let (_, once) = on_record(&Tool::Izuki("what's due this week".into())).expect("an ability is recorded");
+        assert!(!once, "an ability (mostly a question) may be asked again");
+        assert_eq!(on_record(&Tool::Search("kettles".into())), None, "a look changes nothing");
+        assert_eq!(on_record(&Tool::Write("a.txt".into(), "x".into())), None, "a save is recorded where it runs (do_change)");
+    }
+
+    /// A change is judged by looking after it ran, not by its own report.
+    #[test]
+    fn a_change_is_verified_by_looking_not_by_its_report() {
+        let said = |s: &str| -> anyhow::Result<Changed> { Ok(Changed { said: s.into(), made: None }) };
+        let file = std::env::temp_dir().join(format!("izuki-verify-{}.txt", rand::random::<u32>()));
+        let path = file.to_string_lossy().to_string();
+        std::fs::write(&file, "two boxes").unwrap();
+        assert_eq!(change_outcome(&Tool::Write(path.clone(), "two boxes".into()), &said("Saved it.")), "confirmed");
+        assert_eq!(change_outcome(&Tool::Write(path.clone(), "three boxes".into()), &said("Saved it.")), "unconfirmed", "reads back different");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(change_outcome(&Tool::Write(path, "two boxes".into()), &said("Saved it.")), "unconfirmed", "not there");
+        let run = |cmd: &str, out: &str| change_outcome(&Tool::Run(cmd.into()), &said(out));
+        assert_eq!(run("git push", "It finished with an error (code 1).\n"), "failed", "a failed command came back as text, not an error");
+        assert_eq!(run("npm test", "It ran, but PowerShell reported an error (below), so it may not have worked.\n"), "unconfirmed");
+        assert_eq!(run("Stop-Process -Name notepad", "Done.\n[Proof check: \u{2713} Checked: notepad is closed]"), "confirmed");
+        assert_eq!(run("Stop-Process -Name notepad", "Done.\n[Proof check: \u{26A0} Checked: notepad is still running]"), "unconfirmed");
+        assert_eq!(run("git commit -m wip", "Done.\n"), "done", "nothing to check it by: done, not verified");
+        assert_eq!(change_outcome(&Tool::Run("x".into()), &Err(anyhow::anyhow!("no PowerShell"))), "failed");
+    }
+
+    #[test]
+    fn the_one_page_a_request_names_is_opened_first() {
+        assert_eq!(named_page("Open http://127.0.0.1:5000/shop and add two boxes.").as_deref(), Some("http://127.0.0.1:5000/shop"));
+        assert_eq!(named_page("what's on (https://example.com/news)?").as_deref(), Some("https://example.com/news"));
+        assert_eq!(named_page("compare https://a.example and https://b.example"), None);
+        assert_eq!(named_page("open https://x.example in Chrome"), None);
+        assert_eq!(named_page("is https://prize-claim.example safe to open?"), None);
+        assert_eq!(named_page("add two boxes"), None);
+        assert_eq!(named_page("don't open https://x.example, just tell me what it is"), None);
+        assert_eq!(named_page("if https://x.example is down, use the other one"), None);
+
+        // The same for the weather and a search asked for in so many words.
+        let step = |s: &str| first_step(s).map(|t| t.tag());
+        assert_eq!(step("What's the weather in San Antonio today?").as_deref(), Some("[WEATHER: san antonio]"));
+        assert_eq!(step("weather for Lagos and remind me to take an umbrella").as_deref(), Some("[WEATHER: lagos]"));
+        assert_eq!(step("what's the weather like"), None, "no place: the AI asks or knows");
+        assert_eq!(step("Hey Nova, search for cheap flights to Accra, then book the cheapest").as_deref(), Some("[SEARCH: cheap flights to accra]"));
+        assert_eq!(step("please look up the boiling point of ethanol").as_deref(), Some("[SEARCH: the boiling point of ethanol]"));
+        assert_eq!(step("search for my resume file on my PC"), None, "the PC's files aren't the web");
+        assert_eq!(step("how do I search for duplicates in Excel?"), None, "a question about searching isn't one");
+        assert_eq!(step("Open https://x.example/a").as_deref(), Some("[BROWSE: https://x.example/a]"));
+    }
+
+    /// A long web task fits the free starter's 16,000 characters before it is
+    /// sent: the rules whole, the newest turn's ask kept, the order kept.
+    #[test]
+    fn a_long_task_fits_a_brain_with_a_size_limit() {
+        let rules = "R".repeat(9000);
+        let mut messages = vec![json!({ "role": "system", "content": rules })];
+        for i in 0..8 {
+            messages.push(json!({ "role": if i % 2 == 0 { "user" } else { "assistant" }, "content": format!("turn {i} {}", "x".repeat(5000)) }));
+        }
+        messages.push(json!({ "role": "user", "content": format!("Page: {} Now press Next.", "p".repeat(8000)) }));
+        let fit = fitted(&messages, 16_000);
+        let size: usize = fit.iter().map(|m| m.to_string().chars().count()).sum();
+        assert!(size <= 16_000, "{size}");
+        assert_eq!(fit[0], messages[0], "the rules stay whole");
+        let last = fit.last().unwrap()["content"].as_str().unwrap();
+        assert!(last.starts_with("Page: ") && last.ends_with("Now press Next."), "the newest turn keeps both ends");
+        assert!(fit.len() > 2, "an older turn still fits, shortened");
+        let turns: Vec<&str> = fit[1..fit.len() - 1].iter().map(|m| m["content"].as_str().unwrap()).collect();
+        assert!(turns.windows(2).all(|w| w[0] < w[1]), "oldest first, as asked");
+
+        // Text full of line breaks and quotes grows when sent: still within the limit.
+        let mut escaped = vec![messages[0].clone()];
+        for _ in 0..4 {
+            escaped.push(json!({ "role": "user", "content": "\"a\"\n".repeat(2000) }));
+        }
+        let size = |v: &[Value]| v.iter().map(|m| m.to_string().chars().count()).sum::<usize>();
+        assert!(size(&fitted(&escaped, 16_000)) <= 16_000);
+        // A question that fits beside the rules is kept whole.
+        let mut short = vec![messages[0].clone(), messages[1].clone()];
+        let ask = format!("Please {} and press Pay.", "y".repeat(5000));
+        short.push(json!({ "role": "user", "content": ask }));
+        assert_eq!(fitted(&short, 16_000).last().unwrap()["content"].as_str(), Some(ask.as_str()));
     }
 }

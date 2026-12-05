@@ -32,7 +32,7 @@ try {
   log('reply 2:\n' + copied.slice(-400));
   const now = getClip();
   log('clipboard now holds the tracking number:', now.trim() === 'NLF-58213-QX' ? 'exactly' : now.includes('NLF-58213-QX') ? 'within other text' : 'no');
-  assert(now.includes('NLF-58213-QX'), 'the tracking number is on the clipboard');
+  assert.equal(now.trim(), 'NLF-58213-QX', 'exactly the tracking number is on the clipboard');
   console.log('Clipboard: read what was copied, and copied from a page.');
 } catch (e) {
   failed = true;

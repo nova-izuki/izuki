@@ -95,7 +95,8 @@ pub fn act(app: &AppHandle, asked: &Value, device: &str) -> anyhow::Result<Value
                 "resume" => crate::missions::resume(id),
                 "cancel" => crate::missions::cancel(id),
                 _ => crate::missions::first(id),
-            };
+            }
+            .map_err(|e| anyhow::anyhow!(e))?;
             let _ = app.emit(crate::missions::CHANGED, ());
             crate::remote::audit(device, &format!("mission {op}"), "");
             Ok(json!({ "ok": true }))

@@ -299,7 +299,7 @@ export function AirCard() {
           >
             <Toggle checked={!!settings.air_3d} onChange={(v) => patch({ air_3d: v })} />
           </Row>
-          <Row label="How it follows your hand" hint="Fast: the ring keeps right up with quick moves. Balanced: quick and steady. Precision: slower, finer moves for small buttons — your hand covers more of the camera's view per screen.">
+          <Row label="How it follows your hand" hint="Fast: the ring keeps right up with quick moves. Balanced: quick and steady. Precision: slower, finer moves for small buttons — your hand covers more of the camera's view per screen. In Balanced and Precision, slow down on a tab or a small spot and the ring slows too, so a shaky hand doesn't matter.">
             <div className="flex flex-wrap justify-end gap-1">
               {([["fast", "Fast"], ["balanced", "Balanced"], ["precision", "Precision"]] as const).map(([k, l]) => (
                 <button

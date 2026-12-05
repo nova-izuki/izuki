@@ -11,13 +11,18 @@
   // used to be listed and "clicked" while nobody could see it.
   const actionable = (el) => visible(el) && getComputedStyle(el).pointerEvents !== 'none'
     && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
-  const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=option],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable=true]';
+  const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=option],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable=true],canvas,[role=application]';
   // Every control, also inside open shadow parts and same-site frames. A
   // cross-site frame can't be read from the page; the screen view still has it.
   // A see-through or hidden frame shows nothing inside it (checkVisibility
   // never looks past a frame into the page around it, so each frame is asked).
   const framesShown = (el) => {
-    for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) if (!actionable(w.frameElement)) return false;
+    for (let w = el.ownerDocument.defaultView; w && w !== w.top; w = w.parent) {
+      let host = null;
+      try { host = w.frameElement; } catch {}
+      // Another site's frame can't see its <iframe>: hidden (display: none) or zero-sized, it has no room.
+      if (host ? !actionable(host) : w === window && (innerWidth === 0 || innerHeight === 0)) return false;
+    }
     return true;
   };
   // Something a person drags (a list item to reorder, a card, a resize
@@ -38,6 +43,9 @@
   const kindOf = (el) => {
     const r = roleOf(el), t = (el.getAttribute('type') || '').toLowerCase();
     if (el.tagName === 'INPUT' && t === 'file') return 'file upload';
+    // A canvas (drawing, maps, charts, editors): nothing inside to list, so
+    // it is acted on at points (clickWith "at x y", drag "from x y to x y").
+    if (el.tagName === 'CANVAS' || r === 'application') return 'drawing area';
     if (t === 'checkbox' || r === 'checkbox' || r === 'menuitemcheckbox') return 'checkbox';
     if (t === 'radio' || r === 'radio' || r === 'menuitemradio') return 'choice';
     if (r === 'switch') return 'switch';
@@ -48,7 +56,7 @@
     if (el.matches('input,textarea,[contenteditable=true],[role=textbox],[role=searchbox]')) return 'field';
     if (el.tagName === 'A' || r === 'link') return 'link';
     if (r === 'tab') return 'tab';
-    if (grabbable(el)) return 'draggable';
+    if (grabbable(el) && !el.matches('button,[role=button],input')) return 'draggable';
     return 'button';
   };
   // Checked, open, selected, pressed, disabled: what the control is now.
@@ -60,6 +68,7 @@
     if (a('aria-expanded')) s.push(a('aria-expanded') === 'true' ? 'open' : 'closed');
     if (a('aria-selected') === 'true') s.push('selected');
     if (el.disabled || a('aria-disabled') === 'true') s.push('disabled');
+    if (el.matches('canvas,[role=application]')) { const r = el.getBoundingClientRect(); s.push(`${Math.round(r.width)}\u00D7${Math.round(r.height)}, points from its top-left`); }
     return s;
   };
   const valueOf = (el) => {
@@ -133,6 +142,13 @@
     }
     return by;
   };
+  // A point inside `el`, `x y` from its top-left, or an error if outside it.
+  const pointIn = (el, x, y) => {
+    const r = el.getBoundingClientRect();
+    if (x >= r.width || y >= r.height) throw Error(`That point is outside it: it is ${Math.round(r.width)}\u00D7${Math.round(r.height)}.`);
+    return { x: r.left + x, y: r.top + y };
+  };
+  const AT = /\bat\s*(\d+)\s*[, x]\s*(\d+)/, ALONG = /^\s*from\s*(\d+)\s*[, x]\s*(\d+)\s*to\s*(\d+)\s*[, x]\s*(\d+)\s*$/i;
   const watch = (el) => {
     changed = '';
     let changes = 0;
@@ -205,7 +221,7 @@
         const hiddenFile = el.matches('input[type=file]') && el.isConnected && framesShown(el);
         if ((!actionable(el) && !hiddenFile) || privateField(el) || el.type === 'hidden' || bareList(el)) continue;
         const name = label(el), kind = kindOf(el);
-        if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch'].includes(kind)) continue;
+        if (!name && !['field', 'file upload', 'menu', 'slider', 'checkbox', 'choice', 'switch', 'drawing area'].includes(kind)) continue;
         targets.set(++n, { el, label: name });
         const state = stateOf(el);
         items.push(`${n}. [${kind}${state.length ? ', ' + state.join(', ') : ''}] ${name || '(empty)'}${valueOf(el)}`);
@@ -255,12 +271,15 @@
     },
     fileFor(n) {
       const t = targets.get(n);
-      if (!t || !t.el.isConnected || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
+      if (!t || !t.el.isConnected || !framesShown(t.el) || label(t.el) !== t.label) throw Error('The page changed. Read it again before acting.');
       const el = t.el, isFile = (x) => !!x?.matches?.('input[type=file]');
       if (isFile(el)) return el;
       const own = [el.control, el.querySelector?.('input[type=file]'), el.closest?.('label')?.control].find(isFile);
       if (own) return own;
-      for (let p = el.parentElement, i = 0; p && i < 3; p = p.parentElement, i++) {
+      // Only nearby, and only a control that says it uploads: an unrelated
+      // button must never stand for the file field on the approval card.
+      const saysUpload = /upload|attach|choose|browse|select file|add file|file/i.test(label(el));
+      for (let p = el.parentElement, i = 0; saysUpload && p && i < 3; p = p.parentElement, i++) {
         const near = p.querySelectorAll('input[type=file]');
         if (near.length === 1) return near[0];
         if (near.length > 1) break;
@@ -268,7 +287,16 @@
       throw Error('That is not a file upload. Read the page and pick the upload itself.');
     },
     // The names of the files item n now holds ('' if none).
-    fileNames(n) { try { return [...this.fileFor(n).files].map((f) => f.name).join(', '); } catch { return ''; } },
+    fileNames(n) { return this.fileList(n).join(', '); },
+    // The same, one name each (a name may hold a comma).
+    fileList(n) { try { return [...this.fileFor(n).files].map((f) => f.name); } catch { return []; } },
+    // Which file input item n stands for, so an approval is for that input ('' if none).
+    fileKey(n) {
+      try {
+        const input = this.fileFor(n), doc = input.ownerDocument;
+        return [doc === document ? 'page' : doc.URL, [...doc.querySelectorAll('input[type=file]')].indexOf(input), input.name, input.id, input.accept].join('|');
+      } catch { return ''; }
+    },
     // A pointer press without a click: for controls that act on mousedown or
     // pointerdown. Only after verify() saw the click change nothing on a
     // control that shows its state, so it can't do the same thing twice.
@@ -296,24 +324,43 @@
       if (nav) nav.style.visibility = 'hidden';
       const restore = () => { if (nav) nav.style.visibility = shown; };
       try {
-        const from = resolve(n), by = typeof onto === 'number' ? null : offsetOf(onto);
-        const to = by ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
+        const from = resolve(n), route = typeof onto === 'string' ? ALONG.exec(onto) : null;
+        const by = route || typeof onto === 'number' ? null : offsetOf(onto);
+        const to = by || route ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
         if (from === to) { restore(); return 'Pick two different things: what to drag, and where to drop it.'; }
+        if (to && to.ownerDocument !== from.ownerDocument) { restore(); return 'Those two are in different parts of the page (one is inside a frame). Pick two in the same part.'; }
         if (by && !by.x && !by.y) { restore(); return 'Say how far to drag it, e.g. right 120.'; }
         from.scrollIntoView({ block: 'center' });
         const doc = from.ownerDocument;
         if (to) { const box = to.getBoundingClientRect(); if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' }); }
         const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-        const a = centre(from), b = by ? { x: a.x + by.x, y: a.y + by.y } : centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y) || to || from;
+        const a = route ? pointIn(from, +route[1], +route[2]) : centre(from);
+        const b = route ? pointIn(from, +route[3], +route[4]) : by ? { x: a.x + by.x, y: a.y + by.y } : centre(to), hit = (p) => doc.elementFromPoint(p.x, p.y) || to || from;
         const along = (i, of) => ({ x: a.x + (b.x - a.x) * i / of, y: a.y + (b.y - a.y) * i / of });
         const start = from.getBoundingClientRect(), steps = [];
+        let cancel = () => {};
+        // Before the drop: the place is still on the page, and what the hand is
+        // over is that place, in it, or its list (a list that reorders as the
+        // hand passes shifts the place on purpose, so the item itself, or a
+        // neighbour when both are in that list, counts). Anything else there:
+        // the page moved, nothing is dropped.
+        const stillThere = () => {
+          if (!to) return true;
+          const over = to.isConnected && doc.elementFromPoint(b.x, b.y), list = to.parentElement;
+          // The row of that list the hand is over (its text or icon counts as the row).
+          let row = over;
+          while (row && row.parentElement !== list) row = row.parentElement;
+          return !!over && (to.contains(over) || over.contains(to) || from.contains(over) || over.contains(from) || (!!row && from.parentElement === list && list !== doc.body));
+        };
+        const MOVED = 'The place to drop it moved or is gone, so nothing was dropped. Read the page again.';
         pending?.stop(); pending = watch(from);
         if (from.getAttribute('draggable') === 'true') {
           const data = new DataTransfer();
           const fire = (el, type, p) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: p.x, clientY: p.y }));
           steps.push(() => fire(from, 'dragstart', a));
           for (let i = 1; i <= 5; i++) steps.push(() => { const p = along(i, 5), over = hit(p); fire(over, 'dragenter', p); fire(over, 'dragover', p); });
-          steps.push(() => { fire(hit(b), 'drop', b); fire(from, 'dragend', b); });
+          steps.push(() => { if (!stillThere()) { fire(from, 'dragend', b); throw Error(MOVED); } fire(hit(b), 'drop', b); fire(from, 'dragend', b); });
+          cancel = () => fire(from, 'dragend', a);
         } else {
           const fire = (el, type, p) => {
             const o = { bubbles: true, cancelable: true, composed: true, button: 0, buttons: type.endsWith('up') ? 0 : 1, clientX: p.x, clientY: p.y, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -321,12 +368,15 @@
           };
           steps.push(() => { fire(from, 'pointerdown', a); fire(from, 'mousedown', a); });
           for (let i = 1; i <= 10; i++) steps.push(() => { const p = along(i, 10), el = hit(p); fire(el, 'pointermove', p); fire(el, 'mousemove', p); });
-          steps.push(() => { const end = hit(b); fire(end, 'pointerup', b); fire(end, 'mouseup', b); });
+          steps.push(() => { if (!stillThere()) { fire(from, 'pointercancel', a); throw Error(MOVED); } const end = hit(b); fire(end, 'pointerup', b); fire(end, 'mouseup', b); });
+          cancel = () => fire(from, 'pointercancel', a);
         }
-        dragging = { steps, i: 0, from, start, end: () => { dragging = null; restore(); } };
+        dragging = { steps, i: 0, from, start, cancel, end: () => { dragging = null; restore(); } };
         return this.dragOn();
       } catch (e) { restore(); return String(e.message); }
     },
+    // A drag that can't go on (Izuki lost the page mid-way): let go, put the toolbar back.
+    dragCancel() { const d = dragging; if (!d) return 'ok'; try { d.cancel(); } finally { d.end(); } return 'ok'; },
     // The next step of the drag: 'more', or when it's dropped, how far the
     // dragged thing moved and grew ("ok dx dy dw dh", in pixels).
     dragOn() {
@@ -346,18 +396,36 @@
         const w = String(how).toLowerCase();
         const keys = { ctrlKey: /ctrl|control/.test(w), shiftKey: /shift/.test(w), altKey: /\balt\b/.test(w), metaKey: /meta|cmd|command/.test(w) };
         const kind = /double/.test(w) ? 'double' : /right/.test(w) ? 'right' : /hold|long/.test(w) ? 'hold' : '';
-        if (!kind && !Object.values(keys).some(Boolean)) return `Say how to click: ctrl, shift, alt, double, right or hold (not \u201C${how}\u201D).`;
+        const spot = AT.exec(w);
+        if (!kind && !spot && !Object.values(keys).some(Boolean)) return `Say how to click: ctrl, shift, alt, double, right, hold, or at a point (not \u201C${how}\u201D).`;
         const el = resolve(n);
         el.scrollIntoView({ block: 'center' });
         pending?.stop(); pending = watch(el);
         const r = el.getBoundingClientRect(), button = kind === 'right' ? 2 : 0;
-        const at = { bubbles: true, cancelable: true, composed: true, button, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: el.ownerDocument.defaultView, ...keys };
-        const fire = (type, more = {}) => el.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { ...at, buttons: type.endsWith('down') ? 1 << (button && 1) : 0, ...more }));
+        const p = spot ? pointIn(el, +spot[1], +spot[2]) : { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        // At a point, whatever part of it is there gets the click (a map's pin, a layer).
+        const under = spot ? el.ownerDocument.elementFromPoint(p.x, p.y) : null;
+        if (spot && !(under && el.contains(under))) throw Error('Something else is over that point. Read the page again.');
+        const target = under || el;
+        const at = { bubbles: true, cancelable: true, composed: true, button, clientX: p.x, clientY: p.y, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: el.ownerDocument.defaultView, ...keys };
+        const fire = (type, more = {}) => target.dispatchEvent(new (type.startsWith('pointer') ? PointerEvent : MouseEvent)(type, { ...at, buttons: type.endsWith('down') ? 1 << (button && 1) : 0, ...more }));
         const down = () => { fire('pointerdown'); fire('mousedown'); };
         const up = () => { fire('pointerup'); fire('mouseup'); };
         if (kind !== 'right') el.focus?.({ preventScroll: true });
         down();
-        if (kind === 'hold') { held = () => { up(); fire('click', { detail: 1 }); }; return 'hold'; }
+        if (kind === 'hold') {
+          // Let go only onto the same control, still there and usable; otherwise no click.
+          held = () => {
+            const now = el.ownerDocument.elementFromPoint(p.x, p.y);
+            if (!el.isConnected || el.disabled || el.getAttribute('aria-disabled') === 'true' || !actionable(el) || !(now && (el.contains(now) || now.contains(el)))) {
+              fire('pointercancel');
+              return 'The control changed while it was held, so it wasn\u2019t clicked. Read the page again.';
+            }
+            up(); fire('click', { detail: 1 });
+            return 'ok';
+          };
+          return 'hold';
+        }
         up();
         if (kind === 'right') { fire('contextmenu'); return 'ok'; }
         fire('click', { detail: 1 });
@@ -366,7 +434,7 @@
       } catch (e) { return String(e.message); }
     },
     // Let go of the button clickWith(n, 'hold') pressed.
-    release() { const h = held; held = null; if (!h) return 'Nothing was held.'; h(); return 'ok'; },
+    release() { const h = held; held = null; return h ? h() : 'Nothing was held.'; },
     // Select text as a person sweeps across it: `text` inside item n, or
     // anywhere on the page when n is 0; all of item n when `text` is empty.
     select(n, text) {

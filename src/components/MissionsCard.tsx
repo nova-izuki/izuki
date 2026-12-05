@@ -140,15 +140,15 @@ export function MissionsCard() {
               <span className="shrink-0 text-[10.5px] text-izk-muted">{STATE[m.state]?.label}</span>
               {m.state === "waiting" && (
                 <>
-                  <button type="button" aria-label="Do this one first" title="Do this one first" onClick={() => void api.missionControl(m.id, "first").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">⤒</button>
-                  <button type="button" aria-label="Pause" title="Hold it: the others go on" onClick={() => void api.missionControl(m.id, "pause").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">⏸</button>
+                  <button type="button" aria-label="Do this one first" title="Do this one first" onClick={() => void api.missionControl(m.id, "first").then(setMissions).catch((e) => setSaid([m.id, String(e)]))} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">⤒</button>
+                  <button type="button" aria-label="Pause" title="Hold it: the others go on" onClick={() => void api.missionControl(m.id, "pause").then(setMissions).catch((e) => setSaid([m.id, String(e)]))} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">⏸</button>
                 </>
               )}
               {m.state === "paused" && (
-                <button type="button" aria-label="Resume" title="Back in the queue" onClick={() => void api.missionControl(m.id, "resume").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">▶</button>
+                <button type="button" aria-label="Resume" title="Back in the queue" onClick={() => void api.missionControl(m.id, "resume").then(setMissions).catch((e) => setSaid([m.id, String(e)]))} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">▶</button>
               )}
               {m.state === "running" && (
-                <button type="button" aria-label="Cancel this mission" title="Stop this one at its next step (the others go on)" onClick={() => void api.missionControl(m.id, "cancel").then(setMissions).catch(() => undefined)} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">✕</button>
+                <button type="button" aria-label="Cancel this mission" title="Stop this one at its next step (the others go on)" onClick={() => void api.missionControl(m.id, "cancel").then(setMissions).catch((e) => setSaid([m.id, String(e)]))} className="izk-no-drag rounded px-1 text-izk-muted hover:text-izk-ink">✕</button>
               )}
               {m.from_phone && <span className="shrink-0 text-[10px] text-izk-muted" title="Asked for from your phone: it can't use this PC's files or clipboard">📱</span>}
               {m.state !== "running" && (
@@ -163,7 +163,7 @@ export function MissionsCard() {
             {m.state !== "running" && m.state !== "waiting" && m.state !== "paused" && (
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {m.state === "needs_screen" && (
-                  <button type="button" onClick={() => void api.missionOnScreen(m.id).then(setMissions).catch(() => undefined)} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]" title="Izuki uses your mouse and keyboard for this now. It waits whenever you use them yourself.">🖥️ Do it on my screen</button>
+                  <button type="button" onClick={() => void api.missionOnScreen(m.id).then(setMissions).catch((e) => setSaid([m.id, String(e)]))} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]" title="Izuki uses your mouse and keyboard for this now. When you use them yourself, it pauses (up to 30 seconds at a time), then carries on.">🖥️ Do it on my screen</button>
                 )}
                 <button type="button" onClick={() => void api.missionRetry(m.id).then(setMissions).catch(() => undefined)} className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px]" title="Put it back on the list to do again">↻ Try again</button>
                 {m.result && (

@@ -45,7 +45,9 @@ try {
   log('allow:', await copy.invoke('approval_answer', { id: card.id, allow: true }));
   for (let i = 0; i < 120 && !got.length; i++) await pause(500);
   assert.deepEqual(got, ['receipt-test.txt'], 'the page got the file once');
-  for (let i = 0; i < 240 && (await copy.evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => false)); i++) await pause(500);
+  const busy = () => copy.evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => false);
+  for (let i = 0; i < 240 && (await busy()); i++) await pause(500);
+  assert(!(await busy()), 'the task finished within two minutes of the yes');
   const after = (await copy.invoke('approvals_list')).find((a) => a.id === card.id);
   log('approval after:', after?.state, after?.result);
   assert.equal(after?.state, 'done');

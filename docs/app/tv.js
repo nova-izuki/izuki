@@ -19,6 +19,7 @@
 // the PC can hand it TV jobs ("Hey Nova, open YouTube on the TV").
 
 import { drawGlassOrb, faceFromStorage } from "./glass-orb.js";
+import { drawPillars } from "./pillars.js";
 
 const N = () => window.Capacitor?.Plugins?.IzukiControl;
 const core = () => window.IzukiCore;
@@ -298,21 +299,35 @@ function wave(stream) {
   } catch { return; }
   const data = new Uint8Array(an.frequencyBinCount);
   const ctx = c.getContext("2d");
+  const ring = new Float32Array(40);
+  let at = 0;
+  const waveState = {};
+  const band = (from, to) => {
+    let sum = 0, n = 0;
+    for (let i = Math.floor(from * data.length); i < Math.floor(to * data.length); i++) { sum += data[i] / 255; n++; }
+    return n ? sum / n : 0;
+  };
   const draw = () => {
     an.getByteFrequencyData(data);
-    ctx.clearRect(0, 0, c.width, c.height);
-    const bars = 48, w = c.width / bars;
     let sum = 0;
-    for (let i = 0; i < bars; i++) {
-      const v = data[Math.floor((i / bars) * data.length * 0.7)] / 255;
-      sum += v;
-      const h = Math.max(4, v * c.height * 0.95);
-      const g = ctx.createLinearGradient(0, (c.height - h) / 2, 0, (c.height + h) / 2);
-      g.addColorStop(0, "#67e8f9"); g.addColorStop(1, "#a78bfa");
-      ctx.fillStyle = g;
-      ctx.fillRect(i * w + w * 0.2, (c.height - h) / 2, w * 0.6, h);
-    }
-    energy = Math.min(0.8, sum / bars * 1.6);
+    for (let i = 0; i < data.length; i++) sum += data[i] / 255;
+    const mean = sum / data.length;
+    ring[at++ % ring.length] = Math.min(1, mean * 2.6);
+    // The same pillars as the phone and the PC, fed by the TV's own remote
+    // microphone. The renderer is shared; only this capture is the TV's.
+    drawPillars(ctx, {
+      width: c.width,
+      height: c.height,
+      count: 56,
+      barWidth: 5,
+      live: true,
+      gain: 1.3,
+      sample: (lag) => ring[(at - 1 - Math.round(lag * ring.length) + ring.length * 2) % ring.length],
+      bands: { low: band(0, 0.16), mid: band(0.16, 0.45), high: band(0.45, 0.85) },
+      time: performance.now() / 1000,
+      state: waveState,
+    });
+    energy = Math.min(0.8, mean * 1.6);
     waveRaf = requestAnimationFrame(draw);
   };
   draw();

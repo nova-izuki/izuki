@@ -133,6 +133,7 @@ pub mod rokudev;
 pub mod roomrec;
 pub mod planner;
 pub mod recipes;
+pub mod ledger;
 pub mod reminders;
 pub mod settings;
 pub mod siteaccess;
@@ -443,6 +444,7 @@ pub fn run() {
             commands::apps_connect,
             commands::headsup_test,
             commands::browser_show,
+            commands::test_browser_step,
             commands::browser_video,
             commands::chat_action,
             commands::phone_unpair,
@@ -512,6 +514,7 @@ pub fn run() {
             commands::air_keys,
             commands::air_target,
             commands::eye_target,
+            commands::eye_targets,
             commands::sites_change,
             commands::practical_say,
             commands::practical_turn,

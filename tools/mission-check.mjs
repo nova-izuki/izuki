@@ -32,6 +32,9 @@ try {
     if (m && !['waiting', 'running'].includes(m.state)) break;
   }
   log('state:', m?.state, '| result:', (m?.result || '').slice(0, 300));
+  // A web answer is never 'done' (only screen steps Izuki checks itself are verified, missions.rs result_state):
+  // a finished answer passes, never one that failed, stopped or still needs the person.
+  assert(['done', 'unverified'].includes(m?.state), 'the mission finished with an answer: ' + m?.state);
   const steps = (m?.checkpoint?.evidence || []).map((e) => `${e.kind}:${e.operation}:${e.outcome}`);
   log('steps in the journal:', steps.join(', ') || '(none)');
   assert(steps.some((s) => s.startsWith('chat_tool:')), 'the chat steps are in the journal');

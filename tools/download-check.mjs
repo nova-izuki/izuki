@@ -4,6 +4,7 @@
 // file is deleted afterwards.
 //   node tools/download-check.mjs <izuki.exe>
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -29,7 +30,14 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/`;
-const downloads = path.join(os.homedir(), 'Downloads');
+// Where the app's downloads go: Windows' own Downloads folder, which may be moved off the profile.
+const downloads = (() => {
+  try {
+    const p = execFileSync('powershell', ['-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"], { encoding: 'utf8' }).trim();
+    if (p && fs.existsSync(p)) return p;
+  } catch {}
+  return path.join(os.homedir(), 'Downloads');
+})();
 // Only this run's file: its random name.
 const ours = () => fs.readdirSync(downloads).filter((f) => f.startsWith(stem));
 

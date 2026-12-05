@@ -1353,6 +1353,12 @@ pub async fn lesson_video(query: String) -> R<(String, String)> {
     blocking(move || crate::youtube::lesson_video(&query).map_err(err)).await?
 }
 
+/// A test copy's live checks only: one Izuki-browser step, as the chat runs it.
+#[tauri::command]
+pub async fn test_browser_step(tag: String) -> R<String> {
+    blocking(move || crate::chat::test_step(&tag).map_err(err)).await?
+}
+
 /// Show the Izuki browser (to sign in to a site once), optionally at `url`.
 #[tauri::command]
 pub async fn browser_show(url: Option<String>) -> R<()> {
@@ -1910,27 +1916,30 @@ pub fn mission_retry(app: AppHandle, id: String) -> Vec<crate::missions::Mission
     all
 }
 
-/// One mission: "pause", "resume", "cancel" or "first".
+/// One mission: "pause", "resume", "cancel" or "first". Off the UI thread
+/// (the missions file); a change that wasn't saved comes back as an error.
 #[tauri::command]
-pub fn mission_control(app: AppHandle, id: String, action: String) -> Result<Vec<crate::missions::Mission>, String> {
-    let all = match action.as_str() {
+pub async fn mission_control(app: AppHandle, id: String, action: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = blocking(move || match action.as_str() {
         "pause" => crate::missions::pause(&id),
         "resume" => crate::missions::resume(&id),
         "cancel" => crate::missions::cancel(&id),
         "first" => crate::missions::first(&id),
-        _ => return Err(format!("unknown mission action {action}")),
-    };
+        _ => Err(format!("unknown mission action {action}")),
+    })
+    .await??;
     let _ = app.emit(crate::missions::CHANGED, ());
     Ok(all)
 }
 
 /// "Do it on my screen": the person hands a waiting mission the screen, and it starts now.
 #[tauri::command]
-pub fn mission_on_screen(app: AppHandle, id: String) -> Vec<crate::missions::Mission> {
-    let all = crate::missions::on_screen(&id);
+pub async fn mission_on_screen(app: AppHandle, id: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = blocking(move || crate::missions::on_screen(&id)).await??;
+    // Only a hand-off that happened starts the queue (never some other waiting mission).
     crate::missions::run_all(&app);
     let _ = app.emit(crate::missions::CHANGED, ());
-    all
+    Ok(all)
 }
 
 /// A mission's result into Izuki Notes.
@@ -2463,6 +2472,14 @@ pub fn sites_change(op: String, host: String) -> Result<serde_json::Value, Strin
 #[tauri::command]
 pub async fn eye_target(nx: f64, ny: f64) -> Option<crate::air::Seen> {
     blocking(move || crate::air::eye_target(nx, ny, 0.06)).await.ok().flatten()
+}
+
+/// Eye Control: every control a steady look may mean, nearest first, within
+/// `reach` of the screen's width (the overlay sets it from how accurate the
+/// look measured). Several close together become a choice, not a guess.
+#[tauri::command]
+pub async fn eye_targets(nx: f64, ny: f64, reach: f64) -> Vec<crate::air::Near> {
+    blocking(move || crate::air::eye_targets(nx, ny, reach)).await.unwrap_or_default()
 }
 
 /// Where the desktop mate's character is in its window, so only clicks on it are caught.
