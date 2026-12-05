@@ -27,7 +27,7 @@ Hey Nova still uses the existing full voice session on wake.
 
 **Capsule.** `src/components/QuickTouch.tsx` is 112 × 32 px compact, expands
 to 306 px only when clicked, and uses the shared `docs/app/pillars.js`
-renderer at 64 × 18 with real `useDictation` levels. It shows listening,
+renderer at 52 × 18 with real `useDictation` levels. It shows listening,
 transcribing, thinking, sent and idle states, a cancel `X`, a finish `✓`, and
 an expand/send surface with context and selection preview. Click-to-record
 keeps the microphone open while the person uses other apps. It does not call
@@ -37,8 +37,9 @@ keyboard. `Escape`, cancel, finish, auto-silence and the close timer all use
 one cleanup path.
 
 **Context.** `quick_touch_context` returns cursor, foreground process and
-title, the control under the pointer (from the existing UIA control list) and
-selected text (UIA TextPattern, password fields excluded). The full screen,
+title, the smallest control under the pointer (from the existing UIA control
+list, so a full-window document does not hide the button) and selected text
+(UIA TextPattern, password fields excluded). The full screen,
 DOM and visual context still come from the existing engine when the request
 is sent; this command is only the quiet caption and a fast hint.
 
@@ -47,8 +48,10 @@ push-to-talk, the ask bar and the screen agent. No new executor, ledger,
 approval path or model was added.
 
 **Settings.** `QuickTouchCard` exposes the three activation preferences, the
-gesture, recording mode and a "Try it" button; the shortcut is a normal
-`HotkeyRow`. Settings → Shortcuts shows it as **Quick Touch capsule**.
+gesture, recording mode and a "Try it" button (explicit even in Hey-only); the
+shortcut is a normal `HotkeyRow`. Toggling the floating button shows or clears
+the overlay immediately. Settings → Shortcuts shows it as **Quick Touch
+capsule**.
 
 ## Verification
 
@@ -67,6 +70,25 @@ bridge uses: the compact capsule measured 112 × 32, the expanded panel
 rendered and Cancel closed it, and this caught a real `rounded-full` defect
 that made the expanded panel a clipped oval (now a rounded 18 px panel). This
 is layout evidence, not the real desktop.
+
+A source review then found and fixed four interaction defects before this
+handoff, all covered by the compile/build/suite above:
+
+- The Tauri event listener captured an early render, so releasing hold-to-talk
+  could close an empty capsule instead of stopping dictation. Session
+  functions are now read through refs and always see the current dictation.
+- A short middle-click was swallowed when the middle gesture was selected,
+  breaking normal paste/autoscroll. Middle down/up are now observe-only; the
+  320 ms timer opens the capsule, and a short click passes through.
+- A Ctrl+right drag was swallowed before its distance check. Button-down now
+  passes through and only the release that actually opened Quick Touch is
+  suppressed; drag releases reach the application.
+- Send had a double-click race and a late reply could close a newer capsule.
+  A per-session id plus an in-flight guard now ignores stale completions, and
+  a successful send clears the draft so it cannot be sent twice.
+
+Stop now also emits a Quick Touch cancel so the wake pause cannot stay wedged,
+and the pause has a three-minute backstop.
 
 Not verified: the actual Tauri window, mouse hook, global shortcut, microphone,
 real waveform levels, focus, multi-monitor/DPI placement or settings
@@ -89,12 +111,18 @@ The handoff must not be read as a runtime pass.
    wired.
 3. **Optional annotations** (circle, rectangle, arrow, pen, multiple regions)
    still use the existing draw overlay; Quick Touch does not stage marks.
-4. **Floating desktop button** is optional and off by default; when enabled
+4. **Captured selected text is shown, not yet passed to the request.** The
+   request still goes through `sendChatCommand`, whose existing screen context
+   is the source of truth; wiring the caption selection into that request must
+   be done in the shared context path, not as a second prompt format here.
+   The quiet context path also has no excluded-app check yet because there is
+   no shared exclusion list in Settings to consult.
+5. **Floating desktop button** is optional and off by default; when enabled
    it is a 36 px microphone button at the bottom-right. It relies on the
    overlay staying up, so verify it with Island/follow disabled too.
-5. **Pen/touch** is inherited from Windows pointer input but not separately
+6. **Pen/touch** is inherited from Windows pointer input but not separately
    tested; waveform style selection is fixed to pillars.
-6. Runtime acceptance still required: ordinary right-click, Ctrl+right
+7. Runtime acceptance still required: ordinary right-click, Ctrl+right
    activation, movement rejection, middle hold, side buttons, shortcut press
    and release in click/hold modes, real mic and finish/cancel, app switching
    while recording, selected text, app/control caption, negative-coordinate

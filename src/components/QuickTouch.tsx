@@ -44,12 +44,21 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const startedAt = useRef(0);
   const closeTimer = useRef<number | undefined>(undefined);
   const cancelled = useRef(false);
+  /** One id per open capsule: a late reply from the last one must never
+   *  close or draft into the next one. */
+  const session = useRef(0);
+  const sending = useRef(false);
+  const beginRef = useRef<(p: TouchPoint) => void>(() => {});
+  const finishRef = useRef<() => void>(() => {});
+  const closeRef = useRef<() => void>(() => {});
 
   openRef.current = open;
   phaseRef.current = phase;
   expandedRef.current = expanded;
 
   const close = () => {
+    session.current += 1;
+    sending.current = false;
     window.clearTimeout(closeTimer.current);
     cancelled.current = true;
     dictation.cancel();
@@ -65,15 +74,28 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
 
   const send = async (text: string) => {
     const t = text.trim();
-    if (!t || phaseRef.current === "thinking") return;
+    if (!t || sending.current || phaseRef.current === "thinking") return;
+    const id = session.current;
+    sending.current = true;
     setError("");
     setPhase("thinking");
-    const ok = await sendChatCommand(t);
+    let ok = false;
+    try {
+      ok = await sendChatCommand(t);
+    } catch {
+      ok = false;
+    }
+    if (session.current !== id) return;
+    sending.current = false;
     if (!ok) {
       setPhase("idle");
       setError("No answer came back — try again.");
       return;
     }
+    // The instruction is sent; do not leave it in the box where a second
+    // click could send it again.
+    setDraft("");
+    setPartial("");
     setPhase("sent");
     if (recording === "continuous") {
       // Continuous keeps the capsule in place. It does not reopen the mic
@@ -127,6 +149,8 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   }, [dictation.error, open]);
 
   const begin = (p: TouchPoint) => {
+    session.current += 1;
+    sending.current = false;
     window.clearTimeout(closeTimer.current);
     cancelled.current = false;
     startedAt.current = Date.now();
@@ -175,6 +199,14 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     }
   };
 
+  // The event listener is installed once per recording mode, so it must not
+  // close over a render from before the microphone started. These refs always
+  // point at the latest session functions; this is what makes release in hold
+  // mode actually stop/transcribe instead of closing an empty capsule.
+  beginRef.current = begin;
+  finishRef.current = finish;
+  closeRef.current = close;
+
   // Rust wakes the overlay and sends press/release. Click mode uses only the
   // press as a toggle; hold mode uses both edges. A second press while the
   // capsule is already listening finishes it, so a shortcut can stop a
@@ -183,11 +215,11 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     const sub = on<{ phase: string; source: string; x: number; y: number }>(EV.quickTouch, (p) => {
       if (!p || typeof p.phase !== "string") return;
       if (p.phase === "cancel") {
-        if (openRef.current) close();
+        if (openRef.current) closeRef.current();
         return;
       }
       if (p.phase === "release") {
-        if (openRef.current && recording === "hold") finish();
+        if (openRef.current && recording === "hold") finishRef.current();
         return;
       }
       if (p.phase !== "press") return;
@@ -195,10 +227,10 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
       if (openRef.current) {
         if (recording === "hold") return;
         if (now - startedAt.current < 300) return;
-        finish();
+        finishRef.current();
         return;
       }
-      begin({ x: Number(p.x) || 0, y: Number(p.y) || 0 });
+      beginRef.current({ x: Number(p.x) || 0, y: Number(p.y) || 0 });
     });
     return () => void sub.then((stop) => stop());
   }, [recording, dictation.available]);
@@ -292,7 +324,14 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
                 <div className="mb-1.5 flex items-center gap-2">
                   <span className={`h-1.5 w-1.5 rounded-full ${phase === "listening" ? "bg-izk-teal izk-breathe" : phase === "thinking" ? "bg-amber-300" : "bg-white/35"}`} />
                   <span className="text-[10.5px] font-semibold tracking-[0.01em] text-izk-muted">{status}</span>
-                  {contextLine && <span className="ml-auto max-w-[158px] truncate text-[10px] text-white/35">{contextLine}</span>}
+                  {contextLine && (
+                    <span
+                      className="ml-auto max-w-[158px] truncate text-[10px] text-white/35"
+                      title={context?.title || contextLine}
+                    >
+                      {contextLine}
+                    </span>
+                  )}
                 </div>
                 <textarea
                   autoFocus

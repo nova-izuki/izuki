@@ -202,7 +202,9 @@ unsafe extern "system" fn mouse_hook(
                     }
                 });
             }
-            return LRESULT(1);
+            // Let the button-down through. The menu appears on release; only
+            // the release that actually opened Quick Touch is swallowed.
+            return call_next();
         }
         if msg == WM_RBUTTONUP && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
             let start = RIGHT_AT.lock().take();
@@ -211,24 +213,29 @@ unsafe extern "system" fn mouse_hook(
                 let dy = (mouse.pt.y - sy).abs();
                 at.elapsed().as_millis() <= 900 && dx <= 8 && dy <= 8
             });
-            if RIGHT_STARTED.swap(false, Ordering::SeqCst) {
+            let started = RIGHT_STARTED.swap(false, Ordering::SeqCst);
+            if started {
                 if let Some(app) = APP.get() {
                     activate(app, "ctrl_right", "release");
                 }
             } else if deliberate && recording != 1 {
                 // A quick, deliberate Ctrl+right click: open in click mode.
                 // In hold mode a release before the threshold is not a hold.
-                // A Ctrl+right drag is not a request; it is left alone.
+                // A Ctrl+right drag is not a request; its release passes.
                 if let Some(app) = APP.get() {
                     activate(app, "ctrl_right", "press");
                 }
             }
-            return LRESULT(1);
+            return if started || (deliberate && recording != 1) {
+                LRESULT(1)
+            } else {
+                call_next()
+            };
         }
     }
 
-    // Middle-button hold. Mid-click's autoscroll is suppressed only while
-    // this gesture is the configured one, so it is a conscious trade.
+    // Middle-button hold. It only observes: a short middle-click keeps its
+    // normal paste/autoscroll behaviour, and a 320 ms hold opens the capsule.
     if gesture == 2 {
         if msg == WM_MBUTTONDOWN {
             MIDDLE_DOWN.store(true, Ordering::SeqCst);
@@ -244,7 +251,8 @@ unsafe extern "system" fn mouse_hook(
                     }
                 }
             });
-            return LRESULT(1);
+            // Observe only: a short middle-click still pastes/autoscrolls.
+            return call_next();
         }
         if msg == WM_MBUTTONUP && MIDDLE_DOWN.swap(false, Ordering::SeqCst) {
             if MIDDLE_STARTED.swap(false, Ordering::SeqCst) {
@@ -252,7 +260,7 @@ unsafe extern "system" fn mouse_hook(
                     activate(app, "middle_hold", "release");
                 }
             }
-            return LRESULT(1);
+            return call_next();
         }
     }
 

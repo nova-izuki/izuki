@@ -1736,18 +1736,18 @@ ${result}`);
   // one you just talk), and rests for a moment after one ends.
   const onWake = () => {
     if (session.current.on) return;
-    // Hey-Nova-only means the compact capsule is the whole interaction. The
-    // full orb session is not also started: one phrase, one microphone.
-    if (useIzuki.getState().settings.quick_touch_activation === "hey") {
-      void api.quickTouchWake().catch(() => undefined);
-      return;
-    }
     // A linked TV or phone heard "Hey Nova" first — it answers, not this PC.
     if (Date.now() < wakeHeardElsewhereUntil) {
       void api.log("wake: heard here too, but a linked device already answered");
       return;
     }
     stopAllSpeech("you said the wake word");
+    // Hey-Nova-only means the compact capsule is the whole interaction. The
+    // full orb session is not also started: one phrase, one microphone.
+    if (useIzuki.getState().settings.quick_touch_activation === "hey") {
+      void api.quickTouchWake().catch(() => undefined);
+      return;
+    }
     void api.prefetchScreen();
     startSession(true, "listening");
     const at = interruptions;
@@ -1777,6 +1777,14 @@ ${result}`);
     const off = on<boolean>(EV.quickTouchActive, (active) => setQuickTouchActive(!!active));
     return () => void off.then((stop) => stop());
   }, []);
+
+  // A capsule that was hidden by Stop, a reload or a crash must not wedge the
+  // wake detector off forever.
+  useEffect(() => {
+    if (!quickTouchActive) return;
+    const timer = window.setTimeout(() => setQuickTouchActive(false), 180_000);
+    return () => window.clearTimeout(timer);
+  }, [quickTouchActive]);
 
   useEffect(() => {
     const load = () => void api.listWakewords().then(setCustomWake).catch(() => undefined);

@@ -52,9 +52,12 @@ pub async fn quick_touch_context() -> R<QuickTouchContext> {
     blocking(|| {
         let (x, y) = capture::cursor_pos();
         let controls = uia::list_controls(180);
+        // A window/document often contains the whole screen; the smallest
+        // containing control is the button or text actually under the pointer.
         let under = controls
             .iter()
-            .find(|c| x >= c.rect.x && x < c.rect.x + c.rect.w && y >= c.rect.y && y < c.rect.y + c.rect.h)
+            .filter(|c| x >= c.rect.x && x < c.rect.x + c.rect.w && y >= c.rect.y && y < c.rect.y + c.rect.h)
+            .min_by_key(|c| c.rect.w.max(0).saturating_mul(c.rect.h.max(0)))
             .or_else(|| controls.iter().find(|c| c.focused));
         QuickTouchContext {
             x,

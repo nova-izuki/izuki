@@ -686,6 +686,11 @@ fn halt(app: &AppHandle) {
     safe("the pen", &|| {
         let _ = app.emit("izuki://pen-clear", ());
     });
+    // Close the Quick Touch capsule too, so its wake pause is released even
+    // when Stop hides the overlay before the frontend can finish.
+    safe("quick touch", &|| {
+        let _ = app.emit(events::QUICK_TOUCH, serde_json::json!({ "phase": "cancel", "source": "stop" }));
+    });
     safe("the overlay", &|| {
         let _ = crate::overlay::hide_overlay(app);
     });
