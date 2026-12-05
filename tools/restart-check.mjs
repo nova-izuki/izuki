@@ -145,7 +145,8 @@ let failed = false;
 try {
   // 1. The task, closed right after its first box.
   let c = await start();
-  await say_(c, `In the Izuki browser, open ${url} and add two boxes with the "Add box" button, then press Next once.`);
+  // Over three lines, as people paste a task: the resume must match it whole (#253 review).
+  await say_(c, `In the Izuki browser, open ${url}\nadd two boxes with the "Add box" button,\nthen press Next once.`);
   // A reply that failed ends the wait (it would never click).
   const gaveUp = async () => /COULDN'T FINISH|didn't answer|Try again/i.test(await chatText(c));
   for (let i = 0; i < 900 && state.clicks.add < 1 && !(i % 12 === 11 && (await gaveUp())); i++) await pause(400);
