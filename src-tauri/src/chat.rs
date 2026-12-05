@@ -913,6 +913,14 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
 // Tools the chat can use mid-conversation
 // ---------------------------------------------------------------------------
 
+/// How long to wait for a first word. The answer timeout plus any provider
+/// cooldown still to run: charging the free starter's turn against the 40 s
+/// answer deadline failed a mission exactly as its turn arrived (#254).
+fn first_words_budget(local: bool, deep: bool, starter_wait: Duration) -> Duration {
+    let answer = if local { 240 } else if deep { 150 } else { 40 };
+    Duration::from_secs(answer) + starter_wait
+}
+
 /// The line shown while the free starter AI's turn comes.
 fn starter_status(secs: u64) -> String {
     format!("⏳ The free AI answers once every 45 seconds: my turn in {secs} s…")
@@ -1900,7 +1908,14 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let local = chain[..launched].iter().any(|c| c.on_this_pc());
         // Nobody has said a word for this long: stop waiting and say why.
         let deep = is_deep(id);
-        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 });
+        // A provider's own cooldown runs before it can answer: the free
+        // starter's 45 s turn must be waited out, not counted as silence.
+        let starter_wait = if chain.iter().any(crate::brain::is_starter) {
+            crate::brain::starter_wait_now()
+        } else {
+            Duration::ZERO
+        };
+        let first_words = first_words_budget(local, deep, starter_wait);
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());
             return emit(String::new(), true, Some(errors.join("; ")));
@@ -2511,6 +2526,15 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn a_provider_cooldown_is_not_answer_time() {
+        let s = Duration::from_secs;
+        assert_eq!(first_words_budget(false, false, s(0)), s(40));
+        assert_eq!(first_words_budget(false, false, s(40)), s(80), "the free 45 s turn is waited out, not timed out");
+        assert_eq!(first_words_budget(false, true, s(45)), s(195));
+        assert_eq!(first_words_budget(true, false, s(0)), s(240));
+    }
 
     #[test]
     fn mixed_malformed_repeated_and_failed_steps_are_handled_the_same_everywhere() {
