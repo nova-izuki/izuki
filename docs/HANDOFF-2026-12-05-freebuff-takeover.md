@@ -162,3 +162,41 @@ product bug.
   and the controller baseline pass; no physical phone/Bluetooth. It is
   independent of the merge order above.
 - No merge, release, version bump or production setting was made.
+
+## Update — the IZUKI pillars and the drawer finish (Freebuff, 2026-12-05)
+
+- #265 (`freebuff/ux-audio-perf`) now carries `dbabab3b`, all checks green
+  (`Android Companion APK`, `hand-overlay`, `iPhone project integrity`, `web`,
+  `windows`; CodeRabbit skipped), `CLEAN` / `MERGEABLE`. The earlier merge
+  order (#253/#262, #260/#263, then #264/#265) still stands.
+- The phone's sound picture is one shared component now: `IzukiOrb.wave(canvas)`
+  attaches any surface to the same measured history and 30 fps loop;
+  `window.IzukiWave` exposes `attach`, `detach`, `look`, `level`, `bands`,
+  `mode`, `mute` and `state` for future screens. `look` is
+  `auto | bars | current | minimal | off`, stored as `izuki.waveLook` from
+  Settings → Your orb → Sound visualization. `auto` uses rounded pillars on
+  compact strips and the flowing current above 90 px.
+- Integrated now: chat strip, live call, the phone Island strip; the desktop
+  `AudioWaveform` gains the matching `pillars` style (Island/music and any
+  `Waveform` caller) and it is listed in Settings → Talk to Izuki → Island
+  waveform. A new Claude surface should call `IzukiWave.attach(canvas)` rather
+  than add another drawing or another microphone.
+- Measured in a real Chrome WebView: chat pillars 25,877 px of ink at 390
+  (13,226 at 320), live 31,202 px, Island 1,547 px, minimal 3,697 px, off 0 px
+  with the canvas cleared and no frames for that surface; muted speaking is a
+  4-row dim rule, muted listening still follows the microphone. `test:phone`
+  exit 0 (`audio-visual` 59, `history` 25), `tsc`, `npm run build`,
+  `browser-check` and `node --check` pass. Shell cache v149.
+- The drawer also gained search (titles and what was said), an eight-second
+  Undo, a quiet delete icon, a centred empty state and Escape-clears-search;
+  conversations sit above the composer; narrow Settings values no longer
+  truncate.
+- Ledger check: #266 compiles in a separate worktree, but its four
+  `ledger::tests` could not be executed there — the test binary started with
+  `STATUS_ENTRYPOINT_NOT_FOUND` because it borrowed `.work/combined`'s target
+  directory, so there is no test verdict from this machine. The four tests and
+  the ledger review are in the PR; a fresh-target `cargo test --lib
+  ledger::tests` is the command to finish it.
+- Not verified: the desktop pillars were not viewed in the running Tauri app,
+  and no physical phone or Bluetooth device was available. No merge, release,
+  version bump or production setting was made.
