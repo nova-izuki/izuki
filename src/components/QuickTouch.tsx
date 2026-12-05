@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, GripVertical, Mic, MicOff, PenLine, X } from "lucide-react";
 import { api, emit, EV, on } from "../lib/ipc";
@@ -7,7 +7,7 @@ import { useIzuki } from "../lib/store";
 import { sendChatCommand } from "./VoiceEngine";
 import { FRAME_MS, LevelHistory, smoothLevel } from "../lib/audioVisual";
 import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
-import type { DesktopBounds, StatusEvent } from "../lib/types";
+import type { DesktopBounds, Settings, StatusEvent } from "../lib/types";
 
 type Phase =
   | "listening"
@@ -65,13 +65,20 @@ const BARS = 9;
  */
 export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const calm = useReducedMotion();
-  const settings = useIzuki((s) => s.settings);
+  // The overlay window deliberately keeps the shared store on placeholders:
+  // its `settingsLoaded` flag is what routes a send through the config
+  // window. Read the real settings directly instead of hydrating that store.
+  const storeSettings = useIzuki((s) => s.settings);
+  const [liveSettings, setLiveSettings] = useState<Settings | null>(null);
+  const settings = liveSettings ?? storeSettings;
   const recording = settings.quick_touch_recording ?? "click";
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [point, setPoint] = useState<TouchPoint>({ x: 0, y: 0 });
   const [placed, setPlaced] = useState<TouchPoint | null>(null);
+  const [cardSize, setCardSize] = useState({ w: W, h: H });
+  const cardRef = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState<TouchContext | null>(null);
   const [draft, setDraft] = useState("");
   const [partial, setPartial] = useState("");
@@ -87,6 +94,8 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const followingUp = useRef(false);
   const ending = useRef(false);
+  /** The person started typing while a follow-up listen was open. */
+  const typing = useRef(false);
   const cancelled = useRef(false);
   /** One id per open capsule: a late reply from the last one must never
    *  close or draft into the next one. */
@@ -95,9 +104,21 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const beginRef = useRef<(p: TouchPoint) => void>(() => {});
   const finishRef = useRef<() => void>(() => {});
   const closeRef = useRef<() => void>(() => {});
-  const resumeRef = useRef<() => void>(() => {});
+  const resumeRef = useRef<(force?: boolean) => void>(() => {});
   const speakingRef = useRef(false);
   const contextReady = useRef<Promise<TouchContext | null> | null>(null);
+
+  useEffect(() => {
+    const load = () => {
+      void api
+        .getSettings()
+        .then((next) => setLiveSettings(next))
+        .catch(() => undefined);
+    };
+    load();
+    const off = on<void>(EV.settingsChanged, load);
+    return () => void off.then((stop) => stop());
+  }, []);
 
   openRef.current = open;
   phaseRef.current = phase;
@@ -128,6 +149,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     if (!t || sending.current || phaseRef.current === "thinking") return;
     const id = session.current;
     sending.current = true;
+    typing.current = false;
     setError("");
     setPhase("thinking");
     // Capture the context now, not only at open: the person may have moved
@@ -175,6 +197,10 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
 
   const onFinal = (text: string) => {
     if (cancelled.current) return;
+    if (typing.current) {
+      typing.current = false;
+      return;
+    }
     const t = text.trim();
     const wasFollowingUp = followingUp.current;
     if (!t) {
@@ -201,6 +227,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
       level.current = Math.max(0, Math.min(1, Number(value) || 0));
     },
     onPartialText: (text) => {
+      if (typing.current) return;
       setPartial(text);
       if (expandedRef.current) setDraft(text);
     },
@@ -232,18 +259,20 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
 
   /** Open the next microphone turn only after the shared speaking signal has
    *  gone quiet, so continuous mode never records Izuki's own answer. */
-  const resumeContinuous = () => {
+  const resumeContinuous = (force = false) => {
     if (!openRef.current || cancelled.current || recording !== "continuous") return;
-    if (ending.current || dictation.listening || dictation.transcribing) return;
+    if (!force && (ending.current || dictation.listening || dictation.transcribing)) return;
     if (!dictation.available) {
       setPhase("muted");
       setError("The microphone is unavailable. Type the instruction instead.");
       return;
     }
+    const started = Date.now();
     const waitForQuiet = () => {
       if (!openRef.current || cancelled.current || recording !== "continuous" || ending.current) return;
-      if (dictation.listening || dictation.transcribing) return;
-      if (speakingRef.current) {
+      if (!force && (dictation.listening || dictation.transcribing)) return;
+      // A missed speaking=false event must not wedge follow-ups forever.
+      if (speakingRef.current && Date.now() - started < 15_000) {
         followTimer.current = window.setTimeout(waitForQuiet, 280);
         return;
       }
@@ -272,6 +301,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     window.clearTimeout(followTimer.current);
     followingUp.current = false;
     ending.current = false;
+    typing.current = false;
     cancelled.current = false;
     startedAt.current = Date.now();
     setPoint(p);
@@ -315,7 +345,9 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     // a dead capsule with a closed microphone.
     if (recording === "continuous") {
       followingUp.current = false;
-      resumeRef.current();
+      // cancel() updates React state asynchronously; force past the stale
+      // "listening" flag from this render.
+      resumeRef.current(true);
     } else {
       close();
     }
@@ -431,6 +463,17 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     if (expanded) setPlaced(null);
   }, [expanded]);
 
+  useLayoutEffect(() => {
+    const element = cardRef.current;
+    if (!open || !element) return;
+    const measure = () => setCardSize({ w: element.offsetWidth, h: element.offsetHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded, open]);
+
   // The compact capsule is clickable through the normal hit-test, so the
   // desktop stays usable all around it. Only an expanded text box takes the
   // whole overlay interactive — and only while the person is typing.
@@ -460,8 +503,8 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const anchorY = tight && rect ? rect.y + rect.h / 2 : point.y;
   const px = desktop.w > 0 ? (anchorX - desktop.x) * scaleX : anchorX;
   const py = desktop.h > 0 ? (anchorY - desktop.y) * scaleY : anchorY;
-  const cardW = expanded ? 306 : W;
-  const cardH = expanded ? 210 : H;
+  const cardW = Math.max(W, cardSize.w || (expanded ? 306 : W));
+  const cardH = Math.max(H, cardSize.h || H);
   // Prefer the empty space to the right; flip left instead of clamping over
   // the control when the right edge is close.
   const rightRoom = px + 14 + cardW <= window.innerWidth - 8;
@@ -539,8 +582,9 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
           transition={{ type: "spring", stiffness: 520, damping: 34 }}
         >
           <div
+            ref={cardRef}
             className={`pointer-events-auto overflow-hidden border border-white/12 bg-[#090d14]/94 text-izk-ink shadow-[0_12px_34px_rgba(0,0,0,0.42)] backdrop-blur-xl ${
-              expanded ? "rounded-[18px]" : "rounded-full"
+              expanded ? "max-h-[calc(100vh-16px)] overflow-y-auto rounded-[18px]" : "rounded-full"
             }`}
             style={{ width: expanded ? 306 : W, height: expanded ? undefined : H }}
           >
@@ -575,6 +619,13 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
                   rows={2}
                   value={draft || partial}
                   onChange={(e) => {
+                    // Typing is deliberate: stop any live follow-up mic and
+                    // never let a late partial/final replace these words.
+                    if (dictation.listening) {
+                      typing.current = true;
+                      dictation.cancel();
+                      setPhase("idle");
+                    }
                     setDraft(e.target.value);
                     setPartial(e.target.value);
                   }}

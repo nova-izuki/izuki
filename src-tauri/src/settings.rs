@@ -1124,7 +1124,10 @@ impl Settings {
         if !matches!(self.quick_touch_activation.as_str(), "manual_hey" | "manual" | "hey") {
             self.quick_touch_activation = default_quick_touch_activation();
         }
-        if !matches!(self.quick_touch_gesture.as_str(), "ctrl_right" | "middle_hold" | "side1" | "side2" | "off") {
+        if !matches!(
+            self.quick_touch_gesture.as_str(),
+            "ctrl_right" | "middle_hold" | "side1" | "side2" | "right_hold" | "off"
+        ) {
             self.quick_touch_gesture = default_quick_touch_gesture();
         }
         if !matches!(self.quick_touch_recording.as_str(), "click" | "hold" | "continuous") {

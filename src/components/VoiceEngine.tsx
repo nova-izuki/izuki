@@ -1436,7 +1436,7 @@ ${result}`);
         // Asked to keep it in the background: say so to the AI, so it checks
         // with its quiet tools instead of handing the job to the screen.
         const quietly = wantsBackground(t) || answersInBackground(t);
-        let lane = await talkFast(t);
+        let lane = await talkFast(quickTouchContext?.trim() ? screenPrompt : t);
         if (lane === "screen" && quietly && requestSeq === at) {
           lane = await talkFast(`${screenPrompt}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`);
         }
@@ -1458,7 +1458,10 @@ ${result}`);
         // "screen" / "failed": the full screen path below.
       }
 
-      remember("user", t);
+      // Keep the optional Quick Touch context in the conversation history, so
+      // a follow-up like "the one before" can still refer to it. Ordinary
+      // requests are stored exactly as before.
+      remember("user", quickTouchContext?.trim() ? screenPrompt : t);
       // The orb already shows that work is under way. Keep the voice free for
       // the actual answer instead of adding a canned interruption.
       try {

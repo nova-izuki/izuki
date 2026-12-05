@@ -62,7 +62,9 @@ export function QuickTouchCard() {
         hint={
           gesture === "ctrl_right"
             ? "Hold Ctrl and click the right button. An ordinary right-click still opens the normal menu."
-            : gesture === "middle_hold"
+            : gesture === "right_hold"
+              ? "Hold the right button still for a moment. A normal short right-click still opens the normal menu."
+              : gesture === "middle_hold"
               ? "Hold the middle button for a moment. Middle-click autoscroll is paused while this gesture is chosen."
               : gesture === "off"
                 ? "No pointer gesture. Use the keyboard shortcut, the floating control or Hey Nova."
@@ -79,6 +81,7 @@ export function QuickTouchCard() {
           }
         >
           <option value="ctrl_right">Ctrl + right-click</option>
+          <option value="right_hold">Right-button hold</option>
           <option value="middle_hold">Middle-button hold</option>
           <option value="side1">Side button 1</option>
           <option value="side2">Side button 2</option>

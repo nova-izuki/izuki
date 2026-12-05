@@ -21,7 +21,8 @@ use crate::settings::Settings;
 
 /// Quick Touch can be opened by a manual gesture. False in "Hey Nova only".
 static MANUAL: AtomicBool = AtomicBool::new(true);
-/// 0 = off, 1 = Ctrl+right, 2 = middle hold, 3 = side button 1, 4 = side 2.
+/// 0 = off, 1 = Ctrl+right, 2 = middle hold, 3 = side button 1, 4 = side 2,
+/// 5 = plain right-button hold.
 static GESTURE: AtomicU8 = AtomicU8::new(1);
 /// 0 = click to finish, 1 = hold to talk, 2 = continuous.
 static RECORDING: AtomicU8 = AtomicU8::new(0);
@@ -40,6 +41,7 @@ fn gesture_code(value: &str) -> u8 {
         "middle_hold" => 2,
         "side1" => 3,
         "side2" => 4,
+        "right_hold" => 5,
         _ => 0,
     }
 }
@@ -234,6 +236,46 @@ unsafe extern "system" fn mouse_hook(
         }
     }
 
+    // Plain right-button hold. A normal short right-click still reaches the
+    // application and opens its menu; only a 550 ms stationary hold is
+    // captured. This is the one gesture that intentionally uses the right
+    // button, so it is opt-in and off by default.
+    if gesture == 5 {
+        if msg == WM_RBUTTONDOWN {
+            RIGHT_DOWN.store(true, Ordering::SeqCst);
+            RIGHT_STARTED.store(false, Ordering::SeqCst);
+            let at = (Instant::now(), (mouse.pt.x, mouse.pt.y));
+            *RIGHT_AT.lock() = Some(at);
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(550));
+                let still = RIGHT_AT.lock().is_some_and(|(_, (x, y))| {
+                    let (nx, ny) = crate::capture::cursor_pos();
+                    (nx - x).abs() <= 8 && (ny - y).abs() <= 8
+                });
+                if still
+                    && RIGHT_DOWN.load(Ordering::SeqCst)
+                    && MANUAL.load(Ordering::SeqCst)
+                    && !RIGHT_STARTED.swap(true, Ordering::SeqCst)
+                {
+                    if let Some(app) = APP.get() {
+                        activate(app, "right_hold", "press");
+                    }
+                }
+            });
+            return call_next();
+        }
+        if msg == WM_RBUTTONUP && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+            *RIGHT_AT.lock() = None;
+            if RIGHT_STARTED.swap(false, Ordering::SeqCst) {
+                if let Some(app) = APP.get() {
+                    activate(app, "right_hold", "release");
+                }
+                return LRESULT(1);
+            }
+            return call_next();
+        }
+    }
+
     // Middle-button hold. It only observes: a short middle-click keeps its
     // normal paste/autoscroll behaviour, and a 320 ms hold opens the capsule.
     if gesture == 2 {
@@ -298,6 +340,7 @@ mod tests {
         assert_eq!(gesture_code("middle_hold"), 2);
         assert_eq!(gesture_code("side1"), 3);
         assert_eq!(gesture_code("side2"), 4);
+        assert_eq!(gesture_code("right_hold"), 5);
         assert_eq!(gesture_code("off"), 0);
         assert_eq!(gesture_code("nonsense"), 0);
         assert_eq!(recording_code("click"), 0);
