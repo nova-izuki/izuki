@@ -200,3 +200,34 @@ product bug.
 - Not verified: the desktop pillars were not viewed in the running Tauri app,
   and no physical phone or Bluetooth device was available. No merge, release,
   version bump or production setting was made.
+
+## Update — one renderer, and the Island seen in the app (Freebuff, 2026-12-05)
+
+- #265 now carries `377b3a4e` on top of `dbabab3b`: the pillar geometry lives
+  once in `docs/app/pillars.js` (with `pillars.d.ts`). The phone's
+  `paintBars`, desktop `AudioWaveform` (Island music), `CursorWave`
+  (hold-to-talk and the dictating chat composer) and the TV's remote
+  microphone all call `drawPillars`; geometry, taper, envelope, bands, bloom,
+  reduced motion and the muted rule are no longer duplicated. `IzukiWave`
+  remains the phone-side facade for future screens.
+- The compact Island strip is now 56×18 with nine wider bars, and the PC's
+  system-audio peaks get a 2.4× lift. This came from watching the real debug
+  Tauri app: the old 44×16 bars read as faint dots at low output. Re-run with
+  a real 440 Hz tone through the default Windows output: loud 0.450 → 8/18
+  rows, 224 ink; silence 0.000 → 2 rows, 73 ink; sound again → 8 rows.
+  Evidence in `.work/shots/desktop-island-loud-4.png` and
+  `desktop-island-canvas-4.png`.
+- Phone checks: `test:phone` exit 0 (`audio-visual` 63), `tsc`, build,
+  `browser-check`, `wave-qa` at 390/320/landscape. Shell cache v150.
+- TV was source-checked and fed the shared renderer, but hold-to-talk was not
+  watched on a TV. VR has no 2D waveform strip (the 3D scene takes
+  `IzukiVr.level`); the Academy is not in this repo; the extension has no
+  microphone surface. No physical phone or Bluetooth.
+- Rust, for #266: `STATUS_ENTRYPOINT_NOT_FOUND` was the missing
+  `IZUKI_TEST_MANIFEST=1` (Common Controls manifest in `build.rs`), never a
+  test failure. With it, `ledger::tests` run: 4/4 with `--test-threads=1`, but
+  one flaked in the default parallel run because the four tests share the
+  static record and each calls `fresh()`. That is test isolation; reported on
+  #266 with the reproduction.
+- No merge, version bump or production setting. #265 waits for its checks and
+  Claude's merge.
