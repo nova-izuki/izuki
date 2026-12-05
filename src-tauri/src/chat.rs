@@ -1681,9 +1681,9 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
     recall_route(last_user, &mut messages);
     begin_record(last_user, &mut messages);
-    // A request naming one page: open it now, so the AI's first turn acts on it.
-    if let Some(url) = named_page(last_user) {
-        let tool = Tool::Browse(url);
+    // A request that plainly starts with a look (a page, the weather, a
+    // search): done now, so the AI's first turn acts on what it found.
+    if let Some(tool) = first_step(last_user) {
         let result = run_tool(&tool, last_user, &|| true);
         messages.push(json!({ "role": "assistant", "content": tool.tag() }));
         messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
@@ -2621,6 +2621,44 @@ fn named_page(asked: &str) -> Option<String> {
     urls.next().is_none().then(|| url.to_string())
 }
 
+/// The step a request plainly starts with, run before the AI is asked: the
+/// AI's first turn would only name it, a whole free-AI turn (45 s, and one
+/// of the day's replies). Only looks, which change nothing: the one page a
+/// request names, the weather for a place it names, a web search asked for
+/// in so many words. None whenever the AI has to choose.
+fn first_step(asked: &str) -> Option<Tool> {
+    if let Some(url) = named_page(asked) {
+        return Some(Tool::Browse(url));
+    }
+    let low = asked.trim().to_lowercase();
+    // Only the first part of "… and …" / "…, then …" is the look.
+    let first = |s: &str| -> String {
+        let cut = [" and ", " then ", ",", ";", "?", "!"].iter().filter_map(|c| s.find(c)).min().unwrap_or(s.len());
+        s[..cut].trim().trim_end_matches('.').trim().to_string()
+    };
+    for key in ["weather in ", "weather for ", "forecast for ", "forecast in "] {
+        if let Some((_, after)) = low.split_once(key) {
+            let mut place = first(after);
+            for when in [" right now", " now", " today", " tonight", " tomorrow", " this week", " this weekend"] {
+                place = place.trim_end_matches(when).to_string();
+            }
+            let words = place.split_whitespace().count();
+            return (1..=4).contains(&words).then_some(Tool::Weather(place));
+        }
+    }
+    let mut ask = low.as_str();
+    for lead in ["hey nova", "nova", "please", "can you", "could you", "would you"] {
+        ask = ask.strip_prefix(lead).map_or(ask, |r| r.trim_start_matches([',', ' ']));
+    }
+    let query = ["search the web for ", "search online for ", "search google for ", "search for ", "google ", "look up "]
+        .iter()
+        .find_map(|p| ask.strip_prefix(p))
+        .map(first)?;
+    // The PC's own files are [FIND:], not the web.
+    let local = ["my pc", "my computer", "this pc", "my files", "file", "folder", "downloads", "documents", "desktop"];
+    (!query.is_empty() && !local.iter().any(|w| query.contains(w))).then_some(Tool::Search(query))
+}
+
 fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     let recent: Vec<String> = messages.iter().skip(1).rev().take(10).filter_map(|m| m["content"].as_str().map(str::to_string)).collect();
     let proof = recent.iter().any(|c| PROOF.iter().any(|p| c.contains(p)));
@@ -3402,6 +3440,17 @@ mod fit_tests {
         assert_eq!(named_page("open https://x.example in Chrome"), None);
         assert_eq!(named_page("is https://prize-claim.example safe to open?"), None);
         assert_eq!(named_page("add two boxes"), None);
+
+        // The same for the weather and a search asked for in so many words.
+        let step = |s: &str| first_step(s).map(|t| t.tag());
+        assert_eq!(step("What's the weather in San Antonio today?").as_deref(), Some("[WEATHER: san antonio]"));
+        assert_eq!(step("weather for Lagos and remind me to take an umbrella").as_deref(), Some("[WEATHER: lagos]"));
+        assert_eq!(step("what's the weather like"), None, "no place: the AI asks or knows");
+        assert_eq!(step("Hey Nova, search for cheap flights to Accra, then book the cheapest").as_deref(), Some("[SEARCH: cheap flights to accra]"));
+        assert_eq!(step("please look up the boiling point of ethanol").as_deref(), Some("[SEARCH: the boiling point of ethanol]"));
+        assert_eq!(step("search for my resume file on my PC"), None, "the PC's files aren't the web");
+        assert_eq!(step("how do I search for duplicates in Excel?"), None, "a question about searching isn't one");
+        assert_eq!(step("Open https://x.example/a").as_deref(), Some("[BROWSE: https://x.example/a]"));
     }
 
     /// A long web task fits the free starter's 16,000 characters before it is
