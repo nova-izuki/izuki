@@ -1895,8 +1895,10 @@ const STARTER_ASKED_FILE: &str = "starter-asked";
 
 fn save_starter_asked(dir: &std::path::Path, at: std::time::SystemTime) {
     let ms = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-    let _ = std::fs::create_dir_all(dir);
-    let _ = std::fs::write(dir.join(STARTER_ASKED_FILE), ms.to_string());
+    // Unsaved, a restart forgets the turn and may ask too early: say so. The turn taken still stands.
+    if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join(STARTER_ASKED_FILE), ms.to_string())) {
+        eprintln!("[brain] couldn't save when the free AI was last asked ({e}); after a restart Izuki may ask it too early once");
+    }
 }
 
 /// The last request kept on disk, if it was within the last 45 s.

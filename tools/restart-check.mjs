@@ -153,6 +153,8 @@ try {
   assert(await quit(c), 'the test copy did not close with Quit');
   const before = { ...state.clicks };
   log(`closed mid-task with ${JSON.stringify(before)}`);
+  // Only a close with work left tests the pick-up: a task already finished would pass the end check anyway.
+  assert(before.add === 1 && before.next === 0, `not a mid-task close (already done: ${JSON.stringify(before)}): this run proves nothing, run it again`);
 
   // 2. Started again: the chat remembers what was done, and is told to carry on.
   await pause(2000);

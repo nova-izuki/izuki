@@ -684,7 +684,29 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                     std::thread::sleep(left.min(std::time::Duration::from_secs(5)));
                 }
             }
+            // Behind a brain on this PC, the starter waits inside the race: still
+            // say so in the chat (its own STATUS isn't the Chat tab's), until a word comes.
+            let heard = std::sync::atomic::AtomicBool::new(false);
+            let racing = std::sync::atomic::AtomicBool::new(true);
+            std::thread::scope(|s| {
+            if chain.iter().skip(1).any(crate::brain::is_starter) {
+                s.spawn(|| {
+                    let mut said = None::<Instant>;
+                    while racing.load(std::sync::atomic::Ordering::SeqCst) {
+                        let left = crate::brain::starter_wait_now();
+                        if !heard.load(std::sync::atomic::Ordering::SeqCst)
+                            && left >= std::time::Duration::from_secs(2)
+                            && said.map_or(true, |t| t.elapsed() >= std::time::Duration::from_secs(5))
+                        {
+                            status(&starter_status(left.as_secs()));
+                            said = Some(Instant::now());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                    }
+                });
+            }
             race(&chain, &messages, id, &|t: String, done: bool, err: Option<String>| {
+                heard.store(true, std::sync::atomic::Ordering::SeqCst);
                 let mut m = mode.lock();
                 if *m == Some(false) {
                     drop(m);
@@ -720,13 +742,16 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                     _ => {}
                 }
             });
+            racing.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
                 Some(raw) => match first_tool(&raw) {
                     Some((prose, tool)) => (prose, Some(tool)),
                     None => {
-                        eprintln!("[chat] request={id} a tag that isn't a tool: {:?}", raw.chars().take(200).collect::<String>());
+                        // Not its text: it can hold what the person typed (an email, a name).
+                        eprintln!("[chat] request={id} a tag that isn't a tool ({} chars)", raw.chars().count());
                         (String::new(), None)
                     }
                 },
@@ -1119,9 +1144,14 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         // first ]. (EDIT used to stop there too: its change lines were cut
         // off, so the Chat tab never offered the edit.)
         let carries_body = |tag: &str| tail.get(..tag.len()).is_some_and(|s| s.eq_ignore_ascii_case(tag));
+        // Typed text, a command or a flow may hold a "]": theirs ends at the
+        // "]" before the next tag ("[TYPE: 4 | see [note] below] [CLICK: 2]"),
+        // or at the last one.
+        let holds_brackets = ["[TYPE:", "[RUN:", "[FLOW:", "[IZUKI:"].iter().any(|t| carries_body(t));
+        let ends = || tail.match_indices(']').map(|(i, _)| i);
         let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
             tail
-        } else if let Some(end) = tail.find(']') {
+        } else if let Some(end) = ends().find(|&i| holds_brackets && tag_follows(&tail[i + 1..])).or_else(|| if holds_brackets { ends().last() } else { ends().next() }) {
             &tail[..=end]
         } else { continue };
         if let Some(tool) = parse_tool(slice) {
@@ -1135,11 +1165,14 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
 /// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
 /// "]" alone may belong to the argument: a command, typed text.)
 fn second_tag(arg: &str) -> bool {
-    arg.match_indices(']').any(|(at, _)| {
-        let Some(t) = arg[at + 1..].trim_start().strip_prefix('[') else { return false };
-        let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-        TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
-    })
+    arg.match_indices(']').any(|(at, _)| tag_follows(&arg[at + 1..]))
+}
+
+/// What comes next starts a tool tag ("[CLICK: 1").
+fn tag_follows(next: &str) -> bool {
+    let Some(t) = next.trim_start().strip_prefix('[') else { return false };
+    let word: String = t.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    TOOL_WORDS.contains(&word.to_uppercase().as_str()) && t[word.len()..].trim_start().starts_with(':')
 }
 
 /// A reply that starts with a tag: the tag, or, when a weak model wrote its
@@ -2470,6 +2503,9 @@ mod tool_tests {
         // A "]" that belongs to the argument stays in it.
         assert_eq!(parse_tool("[RUN: Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }]"), Some(Tool::Run("Get-ChildItem | Select-Object -First 1 | % { $_.Name[0] }".into())));
         assert_eq!(parse_tool("[TYPE: 4 | see [note] below]"), Some(Tool::Type(4, "see [note] below".into(), false)));
+        // In a plan of several steps too, the typed text keeps its brackets.
+        assert_eq!(first_tool("[TYPE: 4 | show [note] below] [CLICK: 2]"), Some((String::new(), Tool::Type(4, "show [note] below".into(), false))));
+        assert_eq!(first_tool("Typing it. [TYPE: 4 | show [note] below]"), Some(("Typing it.".into(), Tool::Type(4, "show [note] below".into(), false))));
         // A click is kept by its control's name (numbers mean nothing on a reloaded page).
         let kept = Tool::Click(4).as_call("Did: click the button “Add box”\nPage: Shop\n1. [button] Add box", None);
         assert_eq!((kept.name.as_str(), kept.input.as_str(), kept.ok), ("Click", "click the button “Add box”", true));
