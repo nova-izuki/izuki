@@ -169,6 +169,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const onFinal = (text: string) => {
     if (cancelled.current) return;
     const t = text.trim();
+    const wasFollowingUp = followingUp.current;
     if (!t) {
       followingUp.current = false;
       setPhase("idle");
@@ -178,7 +179,10 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     followingUp.current = false;
     setPartial(t);
     setDraft(t);
-    if (expandedRef.current) {
+    // A manual voice start in the expanded box waits for the person to edit
+    // and press Send. An automatic continuous follow-up is already a
+    // deliberate spoken turn, so it sends even if the box is open.
+    if (expandedRef.current && !wasFollowingUp) {
       setPhase("idle");
       return;
     }
