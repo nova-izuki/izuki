@@ -1,3 +1,11 @@
 User-agent: *
 Allow: /
+
+# Image search: the page's background photos aren't Izuki, so Google
+# shows the posters, screenshots and logo for the site instead.
+User-agent: Googlebot-Image
+Disallow: /media/earth-night
+Disallow: /media/lofi-
+Allow: /
+
 Sitemap: https://izukinova.ai/sitemap.xml
