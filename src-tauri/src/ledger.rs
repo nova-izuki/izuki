@@ -233,8 +233,8 @@ pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
         ));
     }
     // After a look, an unknown step is judged from the page, not counted.
-    // Next, + and the like move through pages: the page says where things stand.
-    if before == 0 || crate::vision::pressed_again(control(step)) {
+    // Next, Back and the like move through pages: the page says where things stand.
+    if before == 0 || turns_page(control(step)) {
         return None;
     }
     // The count is in the task's own words, not "keep going" ("keep" isn't "more").
@@ -270,7 +270,11 @@ pub fn start(step: &str) -> Option<u64> {
         l.push(Done { task, step: step.to_string(), run, at, outcome: "started".into(), id, said: String::new() });
         let n = l.len();
         l.drain(..n.saturating_sub(KEEP_MAX));
-        save(l)
+        // Not saved: not on the record either, or it would stand for an attempt that never ran.
+        save(l) || {
+            l.retain(|d| d.id != id);
+            false
+        }
     })
     .then_some(id)
 }
@@ -290,6 +294,15 @@ pub fn finish(id: u64, outcome: &str, said: &str) {
 }
 
 /// A step's control, by name ("Place order" in "click | url | [button] Place order").
+/// A control that moves through pages (Next, Back, Load more): pressed as
+/// often as the pages need. Not +, Add or Increase: they change an amount,
+/// so the count asked for holds.
+fn turns_page(name: &str) -> bool {
+    let n = name.trim().to_lowercase();
+    matches!(n.as_str(), ">" | "<" | "\u{203A}" | "\u{2039}" | "\u{BB}" | "\u{AB}" | "back" | "forward")
+        || ["next", "previous", "show more", "load more"].iter().any(|w| n.starts_with(w))
+}
+
 fn control(step: &str) -> &str {
     step.rsplit_once(']').map_or(step, |(_, name)| name).trim()
 }
@@ -528,6 +541,21 @@ mod tests {
         assert!(!repeat_asked("[button] Place order", "add it twice and place the order"));
         assert!(repeat_asked("[button] Place order", "click it twice"));
         assert!(repeat_asked("[button] Add box", "add two boxes and place the order"));
+    }
+
+    /// "Add one box": Add and + change an amount, so after a restart they
+    /// aren't pressed again the way Next is.
+    #[test]
+    fn an_amount_control_keeps_its_count() {
+        let _one = fresh();
+        let add = "click | http://shop.example | [button] Add";
+        let plus = "click | http://shop.example | [button] +";
+        begin("Open http://shop.example and add one box to my cart");
+        record(add);
+        record(plus);
+        begin("keep going");
+        assert!(check(add, "keep going").is_some(), "one box stays one");
+        assert!(check(plus, "keep going").is_some(), "and + isn't pressed again");
     }
 
     #[test]

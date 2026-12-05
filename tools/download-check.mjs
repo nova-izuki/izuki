@@ -33,7 +33,7 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 // Where the app's downloads go: Windows' own Downloads folder, which may be moved off the profile.
 const downloads = (() => {
   try {
-    const p = execFileSync('powershell', ['-NoProfile', '-Command', "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"], { encoding: 'utf8' }).trim();
+    const p = execFileSync('powershell', ['-NoProfile', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"], { encoding: 'utf8' }).trim();
     if (p && fs.existsSync(p)) return p;
   } catch {}
   return path.join(os.homedir(), 'Downloads');

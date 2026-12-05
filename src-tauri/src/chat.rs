@@ -2280,8 +2280,11 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         } else {
             Duration::ZERO
         };
-        // Anchored, not recomputed: its wait shrinking as it runs mustn't shorten the answer's time.
-        ready_at = ready_at.max(Instant::now() + starter_wait);
+        // Anchored, not recomputed: its wait shrinking as it runs mustn't shorten the answer's
+        // time. Once the wait is over it stays put: the answer's time counts from then.
+        if !starter_wait.is_zero() {
+            ready_at = ready_at.max(Instant::now() + starter_wait);
+        }
         let first_words = first_words_budget(local, deep, ready_at.saturating_duration_since(since));
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());

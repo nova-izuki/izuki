@@ -472,12 +472,17 @@ fn needs_you(reply: &str) -> bool {
 /// Do every waiting mission, one after the other, then report. Returns at
 /// once; the work happens on its own thread.
 pub fn run_all(app: &AppHandle) -> bool {
+    // Counted before the work starts, so a Stop right away still counts.
+    run_from(app, STOPS.load(Ordering::SeqCst))
+}
+
+/// `run_all`, with the Stop count it started from: a runner that restarts
+/// itself passes its own, so a Stop pressed while it was ending still holds.
+fn run_from(app: &AppHandle, started: u64) -> bool {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return false;
     }
     let app = app.clone();
-    // Counted before the work starts, so a Stop right away still counts.
-    let started = STOPS.load(Ordering::SeqCst);
     std::thread::spawn(move || {
         // "Running" always ends with the thread, however it ends.
         struct Running;
@@ -579,7 +584,7 @@ pub fn run_all(app: &AppHandle) -> bool {
         drop(_running);
         // One queued while this runner was ending ("Do it on my screen") starts now.
         if idle && { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") } {
-            run_all(&app);
+            run_from(&app, started);
         }
         let _ = app.emit(CHANGED, ());
         eprintln!("[missions] finished ({} looked at)", report.len());

@@ -161,7 +161,8 @@ pub fn scheduled(said: &str) -> bool {
 /// "Set up my work layout on weekdays": meant for later, with no time yet
 /// (so not a routine). Not done now; the AI asks when.
 pub fn later_without_time(said: &str) -> bool {
-    let s = format!(" {} ", said.to_lowercase());
+    // Spaced the way parse() reads it.
+    let s = format!(" {} ", said.to_lowercase().replace([',', '!', '?'], " ").split_whitespace().collect::<Vec<_>>().join(" "));
     ["weekdays", "weekends", "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays"].iter().any(|d| s.contains(&format!(" on {d}")))
         && time_in(&s).is_none()
         && !scheduled(said)
@@ -177,6 +178,7 @@ mod scheduled_tests {
         assert!(!super::scheduled("give me a new wallpaper every day"), "the daily photo is its own setting");
         assert!(super::later_without_time("set up my Work layout on weekdays"), "meant for later: not done now");
         assert!(!super::later_without_time("set up my Work layout"));
+        assert!(super::later_without_time("set up my Work layout on  weekdays"), "two spaces read the same");
     }
 }
 
