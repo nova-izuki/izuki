@@ -167,6 +167,11 @@
 
   /* the conversation */
   #log { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 10px; padding-block: 8px 14px; }
+  /* A conversation grows up from the composer, the way every chat a person
+     already knows does. Short conversations sat against the header with half
+     the screen empty; the auto margin only takes the free space, so a long
+     conversation still scrolls normally. */
+  #log.chat > :first-child { margin-top: auto; }
   .msg { max-width: 86%; padding: 10px 15px; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; }
   .me { align-self: flex-end; background: var(--grad); color: #fff; border-bottom-right-radius: 8px; box-shadow: 0 6px 18px rgba(139, 108, 255, 0.22); }
   .izuki { align-self: flex-start; background: var(--soft); border: 1px solid var(--line); border-bottom-left-radius: 8px; }
@@ -234,6 +239,7 @@
   .island .face::before, .island .face::after { content: ""; position: absolute; top: 8px; width: 3.5px; height: 6px; border-radius: 3px; background: #fff; }
   .island .face::before { left: 7px; } .island .face::after { right: 7px; }
   .island span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .island-wave { width: 46px; height: 16px; flex: none; margin-left: 1px; }
   .island .dots { display: inline-flex; gap: 3px; flex: none; }
   .island .dots i { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.7); animation: islandDot 1s ease-in-out infinite; }
   .island .dots i:nth-child(2) { animation-delay: .16s; } .island .dots i:nth-child(3) { animation-delay: .32s; }
@@ -333,7 +339,7 @@
   #live-orb { width: min(78vw, 330px, 46vh); aspect-ratio: 1; border: 0; padding: 0; background: none; border-radius: 50%; }
   /* Izuki's current: the measured voice, drawn as a flowing ribbon rather
      than a row of copied equalizer bars. It shares the orb's level engine. */
-  .live-wave { width: min(84vw, 440px); height: 46px; margin: -6px 0 0; opacity: .9; }
+  .live-wave { width: min(84vw, 440px); height: 54px; margin: -10px 0 0; opacity: .9; }
   .live-wave canvas { display: block; width: 100%; height: 100%; }
   /* The chat's own current: it opens out of the composer while a voice turn
      runs, so the conversation feels alive without the full-screen call. */
@@ -345,7 +351,7 @@
     mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
     filter: drop-shadow(0 0 9px rgba(63, 215, 201, .22)); }
   @media (max-height: 680px) { .chat-wave.live { height: 26px; margin: 0 0 4px; } }
-  @media (max-height: 680px) { .live-wave { height: 32px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
+  @media (max-height: 680px) { .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
   #live-status { color: var(--muted); font-size: 14.5px; min-height: 1.4em; }
@@ -437,8 +443,17 @@
     .history-close svg { width: 18px; height: 18px; }
     .history-new { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1px solid rgba(63, 215, 201, 0.35); border-radius: 16px; background: rgba(63, 215, 201, 0.08); color: var(--ink); font-weight: 700; }
     .history-new span { color: var(--teal); font-size: 19px; line-height: 1; }
+    .history-find { display: flex; align-items: center; gap: 8px; flex: none; min-height: 42px; padding: 0 12px; border-radius: 13px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); }
+    .history-find[hidden] { display: none; }
+    .history-find > svg { width: 17px; height: 17px; flex: none; color: var(--muted); }
+    .history-find input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; padding: 10px 0; outline: none; }
+    .history-find input::-webkit-search-cancel-button { display: none; }
+    .history-find button { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.1); color: var(--muted); }
+    .history-find button[hidden] { display: none; }
+    .history-find button svg { width: 12px; height: 12px; }
     .history-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 1px; scrollbar-width: thin; }
-    .history-item { display: flex; align-items: stretch; gap: 5px; }
+    .history-list[hidden] { display: none; }
+    .history-item { display: flex; align-items: stretch; gap: 4px; }
     .history-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 11px 10px 11px 12px; border-radius: 15px; border: 1px solid rgba(255, 255, 255, 0.075); background: rgba(255, 255, 255, 0.04); color: var(--ink); }
     .history-open:active { transform: scale(0.99); background: rgba(255, 255, 255, 0.08); }
     .history-copy { flex: 1; min-width: 0; }
@@ -447,9 +462,16 @@
     .history-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
     .history-current .history-dot { background: var(--teal); box-shadow: 0 0 0 4px rgba(63, 215, 201, 0.1); }
     .history-current .history-open { border-color: rgba(63, 215, 201, 0.3); background: rgba(63, 215, 201, 0.075); }
-    .history-del { width: 40px; flex: none; border: 1px solid rgba(255, 255, 255, 0.075); border-radius: 15px; background: rgba(255, 255, 255, 0.035); color: var(--muted); font-size: 18px; line-height: 1; }
-    .history-empty { margin: auto 0; padding: 22px 14px; border: 1px dashed rgba(255, 255, 255, 0.14); border-radius: 18px; color: var(--muted); font-size: 14px; line-height: 1.55; text-align: center; }
+    .history-del { width: 34px; height: 34px; align-self: center; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 17px; line-height: 1; opacity: 0.5; }
+    .history-del:active, .history-del:focus-visible { opacity: 1; background: rgba(255, 107, 129, 0.14); color: var(--danger); }
+    @media (hover: hover) { .history-del:hover { opacity: 1; background: rgba(255, 255, 255, 0.07); color: var(--ink); } }
+    /* The shelf is empty or a search found nothing: the one sentence sits in
+       the middle of the space, not underneath a full-height blank list. */
+    .history-empty { flex: 1; margin: 0; display: grid; place-content: center; padding: 0 16px; border: 0; color: var(--muted); font-size: 14px; line-height: 1.55; text-align: center; }
     .history-empty[hidden] { display: none; }
+    .history-undo { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 7px 7px 13px; border-radius: 13px; border: 1px solid rgba(63, 215, 201, 0.3); background: rgba(63, 215, 201, 0.09); font-size: 13px; }
+    .history-undo[hidden] { display: none; }
+    .history-undo button { border: 0; border-radius: 9px; padding: 7px 12px; background: rgba(255, 255, 255, 0.12); color: var(--ink); font-weight: 700; font-size: 13px; }
     .history-foot { margin: auto 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; opacity: 0.8; }
     .history-foot span { color: var(--teal); margin-right: 4px; }
     .tools-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -3px 0 12px; }
@@ -531,8 +553,14 @@
       <button class="history-new" id="new-chat" type="button" aria-label="Start a new chat">
         <span aria-hidden="true">＋</span> Start a new chat
       </button>
+      <div class="history-find" id="history-find" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input id="history-search" type="search" placeholder="Search your chats" aria-label="Search your chats" autocomplete="off" enterkeyhint="search">
+        <button id="history-search-clear" type="button" aria-label="Clear search" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
       <div class="history-list" id="history-list"></div>
       <p class="history-empty" id="history-empty" hidden>No saved chats yet. Start talking and your chats will wait here, on this phone.</p>
+      <div class="history-undo" id="history-undo" hidden><span>Chat deleted</span><button id="history-undo-btn" type="button">Undo</button></div>
       <p class="history-foot"><span aria-hidden="true">◌</span> Chats stay on this phone unless you send one to your PC.</p>
     </div>
   </div>
@@ -730,6 +758,7 @@
           <button type="button" class="accent" data-accent="ember" role="radio" aria-label="Ember"></button>
         </div>
       </div>
+      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses the bars while you talk and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. Bars move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
       <div class="field"><label for="orb-style">Voice companion style</label><select id="orb-style"><optgroup label="Orbs"><option value="liquid">Liquid glass</option><option value="ferrofluid">Clear water</option><option value="dew">Pure water</option><option value="ripple">Tidal pearl</option><option value="constellation">Star crystal</option><option value="particles">Stardust</option><option value="face">Hologram face</option><option value="ferro">Ferrofluid</option></optgroup><optgroup label="2D characters"><option value="toon">My character (follows the voice)</option></optgroup><optgroup label="3D faces" id="orb-faces"><option value="model:holo-female">Hologram woman</option><option value="model:holo-male">Hologram man</option><option value="model:lightskin-female">Woman</option><option value="model:black-male">Man</option></optgroup></select></div>
       <div class="row" style="align-items:center;gap:10px;margin:8px 0">
         <label class="swatch" title="One colour for the orb around Izuki and the orb that floats over your other apps">Orb colour <input type="color" id="orb-tint" value="#5ee7ff"></label>
@@ -1478,6 +1507,7 @@
   function bubble(who, content, opts = {}) {
     toViews("line", who, String(content || ""), opts);
     homeView = false;
+    log.classList.add("chat");
     log.querySelector(".welcome")?.remove();
     const div = document.createElement("div");
     div.className = "msg " + who + (opts.error ? " error" : "");
@@ -1549,6 +1579,7 @@
 
   function welcome() {
     homeView = true;
+    log.classList.remove("chat");
     log.innerHTML = "";
     const w = el("div", "welcome");
     const orbBtn = el("button", "hero-orb");
@@ -2027,12 +2058,61 @@
     return d < 3600e3 ? Math.max(1, Math.round(d / 60e3)) + " min ago" : d < 86400e3 ? Math.round(d / 3600e3) + " h ago" : new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
   }
   function historyLabel(c) { return String(c.title || "Chat").trim() || "Chat"; }
+  // A shelf that only ever grows is no use without a way to look through it.
+  // The search reads titles and what was said, and clears itself when the
+  // drawer closes; the deleted chat stays restorable for eight seconds.
+  let historyQuery = "";
+  let deletedChat = null;
+  let undoTimer = 0;
+  function historyMatches(c, q) {
+    if (!q) return true;
+    const said = (c.history || []).map((m) => String(m.text || "")).join(" ");
+    return (historyLabel(c) + " " + said).toLowerCase().includes(q);
+  }
+  function hideHistoryUndo() {
+    clearTimeout(undoTimer);
+    const bar = $("history-undo");
+    if (bar) bar.hidden = true;
+    deletedChat = null;
+  }
+  function showHistoryUndo(c, at) {
+    const bar = $("history-undo");
+    if (!bar) return;
+    deletedChat = { chat: c, at };
+    bar.hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideHistoryUndo, 8000);
+  }
+  $("history-undo-btn")?.addEventListener("click", () => {
+    if (!deletedChat) return;
+    chats.splice(Math.min(deletedChat.at, chats.length), 0, deletedChat.chat);
+    store.set("chats", chats);
+    hideHistoryUndo();
+    renderHistory();
+    $("history-search")?.focus?.();
+  });
+  $("history-search")?.addEventListener("input", (e) => {
+    historyQuery = String(e.target.value || "");
+    renderHistory();
+  });
+  $("history-search-clear")?.addEventListener("click", () => {
+    historyQuery = "";
+    const field = $("history-search");
+    if (field) { field.value = ""; field.focus?.(); }
+    renderHistory();
+  });
   function renderHistory() {
     if (!historySheet) return;
     const list = $("history-list"), empty = $("history-empty");
+    const q = historyQuery.trim().toLowerCase();
+    const find = $("history-find"), field = $("history-search"), clear = $("history-search-clear");
+    if (find) find.hidden = !chats.length;
+    if (field && field.value !== historyQuery) field.value = historyQuery;
+    if (clear) clear.hidden = !historyQuery;
     list.replaceChildren();
     const activeTitle = history.filter((m) => m.role === "user").map((m) => String(m.text || "")).join(" ").trim();
-    const hasCurrent = !homeView && !!activeTitle;
+    const hasCurrent = !homeView && !!activeTitle && !q;
+    const matches = chats.filter((c) => historyMatches(c, q));
     let shown = 0;
     if (hasCurrent) {
       const current = el("div", "history-item history-current");
@@ -2048,7 +2128,7 @@
       list.append(current);
       shown++;
     }
-    for (const c of chats) {
+    for (const c of matches) {
       const row = el("div", "history-item");
       const open = el("button", "history-open");
       open.type = "button";
@@ -2070,6 +2150,9 @@
       del.type = "button";
       del.setAttribute("aria-label", "Delete " + historyLabel(c));
       del.onclick = () => {
+        const at = chats.findIndex((x) => x.id === c.id);
+        if (at < 0) return;
+        showHistoryUndo(c, at);
         chats = chats.filter((x) => x.id !== c.id);
         store.set("chats", chats);
         renderHistory();
@@ -2079,11 +2162,19 @@
       shown++;
     }
     empty.hidden = shown > 0;
+    list.hidden = shown === 0;
+    if (shown === 0) {
+      empty.textContent = chats.length
+        ? `No chats match \u201c${historyQuery.trim()}\u201d.`
+        : "No saved chats yet. Start talking and your chats will wait here, on this phone.";
+    }
   }
   function openHistory() {
     if (!historySheet) return;
     closeTools();
     historyReturnFocus = document.activeElement;
+    historyQuery = "";
+    hideHistoryUndo();
     renderHistory();
     historySheet.hidden = false;
     $("open-history")?.setAttribute("aria-expanded", "true");
@@ -2092,6 +2183,8 @@
   }
   function closeHistory() {
     if (!historySheet || historySheet.hidden) return;
+    historyQuery = "";
+    hideHistoryUndo();
     historySheet.hidden = true;
     $("open-history")?.setAttribute("aria-expanded", "false");
     document.body.style.overflow = "";
@@ -2100,7 +2193,18 @@
   historySheet?.addEventListener("click", (e) => { if (e.target === historySheet) closeHistory(); });
   $("close-history")?.addEventListener("click", closeHistory);
   $("new-chat")?.addEventListener("click", () => closeHistory());
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && historySheet && !historySheet.hidden) closeHistory(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !historySheet || historySheet.hidden) return;
+    // Escape leaves the search first, then the drawer, so a half-typed word
+    // does not close the whole shelf.
+    if (historyQuery) {
+      historyQuery = "";
+      if ($("history-search")) $("history-search").value = "";
+      renderHistory();
+      return;
+    }
+    closeHistory();
+  });
 
   function smartIdeas() {
     const now = new Date(), h = now.getHours(), day = now.getDay();
@@ -2157,6 +2261,15 @@
     const face = document.createElement("i"); face.className = "face";
     const words = document.createElement("span"); words.textContent = line;
     box.append(face, words);
+    // A live turn gets the same measured pillars in the Island, so the strip
+    // under the header and the call screen show one picture, not two ideas.
+    if (window.IzukiWave && (orbState === "listening" || orbState === "speaking")) {
+      const cv = document.createElement("canvas");
+      cv.className = "island-wave";
+      cv.setAttribute("aria-hidden", "true");
+      box.append(cv);
+      requestAnimationFrame(() => window.IzukiWave.attach(cv, "bars"));
+    }
     if (dots) { const d = document.createElement("span"); d.className = "dots"; d.innerHTML = "<i></i><i></i><i></i>"; box.append(d); }
     box.classList.toggle("busy", dots);
   }
@@ -2204,6 +2317,7 @@
   function render() {
     showWho();
     if (!history.length || homeView) return welcome();
+    log.classList.add("chat");
     log.innerHTML = "";
     for (const m of history.slice(-30)) bubble(m.role === "user" ? "me" : "izuki", m.text);
   }
@@ -2941,6 +3055,7 @@
   async function showNotes(force) {
     archiveChat();
     homeView = false;
+    log.classList.remove("chat");
     log.innerHTML = "";
     const page = el("div", "notes-page");
     const head = el("div", "notes-head");
@@ -3020,6 +3135,7 @@
   }
 
   function showNote(n) {
+    log.classList.remove("chat");
     log.innerHTML = "";
     const page = el("div", "notes-page");
     const head = el("div", "notes-head");
@@ -5387,6 +5503,27 @@
     for (const v of level) sum += v * v;
     return Math.sqrt(sum / level.length);
   }
+  // Three real bands from the very same call meter. They only tilt the bars
+  // (bass wider, treble crisper); when a WebView gives no spectrum, the
+  // measured level alone still drives every bar.
+  const spectrumBin = new Uint8Array(512);
+  function spectrum() {
+    if (!analyser) return null;
+    try {
+      analyser.getByteFrequencyData(spectrumBin);
+      const n = spectrumBin.length;
+      const mean = (from, to) => {
+        let total = 0;
+        for (let i = from; i < to; i++) total += spectrumBin[i];
+        return total / Math.max(1, to - from) / 255;
+      };
+      return {
+        low: mean(0, Math.round(n * 0.12)),
+        mid: mean(Math.round(n * 0.12), Math.round(n * 0.42)),
+        high: mean(Math.round(n * 0.42), Math.round(n * 0.8)),
+      };
+    } catch { return null; }
+  }
   const recordType = () => ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
 
   // ---- when you start and stop talking ----
@@ -5478,6 +5615,8 @@
       flat = v === 0 ? flat + 80 : 0;
       if (flat >= 1500 && !rebuilt) { rebuilt = true; flat = 0; buildMeter(); return; }
       IzukiOrb.level(Math.min(1, v * 9), "mic");
+      const bands = spectrum();
+      if (bands) IzukiOrb.bands(bands);
       toViews("level", Math.min(1, v * 9));
       const now = ends(v, took);
       if (now === "began") liveHeard("…");
@@ -5706,6 +5845,7 @@
   $("live-end").onclick = endLive;
   function showMute() {
     const b = $("live-mute");
+    window.IzukiOrb?.mute(!voiceOn);
     b.setAttribute("aria-pressed", String(!voiceOn));
     $("live-mute-label").textContent = voiceOn ? "Mute" : "Unmute";
     $("live-muted").hidden = voiceOn;
@@ -6898,9 +7038,10 @@
     const extra = Object.values(brainKeys || {}).filter(Boolean).length;
     set("brains", thinkPc ? "Your PC" : extra ? `${extra} added` : "");
     const lang = $("speech-language");
-    set("language", lang?.selectedOptions?.[0]?.textContent?.trim()?.slice(0, 22) || "");
-    set("pc", pc ? "✓ Linked" : "Not linked", pc ? "good" : "");
-    set("memories", memories.length ? `${memories.length} saved` : "None yet");
+    const picked = lang?.value === "auto" ? "Auto" : lang?.selectedOptions?.[0]?.textContent?.trim()?.slice(0, 22) || "";
+    set("language", picked);
+    set("pc", pc ? "✓ Linked" : "Link", pc ? "good" : "");
+    set("memories", memories.length ? `${memories.length} saved` : "None");
     try {
       const w = await window.IzukiNative?.wakeStatus?.();
       if (w) set("wake", w.on ? "On" : "Off", w.on ? "good" : "");
@@ -6913,6 +7054,7 @@
     foldNotes();
     foldSettingsSections();
     try { $("orb-style").value = localStorage.getItem("izuki.orbStyle") || "liquid"; } catch { $("orb-style").value = "liquid"; }
+    try { $("wave-look").value = localStorage.getItem("izuki.waveLook") || "auto"; } catch { $("wave-look").value = "auto"; }
     try { $("orb-response").value = localStorage.getItem("izuki.orbResponse") || "1"; } catch {}
     $("orb-response-value").textContent = Math.round(Number($("orb-response").value)*100)+'%';
     updateOrbPreview();
@@ -7332,6 +7474,7 @@
     };
   })();
   $("orb-style").onchange = () => { window.IzukiOrb.style($("orb-style").value); updateOrbPreview(); };
+  $("wave-look").onchange = () => { window.IzukiOrb.look($("wave-look").value); };
   // One colour for every orb: the ones drawn on this page, and the one that
   // floats over your other apps (Android draws that one itself, hence the
   // bridge call). An empty value puts Izuki's own palettes back.

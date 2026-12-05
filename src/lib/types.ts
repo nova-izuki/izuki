@@ -352,7 +352,7 @@ export interface Settings {
   /** The Island may briefly offer help on its own (an error, a question, a video). */
   island_suggestions: boolean;
   /** The Island's waveform while music plays. */
-  island_wave: "auto" | "silk" | "bars" | "mirror" | "neon" | "dots";
+  island_wave: "auto" | "silk" | "pillars" | "bars" | "mirror" | "neon" | "dots";
   /** Always at the top like an iPhone's Dynamic Island (not only on hover). */
   island_always: boolean;
   /** The one-time switch to "hidden until the mouse reaches the top" happened. */
