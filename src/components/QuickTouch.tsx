@@ -14,7 +14,7 @@ type TouchPoint = { x: number; y: number };
 
 const W = 112;
 const H = 32;
-const BARS = 11;
+const BARS = 9;
 
 /**
  * Quick Touch: the whole assistant in a strip smaller than a browser tab.
@@ -96,8 +96,8 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
       return;
     }
     setPartial(t);
+    setDraft(t);
     if (expandedRef.current) {
-      setDraft(t);
       setPhase("idle");
       return;
     }
@@ -162,14 +162,14 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   };
 
   const finish = () => {
-    if (phaseRef.current === "thinking") return;
+    if (phaseRef.current === "thinking" || phaseRef.current === "sent") return;
     if (dictation.listening || dictation.transcribing) {
       setPhase("transcribing");
       dictation.stop();
       return;
     }
-    if (draft.trim()) {
-      void send(draft);
+    if (draft.trim() || partial.trim()) {
+      void send(draft || partial);
     } else {
       close();
     }
@@ -232,10 +232,12 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
   const scaleY = desktop.h > 0 ? window.innerHeight / desktop.h : 1;
   const px = desktop.w > 0 ? (point.x - desktop.x) * scaleX : point.x;
   const py = desktop.h > 0 ? (point.y - desktop.y) * scaleY : point.y;
-  const left = Math.max(8, Math.min(window.innerWidth - W - 8, px + 14));
+  const cardW = expanded ? 306 : W;
+  const cardH = expanded ? 210 : H;
+  const left = Math.max(8, Math.min(window.innerWidth - cardW - 8, px + 14));
   const top =
-    py + 18 + H > window.innerHeight - 8
-      ? Math.max(8, py - H - 14)
+    py + 18 + cardH > window.innerHeight - 8
+      ? Math.max(8, Math.min(py - cardH - 14, window.innerHeight - cardH - 8))
       : py + 18;
 
   const status =
@@ -280,7 +282,9 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
           transition={{ type: "spring", stiffness: 520, damping: 34 }}
         >
           <div
-            className="pointer-events-auto overflow-hidden rounded-full border border-white/12 bg-[#090d14]/94 text-izk-ink shadow-[0_12px_34px_rgba(0,0,0,0.42)] backdrop-blur-xl"
+            className={`pointer-events-auto overflow-hidden border border-white/12 bg-[#090d14]/94 text-izk-ink shadow-[0_12px_34px_rgba(0,0,0,0.42)] backdrop-blur-xl ${
+              expanded ? "rounded-[18px]" : "rounded-full"
+            }`}
             style={{ width: expanded ? 306 : W, height: expanded ? undefined : H }}
           >
             {expanded ? (
@@ -298,12 +302,12 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
                     setDraft(e.target.value);
                     setPartial(e.target.value);
                   }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    sendNow();
-                  }
-                }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      sendNow();
+                    }
+                  }}
                   placeholder={phase === "listening" ? "Speak, or type here…" : "What should I do?"}
                   className="izk-no-drag w-full resize-none rounded-xl border border-white/10 bg-white/[0.035] px-2.5 py-2 text-[12px] leading-5 text-izk-ink outline-none placeholder:text-white/25 focus:border-izk-teal/45"
                 />
@@ -341,7 +345,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
                 </div>
               </div>
             ) : (
-              <div className="flex h-full items-center gap-1 pl-2 pr-1">
+              <div className="flex h-full items-center gap-0.5 pl-1.5 pr-0.5">
                 <span
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                     phase === "listening" ? "bg-izk-teal izk-breathe" : phase === "thinking" ? "bg-amber-300" : phase === "sent" ? "bg-emerald-300" : "bg-white/30"
@@ -360,18 +364,18 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
                 <button
                   type="button"
                   onClick={close}
-                  className="grid h-7 w-6 shrink-0 place-items-center text-white/35 transition-colors hover:text-white/80"
+                  className="grid h-7 w-5 shrink-0 place-items-center text-white/35 transition-colors hover:text-white/80"
                   aria-label="Cancel"
                 >
-                  <X size={12} />
+                  <X size={11} />
                 </button>
                 <button
                   type="button"
                   onClick={finish}
-                  className="grid h-7 w-6 shrink-0 place-items-center text-izk-teal transition-colors hover:text-white"
+                  className="grid h-7 w-5 shrink-0 place-items-center text-izk-teal transition-colors hover:text-white"
                   aria-label="Finish"
                 >
-                  <Check size={13} />
+                  <Check size={12} />
                 </button>
               </div>
             )}
@@ -398,7 +402,7 @@ function MicBars({ level, phase, calm }: { level: React.RefObject<number>; phase
     const ctx = element?.getContext("2d");
     if (!element || !ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const width = 64;
+    const width = 52;
     const height = 18;
     element.width = Math.round(width * dpr);
     element.height = Math.round(height * dpr);
@@ -437,5 +441,5 @@ function MicBars({ level, phase, calm }: { level: React.RefObject<number>; phase
     return () => cancelAnimationFrame(raf);
   }, [phase, calm]);
 
-  return <canvas ref={canvas} style={{ width: 64, height: 18 }} aria-hidden />;
+  return <canvas ref={canvas} style={{ width: 52, height: 18 }} aria-hidden />;
 }

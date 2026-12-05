@@ -61,12 +61,19 @@ gesture, recording mode and a "Try it" button; the shortcut is a normal
 - The full suite includes the new `quick_touch_preferences_guard_the_microphone`
   and the default-chord uniqueness test with Quick Touch added.
 
+The overlay was also rendered in a Vite browser preview at a 431 px viewport
+by dispatching the same `overlay-open` and `quick-touch` events the Tauri
+bridge uses: the compact capsule measured 112 × 32, the expanded panel
+rendered and Cancel closed it, and this caught a real `rounded-full` defect
+that made the expanded panel a clipped oval (now a rounded 18 px panel). This
+is layout evidence, not the real desktop.
+
 Not verified: the actual Tauri window, mouse hook, global shortcut, microphone,
-waveform appearance, multi-monitor/DPI placement or settings click-through.
-Nothing was opened on the owner's desktop; the previous full-app test captured
-unrelated active content, so this slice stopped at compile/unit/build until an
-idle desktop or isolated session is available. The handoff must not be read as
-a runtime pass.
+real waveform levels, focus, multi-monitor/DPI placement or settings
+click-through. Nothing was opened on the owner's desktop; the previous
+full-app test captured unrelated active content, so this slice stopped at
+compile/unit/build until an idle desktop or isolated session is available.
+The handoff must not be read as a runtime pass.
 
 ## Known gaps / next
 
