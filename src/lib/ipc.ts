@@ -1419,11 +1419,23 @@ export const api = {
 
   /** The app, control and selection under the pointer when Quick Touch opens. */
   quickTouchContext: () =>
-    call<{ x: number; y: number; app: string; title: string; control: string; selection: string }>(
-      "quick_touch_context",
-      undefined,
-      () => ({ x: 0, y: 0, app: "", title: "", control: "", selection: "" })
-    ),
+    call<{
+      x: number;
+      y: number;
+      app: string;
+      title: string;
+      control: string;
+      control_rect?: { x: number; y: number; w: number; h: number } | null;
+      selection: string;
+    }>("quick_touch_context", undefined, () => ({
+      x: 0,
+      y: 0,
+      app: "",
+      title: "",
+      control: "",
+      control_rect: null,
+      selection: "",
+    })),
 
   clipRegion: (region: { x: number; y: number; w: number; h: number }) =>
     call<string>("clip_region", { region }, () => ""),

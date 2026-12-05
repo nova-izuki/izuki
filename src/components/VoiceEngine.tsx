@@ -945,7 +945,7 @@ export function VoiceEngine() {
    */
   /** Teacher mode: on while set; `first` until the first question is explained. */
   const tutor = useRef<{ first: boolean; at: number; save: boolean } | null>(null);
-  const handleRequest = async (text: string, from: "voice" | "typed") => {
+  const handleRequest = async (text: string, from: "voice" | "typed", quickTouchContext?: string) => {
     // Teacher mode lapses after a long break, like a lesson ending.
     if (tutor.current && Date.now() - tutor.current.at > TUTOR_FOR_MS) tutor.current = null;
     // Chat shorthand ("wats the ans", "pls open yt") read as plain words —
@@ -965,6 +965,9 @@ export function VoiceEngine() {
     // type the whole instruction into their document.
     const t = dictating || isNoteStudyPrompt(own) || MISSION_ADD.test(own) ? own : answerOnScreen(own);
     if (!t) return;
+    // The caption/context from Quick Touch is optional context for the same
+    // existing screen request, never a separate prompt or executor.
+    const screenPrompt = quickTouchContext?.trim() ? `${t}\n\n${quickTouchContext.trim()}` : t;
     // "What are you doing?" — the real answer, from the task actually
     // running (never made up). Asked mid-task, it doesn't stop the task.
     if (/^(?:hey\s+(?:nova|izuki)[,\s]*)?(?:what\s+are\s+you\s+(?:doing|up\s+to|working\s+on)|what(?:'s|\s+is)\s+going\s+on|what\s+you\s+doing|status\s+update)[?.!]*$/i.test(t)) {
@@ -1435,7 +1438,7 @@ ${result}`);
         const quietly = wantsBackground(t) || answersInBackground(t);
         let lane = await talkFast(t);
         if (lane === "screen" && quietly && requestSeq === at) {
-          lane = await talkFast(`${t}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`);
+          lane = await talkFast(`${screenPrompt}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`);
         }
         if (requestSeq !== at) return;
         if (lane === "end") {
@@ -1464,7 +1467,10 @@ ${result}`);
         if (useIzuki.getState().settings.speak_responses) void holdMicForVoice();
         // Pasted directions ("1. Open Settings 2. Click…"): follow them on screen.
         // With the conversation so far: "find that one" means the one just talked about.
-        const plan = await api.submitVoiceCommand(tutoring ? tutorPrompt(t, tutoring.first) : looksLikeDirections(t) ? directionsTask(t) : t, recentHistory());
+        const plan = await api.submitVoiceCommand(
+          `${tutoring ? tutorPrompt(t, tutoring.first) : looksLikeDirections(t) ? directionsTask(t) : t}${quickTouchContext?.trim() ? `\n\n${quickTouchContext.trim()}` : ""}`,
+          recentHistory()
+        );
         if (tutoring) {
           tutoring.first = false;
           // Kept in today's lesson notes only when asked (or the Study log is on).
@@ -1742,9 +1748,10 @@ ${result}`);
       return;
     }
     stopAllSpeech("you said the wake word");
-    // Hey-Nova-only means the compact capsule is the whole interaction. The
-    // full orb session is not also started: one phrase, one microphone.
-    if (useIzuki.getState().settings.quick_touch_activation === "hey") {
+    // Both modes that include Hey Nova open the compact capsule: one phrase,
+    // one microphone, and no second full-orb session behind it.
+    const activation = useIzuki.getState().settings.quick_touch_activation;
+    if (activation === "hey" || activation === "manual_hey") {
       void api.quickTouchWake().catch(() => undefined);
       return;
     }
@@ -1957,8 +1964,8 @@ ${result}`);
         tryNow();
       }),
       // Typed in the overlay's chat.
-      on<{ id: number; text: string }>(EV.runChat, (m) => {
-        void handleRequest(m.text, "typed").finally(() => emit(EV.chatDone, { id: m.id }));
+      on<{ id: number; text: string; context?: string }>(EV.runChat, (m) => {
+        void handleRequest(m.text, "typed", m.context).finally(() => emit(EV.chatDone, { id: m.id }));
       }),
       // Ctrl+D / the draw overlay.
       on<DrawSession>(EV.runDraw, (payload) => void handleDraw(payload)),
@@ -2270,7 +2277,7 @@ async function handleInstant(local: LocalCommand) {
 }
 
 /** Set by the mounted `VoiceEngine` — the one pipeline for every request. */
-let runRequest: (text: string, from: "voice" | "typed") => Promise<void> = async () => {};
+let runRequest: (text: string, from: "voice" | "typed", context?: string) => Promise<void> = async () => {};
 
 /**
  * Send a typed chat line through the exact same pipeline a spoken one uses.
@@ -2279,7 +2286,7 @@ let runRequest: (text: string, from: "voice" | "typed") => Promise<void> = async
  * the line to the config panel and nothing ever answered — the chat must show
  * that and let the message be sent again, rather than spin forever.
  */
-export async function sendChatCommand(text: string): Promise<boolean> {
+export async function sendChatCommand(text: string, context?: string): Promise<boolean> {
   const t = text.trim();
   if (!t) return false;
   // Typed in the overlay's floating chat: the voice, the mic and the real
@@ -2300,10 +2307,10 @@ export async function sendChatCommand(text: string): Promise<boolean> {
         void off.then((f) => f());
         resolve();
       }
-      void off.then(() => emit(EV.runChat, { id, text: t }));
+      void off.then(() => emit(EV.runChat, { id, text: t, context }));
     });
     return handled;
   }
-  await runRequest(t, "typed");
+  await runRequest(t, "typed", context);
   return true;
 }

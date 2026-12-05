@@ -32,6 +32,7 @@ pub struct QuickTouchContext {
     app: String,
     title: String,
     control: String,
+    control_rect: Option<crate::model::Rect>,
     selection: String,
 }
 
@@ -65,6 +66,7 @@ pub async fn quick_touch_context() -> R<QuickTouchContext> {
             app: uia::foreground_app(),
             title: uia::foreground_title(),
             control: under.map(|c| c.name.clone()).unwrap_or_default(),
+            control_rect: under.map(|c| c.rect),
             selection: uia::selected_text(1600),
         }
     })

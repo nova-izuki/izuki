@@ -28,24 +28,36 @@ Hey Nova still uses the existing full voice session on wake.
 **Capsule.** `src/components/QuickTouch.tsx` is 112 × 32 px compact, expands
 to 306 px only when clicked, and uses the shared `docs/app/pillars.js`
 renderer at 52 × 18 with real `useDictation` levels. It shows listening,
-transcribing, thinking, sent and idle states, a cancel `X`, a finish `✓`, and
-an expand/send surface with context and selection preview. Click-to-record
-keeps the microphone open while the person uses other apps. It does not call
-`setOverlayInteractive(true)` while compact, so only the capsule is clickable
-through hit-testing; only the expanded text box takes the overlay mouse and
-keyboard. `Escape`, cancel, finish, auto-silence and the close timer all use
-one cleanup path.
+transcribing, thinking, working, speaking, sent and idle states, a cancel `X`,
+a finish `✓`, and an expand/send surface with context and selection preview.
+Click-to-record keeps the microphone open while the person uses other apps. In
+**Continuous**, after the answer actually stops speaking, the capsule reopens
+the microphone by itself; a pause ends the follow-up listen and closes the
+capsule after a short grace period. The finish button ends the conversation
+instead of starting another turn. The status line listens to the shared
+`speaking`/`status` events, so its transitions reflect the real answer rather
+than a timer. It does not call `setOverlayInteractive(true)` while compact, so
+only the capsule is clickable through hit-testing; only the expanded text box
+takes the overlay mouse and keyboard. The compact status dot and the expanded
+grip drag the card; the expanded **Mark** button hands the drafted instruction
+to the existing draw overlay. `Escape`, cancel, finish, auto-silence and the
+close timer all use one cleanup path.
 
 **Context.** `quick_touch_context` returns cursor, foreground process and
 title, the smallest control under the pointer (from the existing UIA control
-list, so a full-window document does not hide the button) and selected text
-(UIA TextPattern, password fields excluded). The full screen,
-DOM and visual context still come from the existing engine when the request
-is sent; this command is only the quiet caption and a fast hint.
+list, so a full-window document does not hide the button) and selected text (UIA TextPattern, password fields excluded). At send time the
+caption is refreshed (unless the focused window is the capsule itself, where
+the activation context is kept) and passed as an explicitly optional brief
+into the existing screen request; the full screen, DOM and visual context
+still come from that same engine. The brief says the request may span other
+applications, earlier content or no selection.
 
 **Execution.** Sending calls `sendChatCommand`, the same pipeline as chat,
 push-to-talk, the ask bar and the screen agent. No new executor, ledger,
-approval path or model was added.
+approval path or model was added. **Mark** saves the draft plus the optional
+context briefly to local storage and opens the existing draw overlay, where
+circles, boxes, arrows, freehand, highlighting and multiple regions commit
+through `runDraw` as before.
 
 **Settings.** `QuickTouchCard` exposes the three activation preferences, the
 gesture, recording mode and a "Try it" button (explicit even in Hey-only); the
@@ -99,24 +111,23 @@ The handoff must not be read as a runtime pass.
 
 ## Known gaps / next
 
-1. **Hey Nova routing.** Hey-only now opens this capsule through
-   `quick_touch_wake` and pauses `VoiceEngine` wake detection while it is
-   open. Manual + Hey Nova still opens the existing full voice session (the
-   greeting/orb path); route it here too only after deciding whether that
-   replaces the established wake behaviour. The Hey-only path is compiled but
-   not runtime-tested.
-2. **Continuous conversation** keeps the capsule open after a send but does
-   not auto-open the microphone while Izuki may still be speaking. It is
-   intentionally tap-to-next turn until a quiet/answer-finished signal is
-   wired.
-3. **Optional annotations** (circle, rectangle, arrow, pen, multiple regions)
-   still use the existing draw overlay; Quick Touch does not stage marks.
-4. **Captured selected text is shown, not yet passed to the request.** The
-   request still goes through `sendChatCommand`, whose existing screen context
-   is the source of truth; wiring the caption selection into that request must
-   be done in the shared context path, not as a second prompt format here.
-   The quiet context path also has no excluded-app check yet because there is
-   no shared exclusion list in Settings to consult.
+1. **Hey Nova routing.** Both Hey-only and Manual + Hey Nova now open this
+   capsule through `quick_touch_wake` and pause `VoiceEngine` wake detection
+   while it is open. Neither path is runtime-tested yet.
+2. **Continuous conversation** now reopens the microphone after the answer's
+   real speaking signal goes quiet, and a period of silence ends it. The
+   synthetic speaker animation is not real audio: only the microphone bars
+   consume actual PCM. Runtime testing with a real voice and app switching is
+   still required.
+3. **Optional annotations** use the existing draw overlay through **Mark**
+   (draft and context are prefilled). The overlay is a separate phase, not a
+   second drawing surface inside the capsule; after commit the normal orb/draw
+   answer path takes over.
+4. **Captured selected text is passed as an optional brief** to the existing
+   screen request; the screen engine remains the source of truth for DOM,
+   visual and selected-file context. The quiet context path has no
+   excluded-app check yet because there is no shared exclusion list in
+   Settings to consult.
 5. **Floating desktop button** is optional and off by default; when enabled
    it is a 36 px microphone button at the bottom-right. It relies on the
    overlay staying up, so verify it with Island/follow disabled too.
@@ -125,10 +136,21 @@ The handoff must not be read as a runtime pass.
 7. Runtime acceptance still required: ordinary right-click, Ctrl+right
    activation, movement rejection, middle hold, side buttons, shortcut press
    and release in click/hold modes, real mic and finish/cancel, app switching
-   while recording, selected text, app/control caption, negative-coordinate
-   monitor and DPI scaling, Escape/Stop, and no focus theft. Use an idle
-   desktop or a separate Windows session; do not run a full-app capture on the
-   owner's active page.
+   while recording, automatic end-of-speech and continuous follow-ups,
+   speaking/working transitions, selected text reaching the request, Mark and
+   multiple regions, negative-coordinate monitor and DPI scaling, Escape/Stop,
+   and no focus theft. Use an idle desktop or a separate Windows session; do
+   not run a full-app capture on the owner's active page.
+
+## Native acceptance is still the gate
+
+No isolated Windows session or spare interactive desktop is available in this
+workspace. Browser preview proves layout and event wiring only; it cannot
+prove the mouse hook, global shortcut, microphone, focus, DPI or real
+speaking. `docs/QUICK-TOUCH-ACCEPTANCE.md` is the prepared runbook. The owner's
+participation is needed for a real microphone/voice pass (and for any gesture
+check on the active desktop); everything that can be checked without that is
+recorded above.
 
 ## Safe runtime recipe
 

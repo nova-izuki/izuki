@@ -41,7 +41,7 @@ export function QuickTouchCard() {
             ? "No wake-word listening. Shortcuts, gestures and the capsule still use the microphone only when you open them."
             : mode === "hey"
               ? "Hey Nova only. Manual gestures and the Quick Touch shortcut stay quiet."
-              : "Manual gestures and Hey Nova both work. The microphone only opens when you activate it."
+              : "Manual gestures and Hey Nova both open this capsule. The microphone only opens when you activate it."
         }
         icon={<Sparkles size={14} strokeWidth={2.3} />}
       >
@@ -116,7 +116,7 @@ export function QuickTouchCard() {
             ? "Click once, let go and speak freely. Click finish when done — you can keep using other apps while it records."
             : recording === "hold"
               ? "Hold the shortcut or gesture, speak, release to finish."
-              : "The capsule stays open for the conversation instead of closing after each answer."
+              : "Speak naturally. After each answer the capsule listens again by itself; stop talking and it ends the conversation. The finish button ends it immediately."
         }
         icon={<Mic size={14} strokeWidth={2.3} />}
       >

@@ -487,6 +487,21 @@ export function OverlayCanvas() {
         setCallouts([]);
         setMarks([]);
         setPrompt("");
+        // Quick Touch's Mark button hands the words it already heard to this
+        // same draw session, so circles, arrows, pen and regions add context
+        // to one instruction instead of starting a second request.
+        if (p.mode === "draw") {
+          try {
+            const raw = localStorage.getItem("izk.quickTouchPrompt");
+            if (raw) {
+              localStorage.removeItem("izk.quickTouchPrompt");
+              const held = JSON.parse(raw) as { text?: string; at?: number };
+              if (held?.text && Date.now() - Number(held.at || 0) < 120_000) setPrompt(held.text);
+            }
+          } catch {
+            /* storage unavailable or an old plain prompt; leave it empty */
+          }
+        }
         setFrozen(null);
         setBusy(false);
         setMode(p.mode);
