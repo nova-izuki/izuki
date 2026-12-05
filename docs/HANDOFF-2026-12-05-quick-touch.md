@@ -59,7 +59,8 @@ applications, earlier content or no selection.
 
 **Execution.** Sending calls `sendChatCommand`, the same pipeline as chat,
 push-to-talk, the ask bar and the screen agent. No new executor, ledger,
-approval path or model was added. **Mark** saves the draft plus the optional
+approval path or model was added. **Mark** passes the draft through a tiny
+in-memory bridge to the draw overlay (not localStorage); the optional
 context briefly to local storage and opens the existing draw overlay, where
 circles, boxes, arrows, freehand, highlighting and multiple regions commit
 through `runDraw` as before.

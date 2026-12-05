@@ -28,6 +28,7 @@ import { RadialMenu } from "./RadialMenu";
 import { VoiceOrb } from "./VoiceOrb";
 import { CursorWave, type TalkWaveState } from "./CursorWave";
 import { createDrawSurface, TOOL_COLOUR, type DrawSurface } from "../lib/draw";
+import { takeMark } from "../lib/quickTouchBridge";
 import { workArea } from "../lib/floating";
 import { hitTest, reassertHit, resetHit, scrollableAt } from "../lib/hitTest";
 import { api, EV, emit, on } from "../lib/ipc";
@@ -491,16 +492,8 @@ export function OverlayCanvas() {
         // same draw session, so circles, arrows, pen and regions add context
         // to one instruction instead of starting a second request.
         if (p.mode === "draw") {
-          try {
-            const raw = localStorage.getItem("izk.quickTouchPrompt");
-            if (raw) {
-              localStorage.removeItem("izk.quickTouchPrompt");
-              const held = JSON.parse(raw) as { text?: string; at?: number };
-              if (held?.text && Date.now() - Number(held.at || 0) < 120_000) setPrompt(held.text);
-            }
-          } catch {
-            /* storage unavailable or an old plain prompt; leave it empty */
-          }
+          const held = takeMark();
+          if (held) setPrompt(held.text);
         }
         setFrozen(null);
         setBusy(false);

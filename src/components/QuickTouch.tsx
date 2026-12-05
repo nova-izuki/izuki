@@ -8,6 +8,7 @@ import { sendChatCommand } from "./VoiceEngine";
 import { FRAME_MS, LevelHistory, smoothLevel } from "../lib/audioVisual";
 import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
 import type { DesktopBounds, Settings, StatusEvent } from "../lib/types";
+import { handOffMark } from "../lib/quickTouchBridge";
 
 type Phase =
   | "listening"
@@ -361,7 +362,7 @@ export function QuickTouch({ desktop }: { desktop: DesktopBounds }) {
     if (text) {
       // A timestamp prevents an abandoned hand-off from pre-filling a much
       // later ordinary draw. Consumed by OverlayCanvas on open.
-      localStorage.setItem("izk.quickTouchPrompt", JSON.stringify({ text, at: Date.now() }));
+      handOffMark(text);
     }
     close();
     void api.openOverlay().catch(() => undefined);
