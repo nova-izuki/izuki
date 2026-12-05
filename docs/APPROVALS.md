@@ -50,6 +50,22 @@ Send) counts as their yes for that action, which is the rule that existed
 before. Manual still asks. Tier 2 always asks. Preparing words never count:
 "write my report" doesn't name Submit.
 
+**Only the person's own words name it** (2026-12-05, `approvals::asked_for`,
+`attachments::typed_only`). What Izuki read is never the person asking: a
+page, an email, a file, a search result, another AI's reply, attached
+files and Quick Touch's `[OBSERVED CONTEXT]` block are cut before the check.
+A press they ask for that the person didn't is not refused: it gets a card
+(or a permission the person saved).
+
+**A plain yes means its question** (`approvals::kind_in_context`). A button
+that is only "Yes", "OK", "Continue", "Confirm" or "I'm sure" takes its kind
+from the question it answers: under "Delete your account? This can't be
+undone." it is a Delete, and the person's words must name that, not the
+button. Only asking sentences count (a question, "are you sure", "can't be
+undone", "will be charged"…), so an ordinary Continue on a page that merely
+mentions "delete" stays routine. Today the Izuki browser uses it; the screen
+agent still judges by the button's own name.
+
 **Review / Edit.** The card's "Review all" shows the whole prepared content.
 To change it, the person says No and tells Izuki what to change; Izuki
 prepares it again, and a new card is shown. A changed draft is a new
@@ -125,7 +141,7 @@ can't be answered again, but they aren't final yet.
 | Screen agent (`brain.rs`) | a planned step hits a tier 1–2 control (Submit, Send, Pay, Delete…) | the overlay card, voice/chat "yes"/"no", the phone |
 | App actions (`composio.rs`) | a send/post/change in a connected app | same |
 | Browser extension (`ext.rs`) | a side-panel task runs through the screen agent, so its tier 1–2 steps ask the same way; page clicks inside the agent's steps go through the same gate; risky links are never followed to read | same |
-| Chat and voice (`chat.rs`) | a tool call with consequences | the card, or "yes, send it" / "no" in the chat |
+| Chat and voice (`chat.rs`) | a tool call with consequences, and an Izuki-browser click on a tier 1–2 control (or a plain yes under a consequential question) that the person's own words don't ask for (`browser.rs` `needs_yes`). The yes is checked again right before the press: the same page and control | the card, or "yes, send it" / "no" in the chat |
 | Terminal (screen) | Izuki would type a command the person didn't spell out: the card shows the command, and on Yes Izuki types it and presses Enter, once | same |
 | Another AI site (`brain.rs` `ask_other_ai`, `ext.rs` `ask_ai`, issue #225) | the screen agent wants to send a question to ChatGPT, Gemini, Claude or another chat site the person didn't name in their request (named: no card, except in Manual). The card shows the exact question. The answer is asked once per task, in a background tab of the task's own, and typed in word for word with `{{ai_answer}}`, where every rule of the destination still applies (a graded quiz is never filled in; its Send or Submit asks) | same |
 | Coding mode (`coding.rs`) | never: it only runs an allowlist of build and test commands inside a private copy of the project. Changes reach the real project only when the person presses Apply | — |

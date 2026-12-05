@@ -696,15 +696,20 @@ fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
 /// that asks for the press is information, not the person asking: the press
 /// waits for a yes or a permission they gave. A graded quiz is `gate`'s.
 fn needs_yes(snap: &Snap, n: u32, said: &str, mode: crate::approvals::Mode) -> Option<(crate::approvals::Kind, String)> {
-    use crate::approvals::{asked_for, kind_of_control, words_of, Mode, Place, Tier};
+    use crate::approvals::{asked_for, kind_in_context, kind_of_control, words_of, Mode, Place, Tier};
     if quiz_refusal(snap, n, false).is_some() {
         return None;
     }
     let label = thing_in(snap, n)?.rsplit_once("] ")?.1.to_string();
     let page = words_of(&format!("{} {} {}", snap.title, snap.url, snap.text));
     let school = [" assignment ", " homework ", " worksheet ", " course ", " lesson "].iter().any(|w| page.contains(w));
-    let kind = kind_of_control(&label, if school { Place::SchoolWork } else { Place::Ordinary })?;
-    let asked = kind.tier() == Tier::Consequential && mode != Mode::Manual && asked_for(&label, said);
+    let place = if school { Place::SchoolWork } else { Place::Ordinary };
+    // A plain "Yes" or "OK" means what the page's question asks (and the person asks for that).
+    let (kind, means) = match kind_of_control(&label, place) {
+        Some(kind) => (kind, label.clone()),
+        None => kind_in_context(&label, &snap.text, place)?,
+    };
+    let asked = kind.tier() == Tier::Consequential && mode != Mode::Manual && asked_for(&means, said);
     (!asked).then_some((kind, label))
 }
 
@@ -1194,5 +1199,10 @@ mod quiz_gate_tests {
         assert_eq!(needs_yes(&course, 1, "submit my essay", Mode::Auto).map(|(k, _)| k), Some(Kind::SchoolSubmit));
         let quiz = page("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points", &["1. [button] Submit quiz"]);
         assert_eq!(needs_yes(&quiz, 1, "submit it", Mode::Smart), None);
+        // A plain "Yes, I'm sure" under "Delete your account?" is a delete, not a plain click.
+        let sure = page("Settings", "https://app.example/settings", "Delete your account? This can't be undone.", &["1. [button] Cancel", "2. [button] Yes, I'm sure"]);
+        assert_eq!(needs_yes(&sure, 2, "check my settings", Mode::Smart), Some((Kind::Delete, "Yes, I'm sure".into())));
+        assert_eq!(needs_yes(&sure, 2, "delete my account", Mode::Smart), None, "asked for by the person");
+        assert_eq!(needs_yes(&sure, 1, "check my settings", Mode::Smart), None, "Cancel is free");
     }
 }

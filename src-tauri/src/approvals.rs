@@ -184,6 +184,38 @@ pub fn kind_of_control(name: &str, place: Place) -> Option<Kind> {
     })
 }
 
+/// A plain "Yes", "OK" or "Continue" means what the question it answers asks:
+/// under "Delete your account? This can't be undone." it deletes the account.
+/// The kind, and the sentence that says so, from the confirming sentences in
+/// `text` (a page or a dialog); None when the button isn't a plain yes or no
+/// sentence asks for anything consequential. A sentence only counts when it
+/// asks (a question, or "are you sure", "can't be undone"…), so a Continue on
+/// a page that merely mentions "delete" stays an ordinary click.
+pub fn kind_in_context(label: &str, text: &str, place: Place) -> Option<(Kind, String)> {
+    const PLAIN: &[&str] = &["yes", "ok", "okay", "confirm", "continue", "proceed", "done", "apply", "i'm sure", "im sure", "i understand", "got it", "sure"];
+    const ASKS: &[&str] = &["are you sure", "do you want to", "do you really", "confirm", "can't be undone", "cannot be undone", "can not be undone", "will be charged", "permanently", "this will"];
+    let l = words_of(label);
+    let l = l.trim();
+    if !(PLAIN.contains(&l) || l.starts_with("yes ") || l.starts_with("ok ")) {
+        return None;
+    }
+    let rank = |k: Kind| match k.tier() {
+        Tier::Never => 3,
+        Tier::AlwaysAsk => 2,
+        Tier::Consequential => 1,
+        Tier::Routine => 0,
+    };
+    // A question asks by itself ("Delete your account?"); a statement only with a cue ("This will…").
+    text.split_inclusive(['.', '?', '!', '\n'])
+        .map(str::trim)
+        .filter(|s| {
+            let w = words_of(s);
+            s.ends_with('?') || ASKS.iter().any(|a| w.contains(&format!(" {a} ")))
+        })
+        .filter_map(|s| kind_of_control(s, place).map(|k| (k, s.chars().take(160).collect::<String>())))
+        .max_by_key(|(k, _)| rank(*k))
+}
+
 /// Whether the person's own words ask for pressing `name`: a phrase naming the
 /// control ("send" for "Send message") said, and not "don't send". Give it only
 /// what the person typed or said. Text Izuki read (a page, a file, an email, an
@@ -1194,6 +1226,19 @@ mod tests {
     }
 
     /// Only the person's own words ask: whole words, and not "don't send".
+    /// A plain yes means what its question asks.
+    #[test]
+    fn a_plain_yes_takes_its_meaning_from_the_question() {
+        let dialog = "Delete your account? This can't be undone.";
+        assert_eq!(kind_in_context("Yes, I'm sure", dialog, Place::Ordinary).map(|(k, _)| k), Some(Kind::Delete));
+        assert_eq!(kind_in_context("OK", "You will be charged $40. Confirm payment?", Place::Ordinary).map(|(k, _)| k), Some(Kind::Purchase));
+        assert_eq!(kind_in_context("Continue", "Welcome back! You can delete old drafts in Settings.", Place::Ordinary), None, "a mention isn't a question");
+        assert_eq!(kind_in_context("Cancel", dialog, Place::Ordinary), None, "not a plain yes");
+        assert_eq!(kind_in_context("Send", dialog, Place::Ordinary), None, "names its own action: kind_of_control's");
+        let (_, why) = kind_in_context("Yes", dialog, Place::Ordinary).unwrap();
+        assert!(asked_for(&why, "delete my account") && !asked_for(&why, "check my settings"));
+    }
+
     #[test]
     fn asked_for_reads_the_persons_words() {
         assert!(asked_for("Send message", "reply and send it"));
