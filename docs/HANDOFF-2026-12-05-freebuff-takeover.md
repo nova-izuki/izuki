@@ -1,0 +1,148 @@
+# Hand-off: Freebuff takeover while Claude is away (2026-12-05)
+
+Claude Code reached its usage limit on 2026-12-05 and will return at **8 PM
+Houston time**. The owner authorized Freebuff to take over active development
+until then, not only independent testing. This is what changed, what is
+verified, and what to do first when Claude is back.
+
+Read [AGENTS.md](../AGENTS.md) and the rest of
+[COLLAB.md](COLLAB.md) first. Nothing here changes the product rules.
+
+## Branches and PRs opened in this window
+
+| PR | Branch | Base | What | State |
+| --- | --- | --- | --- | --- |
+| #262 | `freebuff/fix-restart` | `claude/chat-resume` (#253) | Resume a Chat-tab web task cut off by Izuki closing: carry the finished steps, check before repeating. | Pushed; web CI green, Windows CI running. |
+| #263 | `freebuff/fix-starter-deadline` | `claude/task-engine` (#260) | Do not charge the free AI's 45 s turn wait to the 40 s answer deadline. | Pushed; CI running. |
+
+Both are stacked on Claude's open PRs on purpose. Merge order when their
+checks are green:
+
+1. #253, then #262 (retarget to `main` if GitHub does not).
+2. #260, then #263 (same).
+3. #258 and #259 (Freebuff's earlier QA/messaging PRs) remain open and green;
+   they are independent of the two fixes.
+
+No version bump, release, publish or production setting was touched.
+
+## 1. Restart recovery (#262, fixes #253's live check)
+
+**Symptom:** `tools/restart-check.mjs` closed the Chat tab after one "Add box"
+click, reopened it, and said "keep going". The app ended with **3 boxes instead
+of 2**: the first click was repeated.
+
+**Cause:** the Chat tab rewrote a bare "keep going" into
+`Continue with my last request: <the original order>`. The model read that as a
+fresh order; the completed call was only inside a bracketed note on an earlier
+assistant message, so it was ignored. The durable `resume.rs` checkpoint is
+written by the screen-task engine, not by the chat tool loop, so the chat path
+had nothing to resume from.
+
+**Fix:**
+
+- `src/lib/chatHistory.ts` `resumePrompt(objective, record)` builds the resume
+  turn from the cut-off reply's real record: the task, every finished
+  call/step by name, and "Check the page first. Do not repeat anything that
+  already happened; finish only what is left."
+- `src/components/tabs/ChatTab.tsx` uses it only when the last reply is
+  `CUT_SHORT` (Izuki closed mid-task). Ordinary "continue" keeps the existing
+  conversation-preserving form.
+- `src-tauri/src/brain.rs` `spells_out_keep_going()` also accepts the
+  spelled-out form when it exactly matches the checkpoint's own objective
+  (whitespace/case-insensitive), so the same rewrite cannot discard a screen
+  checkpoint either. Empty objectives never match.
+- Tests: `ledger_tests::a_spelled_out_keep_going_resumes_only_the_waiting_task`
+  and the new `resumePrompt` cases in `tools/chat-history-check.mjs`.
+
+**Runtime evidence (real free starter, no mock):**
+
+```
+before the close: {"add":1,"next":0}
+after "keep going": {"add":2,"next":1}   (expected exactly)
+Restart: the task resumed after a real close and reopen; nothing done before it was done again.
+```
+
+The final chat said "there are two boxes, and I pressed Next once." Logs:
+`%TEMP%\izuki-restart-fix2.log`, test-copy app log
+`%TEMP%\izuki-fixresume2-*.log`.
+
+## 2. Mission timeout (#263, fixes #260's live check)
+
+**Symptom:** `tools/mission-check.mjs` failed with `no answer in time` after
+the browse step, on a fresh daily quota (no 402).
+
+**Cause:** `chat.rs` gave a non-local brain 40 s for its first word. The free
+starter's turn gate blocks up to 45 s *inside* the provider thread, so the
+deadline fired exactly when the turn became available. Any mission that used
+its free turn for the plan and then needed the model again failed.
+
+**Fix:** `first_words_budget(local, deep, starter_wait)` adds the starter's
+remaining wait to the answer deadline; it is zero for keyed/local providers.
+Unit test: `chat::tool_tests::a_provider_cooldown_is_not_answer_time`.
+
+**Runtime evidence:**
+
+```
+state: unverified | result: The Riverside depot opens at 07:40 on weekdays.
+steps in the journal: chat_tool:browse:returned
+Mission: ran in the background, its steps are on the record, and the answer is right.
+```
+
+Finished in 50 s (40 s turn wait + answer). A 250 ms foreground sampler took
+344 samples during the run: foreground process `ChatGPT` throughout, cursor
+fixed at `2517,949`, zero Izuki/WebView samples. So the mission stayed off the
+desktop while it worked. Logs: `%TEMP%\izuki-mission-fix.log`,
+`%TEMP%\focus-mission2.tsv`.
+
+## Combined-stack status at handoff
+
+Built locally as `freebuff/combined-engine` (not pushed):
+`origin/main 0a75b273` + #253–#257 (`6f49b5bc`) + #258 + #259 + #260
+(`ddb70b3c`), then the two fixes above.
+
+- Controller benchmark: 18 pass / 0 fail / 6 unsupported, action accuracy
+  0.944, task completion 0.75, verification coverage 1.0, duplicate writes 0.
+- Upload: one attachment after the approval card, `done uploaded`.
+- Download: one file landed, chat read the report.
+- Clipboard: read the reminder, then copied `NLF-58213-QX` exactly.
+- Restart and mission checks: pass after the two fixes.
+
+Cross-test caveat for whoever runs the live checks: the free tier's 45 s limit
+is per public IP, but each test copy has its own pacing state. Running two
+live checks back-to-back makes the second one fail with "brain didn't answer".
+Wait at least 45 s between live checks; that is test orchestration, not a
+product bug.
+
+## What is still open, in order
+
+1. **Merge #262 / #263 after Windows CI and CodeRabbit.** CodeRabbit has been
+   rate-limited/skipped lately; handle any actionable finding before merge.
+2. **#258 / #259**: plan-postcondition verification and the daily-vs-45 s
+   message. Both were green at last check; they are independent.
+3. **#254 phase 2**: background engine still needs the acceptance matrix in
+   `docs/` and the #254 comments: focus isolation now has one passing run;
+   queueing, away detection, cancel, checkpoints across sleep/lock, and the
+   dashboard remain.
+4. **#228**: semantic workflow reuse is #261 (Claude's, not merged). The two
+   fixes here close the restart and mission gaps that blocked its acceptance.
+5. **#229 / #233 (waveform, mobile, history, design)**: last verified state is
+   in `COLLAB.md`; no regressions were introduced here. No new device was
+   attached, so the physical-phone/Bluetooth gaps stand.
+6. **Architecture follow-ups** (owner direction, not yet implemented):
+   context compression and provider-aware scheduling beyond the starter gate;
+   quota accounting that is shared by every lane (chat, missions, phone);
+   one deadline abstraction so no future lane repeats the 40 s/45 s mistake;
+   local reasoning and tool result deduplication.
+
+## When Claude returns (8 PM Houston)
+
+- Freebuff's two branches are isolated and stacked on Claude's PRs; they do
+  not rewrite Claude's commits. Review them first; if changes are wanted, edit
+  the Freebuff branches, not `claude/chat-resume` or `claude/task-engine`.
+- Agree lanes again before either assistant edits `brain.rs` or `chat.rs`.
+  Freebuff's claim row is in `COLLAB.md`.
+- Retest with the same commands:
+  `node tools/restart-check.mjs <debug exe> <name>` and
+  `node tools/mission-check.mjs <debug exe>`, spacing live checks by 45 s.
+- No release was made. Claude still owns the version bump, release notes and
+  publication.
