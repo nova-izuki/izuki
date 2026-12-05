@@ -33,8 +33,8 @@ The client contract has its own AI-free check: `npm run test:quick-touch`.
 
 **Mark keeps the two apart.** The hand-off now carries `{ text, context }`;
 the draw prompt shows only the person's words and `OverlayCanvas` attaches the
-context at commit through the same envelope. This also fixed the previously
-unconsumed envelope text appearing in the draw prompt.
+context at commit through the same envelope. This also fixed the earlier raw
+envelope (markers included) appearing in the draw prompt.
 
 **Native interaction defects.** `overlay::ignore_cursor` mirrors
 click-through onto WebView2's child window tree (the parent alone was not
