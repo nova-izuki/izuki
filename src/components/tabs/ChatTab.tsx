@@ -18,7 +18,7 @@ import { AirToggle } from "../AirToggle";
 import { brainReady } from "../../lib/setup";
 import { attachmentContext, CHAT_FILE_TYPES, keepDocumentText, readChatFile, type ChatAttachment } from "../../lib/attachments";
 import { rememberPrompt } from "../../lib/recentPrompts";
-import { chatTitle, CUT_SHORT, doneRecord, orderSessions, pinSession, rememberSession, removeSession, renameSession, searchSessions, startingMessages, timeAgo, type ChatSession, type LiveCopy } from "../../lib/chatHistory";
+import { chatTitle, CUT_SHORT, doneRecord, orderSessions, pinSession, rememberSession, removeSession, renameSession, resumePrompt, searchSessions, startingMessages, timeAgo, type ChatSession, type LiveCopy } from "../../lib/chatHistory";
 import { clarificationFor, continuesPrevious, friendlyProviderError, joinContinued, providerRefusal, PROVIDER_REFUSAL_NOTE } from "../../lib/chatIntent";
 import { isNoteStudyPrompt } from "../../lib/notes";
 import { answerOnScreenPrompt, answersOnScreenQuestion, forgetHistory, looksLikeDirections, MISSION_ADD, needsApps, opensAnApp, recentHistory, shareHistory, wantsDirectAnswer } from "../../lib/conversation";
@@ -903,9 +903,17 @@ export function ChatTab() {
       const AGAIN = /^(?:continue|go on|keep going|carry on|try again|again|retry|do it again|finish it)[.!]*$/i;
       if (!note && AGAIN.test(t)) {
         const before = [...msgs].reverse().find((m) => m.role === "user" && m.content.trim() && !AGAIN.test(m.content.trim()));
-        // Spelled out, so it goes where that request belongs and the
-        // conversation still carries on from where it was.
-        if (before) t = `Continue with my last request: ${before.content.trim()}`;
+        const last = msgs[msgs.length - 1];
+        const record = last?.role === "assistant" && last.content.trim() === CUT_SHORT ? doneRecord(last) : "";
+        if (before && record) {
+          // It closed mid-task: carry the completed steps into the resume, so
+          // the AI checks the page instead of replaying the original request.
+          t = resumePrompt(before.content.trim(), record);
+        } else if (before) {
+          // Spelled out, so it goes where that request belongs and the
+          // conversation still carries on from where it was.
+          t = `Continue with my last request: ${before.content.trim()}`;
+        }
       }
       // The rest of a sentence sent a moment ago ("remind me to" … "call mum
       // at 6") is one request: every quick lane below reads only this message,

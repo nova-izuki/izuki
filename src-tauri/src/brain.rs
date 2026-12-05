@@ -7108,9 +7108,36 @@ fn yes_resumes() -> bool {
 /// "keep going …" with more words, or a "yes" moments after it stopped.
 fn resumes_waiting(said: &str) -> bool {
     if UNFINISHED_FROM_DISK.load(std::sync::atomic::Ordering::SeqCst) {
-        return is_bare_keep_going(said);
+        if is_bare_keep_going(said) {
+            return true;
+        }
+        // The Chat tab spells a bare "keep going" out as "Continue with my
+        // last request: <the earlier message>" so the follow-on belongs to its
+        // conversation. When that is the very task in the checkpoint, it is
+        // still the bare command: resume it, never replay the whole request
+        // (which repeats steps that already landed, #228 phase 4).
+        let waiting = UNFINISHED.lock().as_ref().map(|(task, _)| task.clone());
+        return waiting.as_deref().is_some_and(|task| spells_out_keep_going(said, task));
     }
     is_keep_going(said) || (is_yes(said) && yes_resumes())
+}
+
+/// "Continue with my last request: <task>" — what ChatTab sends for a bare
+/// "keep going". Only its own waiting task counts; a different request is new.
+fn spells_out_keep_going(said: &str, task: &str) -> bool {
+    const PREFIX: &str = "continue with my last request:";
+    let said = said.trim();
+    let Some(head) = said.get(..PREFIX.len()) else { return false };
+    if !head.eq_ignore_ascii_case(PREFIX) || task.trim().is_empty() {
+        return false;
+    }
+    same_words(&said[PREFIX.len()..], task)
+}
+
+/// Whitespace and case are not meaning: the UI trims and may reflow the text.
+fn same_words(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    norm(a) == norm(b)
 }
 
 /// The checkpoint on disk was taken or dropped in this run: it's never
@@ -9059,7 +9086,24 @@ mod stop_report_tests {
 
 #[cfg(test)]
 mod ledger_tests {
-    use super::{resume_note, with_unconfirmed, MAYBE_DONE};
+    use super::{resume_note, spells_out_keep_going, with_unconfirmed, MAYBE_DONE};
+
+    #[test]
+    fn a_spelled_out_keep_going_resumes_only_the_waiting_task() {
+        let task = "In the Izuki browser, open the order page and add two boxes";
+        assert!(spells_out_keep_going(&format!("Continue with my last request: {task}"), task));
+        assert!(spells_out_keep_going(
+            "  continue with my last request:  in the izuki BROWSER,\n open the order page and add two boxes ",
+            task
+        ));
+        assert!(!spells_out_keep_going("Continue with my last request: open a different page", task));
+        assert!(!spells_out_keep_going("keep going", task), "the bare form is handled separately");
+        assert!(
+            !spells_out_keep_going(&format!("Continue with my last request: {task} and then send it"), task),
+            "one added request is not the same task"
+        );
+        assert!(!spells_out_keep_going("Continue with my last request:", ""));
+    }
 
     #[test]
     fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {
