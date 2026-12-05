@@ -26,7 +26,7 @@ cargo test --lib
 ```
 
 Expected: typecheck/build and the observed-context check pass; the full Rust
-suite passes (**872 passed, 0 failed, 52 ignored** on this branch, including
+suite passes (**873 passed, 0 failed, 52 ignored** on this branch, including
 the new envelope, migration and context tests). The PR's
 `web`, `hand-overlay` and `windows` checks must also be green. Automated
 checks do not replace any step below.
@@ -46,7 +46,9 @@ invoked through the overlay's CDP session: the capsule opened in Manual, stayed
 closed in Hey-only, and reopened after restoring Manual. That proves the native
 activation gate, not camera gesture recognition. This pass does **not** verify
 a physical pointer, camera hand pose, microphone, hold/continuous turn-taking,
-DPI or takeover.
+DPI or takeover. Izuki's own Air/Eye/automation clicks carry enigo's marker
+and are ignored by the Quick Touch mouse hook; a physical click and another
+assistive tool's unmarked click remain usable.
 
 Launch the debug app in the isolated session (`npm run app:dev`, or the built
 debug executable). Check the single-instance guard first if the owner's Izuki

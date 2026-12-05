@@ -249,6 +249,19 @@ quiet in **Hey Nova only**. It does not press a synthetic chord, so rebinding
 the keyboard shortcut cannot break it. The camera path itself is not yet
 physically verified.
 
+**Stop hands control back immediately.** The capsule's Stop now calls the
+native `panic_stop` path instead of only cancelling the task, and `halt`
+releases Air/Eye/automation held buttons and keys before hiding the overlay.
+`cancelTask` alone left those to a watchdog, which did not meet the promise on
+the Stop button. The new physical guide tests this directly.
+
+**Air/Eye clicks cannot open the capsule.** The pointer hook now ignores only
+Injected clicks carrying enigo's `EVENT_MARKER` — the marker every Air, Eye and
+automated action uses. It does not ignore all injected input, so an assistive
+tool's unmarked click still works. This closes the case where an Air right-click
+or an Eye click was read as the person's Quick Touch gesture. Test:
+`ignores_only_izukis_own_injected_clicks`.
+
 **Test process ownership is strict.** The agent dispatcher no longer sweeps
 processes by command-line pattern; it stops only descendants it recorded, and
 only while their PID and start time still match. The acceptance runbook now
@@ -258,9 +271,9 @@ can hit the owner's installed Izuki or another agent's instance. The audit
 found no QA/test script that stops a process by port; the unsafe pattern was
 an ad-hoc cleanup command and is no longer used.
 
-Verified on this pass: full Rust suite **872 passed, 0 failed, 52 ignored**;
+Verified on this pass: full Rust suite **873 passed, 0 failed, 52 ignored**;
 `tsc --noEmit`; production build; `npm run test:quick-touch`; focused
-`quicktouch::tests` 2/2. In the isolated desktop copy, invoking the new hand
+`quicktouch::tests` 3/3. In the isolated desktop copy, invoking the new hand
 command opened the 112 × 32 capsule in Manual, did **not** open it in Hey-only,
 and opened it again after restoring Manual. Not verified: a real camera hand
 pose, physical pointer, microphone speech, hold/continuous turn-taking,

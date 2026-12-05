@@ -62,6 +62,15 @@ fn manual_enabled_for(activation: &str) -> bool {
     activation != "hey"
 }
 
+/// Izuki's own synthetic pointer events carry enigo's marker. Air/Eye clicks
+/// and automated actions must never be mistaken for the person's gesture; an
+/// assistive tool's injected click has no marker and still gets through.
+#[cfg(windows)]
+fn izuki_injected(flags: u32, extra: usize) -> bool {
+    flags & windows::Win32::UI::WindowsAndMessaging::LLMHF_INJECTED != 0
+        && extra == enigo::EVENT_MARKER as usize
+}
+
 /// Keep the hot-path flags in step with saved settings. Called at startup and
 /// after every settings save, so a change takes effect without a restart.
 pub fn apply(settings: &Settings) {
@@ -211,6 +220,12 @@ unsafe extern "system" fn mouse_hook(
     let gesture = GESTURE.load(Ordering::SeqCst);
     let recording = RECORDING.load(Ordering::SeqCst);
     let mouse = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+    // Air Control, Eye Control and every automated action inject clicks with
+    // Izuki's marker. Ignore only those; a physical click and another
+    // accessibility tool's click remain usable.
+    if izuki_injected(mouse.flags, mouse.dwExtraInfo) {
+        return call_next();
+    }
     let ctrl = || {
         (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0
             || (GetAsyncKeyState(VK_LCONTROL.0 as i32) as u16 & 0x8000) != 0
@@ -378,6 +393,22 @@ mod tests {
         assert_eq!(recording_code("click"), 0);
         assert_eq!(recording_code("hold"), 1);
         assert_eq!(recording_code("continuous"), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ignores_only_izukis_own_injected_clicks() {
+        use windows::Win32::UI::WindowsAndMessaging::LLMHF_INJECTED;
+        let injected = LLMHF_INJECTED;
+        assert!(izuki_injected(injected, enigo::EVENT_MARKER as usize));
+        assert!(
+            !izuki_injected(injected, 0),
+            "an assistive tool's click stays usable"
+        );
+        assert!(
+            !izuki_injected(0, enigo::EVENT_MARKER as usize),
+            "a physical click has no marker"
+        );
     }
 
     #[test]

@@ -687,6 +687,9 @@ fn halt(app: &AppHandle) {
         }
     };
     safe("the task", &|| crate::brain::cancel_task());
+    // Stop must hand the PC back at once, even if Air/Eye or an automated
+    // drag is holding a mouse button or keys. The watchdog is only a backstop.
+    safe("held input", &|| crate::airsafe::release_now());
     safe("the apps lane", &|| crate::composio::stop());
     safe("the missions", &|| crate::missions::stop());
     safe("the ad watch", &|| crate::youtube::stop_watching_ads());

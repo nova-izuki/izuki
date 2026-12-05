@@ -585,7 +585,10 @@ export function QuickTouch({
    *  Stop a takeover uses, so no invisible task keeps clicking after it. */
   const stopAll = () => {
     void emit(EV.stopSpeaking);
-    void api.cancelTask().catch(() => undefined);
+    // The native stop cancels the task, releases held Air/Eye or automated
+    // input, clears the pen and closes the overlay. cancelTask alone left
+    // those to their watchdogs and did not guarantee immediate control.
+    void api.panic().catch(() => undefined);
     close();
   };
   const busy = phase === "thinking" || phase === "working" || phase === "speaking";

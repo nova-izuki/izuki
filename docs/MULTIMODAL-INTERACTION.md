@@ -63,6 +63,9 @@ different marker or a second envelope would create two sources of truth.
   Mark ends in the same draw-overlay commit.
 - Stop, Esc, approval cards, Focus/Background, the durable step ledger and
   permissions are shared. A route that cannot use them is not finished.
+- Izuki's own injected pointer events carry enigo's marker. Quick Touch's
+  pointer hook ignores only those, so Air/Eye/automation clicks cannot open
+  the capsule by accident while an assistive tool's unmarked click still can.
 
 ## Current map
 
