@@ -14,7 +14,10 @@
 // build it with the pages inside: npm run build, then
 // cargo build --features tauri/custom-protocol.
 //
-//   node tools/restart-check.mjs <path to a debug izuki.exe> [instance name]
+//   node tools/restart-check.mjs <path to a debug izuki.exe> [instance name] [--plus]
+//
+// --plus: the button is a bare "+" and the task says "press + twice", so a
+// control named by a sign keeps the count asked for across the restart.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,9 +25,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-const exe = process.argv[2];
+const plus = process.argv.includes('--plus');
+const [exe, given] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 // The same name instance.rs makes of it (at most 24 characters), for launch and cleanup alike.
-const name = (process.argv[3] || 'restart').replace(/[^a-z0-9-]/gi, '').toLowerCase().slice(0, 24);
+const name = (given || (plus ? 'restartplus' : 'restart')).replace(/[^a-z0-9-]/gi, '').toLowerCase().slice(0, 24);
 assert(exe && fs.existsSync(exe), 'usage: node tools/restart-check.mjs <izuki.exe> [name]');
 assert(name && name !== 'izuki', 'a test copy needs its own name');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +37,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 // The order page: its state lives in this server, so a reload shows the truth.
 const state = { boxes: 0, step: 1, clicks: { add: 0, next: 0 }, at: [] };
 const page = () => `<!doctype html><meta charset=utf-8><title>Parcel order</title><h1>Parcel order</h1>
-<p id=status>${say()}</p><button id=add>Add box</button> <button id=next>Next</button>
+<p id=status>${say()}</p><button id=add>${plus ? '+' : 'Add box'}</button> <button id=next>Next</button>
 <script>
 // By id: a bare "status" is window.status, so the page never showed the count (runs 11 and 13).
 const show = (s) => { document.getElementById('status').textContent = s; };
@@ -75,7 +79,11 @@ const start = async () => {
   const out = fs.createWriteStream(path.join(os.tmpdir(), `izuki-${name}-${Date.now()}.log`));
   child.stdout.pipe(out);
   child.stderr.pipe(out);
-  child.exited = new Promise((r) => child.on('exit', (code) => r(code)));
+  child.exited = new Promise((r) => child.on('exit', (code, signal) => {
+    // How it ended, for a copy that ends by itself mid-task (a crash or a kill, not a freeze).
+    child.how = code !== null ? `exit code ${code} (0x${(code >>> 0).toString(16)})` : `signal ${signal}`;
+    r(code);
+  }));
   app = child;
   log(`started the test copy "${name}" (log: ${out.path})`);
   // The panel is the page at "/" (the overlay is overlay.html): one connection, then its buttons.
@@ -147,10 +155,11 @@ try {
   // 1. The task, closed right after its first box.
   let c = await start();
   // Over three lines, as people paste a task: the resume must match it whole (#253 review).
-  await say_(c, `In the Izuki browser, open ${url}\nadd two boxes with the "Add box" button,\nthen press Next once.`);
+  await say_(c, `In the Izuki browser, open ${url}\n${plus ? 'press the "+" button twice' : 'add two boxes with the "Add box" button'},\nthen press Next once.`);
   // A reply that failed ends the wait (it would never click).
   const gaveUp = async () => /COULDN'T FINISH|didn't answer|Try again/i.test(await chatText(c));
-  for (let i = 0; i < 900 && state.clicks.add < 1 && !(i % 12 === 11 && (await gaveUp())); i++) await pause(400);
+  for (let i = 0; i < 900 && state.clicks.add < 1 && !app.how && !(i % 12 === 11 && (await gaveUp())); i++) await pause(400);
+  assert(!app.how, `the test copy ended by itself before the first box (${app.how}): see its log`);
   assert(state.clicks.add >= 1, `the first box never landed: ${await chatText(c)}`);
   assert(await quit(c), 'the test copy did not close with Quit');
   const before = { ...state.clicks };
@@ -173,7 +182,10 @@ try {
     await pause(400);
     if (JSON.stringify(state.clicks) !== last) { last = JSON.stringify(state.clicks); quietSince = Date.now(); }
     if (state.clicks.next >= 1 && Date.now() - quietSince > 60000) break;
+    if (app.how) break;
   }
+  // Not a freeze: the copy itself is gone. Say how, so a crash and a kill can be told apart.
+  assert(!app.how, `the test copy ended by itself mid-task (${app.how}) with ${JSON.stringify(state.clicks)}: see its log`);
   const reply = await chatText(c);
   log(`the chat at the end:\n${reply.slice(-800)}`);
   await quit(c);

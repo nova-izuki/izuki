@@ -36,7 +36,12 @@ export async function startCopy(exe, name) {
   const app = spawn(exe, [], { env: { ...process.env, IZUKI_INSTANCE: name, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const out = fs.createWriteStream(path.join(os.tmpdir(), `izuki-${name}-${Date.now()}.log`));
   app.stdout.pipe(out); app.stderr.pipe(out);
-  const exited = new Promise((r) => app.on('exit', r));
+  // How it ended, if it ends by itself (a crash or a kill): checks stop waiting and say so.
+  let how = null;
+  const exited = new Promise((r) => app.on('exit', (code, signal) => {
+    how = code !== null ? `exit code ${code} (0x${(code >>> 0).toString(16)})` : `signal ${signal}`;
+    r(code);
+  }));
   log(`test copy "${name}" started, log`, out.path);
   // Only the copy this check started, and only if Quit didn't close it.
   const close = async (evaluate) => {
@@ -76,6 +81,7 @@ export async function startCopy(exe, name) {
     const within = (p, fallback) => Promise.race([p, pause(Math.max(0, until - Date.now())).then(() => fallback)]);
     for (let i = 0; Date.now() < until; i++) {
       await pause(500);
+      if (how) { log(`the test copy ended by itself (${how})`); return reply.split(text).pop(); }
       reply = await within(chat(), reply);
       const busy = await within(evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => true), true);
       if (!busy && i > 10 && (ready() || /COULDN'T FINISH|didn't answer|Try again/i.test(reply))) return reply.split(text).pop();
@@ -83,5 +89,5 @@ export async function startCopy(exe, name) {
     log(`no finished reply in ${minutes} min`);
     return reply.split(text).pop();
   };
-  return { evaluate, invoke, say, ask, close: () => close(evaluate) };
+  return { evaluate, invoke, say, ask, ended: () => how, close: () => close(evaluate) };
 }

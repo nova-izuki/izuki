@@ -343,7 +343,8 @@ async function transcribeHere(
       whisperBusy = false;
     }
   }
-  log(`heard ${seconds}s in ${Date.now() - began}ms (${used}): "${text.slice(0, 80)}"`);
+  // How much, never what: the log goes into bug reports, and this is what people said in their room.
+  log(`heard ${seconds}s in ${Date.now() - began}ms (${used}): ${text.length} characters`);
   // A very short clip that came back as a filler word is almost always noise.
   if (!text || (PHANTOMS.test(text) && Number(seconds) < 1.2)) return "";
   return text;
