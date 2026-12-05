@@ -29,6 +29,15 @@ assistant is also changing.
 - Never commit the owner's personal face model, keys, emails or phone numbers.
 - Nothing is sent, posted, deleted or bought without the user's explicit yes.
 - Never claim something works without testing it; say what wasn't verified.
+- **Test copies are ended by their own process ID only** (owner, 2026-12-05). Never `taskkill /IM izuki.exe`,
+  `Stop-Process -Name izuki`, or a kill by port: they also end the owner's installed Izuki and the other
+  assistants' test copies (three of Claude's copies ended mid-test with exit code 1, which is what
+  `taskkill /F` leaves). Keep the PID you started, and stop only that one.
+- **One rule for what the person asked** (2026-12-05): only the person's own words authorize an
+  action. `attachments::typed_only` gives them: attached files and Quick Touch's `[OBSERVED CONTEXT]`
+  block (`src/lib/observedContext.ts`) are cut. Send/Pay/Delete and similar presses that those words
+  don't ask for go through `approvals::check` (a card or a saved permission), on every surface. New
+  surfaces reuse these two instead of their own keyword checks.
 
 ## Who's on what
 | Area | Files | Owner |
