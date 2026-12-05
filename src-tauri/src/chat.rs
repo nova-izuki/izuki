@@ -1403,6 +1403,19 @@ fn parse_tool(reply: &str) -> Option<Tool> {
     }
 }
 
+/// One Izuki-browser step ("[CLICK: 3]") run as the chat runs it, so a live
+/// check (tools/frame-check.mjs) drives the browser without spending AI
+/// replies. A debug test copy only, and only steps in the Izuki browser.
+pub(crate) fn test_step(tag: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(cfg!(debug_assertions) && crate::instance::is_test(), "only in a test copy");
+    let tool = parse_tool(tag).ok_or_else(|| anyhow::anyhow!("not a step: {tag}"))?;
+    anyhow::ensure!(
+        matches!(tool, Tool::Browse(_) | Tool::Click(_) | Tool::ClickWith(..) | Tool::Type(..) | Tool::Drag(..)),
+        "only Izuki-browser steps"
+    );
+    Ok(run_tool(&tool, "", &|| true))
+}
+
 fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     // A step this task already did before it was interrupted isn't done again
     // (ledger.rs): Izuki knows from its record, the AI needn't remember.

@@ -1353,6 +1353,12 @@ pub async fn lesson_video(query: String) -> R<(String, String)> {
     blocking(move || crate::youtube::lesson_video(&query).map_err(err)).await?
 }
 
+/// A test copy's live checks only: one Izuki-browser step, as the chat runs it.
+#[tauri::command]
+pub async fn test_browser_step(tag: String) -> R<String> {
+    blocking(move || crate::chat::test_step(&tag).map_err(err)).await?
+}
+
 /// Show the Izuki browser (to sign in to a site once), optionally at `url`.
 #[tauri::command]
 pub async fn browser_show(url: Option<String>) -> R<()> {

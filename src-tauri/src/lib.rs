@@ -444,6 +444,7 @@ pub fn run() {
             commands::apps_connect,
             commands::headsup_test,
             commands::browser_show,
+            commands::test_browser_step,
             commands::browser_video,
             commands::chat_action,
             commands::phone_unpair,
