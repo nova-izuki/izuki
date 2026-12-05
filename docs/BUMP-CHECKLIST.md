@@ -55,7 +55,26 @@ npm run test:versions                                                # the rule 
 node tools/check-versions.mjs --release --after <latest published>   # notes exist, number is newer
 ```
 
-All three must pass. Then merge and let `auto-release.yml` tag it and start the
+All three must pass.
+
+## Live checks before a release
+
+Each starts its own test copy (its own data, ports and storage; never the
+installed app) and closes it. Build once, then run all three on the release
+commit:
+
+```
+npm run -s build; cd src-tauri; cargo build --features tauri/custom-protocol; cd ..
+node tools/frame-check.mjs src-tauri/target/debug/izuki.exe --ai  # frames from other sites, nested, changing; a mission presses a frame's button
+node tools/restart-check.mjs src-tauri/target/debug/izuki.exe     # a web task cut off by a close isn't redone
+node tools/mission-check.mjs src-tauri/target/debug/izuki.exe     # a background mission runs, its steps on the record
+```
+
+`frame-check` without `--ai` needs no AI (CI can run it once its workflow step lands). The rest use the free
+starter AI (a few of its replies each). It allows one reply every 45 s and
+100 a day, so they run here, not on every push.
+
+Then merge and let `auto-release.yml` tag it and start the
 Windows and phone builds; `release.yml` keeps the release a draft until the APK
 and IPA clear their size floors and `tools/verify-updater.mjs` accepts the
 signed installers.
