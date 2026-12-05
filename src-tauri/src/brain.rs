@@ -1895,9 +1895,16 @@ const STARTER_ASKED_FILE: &str = "starter-asked";
 
 fn save_starter_asked(dir: &std::path::Path, at: std::time::SystemTime) {
     let ms = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-    // Unsaved, a restart forgets the turn and may ask too early: say so. The turn taken still stands.
+    // Unsaved, a restart forgets the turn and may ask too early: say so, on
+    // screen too (a full disk may lose the log). The turn taken still stands.
     if let Err(e) = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join(STARTER_ASKED_FILE), ms.to_string())) {
         eprintln!("[brain] couldn't save when the free AI was last asked ({e}); after a restart Izuki may ask it too early once");
+        if let Some(app) = crate::state::app() {
+            let _ = app.emit(
+                crate::events::STATUS,
+                crate::model::StatusEvent::info("Izuki couldn't save to its data folder (is the disk full?). It still works; after a restart the free AI may ask you to wait once."),
+            );
+        }
     }
 }
 
@@ -7128,7 +7135,7 @@ fn resumes_waiting(said: &str) -> bool {
 /// "keep going". Only its own waiting task counts; a different request is new.
 fn spells_out_keep_going(said: &str, task: &str) -> bool {
     // The second is the resume after Izuki closed mid-task (chatHistory.ts
-    // resumePrompt): its first line is the task, then what was already done.
+    // resumePrompt): the task (any number of lines), then what was already done.
     const PREFIXES: &[&str] = &["continue with my last request:", "resume the task izuki was doing when it closed:"];
     let said = said.trim();
     if task.trim().is_empty() {
@@ -7137,10 +7144,13 @@ fn spells_out_keep_going(said: &str, task: &str) -> bool {
     PREFIXES.iter().any(|prefix| {
         let Some(head) = said.get(..prefix.len()) else { return false };
         let rest = &said[prefix.len()..];
-        let rest = if prefix.starts_with("resume") { rest.lines().next().unwrap_or("") } else { rest };
+        let rest = if prefix.starts_with("resume") { rest.rsplit_once(RESUME_DONE).map_or(rest, |(task, _)| task) } else { rest };
         head.eq_ignore_ascii_case(prefix) && same_words(rest, task)
     })
 }
+
+/// The line of the resume prompt after the task (chatHistory.ts resumePrompt).
+pub(crate) const RESUME_DONE: &str = "\nAlready done before it closed:";
 
 /// Whitespace and case are not meaning: the UI trims and may reflow the text.
 fn same_words(a: &str, b: &str) -> bool {
@@ -9115,6 +9125,11 @@ mod ledger_tests {
         let resume = format!("Resume the task Izuki was doing when it closed: {task}\nAlready done before it closed: [Done for real: Click: click the button \u{201C}Add box\u{201D}]\nCheck the page first.");
         assert!(spells_out_keep_going(&resume, task));
         assert!(!spells_out_keep_going("Resume the task Izuki was doing when it closed: tidy the desk\nAlready done: nothing", task));
+        // A task written over several lines is the whole task, not its first line.
+        let long = "Open the shop page\nadd two boxes\nthen press Next";
+        let resume = format!("Resume the task Izuki was doing when it closed: {long}\nAlready done before it closed: [Done for real: nothing confirmed]\nCheck the page first.");
+        assert!(spells_out_keep_going(&resume, long));
+        assert!(!spells_out_keep_going(&resume, "Open the shop page"));
     }
 
     #[test]
