@@ -146,3 +146,19 @@ product bug.
   `node tools/mission-check.mjs <debug exe>`, spacing live checks by 45 s.
 - No release was made. Claude still owns the version bump, release notes and
   publication.
+
+## Update — takeover closed (Freebuff, 2026-12-05)
+
+- All three PRs are green and `MERGEABLE` (`web` + `windows`; CodeRabbit
+  skipped): #262, #263, #264.
+- The two fixes passed their live checks again. The mission run at 02:48 took
+  48 s in a fresh test copy, answered “07:40”, journaled
+  `chat_tool:browse:returned`, and never touched the desktop. The restart
+  evidence is the run recorded above.
+- New follow-up for #233: #265 (`freebuff/ux-audio-perf`) stops the phone’s
+  hidden chat current from animating at 30 fps (16 frames in 1.5 s → 0 in the
+  shipped page), reads the audio-debug flag once instead of every frame, and
+  moves the shell cache to v148. Phone checks, `tsc`, build, `browser-check`
+  and the controller baseline pass; no physical phone/Bluetooth. It is
+  independent of the merge order above.
+- No merge, release, version bump or production setting was made.
