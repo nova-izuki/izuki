@@ -1132,7 +1132,7 @@ function Compact({ live, dancing, wave = "auto", calm = false, listen = false }:
           {/* The compact pill moves with the real output level. The waveform
               owns the system-meter lease, so this is the only cost while it
               is visible; calm mode keeps one still frame. */}
-          <Waveform playing={live.m.playing} listen={listen} width={44} height={16} style={waveFor(wave, live.m.title)} frozen={calm} />
+          <Waveform playing={live.m.playing} listen={listen} width={56} height={18} style={waveFor(wave, live.m.title)} frozen={calm} />
         </>
       );
     case "suggest":

@@ -1029,6 +1029,14 @@ html.izos .panel.settings {
   scroll-padding-top: 62px;
 }
 
+/* The short accent rule stopped under the word "Settings" and read like a
+   half-drawn loading bar. The sticky bar already has a full-width hairline
+   underneath, so the title needs no second, shorter line of its own. */
+html.izos .panel.settings > .row:first-child h2 {
+  padding-bottom: 0;
+  background-image: none;
+}
+
 html.izos .panel.settings > .row:first-child {
   position: sticky;
   top: 0;
@@ -1287,6 +1295,16 @@ html.izos .panel > section > .fold-head .fold-status[data-tone="good"] {
 }
 html.izos .panel > section > .fold-head .fold-status[data-tone="todo"] {
   color: var(--os-amber);
+}
+
+/* At 320 px the row ran out of room before its value did: "Add a key" became
+   "Add a …" and "Auto detect" lost its last letters. A slightly smaller
+   title and icon give every status the width it needs on the narrowest phone,
+   without making the row a two-line block. */
+@media (max-width: 380px) {
+  html.izos .panel > section > .fold-head { padding: 13px 11px; gap: 4px; font-size: 14px; }
+  html.izos .panel > section > .fold-head .fold-icon { width: 30px; height: 30px; margin-right: 9px; border-radius: 10px; font-size: 15px; }
+  html.izos .panel > section > .fold-head .fold-status { max-width: 48%; padding-left: 6px; font-size: 12px; }
 }
 
 /* App colour swatches (Settings → Your orb). */
