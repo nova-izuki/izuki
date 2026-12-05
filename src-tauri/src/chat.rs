@@ -2150,17 +2150,63 @@ fn has_images(messages: &[Value]) -> bool {
 /// answer happens at all. Keep the system prompt, the last few turns, and cut
 /// long text with a marker the model can see — enough to actually help, and
 /// small enough to go through.
-fn shrunk(messages: &[Value]) -> Vec<Value> {
-    fn excerpt(text: &str, limit: usize) -> String {
-        if text.chars().take(limit + 1).count() <= limit { return text.into(); }
-        // The actual question is often after the pasted document. Keep both
-        // ends, and make the gap visible instead of silently losing that ask.
-        let head = limit * 2 / 3;
-        let start: String = text.chars().take(head).collect();
-        let end: String = text.chars().rev().take(limit - head).collect::<Vec<_>>().into_iter().rev().collect();
-        format!("{}\n\n[Cut here — middle omitted because the whole thing was too big for this model in one go.]\n\n{}",
-            start, end)
+fn excerpt(text: &str, limit: usize) -> String {
+    if text.chars().take(limit + 1).count() <= limit { return text.into(); }
+    // The actual question is often after the pasted document. Keep both
+    // ends, and make the gap visible instead of silently losing that ask.
+    let head = limit * 2 / 3;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().rev().take(limit - head).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("{}\n\n[Cut here — middle omitted because the whole thing was too big for this model in one go.]\n\n{}",
+        start, end)
+}
+
+/// One turn with its words cut to about `limit` characters.
+fn cut_turn(m: &Value, limit: usize) -> Value {
+    let mut m = m.clone();
+    if let Some(text) = m.get("content").and_then(|c| c.as_str()) {
+        m["content"] = json!(excerpt(text, limit));
+    } else if let Some(parts) = m["content"].as_array_mut() {
+        // A paste with a photo uses content parts rather than a string.
+        // Bound their combined text too; keep the photos with their words.
+        let text_parts = parts.iter().filter(|p| p["type"] == "text").count().max(1);
+        for part in parts {
+            if part["type"] == "text" {
+                if let Some(text) = part["text"].as_str() {
+                    part["text"] = json!(excerpt(text, limit / text_parts));
+                }
+            }
+        }
     }
+    m
+}
+
+/// The conversation cut to `limit` characters, for an AI that refuses more
+/// (the free starter: 16,000). Sent too big, it is refused, and the retry
+/// costs another 45-second turn and a reply from the day's allowance. The
+/// rules stay whole; the newest turn (the ask, or the page just read) keeps
+/// the most; older turns shrink, and the oldest go first.
+fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
+    let size = |m: &Value| m.to_string().chars().count();
+    if messages.iter().map(size).sum::<usize>() <= limit {
+        return messages.to_vec();
+    }
+    let (rules, turns): (Vec<&Value>, Vec<&Value>) = messages.iter().partition(|m| m["role"] == "system");
+    let mut room = limit.saturating_sub(rules.iter().map(|m| size(m)).sum::<usize>() + 400);
+    let mut kept = Vec::new();
+    for m in turns.iter().rev() {
+        let cap = if kept.is_empty() { room * 3 / 4 } else { room.min(1200) };
+        if cap < 200 {
+            break;
+        }
+        let m = cut_turn(m, cap);
+        room = room.saturating_sub(size(&m));
+        kept.push(m);
+    }
+    rules.into_iter().cloned().chain(kept.into_iter().rev()).collect()
+}
+
+fn shrunk(messages: &[Value]) -> Vec<Value> {
     let turns = messages.iter().filter(|m| m["role"] != "system").count();
     let keep_from = turns.saturating_sub(4);
     let mut pos = 0;
@@ -2176,23 +2222,7 @@ fn shrunk(messages: &[Value]) -> Vec<Value> {
         if pos <= keep_from {
             continue;
         }
-        let limit = if pos == turns { 3000 } else { 1200 };
-        let mut m = m.clone();
-        if let Some(text) = m.get("content").and_then(|c| c.as_str()) {
-            m["content"] = json!(excerpt(text, limit));
-        } else if let Some(parts) = m["content"].as_array_mut() {
-            // A paste with a photo uses content parts rather than a string.
-            // Bound their combined text too; keep the photos with their words.
-            let text_parts = parts.iter().filter(|p| p["type"] == "text").count().max(1);
-            for part in parts {
-                if part["type"] == "text" {
-                    if let Some(text) = part["text"].as_str() {
-                        part["text"] = json!(excerpt(text, limit / text_parts));
-                    }
-                }
-            }
-        }
-        out.push(m);
+        out.push(cut_turn(m, if pos == turns { 3000 } else { 1200 }));
     }
     out
 }
@@ -2202,6 +2232,18 @@ fn shrunk(messages: &[Value]) -> Vec<Value> {
 pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn() -> bool, on_text: &dyn Fn(String)) -> anyhow::Result<bool> {
     // Includes recursive size/model retries: Stop must not start another POST.
     if stop() { return Ok(false); }
+    // A brain with a known size limit gets a conversation that fits, before it's asked.
+    let fit;
+    let messages = match crate::vision::char_limit(cfg) {
+        Some(limit) => {
+            fit = fitted(messages, limit);
+            if fit.len() != messages.len() || fit != messages {
+                eprintln!("[chat] {} takes {limit} characters: the conversation was cut to fit", cfg.label);
+            }
+            &fit[..]
+        }
+        None => messages,
+    };
     if crate::brain::is_starter(cfg) && !crate::brain::starter_turn(stop) {
         return Ok(false);
     }
@@ -3037,6 +3079,7 @@ mod shrink_tests {
             json!({ "role": "user", "content": "what time is it" }),
         ];
         assert_eq!(shrunk(&messages), messages);
+        assert_eq!(super::fitted(&messages, 16_000), messages, "what fits is sent as it is");
     }
 
     #[test]
@@ -3105,5 +3148,31 @@ mod shrink_tests {
             "the composed ask really did misroute before the fix");
         // Sanity: the diagnosis path still exists, for the real question.
         assert!(crate::diagnosis::wants("why are you so slow"));
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    /// A long web task fits the free starter's 16,000 characters before it is
+    /// sent: the rules whole, the newest turn's ask kept, the order kept.
+    #[test]
+    fn a_long_task_fits_a_brain_with_a_size_limit() {
+        let rules = "R".repeat(9000);
+        let mut messages = vec![json!({ "role": "system", "content": rules })];
+        for i in 0..8 {
+            messages.push(json!({ "role": if i % 2 == 0 { "user" } else { "assistant" }, "content": format!("turn {i} {}", "x".repeat(5000)) }));
+        }
+        messages.push(json!({ "role": "user", "content": format!("Page: {} Now press Next.", "p".repeat(8000)) }));
+        let fit = fitted(&messages, 16_000);
+        let size: usize = fit.iter().map(|m| m.to_string().chars().count()).sum();
+        assert!(size <= 16_000, "{size}");
+        assert_eq!(fit[0], messages[0], "the rules stay whole");
+        let last = fit.last().unwrap()["content"].as_str().unwrap();
+        assert!(last.starts_with("Page: ") && last.ends_with("Now press Next."), "the newest turn keeps both ends");
+        assert!(fit.len() > 2, "an older turn still fits, shortened");
+        let turns: Vec<&str> = fit[1..fit.len() - 1].iter().map(|m| m["content"].as_str().unwrap()).collect();
+        assert!(turns.windows(2).all(|w| w[0] < w[1]), "oldest first, as asked");
     }
 }
