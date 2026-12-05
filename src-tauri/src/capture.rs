@@ -505,6 +505,15 @@ pub fn looks_here() -> u64 {
 /// one you're using, that window is drawn back in where it sits — so Izuki
 /// sees it as if it were in front, at its real screen position.
 pub fn capture_all() -> Result<Frame> {
+    // Background mode: only the window Izuki works in, drawn by itself at its
+    // place on screen. Nothing else the person has open is looked at.
+    #[cfg(windows)]
+    if crate::automation::background_mode() {
+        let win = crate::uia::target_window().ok_or_else(|| anyhow!("Background mode has no window to work in"))?;
+        let (_, shot) = imp::capture_window(win)?;
+        LOOKS.with(|n| n.set(n.get() + 1));
+        return Ok(shot);
+    }
     let mut frame = capture(virtual_bounds())?;
     #[cfg(windows)]
     if let Some(win) = crate::uia::working_behind() {
