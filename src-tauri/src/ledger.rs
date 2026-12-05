@@ -232,16 +232,21 @@ pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
              but not whether it worked. {then}"
         ));
     }
-    // After a look, an unknown step is judged from the page, not counted.
     // Next, Back and the like move through pages: the page says where things stand.
-    if before == 0 || turns_page(control(step)) {
+    if turns_page(control(step)) {
         return None;
     }
     // The count is in the task's own words, not "keep going" ("keep" isn't "more").
     // A pinned task's name ("mission <id>") isn't words: its count is in what it asks.
     let own = task.rsplit_once('#').map_or(asked, |(t, _)| t);
     let more = match times_asked(&about(step, own)).or_else(|| times_asked(&about(step, asked))) {
-        Some(n) => before + here < n,
+        // A count asked for holds, in this run too, and a press that may have
+        // happened (its result lost in a close) counts toward it: one too few
+        // can be asked for again, one too many can't be taken back. Seen live
+        // 2026-12-05: "press + twice", cut off after the first, pressed twice more.
+        Some(n) => before + unsure + here < n,
+        // After a look, an unknown step is judged from the page, not counted.
+        None if before == 0 => return None,
         None => repeat_asked(step, if only_resumes(asked) { own } else { asked }),
     };
     (!more).then(|| {
@@ -571,6 +576,28 @@ mod tests {
         assert_eq!(check(plus, "keep going"), None, "the second press");
         record(plus);
         assert!(check(plus, "keep going").is_some(), "never a third");
+    }
+
+    /// "Press + twice", closed right after the first press (its result lost):
+    /// after a look, one more press, never two. And the count holds in one run.
+    #[test]
+    fn a_press_lost_in_a_close_still_counts() {
+        let _one = fresh();
+        let plus = "click | http://shop.example | [button] +";
+        begin("Open http://shop.example and press the \"+\" button twice, then press Next once.");
+        let _cut = start(plus);
+        begin("keep going");
+        looked();
+        assert_eq!(check(plus, "keep going"), None, "the second press");
+        record(plus);
+        assert!(check(plus, "keep going").is_some(), "never a third, even with the first unknown");
+
+        let more = "click | http://shop.example/b | [button] +";
+        begin("Open http://shop.example/b and press + twice");
+        record(more);
+        assert_eq!(check(more, "press + twice"), None);
+        record(more);
+        assert!(check(more, "press + twice").is_some(), "twice in one run is twice");
     }
 
     /// A button labelled "2" pressed once: its label is not a count.
