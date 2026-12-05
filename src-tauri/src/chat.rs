@@ -1554,6 +1554,14 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     let (mut ran, mut corrections) = (Vec::<(Tool, String)>::new(), 0);
     recall_route(last_user, &mut messages);
     begin_record(last_user, &mut messages);
+    // A request naming one page: open it now, so the AI's first turn acts on it.
+    if let Some(url) = named_page(last_user) {
+        let tool = Tool::Browse(url);
+        let result = run_tool(&tool, last_user, &|| true);
+        messages.push(json!({ "role": "assistant", "content": tool.tag() }));
+        messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
+        ran.push((tool, result));
+    }
     for round in 0..=rounds {
         crate::execution::charge(crate::execution::Work::Round).map_err(|r| anyhow::anyhow!(r.explanation()))?;
         if round == rounds {
@@ -2463,6 +2471,29 @@ const PROOF: &[&str] = &["[result]", "[I allowed it", "[Done for real"];
 
 /// An answer that claims what nothing backs up — the way weak models "finish"
 /// a job they never started. The correction to send back, if so.
+/// Browsers that aren't Izuki's: named, the page is the desktop's.
+const OTHER_BROWSERS: &[&str] = &["chrome", "edge", "firefox", "brave", "opera", "my browser"];
+
+/// The one web address a request names, opened before the AI is asked: its
+/// first step would only be [BROWSE: it], a whole free-AI turn (45 s, and one
+/// of the day's replies). None with no address or several, another browser
+/// named, or a question whether the link is safe (it isn't opened to find out).
+fn named_page(asked: &str) -> Option<String> {
+    let low = asked.to_lowercase();
+    if OTHER_BROWSERS.iter().any(|b| low.contains(b))
+        || ["safe", "scam", "phish", "legit", "virus", "malware", "suspicious", "trust"].iter().any(|w| low.contains(w))
+    {
+        return None;
+    }
+    let mut urls = asked
+        .split_whitespace()
+        .map(|w| w.trim_start_matches(|c: char| "([{<\"'\u{201C}".contains(c)))
+        .filter(|w| w.starts_with("http://") || w.starts_with("https://"))
+        .map(|w| w.trim_end_matches(|c: char| ".,;:!?)]}\"'\u{201D}".contains(c)));
+    let url = urls.next()?;
+    urls.next().is_none().then(|| url.to_string())
+}
+
 fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     let recent: Vec<String> = messages.iter().skip(1).rev().take(10).filter_map(|m| m["content"].as_str().map(str::to_string)).collect();
     let proof = recent.iter().any(|c| PROOF.iter().any(|p| c.contains(p)));
@@ -2505,7 +2536,7 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
         if let Some(ask) = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()) {
             let ask = ask.to_lowercase();
             let web = ask.contains("izuki browser") || ask.contains("http://") || ask.contains("https://") || ask.contains("www.");
-            if web && !["chrome", "edge", "firefox", "brave", "opera", "my browser"].iter().any(|b| ask.contains(b)) {
+            if web && !OTHER_BROWSERS.iter().any(|b| ask.contains(b)) {
                 return Some(
                     "[That's a web page: do it here. Reply with ONLY [BROWSE: the address] to open it in the Izuki browser, \
                      then [CLICK: n] / [TYPE: n | text] with the numbers you're shown.]"
@@ -3203,6 +3234,18 @@ mod shrink_tests {
 #[cfg(test)]
 mod fit_tests {
     use super::*;
+
+    /// One address in a request is opened before the AI is asked; none, two,
+    /// another browser, or a question whether it is safe: not.
+    #[test]
+    fn the_one_page_a_request_names_is_opened_first() {
+        assert_eq!(named_page("Open http://127.0.0.1:5000/shop and add two boxes.").as_deref(), Some("http://127.0.0.1:5000/shop"));
+        assert_eq!(named_page("what's on (https://example.com/news)?").as_deref(), Some("https://example.com/news"));
+        assert_eq!(named_page("compare https://a.example and https://b.example"), None);
+        assert_eq!(named_page("open https://x.example in Chrome"), None);
+        assert_eq!(named_page("is https://prize-claim.example safe to open?"), None);
+        assert_eq!(named_page("add two boxes"), None);
+    }
 
     /// A long web task fits the free starter's 16,000 characters before it is
     /// sent: the rules whole, the newest turn's ask kept, the order kept.
