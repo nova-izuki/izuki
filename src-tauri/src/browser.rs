@@ -125,17 +125,19 @@ fn on_download(event: tauri::webview::DownloadEvent<'_>) -> bool {
 
 /// The downloads a step started (since `since`), once they end (a minute at
 /// most): "Downloaded: C:\…\report.pdf (120 KB)", so the next step can open
-/// or attach that file. Empty when the step started none.
-fn download_line(since: Instant) -> String {
+/// or attach that file. Empty when the step started none. With it: None for
+/// no download, Some(true) when every one finished, Some(false) otherwise.
+fn download_line(since: Instant) -> (String, Option<bool>) {
     let started = Instant::now();
     loop {
         let list = DOWNLOADS.lock();
         let mine: Vec<&Got> = list.iter().filter(|g| g.at >= since).collect();
         if mine.is_empty() {
-            return String::new();
+            return (String::new(), None);
         }
         if mine.iter().all(|g| g.done.is_some()) || started.elapsed() > Duration::from_secs(60) {
-            return mine.iter().map(|g| match g.done {
+            let all = mine.iter().all(|g| g.done == Some(true));
+            let line = mine.iter().map(|g| match g.done {
                 Some(true) => {
                     let kb = std::fs::metadata(&g.path).map(|m| m.len().div_ceil(1024)).unwrap_or(0);
                     format!("\nDownloaded: {} ({kb} KB)", g.path.display())
@@ -143,6 +145,7 @@ fn download_line(since: Instant) -> String {
                 Some(false) => format!("\nThe download of {} failed.", g.url),
                 None => format!("\nStill downloading {} into {}: check again in a moment.", g.url, g.path.display()),
             }).collect();
+            return (line, Some(all));
         }
         drop(list);
         std::thread::sleep(Duration::from_millis(250));
@@ -228,8 +231,9 @@ pub fn browse(url: &str) -> Result<String> {
 
 /// Click thing number `n` from the last look, then read what's there now.
 pub fn click(n: u32) -> Result<String> {
-    let since = Instant::now();
     let _one = BUSY.lock();
+    // After the lock: a download an earlier step started while this one waited isn't this click's.
+    let since = Instant::now();
     let w = window()?;
     if let Some(no) = gate(&w, n, false) {
         return Err(anyhow!("{no}"));
@@ -242,20 +246,23 @@ pub fn click(n: u32) -> Result<String> {
     settle(&w);
     // Found is not done: the control's own state (or the page) must show the
     // click. A page that went somewhere new answers "ok" (nothing pending).
-    let verify = |w: &WebviewWindow| run(w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
-    let mut outcome = verify(&w);
+    let mut outcome = checked(&w);
     if outcome == "retry" {
         let _ = run(&w, "window.__izukiPage.press()");
         settle(&w);
-        outcome = verify(&w);
+        outcome = checked(&w);
     }
     let page = snapshot(&w)?;
-    let unchanged = outcome == "unchanged";
-    // A download changes nothing on the page: it isn't "unchanged" when it went to a file.
-    let got = download_line(since);
-    let unchanged = unchanged && got.is_empty();
-    let did = did_line(&format!("click the {what}"), unchanged) + &change_line(&w) + &got;
-    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+    // A download changes nothing on the page: it is the click's result,
+    // seen only once the file is there.
+    let (got, finished) = download_line(since);
+    let outcome = match finished {
+        Some(true) => "ok",
+        Some(false) => "download",
+        None => outcome.as_str(),
+    };
+    let did = did_line(&format!("click the {what}"), outcome) + &change_line(&w) + &got;
+    Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
 /// What the step changed, in words ("Now on the page: Boxes in this order: 2."),
@@ -289,13 +296,18 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
         consequence: "The website gets a copy of this file.".into(),
         task: 0,
     };
+    // The real input behind item n, as the page names it: approved, and checked again after the yes.
+    let input = |w: &WebviewWindow| run(w, &format!("window.__izukiPage.fileKey({n})")).unwrap_or_default();
     // The card can wait a while: the browser isn't held meanwhile.
-    let (asked, what) = {
+    let (asked, what, key) = {
         let _one = BUSY.lock();
         let w = window()?;
         let what = named(&w, n);
-        (action(&w, &what), what)
+        (action(&w, &what), what, input(&w))
     };
+    if key.is_empty() {
+        return Err(anyhow!("That is not a file upload. Read the page and pick the upload itself."));
+    }
     let (answer, id) = crate::approvals::check(&asked, alive);
     match answer {
         crate::approvals::Answer::Yes => {}
@@ -307,7 +319,7 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
     reveal();
     // Still the page, field and file that were approved.
     if let Some(id) = &id {
-        if !crate::approvals::still_same(id, &action(&w, &named(&w, n))) {
+        if !crate::approvals::still_same(id, &action(&w, &named(&w, n))) || input(&w) != key {
             return Err(anyhow!("The page changed after the yes, so nothing was uploaded. Read it again."));
         }
     }
@@ -315,8 +327,8 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
     settle(&w);
     // Ends the watch fileInput started, for change_line (the field itself is checked below).
     let _ = run(&w, "window.__izukiPage.verify()");
-    let holds = run(&w, &format!("window.__izukiPage.fileNames({n})")).unwrap_or_default();
-    let ok = attached.is_ok() && holds.split(", ").any(|f| f == name);
+    let holds = run(&w, &format!("JSON.stringify(window.__izukiPage.fileList({n}))")).unwrap_or_default();
+    let ok = attached.is_ok() && serde_json::from_str::<Vec<String>>(&holds).is_ok_and(|names| names.contains(&name));
     if let Some(id) = &id {
         crate::approvals::finish(id, ok, if ok { "uploaded" } else { "the field didn't take the file" });
     }
@@ -390,8 +402,22 @@ fn named(w: &WebviewWindow, n: u32) -> String {
 /// knows exactly what already happened (numbers mean nothing on a new page).
 pub(crate) const DID: &str = "Did: ";
 
-fn did_line(what: &str, unchanged: bool) -> String {
-    format!("{DID}{what}{}", if unchanged { " (not confirmed: nothing on the page changed)" } else { "" })
+/// `outcome`: the page's verify() ("ok", "unchanged"), "unknown" when the
+/// check itself failed (a frame gone), "download" when a download didn't finish.
+fn did_line(what: &str, outcome: &str) -> String {
+    let why = match outcome {
+        "ok" => "",
+        "unknown" => " (not confirmed: Izuki couldn't check the page afterwards)",
+        "download" => " (not confirmed: the download didn't finish)",
+        _ => " (not confirmed: nothing on the page changed)",
+    };
+    format!("{DID}{what}{why}")
+}
+
+/// Did the step do what it does? The page's own answer; "unknown" when it
+/// couldn't be asked (a frame that went away): never taken as done.
+fn checked(w: &WebviewWindow) -> String {
+    run(w, "window.__izukiPage.verify()").unwrap_or_else(|_| "unknown".into())
 }
 
 /// A click nothing showed: not a failure to retry, an outcome to check.
@@ -424,14 +450,21 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
     while result == "more" {
         std::thread::sleep(gap);
         gap = Duration::from_millis(25);
-        result = run(&w, "window.__izukiPage.dragOn()")?;
+        result = match run(&w, "window.__izukiPage.dragOn()") {
+            Ok(r) => r,
+            Err(e) => {
+                // Not left mid-gesture: the button let go, Izuki's toolbar back.
+                let _ = run(&w, "window.__izukiPage.dragCancel()");
+                return Err(e);
+            }
+        };
     }
     let Some(moved) = result.strip_prefix("ok") else { return Err(anyhow!("{result}")) };
     settle(&w);
-    let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
+    let outcome = checked(&w);
     let page = snapshot(&w)?;
-    let did = did_line(&format!("drag the {what} {place}"), unchanged) + &moved_line(moved) + &change_line(&w);
-    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+    let did = did_line(&format!("drag the {what} {place}"), &outcome) + &moved_line(moved) + &change_line(&w);
+    Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
 /// "right 120 down 40": a distance to drag by, not a place (the page reads it the same way).
@@ -471,10 +504,10 @@ pub fn click_with(n: u32, how: &str) -> Result<String> {
     }
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
-    let unchanged = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into()) == "unchanged";
+    let outcome = checked(&w);
     let page = snapshot(&w)?;
-    let did = did_line(&format!("{} click the {what}", how.trim()), unchanged) + &change_line(&w);
-    Ok(if unchanged { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
+    let did = did_line(&format!("{} click the {what}", how.trim()), &outcome) + &change_line(&w);
+    Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
 /// Select text on the page: `text` inside thing `n`, or anywhere with n = 0.
@@ -497,7 +530,7 @@ pub fn select(n: u32, text: &str) -> Result<String> {
     let got = got.trim();
     if got.is_empty() { return Err(anyhow!("nothing ended up selected")); }
     let page = snapshot(&w)?;
-    let did = did_line(&format!("select “{}”", crate::web::clip(got, 80)), false) + &change_line(&w);
+    let did = did_line(&format!("select “{}”", crate::web::clip(got, 80)), "ok") + &change_line(&w);
     Ok(format!("{did}\nSelected now: “{}”\n{page}", crate::web::clip(got, 300)))
 }
 
@@ -517,11 +550,11 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     settle(&w);
     // A choice picked from a custom drop-down is checked like a click (a
     // field typed into has nothing pending: "ok").
-    let outcome = run(&w, "window.__izukiPage.verify()").unwrap_or_else(|_| "ok".into());
+    let outcome = checked(&w);
     let page = snapshot(&w)?;
     let shown: String = text.chars().take(60).collect();
-    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), outcome != "ok") + &change_line(&w);
-    Ok(if outcome == "ok" { format!("{did}\n{page}") } else { format!("{did}\n{UNCHANGED}\n{page}") })
+    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), &outcome) + &change_line(&w);
+    Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
 /// Control the largest visible video and return its measured state.
@@ -585,6 +618,9 @@ struct Snap {
     /// What frames from other sites say (add_frames), with where they're from.
     #[serde(default)]
     frames: String,
+    /// Those frames' addresses, in number-block order.
+    #[serde(default)]
+    frame_urls: Vec<String>,
 }
 
 /// The page as the chat last read it: [CLICK: n] and [TYPE: n] mean its numbers.
@@ -605,7 +641,12 @@ fn thing_in(snap: &Snap, n: u32) -> Option<String> {
     let (kind, name) = rest.split_once("] ")?;
     let kind = kind.split(',').next().unwrap_or(kind).trim();
     let name = name.split(" = ").next().unwrap_or(name).trim();
-    let page = snap.url.split(['?', '#']).next().unwrap_or(&snap.url);
+    let plain = |u: &str| u.split(['?', '#']).next().unwrap_or(u).to_string();
+    // In a frame from another site: that frame too, so two "Add box" in two frames are two steps.
+    let page = match (n > FRAME_BLOCK).then(|| snap.frame_urls.get((n / FRAME_BLOCK) as usize - 1)).flatten() {
+        Some(frame) => format!("{} > {}", plain(&snap.url), plain(frame)),
+        None => plain(&snap.url),
+    };
     Some(format!("{page} | [{kind}] {name}"))
 }
 
@@ -624,13 +665,16 @@ struct Head {
 /// whatever control they touch (an ordering question is answered by dragging).
 fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
     let last = LAST.lock().clone()?;
-    let now = run_top(w, "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })")
-        .ok()
-        .and_then(|r| serde_json::from_str::<Head>(&r).ok());
+    let head = |r: String| serde_json::from_str::<Head>(&r).ok();
+    let now = run_top(w, HEAD_JS).ok().and_then(head);
+    // A graded quiz inside a frame (a course tool) counts too, as it is now. A
+    // frame that can't be read keeps what it said last.
+    let ids = FRAMES_SEEN.lock().clone();
+    let fresh: Vec<String> = ids.iter().filter_map(|id| run_frame(w, *id, HEAD_JS, Duration::from_secs(2)).ok().and_then(head)).map(|h| format!("{}\n{}\n{}", h.title, h.url, h.text)).collect();
+    let frames = if fresh.len() == ids.len() { fresh.join("\n") } else { format!("{}\n{}", fresh.join("\n"), last.frames) };
     let snap = match now {
-        // A graded quiz inside a frame (a course tool) counts too.
-        Some(h) => Snap { title: h.title, url: h.url, text: format!("{}\n{}", h.text, last.frames), ..last },
-        None => last,
+        Some(h) => Snap { title: h.title, url: h.url, text: format!("{}\n{}", h.text, frames), ..last },
+        None => Snap { text: format!("{}\n{}", last.text, frames), ..last },
     };
     quiz_refusal(&snap, n, answering)
 }
@@ -689,15 +733,19 @@ fn snapshot(w: &WebviewWindow) -> Result<String> {
 }
 
 const SNAPSHOT_JS: &str = "window.__izukiPage.snapshot()";
+/// A page's or frame's title, address and words, for the quiz gate.
+const HEAD_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, text: (document.body?.innerText || '').slice(0, 9000) })";
 
 /// Frames from other sites (a course tool, a form, a player) are out of the
 /// page's reach: each is asked itself, and what it has joins the look, its
 /// things numbered from 1001, 2001… (enter() takes a step back there).
 fn add_frames(w: &WebviewWindow, snap: &mut Snap) {
     let mut seen = Vec::new();
+    let began = Instant::now();
     for id in frame_ids(w) {
         // shortcut: the first five frames with something in them; a page of ad frames could crowd out a sixth.
-        if seen.len() == 5 {
+        // Six seconds in all: frames that don't answer can't hold the browser for a minute.
+        if seen.len() == 5 || began.elapsed() > Duration::from_secs(6) {
             break;
         }
         let ask = "window.__izukiPage && window.__izukiPage.outside() ? window.__izukiPage.snapshot() : ''";
@@ -706,6 +754,7 @@ fn add_frames(w: &WebviewWindow, snap: &mut Snap) {
             continue;
         }
         seen.push(id);
+        snap.frame_urls.push(f.url.clone());
         let base = seen.len() as u32 * FRAME_BLOCK;
         snap.items.extend(f.items.iter().filter_map(|l| {
             let (k, rest) = l.split_once(". ")?;
@@ -936,6 +985,11 @@ mod tests {
         assert_eq!(thing_in(&snap, 7).as_deref(), Some("http://shop.example/cart | [field] Qty"));
         assert_eq!(thing_in(&snap, 12).as_deref(), Some("http://shop.example/cart | [button] Add box"));
         assert_eq!(thing_in(&snap, 2), None);
+        // The same button in two frames from other sites: two different steps.
+        snap.frame_urls = vec!["https://tool-a.example/box?t=1".into(), "https://tool-b.example/box".into()];
+        snap.items.extend(["1004. [button] Add box".to_string(), "2004. [button] Add box".to_string()]);
+        assert_eq!(thing_in(&snap, 1004).as_deref(), Some("http://shop.example/cart > https://tool-a.example/box | [button] Add box"));
+        assert_eq!(thing_in(&snap, 2004).as_deref(), Some("http://shop.example/cart > https://tool-b.example/box | [button] Add box"));
     }
 
     /// Things in a frame from another site are numbered from 1001: each number
@@ -975,7 +1029,7 @@ mod tests {
     fn a_download_is_reported_where_it_landed() {
         use tauri::webview::DownloadEvent;
         let since = Instant::now();
-        assert_eq!(download_line(since), "", "no download, no line");
+        assert_eq!(download_line(since), (String::new(), None), "no download, no line");
         let dir = std::env::temp_dir().join(format!("izuki-download-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (good, bad): (tauri::Url, tauri::Url) = ("https://example.com/report.pdf".parse().unwrap(), "https://example.com/gone.zip".parse().unwrap());
@@ -987,7 +1041,8 @@ mod tests {
         std::fs::write(dir.join("report (1).pdf"), vec![0u8; 2000]).unwrap();
         on_download(DownloadEvent::Finished { url: good, path: Some(dir.join("report (1).pdf")), success: true });
         on_download(DownloadEvent::Finished { url: bad, path: None, success: false });
-        let line = download_line(since);
+        let (line, all) = download_line(since);
+        assert_eq!(all, Some(false), "one failed: not a finished download");
         assert!(line.contains(&format!("Downloaded: {} (2 KB)", dir.join("report (1).pdf").display())), "{line}");
         assert!(line.contains("The download of https://example.com/gone.zip failed."), "{line}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1023,7 +1078,7 @@ mod quiz_gate_tests {
     use super::{quiz_refusal, Snap};
 
     fn page(title: &str, url: &str, text: &str, items: &[&str]) -> Snap {
-        Snap { title: title.into(), url: url.into(), text: text.into(), items: items.iter().map(|s| s.to_string()).collect(), password: false, frames: String::new() }
+        Snap { title: title.into(), url: url.into(), text: text.into(), items: items.iter().map(|s| s.to_string()).collect(), password: false, frames: String::new(), frame_urls: Vec::new() }
     }
 
     #[test]

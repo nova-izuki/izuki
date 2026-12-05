@@ -1591,7 +1591,8 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         };
         // What was typed stays off the record (on_record keeps only a mark).
         let kept = match tool {
-            Tool::Type(_, text, _) if !text.is_empty() => said.replace(text.as_str(), "\u{2026}"),
+            // browser.rs shows at most its first 60 characters.
+            Tool::Type(_, text, _) if !text.is_empty() => said.replace(&text.chars().take(60).collect::<String>(), "\u{2026}"),
             _ => said.clone(),
         };
         crate::ledger::finish(id, outcome, &kept);
