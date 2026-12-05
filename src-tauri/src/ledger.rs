@@ -2,11 +2,14 @@
 //! (after Izuki closed, a crash, a retry, "keep going" from the phone) knows
 //! it for itself instead of trusting the AI to remember.
 //!
-//! Every action that changes something on a page (a click, a drag, an
-//! upload) is noted with its task, the page and the control's name, before
-//! it runs ("started": still so after a crash, so its result is unknown),
-//! then with what came of it: confirmed (the page changed), unconfirmed (it
-//! ran, nothing visible changed) or failed. When the
+//! Every action that changes something is noted with its task and what it
+//! is meant to do (on a page: the page and the control's name; else the
+//! file, command or workflow), before it runs ("started": still so after a
+//! crash, so its result is unknown), then with what came of it, a short
+//! excerpt of what it returned, and whether that was checked: confirmed (the
+//! page changed, a proof check passed), unconfirmed (it ran, its effect
+//! wasn't seen) or failed. Steps outside any task (a change allowed on its
+//! card later) are kept too, as run 0. When the
 //! same task runs again, a step it already did in an earlier run is refused
 //! before it runs, unless the request asks for that many ("add two boxes":
 //! one more Add after one, never a third). The AI is also told the record at
@@ -35,6 +38,9 @@ struct Done {
     outcome: String,
     #[serde(default)]
     id: u64,
+    /// What it returned, cut short: the actual outcome, in its own words.
+    #[serde(default)]
+    said: String,
 }
 
 fn confirmed() -> String {
@@ -118,7 +124,7 @@ fn resumes(asked: &str) -> Option<String> {
     }
     if crate::brain::is_bare_keep_going(said) {
         let since = now_ms() - RECENT_MS;
-        return with(|l| l.iter().rev().find(|d| d.at >= since).map(|d| d.task.clone()));
+        return with(|l| l.iter().rev().find(|d| d.at >= since && d.run != 0).map(|d| d.task.clone()));
     }
     None
 }
@@ -133,6 +139,12 @@ pub fn begin(asked: &str) {
     let task = PIN.with(|p| p.borrow().clone()).or_else(|| resumes(asked)).unwrap_or_else(|| format!("{}#{run}", norm(asked)));
     NOW.with(|n| *n.borrow_mut() = Some((run, task)));
     LOOKED.with(|l| l.set(false));
+}
+
+/// What follows on this thread belongs to no task (a change allowed on its
+/// card after its request ended): recorded as run 0, never resumed.
+pub fn end() {
+    NOW.with(|n| *n.borrow_mut() = None);
 }
 
 /// The page was read in this request: a step whose result is unknown may
@@ -172,28 +184,37 @@ pub fn carry(from: &str, to: &str) {
 /// What this task did in earlier runs, in words, for the AI ("" if nothing).
 pub fn earlier() -> String {
     let Some((run, task)) = NOW.with(|n| n.borrow().clone()) else { return String::new() };
-    let mut seen: Vec<(String, &'static str, usize)> = Vec::new();
+    // (step, how it went, how many times, what the latest returned)
+    let mut seen: Vec<(String, &'static str, usize, String)> = Vec::new();
     with(|l| {
         for d in l.iter().filter(|d| d.task == task && d.run != run) {
             let how = match d.outcome.as_str() {
-                "confirmed" => "done; the page changed",
-                "unconfirmed" => "done, but nothing on the page changed: unknown whether it worked",
+                "confirmed" => "done and checked",
+                "unconfirmed" => "done, but its effect wasn't seen: unknown whether it worked",
                 "failed" => "tried; it didn't work",
                 _ => "started when it was interrupted: unknown whether it happened",
             };
-            match seen.iter_mut().find(|(s, h, _)| *s == d.step && *h == how) {
-                Some((_, _, n)) => *n += 1,
-                None => seen.push((d.step.clone(), how, 1)),
+            match seen.iter_mut().find(|(s, h, ..)| *s == d.step && *h == how) {
+                Some((_, _, n, said)) => (*n, *said) = (*n + 1, d.said.clone()),
+                None => seen.push((d.step.clone(), how, 1, d.said.clone())),
             }
         }
     });
-    seen.iter().map(|(s, how, n)| if *n > 1 { format!("{s} ({how}, \u{00D7}{n})") } else { format!("{s} ({how})") }).collect::<Vec<_>>().join("; ")
+    seen.iter()
+        .map(|(s, how, n, said)| {
+            let times = if *n > 1 { format!(", \u{00D7}{n}") } else { String::new() };
+            let got = if said.is_empty() { String::new() } else { format!(": \u{201C}{said}\u{201D}") };
+            format!("{s} ({how}{times}{got})")
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Before step `step` runs: None to go ahead, or why not. Refused when this
 /// task already did it in an earlier run, unless the request asks for more
-/// of it than have been done (asked: what this run was asked).
-pub fn check(step: &str, asked: &str) -> Option<String> {
+/// of it than have been done (asked: what this run was asked). `page`: the
+/// step acts on a page, so reading the page settles a result unknown.
+pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
     let (run, task) = NOW.with(|n| n.borrow().clone())?;
     // A step that failed didn't happen; one started but never confirmed may have.
     let (before, unsure, here) = with(|l| {
@@ -201,11 +222,16 @@ pub fn check(step: &str, asked: &str) -> Option<String> {
         let earlier = mine.clone().filter(|d| d.run != run);
         (earlier.clone().filter(|d| d.outcome == "confirmed").count(), earlier.filter(|d| d.outcome != "confirmed").count(), mine.filter(|d| d.run == run).count())
     });
-    if unsure > 0 && !LOOKED.with(|l| l.get()) {
+    // Off a page nothing Izuki can read settles it: the person says.
+    if unsure > 0 && !(page && LOOKED.with(|l| l.get())) {
+        let then = if page {
+            "Read the page first ([BROWSE: here]). If it already happened, don't do it again; if it didn't, do it then."
+        } else {
+            "Don't do it again now: tell the person, and ask whether it happened or should be done again."
+        };
         return Some(format!(
             "That didn't work: Izuki's record shows this task started that step before it was interrupted ({step}), \
-             but not whether it happened. Read the page first ([BROWSE: here]). If it already happened, don't do it \
-             again; if it didn't, do it then."
+             but not whether it worked. {then}"
         ));
     }
     // After a look, an unknown step is judged from the page, not counted.
@@ -222,9 +248,13 @@ pub fn check(step: &str, asked: &str) -> Option<String> {
     (!more).then(|| {
         format!(
             "That didn't work: Izuki's record shows this task already did that before it was interrupted ({step}{}). \
-             It isn't done again. Read the page ([BROWSE: here]) to see where things stand, and do only what is left — \
-             or tell the person it's already done.",
-            if before + here > 1 { format!(", {} times", before + here) } else { String::new() }
+             It isn't done again. {}",
+            if before + here > 1 { format!(", {} times", before + here) } else { String::new() },
+            if page {
+                "Read the page ([BROWSE: here]) to see where things stand, and do only what is left — or tell the person it's already done."
+            } else {
+                "Tell the person it's already done; they can ask for it again if they want it twice."
+            }
         )
     })
 }
@@ -232,12 +262,12 @@ pub fn check(step: &str, asked: &str) -> Option<String> {
 /// Step `step` is about to run: noted on disk first, so a crash before it
 /// returns leaves "started" (unknown) on the record. Its id is for `finish`.
 pub fn start(step: &str) -> Option<u64> {
-    let (run, task) = NOW.with(|n| n.borrow().clone())?;
+    let (run, task) = NOW.with(|n| n.borrow().clone()).unwrap_or_default();
     let at = now_ms();
     let id = rand::random::<u64>() | 1;
     with(|l| {
         l.retain(|d| at - d.at < KEEP_MS);
-        l.push(Done { task, step: step.to_string(), run, at, outcome: "started".into(), id });
+        l.push(Done { task, step: step.to_string(), run, at, outcome: "started".into(), id, said: String::new() });
         let n = l.len();
         l.drain(..n.saturating_sub(KEEP_MAX));
         save(l);
@@ -245,11 +275,14 @@ pub fn start(step: &str) -> Option<u64> {
     Some(id)
 }
 
-/// What came of step `id`: "confirmed", "unconfirmed" or "failed".
-pub fn finish(id: u64, outcome: &str) {
+/// What came of step `id`: "confirmed", "unconfirmed" or "failed", and
+/// what it returned (`said`, kept short).
+pub fn finish(id: u64, outcome: &str, said: &str) {
     with(|l| {
         if let Some(d) = l.iter_mut().find(|d| d.id == id) {
             d.outcome = outcome.to_string();
+            let one = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            d.said = if one.chars().count() > 160 { format!("{}\u{2026}", one.chars().take(159).collect::<String>()) } else { one };
             save(l);
         }
     });
@@ -283,7 +316,12 @@ mod tests {
     }
 
     fn record(step: &str) {
-        finish(start(step).unwrap(), "confirmed");
+        finish(start(step).unwrap(), "confirmed", "");
+    }
+
+    /// A page step, as most of these are.
+    fn check(step: &str, asked: &str) -> Option<String> {
+        super::check(step, asked, true)
     }
 
     /// A step cut off by a crash is on the record as started: not repeated
@@ -305,18 +343,42 @@ mod tests {
 
         let save = "click | http://notes.example | [button] Save";
         begin("Save my note on http://notes.example");
-        finish(start(save).unwrap(), "failed");
+        finish(start(save).unwrap(), "failed", "That didn't work: the button is disabled");
         begin("keep going");
         assert!(earlier().contains("didn't work"));
         assert_eq!(check(save, "keep going"), None, "a failed step can be tried again");
 
         let like = "click | http://pics.example | [button] Like";
         begin("Like the photo on http://pics.example");
-        finish(start(like).unwrap(), "unconfirmed");
+        finish(start(like).unwrap(), "unconfirmed", "Did: click Like (not confirmed: nothing on the page changed)");
         begin("keep going");
         assert!(check(like, "keep going").is_some(), "unsure: look first");
         looked();
         assert_eq!(check(like, "keep going"), None);
+
+        // Off a page (a workflow, a command), reading a page settles nothing:
+        // an unknown result is the person's to confirm, and the record keeps
+        // what each step returned.
+        let send = "workflow Send invoice: to the Acme team";
+        begin("Send the Acme invoice with my workflow");
+        let _cut = start(send);
+        begin("keep going");
+        looked();
+        let no = super::check(send, "keep going", false).expect("not sent twice blindly");
+        assert!(no.contains("ask whether it happened") && !no.contains("BROWSE"), "{no}");
+        let run = "run mkdir reports";
+        begin("Make a reports folder");
+        finish(start(run).unwrap(), "unconfirmed", "  Directory:\n  C:\\work\n reports ");
+        begin("keep going");
+        assert!(earlier().contains("its effect wasn't seen") && earlier().contains("Directory: C:\\work reports"), "{}", earlier());
+
+        // A change allowed on its card after its request ended: on the record, no task's.
+        end();
+        let saved = start("save notes.txt").expect("recorded outside a task");
+        finish(saved, "confirmed", "Saved notes.txt");
+        assert!(with(|l| l.iter().any(|d| d.id == saved && d.run == 0 && d.said == "Saved notes.txt")));
+        begin("keep going");
+        assert!(!earlier().contains("notes.txt"), "never picked up as a task");
     }
 
     /// Records kept before outcomes existed were written once done.

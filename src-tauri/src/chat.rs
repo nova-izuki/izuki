@@ -125,6 +125,8 @@ pub fn answer_action(id: u64, allow: bool) -> anyhow::Result<String> {
         return Ok("The user said no — it wasn't done.".into());
     }
     eprintln!("[chat] allowed: {tool:?}");
+    // Its request ended when the card showed: the change is no task's step.
+    crate::ledger::end();
     do_change(&tool).map(|c| c.said)
 }
 
@@ -154,7 +156,45 @@ struct Changed {
     made: Option<std::path::PathBuf>,
 }
 
+/// A save, an edit or a command, on the step record (ledger.rs) before it
+/// runs and with what came of it, and in the person's "What Izuki did".
 fn do_change(tool: &Tool) -> anyhow::Result<Changed> {
+    let step = match tool {
+        Tool::Write(path, _) => format!("save {path}"),
+        Tool::Edit(path, _) => format!("edit {path} into a copy"),
+        Tool::Run(cmd) => format!("run {cmd}"),
+        _ => anyhow::bail!("nothing to do"),
+    };
+    let entry = crate::ledger::start(&step);
+    let done = change_now(tool);
+    // A command is checked only by its proof check; a save, by the file system saying so.
+    let outcome = match &done {
+        Err(_) => "failed",
+        Ok(c) if c.said.contains("\u{26A0} Checked") => "unconfirmed",
+        Ok(c) if matches!(tool, Tool::Run(_)) && !c.said.contains("\u{2713} Checked") => "unconfirmed",
+        Ok(_) => "confirmed",
+    };
+    let said = match &done {
+        Ok(c) => c.said.clone(),
+        Err(e) => format!("That didn't work: {e}"),
+    };
+    if let Some(id) = entry {
+        crate::ledger::finish(id, outcome, &said);
+    }
+    crate::actlog::record("files", &format!("{} ({})", step, outcome_words(outcome)));
+    done
+}
+
+/// A step's outcome, for the person's list.
+fn outcome_words(outcome: &str) -> &'static str {
+    match outcome {
+        "confirmed" => "done, checked",
+        "unconfirmed" => "done, not checked",
+        _ => "didn't work",
+    }
+}
+
+fn change_now(tool: &Tool) -> anyhow::Result<Changed> {
     match tool {
         Tool::Write(path, content) => crate::files::write(path, content).map(|said| Changed { said, made: None }),
         Tool::Edit(path, body) => crate::files::edit(path, body).map(|(said, copy)| Changed { said, made: Some(copy) }),
@@ -1422,7 +1462,8 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     // A step this task already did before it was interrupted isn't done again
     // (ledger.rs): Izuki knows from its record, the AI needn't remember.
     let done = on_record(tool);
-    if let Some(no) = done.as_deref().and_then(|step| crate::ledger::check(step, last_user)) {
+    let page = matches!(tool, Tool::Click(_) | Tool::ClickWith(..) | Tool::Drag(..) | Tool::Upload(..) | Tool::Type(..) | Tool::Select(..));
+    if let Some(no) = done.as_ref().filter(|(_, once)| *once).and_then(|(step, _)| crate::ledger::check(step, last_user, page)) {
         return no;
     }
     // In a mission, each step is recorded by name before it runs (mission_journal.rs).
@@ -1430,10 +1471,15 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         Ok(step) => step,
         Err(reason) => return format!("That didn't work: {}", reason.explanation()),
     };
-    let entry = done.as_deref().and_then(crate::ledger::start);
+    let entry = done.as_ref().and_then(|(step, _)| crate::ledger::start(step));
     let said = run_tool_now(tool, last_user, alive);
-    if let Some(id) = entry {
-        crate::ledger::finish(id, if step_failed(&said) { "failed" } else if said.contains("(not confirmed") { "unconfirmed" } else { "confirmed" });
+    if let (Some(id), Some((step, _))) = (entry, &done) {
+        let outcome = if step_failed(&said) { "failed" } else if said.contains("(not confirmed") { "unconfirmed" } else { "confirmed" };
+        crate::ledger::finish(id, outcome, &said);
+        // Izuki's own abilities are mostly questions: the person's list is for changes.
+        if !matches!(tool, Tool::Izuki(_)) {
+            crate::actlog::record(if page { "browser" } else { "apps" }, &format!("{step} ({})", outcome_words(outcome)));
+        }
     }
     // The page itself read in the Izuki browser, not a search or a file.
     if matches!(tool, Tool::Browse(_)) && !step_failed(&said) {
@@ -1445,21 +1491,35 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
     said
 }
 
-/// A page action that changes something, as the step ledger names it (by
-/// page and control, never by number); None for a look, and for typing
-/// (typing the same again changes nothing).
-fn on_record(tool: &Tool) -> Option<String> {
+/// A step that changes something, as the step ledger names it (on a page,
+/// by page and control, never by number), and whether it is done only once
+/// per time it's asked for (a click, a send) rather than safe to repeat
+/// (typing the same into a field, picking the same choice). None for a look.
+/// Saves, edits and commands are recorded where they run (do_change).
+fn on_record(tool: &Tool) -> Option<(String, bool)> {
     let thing = |n: &u32| crate::browser::thing(*n);
-    match tool {
-        Tool::Click(n) => Some(format!("click {}", thing(n)?)),
-        Tool::ClickWith(n, how) => Some(format!("{how} click {}", thing(n)?)),
+    Some(match tool {
+        Tool::Click(n) => (format!("click {}", thing(n)?), true),
+        Tool::ClickWith(n, how) => (format!("{how} click {}", thing(n)?), true),
         Tool::Drag(n, to) => {
             let onto = to.trim().trim_start_matches('#').parse::<u32>().ok().and_then(|m| thing(&m)).unwrap_or_else(|| to.trim().to_string());
-            Some(format!("drag {} onto {onto}", thing(n)?))
+            (format!("drag {} onto {onto}", thing(n)?), true)
         }
-        Tool::Upload(n, file) => Some(format!("upload {} into {}", file.rsplit(['/', '\\']).next().unwrap_or(file), thing(n)?)),
-        _ => None,
-    }
+        Tool::Upload(n, file) => (format!("upload {} into {}", file.rsplit(['/', '\\']).next().unwrap_or(file), thing(n)?), true),
+        // What was typed is never kept, only a mark that tells two texts apart.
+        // Enter sends it: then it is done once.
+        Tool::Type(n, text, submit) => {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            text.hash(&mut h);
+            let sent = if *submit { " and press Enter" } else { "" };
+            (format!("type text #{:04x} into {}{sent}", h.finish() & 0xffff, thing(n)?), *submit)
+        }
+        Tool::Select(n, choice) => (format!("choose \u{201C}{choice}\u{201D} in {}", thing(n)?), false),
+        Tool::Flow(name, what) => (format!("workflow {name}: {}", crate::web::clip(what, 80)), true),
+        Tool::Izuki(ask) => (format!("Izuki's own ability: {}", crate::web::clip(ask, 80)), false),
+        _ => return None,
+    })
 }
 
 /// A request's steps start: a run of its task in the step ledger, and the AI
@@ -3237,6 +3297,16 @@ mod fit_tests {
 
     /// One address in a request is opened before the AI is asked; none, two,
     /// another browser, or a question whether it is safe: not.
+    #[test]
+    fn every_change_is_on_the_record_and_sends_happen_once() {
+        let (flow, once) = on_record(&Tool::Flow("Send invoice".into(), "to Acme".into())).expect("a workflow is recorded");
+        assert!(flow.starts_with("workflow Send invoice") && once, "a workflow may send: never twice unasked");
+        let (_, once) = on_record(&Tool::Izuki("what's due this week".into())).expect("an ability is recorded");
+        assert!(!once, "an ability (mostly a question) may be asked again");
+        assert_eq!(on_record(&Tool::Search("kettles".into())), None, "a look changes nothing");
+        assert_eq!(on_record(&Tool::Write("a.txt".into(), "x".into())), None, "a save is recorded where it runs (do_change)");
+    }
+
     #[test]
     fn the_one_page_a_request_names_is_opened_first() {
         assert_eq!(named_page("Open http://127.0.0.1:5000/shop and add two boxes.").as_deref(), Some("http://127.0.0.1:5000/shop"));

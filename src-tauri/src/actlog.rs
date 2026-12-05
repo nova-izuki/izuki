@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 pub struct Entry {
     /// When (Unix milliseconds).
     pub at: i64,
-    /// What sort of thing: screen, apps, style, files, messages, phone, system.
+    /// What sort of thing: screen, browser, apps, style, files, messages, phone, system.
     pub kind: String,
     /// What happened, in plain words.
     pub text: String,
