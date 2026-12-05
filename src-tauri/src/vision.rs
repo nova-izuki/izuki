@@ -700,27 +700,54 @@ fn room_for_screen(style: Style, limit: usize) -> usize {
 fn fitted(req: &VisionRequest, room: usize) -> Option<VisionRequest> {
     let mut r = req.clone();
     r.image_jpeg.clear();
-    let over = |r: &VisionRequest| crate::easy::user_text(r).len().saturating_sub(room);
-    let cut = |text: &mut String, by: usize| {
-        let keep = text.chars().count().saturating_sub(by);
+    // Easy Mode shows only this much page text (easy.rs): the rest costs
+    // nothing, and cutting it one character at a time used to spin.
+    r.page_text = r.page_text.trim().chars().take(1500).collect();
+    // Measured as sent: inside a JSON string (quotes, newlines and escapes
+    // count) and in UTF-16 units, as a JavaScript service counts a length.
+    let over = |r: &VisionRequest| serde_json::to_string(&crate::easy::user_text(r)).map_or(usize::MAX, |j| j.encode_utf16().count()).saturating_sub(room);
+    let cut = |text: &mut String, by: usize, keep_at_least: usize| {
+        let keep = text.chars().count().saturating_sub(by).max(keep_at_least);
         *text = text.chars().take(keep).collect();
     };
+    // The page text's first line is an instruction ("WORKING IN A TAB…", brain.rs)
+    // or the page's address: it stays.
+    let head = r.page_text.split('\n').next().map_or(0, |l| l.chars().count() + 1).min(600);
     let ask = req.user_prompt.to_lowercase();
-    let wanted = |c: &crate::uia::Control| c.focused || (c.name.chars().count() > 1 && ask.contains(&c.name.to_lowercase()));
-    while over(&r) > 0 {
+    // Words of the ask that can name a control ("open grades" → grades).
+    let named: Vec<&str> = ask
+        .split(|ch: char| !ch.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4 && !["open", "click", "press", "please", "page", "this", "that", "with", "from", "into", "then", "show", "find", "select", "choose", "button", "link", "menu", "there", "here"].contains(w))
+        .collect();
+    // A page link reads "Grades → https://…": its name is before the arrow.
+    let exact = |c: &crate::uia::Control| {
+        let name = c.name.split(" → ").next().unwrap_or("").trim().to_lowercase();
+        c.focused || (name.chars().count() > 1 && ask.contains(&name))
+    };
+    let wanted = |c: &crate::uia::Control| {
+        let name = c.name.split(" → ").next().unwrap_or("").trim().to_lowercase();
+        exact(c) || name.split(|ch: char| !ch.is_alphanumeric()).any(|w| named.contains(&w))
+    };
+    loop {
         let by = over(&r);
+        if by == 0 {
+            break;
+        }
         if let Some(i) = r.controls.iter().rposition(|c| (c.below || c.hidden) && !wanted(c)) {
             r.controls.remove(i);
-        } else if !r.page_text.is_empty() {
-            cut(&mut r.page_text, by);
+        } else if r.page_text.chars().count() > head {
+            cut(&mut r.page_text, by, head);
         } else if !r.ocr_text.is_empty() {
-            cut(&mut r.ocr_text, by);
+            cut(&mut r.ocr_text, by, 0);
         } else if !r.windows.is_empty() {
             r.windows.clear();
         } else if let Some(c) = r.controls.iter_mut().filter(|c| c.value.chars().count() > 80).max_by_key(|c| c.value.len()) {
-            // 79 + "…" = 80, so a cut value is never picked again.
-            c.value = c.value.chars().take(79).collect::<String>() + "…";
+            // 77 + "…" is shorter in any count, and never picked again.
+            c.value = c.value.chars().take(77).collect::<String>() + "…";
         } else if let Some(i) = r.controls.iter().rposition(|c| !wanted(c)) {
+            r.controls.remove(i);
+        } else if let Some(i) = r.controls.iter().rposition(|c| !exact(c)) {
+            // Only shares a word with the ask ("Week 3 reading"): last to go (CodeRabbit #247).
             r.controls.remove(i);
         } else {
             return None;
@@ -2165,6 +2192,35 @@ Safety Categories: PII/Privacy"));
     }
 
     #[test]
+    fn fitting_keeps_the_link_the_ask_names_and_the_tab_instruction() {
+        // An LMS page through the extension: 150 links named "X → address",
+        // Grades last (page elements come at the end of the list).
+        let mut req = request((1280, 720), Rect { x: 0, y: 0, w: 1280, h: 720 });
+        req.controls = (1..=150)
+            .map(|i| {
+                let mut c = control(900 + i, 10, 10 + i as i32);
+                c.kind = "Hyperlink".into();
+                c.name = if i == 150 { "Grades → https://lms.example/course/7/grades".into() } else { format!("Week {i} reading → https://lms.example/course/7/week/{i}") };
+                c
+            })
+            .collect();
+        req.page_text = format!("WORKING IN A TAB THE USER ISN'T LOOKING AT: act only on the numbered page elements.\n{}", "Course text. ".repeat(900));
+        let room = room_for_screen(Style::Easy, 16_000);
+        for ask in ["open my grades", "open Grades"] {
+            req.user_prompt = ask.into();
+            let fit = fitted(&req, room).expect("fits");
+            assert!(fit.controls.iter().any(|c| c.name.starts_with("Grades")), "{ask}: the named link stays");
+            assert!(fit.page_text.starts_with("WORKING IN A TAB"), "the tab instruction is never cut");
+            let sent = serde_json::to_string(&crate::easy::user_text(&fit)).unwrap().encode_utf16().count();
+            assert!(sent <= room, "{sent} > {room}");
+        }
+        // A partial name: "submit" keeps "Submit assignment".
+        req.controls[10].name = "Submit assignment".into();
+        req.user_prompt = "click submit".into();
+        assert!(fitted(&req, room).unwrap().controls.iter().any(|c| c.name == "Submit assignment"));
+    }
+
+    #[test]
     fn an_action_planned_twice_in_a_row_runs_once_unless_repeating_is_the_point() {
         let mut grades = control(45, 100, 100);
         grades.name = "Grades".into();
@@ -2317,6 +2373,15 @@ Safety Categories: PII/Privacy"));
         assert!(fit.controls.len() > 20, "{} controls left", fit.controls.len());
         assert!(fit.controls.windows(2).all(|w| w[0].id < w[1].id), "the list keeps its order and numbers");
         assert!(starter_request_len(&busy) < 16_000, "{}", starter_request_len(&busy));
+
+        // Many links sharing a word with the ask still fit; the named one stays (CodeRabbit #247).
+        let mut weeks = small.clone();
+        weeks.user_prompt = "open the Week 3 reading".into();
+        weeks.controls = (1..=80).map(|i| Control { name: format!("Week {i} reading → https://school.example/course/readings/{}", "x".repeat(140)), ..control(i, 10, 10) }).collect();
+        weeks.controls[2].name = "Week 3 reading".into();
+        let fit = fitted(&weeks, room).expect("fits by dropping shared-word links");
+        assert!(fit.controls.iter().any(|c| c.name == "Week 3 reading"), "the exact match stays");
+        assert!(fit.controls.len() < 80);
 
         // Even at its shortest it can't fit: a clear no, not a 413.
         let mut huge = small.clone();
