@@ -516,9 +516,11 @@ pub fn run_all(app: &AppHandle) -> bool {
             eprintln!("[missions] doing: {}", m.text.chars().take(80).collect::<String>());
             // Picked up after a restart, a mission is the same task: what it already did isn't done twice (ledger.rs).
             let pinned = crate::ledger::pin(format!("mission {}", m.id));
+            // Its own conversation: not the person's phone chat, in or out.
+            let talk = crate::companion::own_talk(format!("mission {}", m.id));
             let mut reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::companion::respond(&app, &m.text, false, &|_| {})))
                 .unwrap_or_else(|_| crate::companion::Reply { text: "The executor failed. Some actions may already have happened; inspect the current result before retrying.".into(), outcome: TaskOutcome::Failed, ..Default::default() });
-            drop(pinned);
+            drop((talk, pinned));
             let usage = scope.finish(&mut reply);
             drop(scope);
             let stopped = STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().take().is_some_and(|c| c == m.id);
