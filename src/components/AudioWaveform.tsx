@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { api, EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, peakToLevel, smoothLevel, wavePhaseSpeed } from "../lib/audioVisual";
+import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
 
-export const WAVES = ["silk", "bars", "mirror", "neon", "dots"] as const;
+export const WAVES = ["silk", "pillars", "bars", "mirror", "neon", "dots"] as const;
 export type WaveStyle = (typeof WAVES)[number];
 
 /** The chosen style, or for "auto" one per song (the same song keeps its look). */
@@ -123,6 +124,7 @@ export function Waveform({
   listen?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pillarState = useRef<{ env?: Float32Array }>({});
   const target = useRef(0);
   const history = useRef(new LevelHistory());
   const shown = useRef(0);
@@ -171,6 +173,7 @@ export function Waveform({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const motionless = frozen || reduced;
+    pillarState.current = {};
     const mid = height / 2;
     const lines = [
       { freq: 0.16, phase: 0, amp: 1, rgba: "143,199,255,0.95", w: 1.8 },
@@ -206,7 +209,22 @@ export function Waveform({
       ctx.clearRect(0, 0, width, height);
       ctx.shadowBlur = 0;
 
-      if (style === "bars" || style === "mirror") {
+      if (style === "pillars") {
+        // The IZUKI pillars — exactly the renderer the phone, the cursor and
+        // the TV use (docs/app/pillars.js). This surface only supplies the
+        // shared measured history, so the same sound looks the same here.
+        drawPillars(ctx, {
+          width,
+          height,
+          sample: (lag) => history.current.sample(1 - lag),
+          colors: PILLAR_COLORS,
+          live: true,
+          gain: 2.4,
+          reduced: motionless,
+          time: time.current,
+          state: pillarState.current,
+        });
+      } else if (style === "bars" || style === "mirror") {
         const count = Math.max(5, Math.round(width / 6));
         const gap = width / count;
         const barWidth = Math.max(1.6, gap * 0.55);
