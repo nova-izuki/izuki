@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, peakToLevel, smoothLevel, wavePhaseSpeed } from "../lib/audioVisual";
 
-export const WAVES = ["silk", "bars", "mirror", "neon", "dots"] as const;
+export const WAVES = ["silk", "pillars", "bars", "mirror", "neon", "dots"] as const;
 export type WaveStyle = (typeof WAVES)[number];
 
 /** The chosen style, or for "auto" one per song (the same song keeps its look). */
@@ -206,7 +206,39 @@ export function Waveform({
       ctx.clearRect(0, 0, width, height);
       ctx.shadowBlur = 0;
 
-      if (style === "bars" || style === "mirror") {
+      if (style === "pillars") {
+        // The IZUKI pillars, the same shape the phone draws: rounded bars that
+        // read the measured history, newest at the middle, with one cheap
+        // bloom instead of a shadow per bar.
+        const count = Math.max(11, Math.min(44, Math.round(width / 8)));
+        const pitch = width / count;
+        const barWidth = Math.max(2, Math.min(4.4, pitch * 0.44));
+        const floor = Math.max(2, height * 0.05);
+        const maxH = height - floor - 2;
+        const center = (count - 1) / 2;
+        const grad = ctx.createLinearGradient(0, 0, width, 0);
+        grad.addColorStop(0, "#67e8f9");
+        grad.addColorStop(0.38, "#a78bfa");
+        grad.addColorStop(0.7, "#e879f9");
+        grad.addColorStop(1, "#67e8f9");
+        const clock = motionless ? 0 : time.current;
+        ctx.fillStyle = grad;
+        for (let i = 0; i < count; i++) {
+          const fromCenter = Math.abs(i - center) / Math.max(1, center);
+          const taper = 0.58 + 0.42 * Math.cos(fromCenter * Math.PI * 0.5);
+          const measured = history.current.sample(1 - fromCenter * 0.6);
+          const ripple = 0.05 * Math.sin(i * 1.7 + clock * 2.2) + 0.03 * Math.sin(i * 0.9 - clock * 1.4);
+          const target = Math.max(0.04, Math.pow(0.06 + measured * 0.94, 0.62) * taper * (0.95 + ripple));
+          const bh = Math.max(floor, target * maxH);
+          const x = i * pitch + (pitch - barWidth) / 2;
+          const y = mid - bh / 2;
+          ctx.globalAlpha = 0.18;
+          ctx.beginPath(); ctx.roundRect(x - 1, y - 1, barWidth + 2, bh + 2, barWidth / 2 + 1); ctx.fill();
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath(); ctx.roundRect(x, y, barWidth, bh, barWidth / 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      } else if (style === "bars" || style === "mirror") {
         const count = Math.max(5, Math.round(width / 6));
         const gap = width / count;
         const barWidth = Math.max(1.6, gap * 0.55);

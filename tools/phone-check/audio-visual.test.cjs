@@ -144,4 +144,21 @@ win.IzukiOrb.kick();
 pending(1100);
 check(frames.length === 0, "a collapsed ribbon does not schedule another frame");
 
+// ---- one shared pillar engine, not a per-screen copy --------------------
+check(/function paintBars\(r, now\)/.test(orb), "the rounded pillars are part of the shared engine");
+check(/roundRect\(x, y, barW, bh, rad\)/.test(orb), "every bar has a rounded cap");
+check(/const LOOKS = \["auto", "bars", "current", "minimal", "off"\]/.test(orb), "one setting covers every surface");
+check(/function paintMinimal/.test(orb), "the minimal line is a real choice");
+check(/window\.IzukiWave = \{/.test(orb), "the shared component is exposed for future screens");
+check(/if \(resolveLook\(r\) === "off"\) return false/.test(orb), "a surface set to Off gets no animation frames");
+check(/IzukiOrb\.level\(Math\.min\(1, v \* 9\), "mic"\);[\s\S]{0,160}IzukiOrb\.bands\(bands\)/.test(index), "the call meter feeds real bands to the same engine");
+check(/id="wave-look"[\s\S]{0,1000}<option value="auto"[\s\S]{0,240}<option value="bars"[\s\S]{0,240}<option value="current"[\s\S]{0,240}<option value="minimal"[\s\S]{0,240}<option value="off"/.test(index), "Settings offers Automatic, Vertical waveform, Orb, Minimal and Off");
+check(typeof win.IzukiWave?.look === "function" && win.IzukiOrb.state().look === "auto", "the shared engine starts on Automatic");
+win.IzukiWave.look("off");
+check(win.IzukiOrb.state().look === "off", "the chosen look is global");
+win.IzukiWave.mute(true);
+check(win.IzukiOrb.state().muted === true, "muted is its own reported state");
+win.IzukiWave.bands({ low: 0.2, mid: 0.5, high: 0.8 });
+check(win.IzukiOrb.state().bands.high === 0.8, "measured bands reach the engine");
+
 console.log(`audio-visual: ${checks} checks passed`);

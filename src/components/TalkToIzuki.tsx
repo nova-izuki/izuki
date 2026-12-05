@@ -288,7 +288,7 @@ export function TalkToIzuki() {
         {settings.island_enabled && (
           <Row label="Island waveform" hint="How the Island moves with your music. Auto gives each song its own look.">
             <div className="flex flex-wrap justify-end gap-1">
-              {(["auto", "silk", "bars", "mirror", "neon", "dots"] as const).map((w) => (
+              {(["auto", "pillars", "silk", "bars", "mirror", "neon", "dots"] as const).map((w) => (
                 <button
                   key={w}
                   type="button"
