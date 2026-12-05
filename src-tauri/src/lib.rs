@@ -529,6 +529,8 @@ pub fn run() {
             commands::missions_clear_done,
             commands::missions_run,
             commands::mission_retry,
+            commands::mission_on_screen,
+            commands::mission_control,
             commands::ext_info,
             commands::extension_browsers,
             commands::prepare_browser_extension,

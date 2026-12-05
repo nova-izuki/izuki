@@ -2685,14 +2685,14 @@ fn has_status(e: &str, code: &str) -> bool {
 /// not — asking again only makes the person wait for the same failure.
 pub(crate) fn temporary_trouble(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
-    [
+    free_day_used(err).is_none() && [
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
         "no such host", "dns", "429", "too many requests", "rate limit", "rate-limit",
         "overloaded", "unavailable", "free limit reached",
     ]
     .iter()
     .any(|p| e.contains(p))
-        || ["500", "502", "503", "504"].iter().any(|c| has_status(&e, c))
+        || free_day_used(err).is_none() && ["500", "502", "503", "504"].iter().any(|c| has_status(&e, c))
 }
 
 /// Every brain said no at once. If any of those was *temporary* — a timeout, a
@@ -2712,7 +2712,7 @@ fn is_hopeless(err: &str) -> bool {
     // The free starter brain answers "402 … Free limit reached … wait 44
     // seconds": a wait, not an empty wallet.
     let limited = has_status(&e, "429") || e.contains("too many requests") || e.contains("rate limit") || e.contains("rate-limit") || e.contains("free limit reached");
-    if limited && !out_of_money {
+    if limited && !out_of_money && free_day_used(err).is_none() {
         return false;
     }
     out_of_money
@@ -2927,6 +2927,9 @@ fn last_resort(mut plan: VisionPlan, wants_action: bool) -> VisionPlan {
 /// again for every other brain. It is unreadable, it says nothing anyone can
 /// act on, and it prints an account id that belongs to nobody but them.
 pub(crate) fn why_none_answered(errors: &[String]) -> String {
+    if let Some(said) = errors.iter().find_map(|e| free_day_used(e)) {
+        return said;
+    }
     let all = errors.join(" ").to_lowercase();
     let any = |words: &[&str]| words.iter().any(|w| all.contains(w));
     // Out of credit is not the same as busy: waiting won't fix it.
@@ -2954,6 +2957,9 @@ pub(crate) fn why_none_answered(errors: &[String]) -> String {
 /// sentence above; everything else (Izuki's own clear messages, like "that's
 /// a PDF — open it on screen") is left exactly as it is.
 pub(crate) fn plain_error(e: &str) -> String {
+    if let Some(said) = free_day_used(e) {
+        return said;
+    }
     let low = e.to_lowercase();
     let provider = [
         "rate-limiting", "rate limit", "429", "too many requests", "no credits", "insufficient_quota",
@@ -2966,6 +2972,28 @@ pub(crate) fn plain_error(e: &str) -> String {
     } else {
         e.to_string()
     }
+}
+
+/// How the person is told the free starter's replies for the day are used
+/// up: not "in a minute" but when they come back (the Chat tab says the same,
+/// src/lib/chatIntent.ts). Missions wait for the reset on it (missions.rs).
+pub(crate) const FREE_DAY_USED: &str = "The free AI has used its free replies for today";
+
+/// The free starter's daily cap ("Free limit reached: 100 replies a day per
+/// IP. It resets at 00:00 UTC, in 2 hours"), in words; None for any other
+/// error, its 45-second wait included.
+pub(crate) fn free_day_used(e: &str) -> Option<String> {
+    let low = e.to_ascii_lowercase();
+    if !["replies a day", "daily limit", "daily free limit"].iter().any(|w| low.contains(w)) {
+        return None;
+    }
+    // Same byte positions: only ASCII letters were lowered.
+    let reset = low.find("resets at ").map(|i| e[i + 10..].split(['.', ';', '"']).next().unwrap_or("").trim()).filter(|r| !r.is_empty());
+    let keep_going = "Add a free key in Settings \u{2192} Izuki's brain to keep going now.";
+    Some(match reset {
+        Some(at) => format!("{FREE_DAY_USED} \u{2014} it resets at {at}. {keep_going}"),
+        None => format!("{FREE_DAY_USED}. {keep_going}"),
+    })
 }
 
 fn ask_racing(
@@ -8188,6 +8216,13 @@ mod speed_tests {
         assert_eq!(starter_wait(None, Some(now + s(3600)), now), STARTER_MAX_WAIT);
         assert!(is_starter(&starter_brain()));
         assert!(temporary_trouble("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), "a turn to wait for, so the task tries again");
+        // The day's cap is not: nothing to retry until it resets, and every surface says when.
+        let day = r#"starter answered 402 Payment Required: {"error":{"code":"FREE_LIMIT","message":"Free limit reached: 100 replies a day per IP. It resets at 00:00 UTC, in 2 hours. Get unlimited replies with a key."}}"#;
+        assert!(!temporary_trouble(day) && is_hopeless(day));
+        let said = plain_error(day);
+        assert!(said.starts_with(FREE_DAY_USED) && said.contains("resets at 00:00 UTC, in 2 hours"), "{said}");
+        assert!(!said.contains('{'), "no raw reply read out on the phone or by voice: {said}");
+        assert_eq!(free_day_used("402 Payment Required: Free limit reached: 1 reply every 45 seconds per IP"), None);
         // Restart run 12, mid-task: waited for, not the end of the task (chat.rs).
         assert!(temporary_trouble("Izuki's free starter brain: HTTP 503 Service Unavailable: {\"status\":503,\"success\":false,\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The Classic API is at its limit right now. Retry after 10s"));
     }

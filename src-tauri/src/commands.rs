@@ -1910,6 +1910,29 @@ pub fn mission_retry(app: AppHandle, id: String) -> Vec<crate::missions::Mission
     all
 }
 
+/// One mission: "pause", "resume", "cancel" or "first".
+#[tauri::command]
+pub fn mission_control(app: AppHandle, id: String, action: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = match action.as_str() {
+        "pause" => crate::missions::pause(&id),
+        "resume" => crate::missions::resume(&id),
+        "cancel" => crate::missions::cancel(&id),
+        "first" => crate::missions::first(&id),
+        _ => return Err(format!("unknown mission action {action}")),
+    };
+    let _ = app.emit(crate::missions::CHANGED, ());
+    Ok(all)
+}
+
+/// "Do it on my screen": the person hands a waiting mission the screen, and it starts now.
+#[tauri::command]
+pub fn mission_on_screen(app: AppHandle, id: String) -> Vec<crate::missions::Mission> {
+    let all = crate::missions::on_screen(&id);
+    crate::missions::run_all(&app);
+    let _ = app.emit(crate::missions::CHANGED, ());
+    all
+}
+
 /// A mission's result into Izuki Notes.
 #[tauri::command]
 pub async fn mission_save_note(app: AppHandle, id: String) -> Result<String, String> {

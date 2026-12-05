@@ -205,16 +205,19 @@ pub fn parse(said: &str) -> Option<Ask> {
     if s.contains(" remind me") || s.contains(" reminder") || s.contains(" alarm") {
         return None;
     }
-    // A new routine needs a repeating time word.
+    // A new routine needs a repeating time word. "On weekdays" alone also
+    // describes things ("what time does it open on weekdays"), so that form
+    // needs a time too ("on weekdays at 8, check my email").
+    let timed = time_in(&s).is_some();
     let every = if s.contains(" every hour") || s.contains(" hourly") {
         "hourly"
-    } else if s.contains(" every weekday") || s.contains(" on weekdays") || s.contains(" every work day") {
+    } else if s.contains(" every weekday") || (timed && s.contains(" on weekdays")) || s.contains(" every work day") {
         "weekdays"
-    } else if s.contains(" every weekend") || s.contains(" on weekends") {
+    } else if s.contains(" every weekend") || (timed && s.contains(" on weekends")) {
         "weekends"
     } else if let Some(d) = [("monday", "mon"), ("tuesday", "tue"), ("wednesday", "wed"), ("thursday", "thu"), ("friday", "fri"), ("saturday", "sat"), ("sunday", "sun")]
         .iter()
-        .find(|(w, _)| s.contains(&format!(" every {w}")) || s.contains(&format!(" on {w}s")))
+        .find(|(w, _)| s.contains(&format!(" every {w}")) || (timed && s.contains(&format!(" on {w}s"))))
         .map(|(_, d)| *d)
     {
         d
@@ -583,6 +586,9 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(parse("what time is it").is_none());
+        assert!(parse("tell me what time the depot opens on weekdays").is_none(), "a question about weekdays isn't a schedule");
+        assert!(parse("is the gym open on sundays").is_none());
+        assert!(matches!(parse("on weekdays at 8 check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"));
         assert!(parse("remind me at 5pm to call mum").is_none(), "a one-off reminder isn't a routine");
         assert!(parse("remind me every day at 8 to take my pills").is_none(), "a repeating reminder stays a reminder");
         assert_eq!(parse("pause the email routine"), Some(Ask::Pause("email".into())));
