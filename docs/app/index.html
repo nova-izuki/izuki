@@ -1479,6 +1479,9 @@
     const callOpen = !$("live").hidden;
     chatWave.classList.toggle("live", !callOpen && (orbState === "listening" || orbState === "speaking"));
   };
+  // The ribbon grows over 0.3 s, and the loop sleeps while it is 0 px tall:
+  // wake it once the ribbon has its height, or it stays blank until the next sound.
+  chatWave.addEventListener("transitionend", () => window.IzukiOrb?.kick());
   // Development-only audio diagnostics (?audio-debug): the same measured state
   // the waveform uses, so capture, event rate and animation can be checked on a
   // phone or in emulation. Nothing is recorded or sent anywhere.
