@@ -25,6 +25,7 @@ import {
 import { createEyeTracker, type EyeFrame, type EyeGuide, type EyeTracker } from "../lib/eyeTrack";
 import { FIXATION_MS, newValidation, summarizeValidation, validationStep, validationView, type ValidationState, type ValidationSummary } from "../lib/eyeControl";
 import { CALIBRATION_MAX_RMS, CALIBRATION_TARGETS } from "../lib/eyeMap";
+import { chipUnder, fanOut, lookError, pickTarget, reachFor, type Near, type Pt } from "../lib/eyePick";
 import {
   acceptGazeJump,
   cameraProblem,
@@ -222,7 +223,16 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
     // Where a steady look has settled: the control it's on or nearest to,
     // because even a good gaze map lands a few percent off. Asked once per
     // look; when the eyes move on (steadySince changes) it lets go.
-    let lock: { x: number; y: number; nx: number; ny: number; nw: number; nh: number; since: number } | null = null;
+    // sticky: until when a control picked from a choice stays locked while
+    // the look stays near (looking at it after picking must not ask again).
+    let lock: { x: number; y: number; nx: number; ny: number; nw: number; nh: number; since: number; sticky?: number } | null = null;
+    /** Several controls a look could mean, offered as numbered chips (eyePick.ts). */
+    let choice: { at: Pt; targets: Near[]; chips: Pt[]; until: number } | null = null;
+    let lastPointerMode = false;
+    const aspect = () => window.innerWidth / Math.max(1, window.innerHeight);
+    const lockOn = (t: Near, since: number, sticky = 0) => {
+      lock = { x: t.nx + t.nw / 2, y: t.ny + t.nh / 2, nx: t.nx, ny: t.ny, nw: t.nw, nh: t.nh, since, sticky };
+    };
     let lockAsked = -1;
     let lockFrom = { x: 0, y: 0 };
     let runtimeStopped = false;
@@ -460,6 +470,43 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
       if (!g) return;
       g.clearRect(0, 0, W, H);
       if (!show) return;
+      if (choice) {
+        // The choices: each control outlined, a line to its numbered chip, and its name.
+        g.font = "600 12px system-ui, sans-serif";
+        g.textAlign = "center";
+        choice.targets.forEach((t, i) => {
+          const chip = choice!.chips[i];
+          const cx = chip.x * W;
+          const cy = chip.y * H;
+          g.setLineDash([4, 4]);
+          g.strokeStyle = "rgba(94,231,255,0.7)";
+          g.lineWidth = 1.5;
+          g.strokeRect(t.nx * W - 2, t.ny * H - 2, t.nw * W + 4, t.nh * H + 4);
+          g.beginPath();
+          g.moveTo(cx, cy);
+          g.lineTo((t.nx + t.nw / 2) * W, (t.ny + t.nh / 2) * H);
+          g.stroke();
+          g.setLineDash([]);
+          g.beginPath();
+          g.arc(cx, cy, 24, 0, Math.PI * 2);
+          g.fillStyle = "rgba(8,14,28,0.88)";
+          g.fill();
+          g.strokeStyle = "rgba(94,231,255,0.95)";
+          g.lineWidth = 2;
+          g.stroke();
+          g.fillStyle = "white";
+          g.font = "700 18px system-ui, sans-serif";
+          g.fillText(String(i + 1), cx, cy + 6);
+          g.font = "600 12px system-ui, sans-serif";
+          const name = t.name.length > 22 ? `${t.name.slice(0, 21)}…` : t.name || (t.field ? "text box" : "control");
+          g.fillStyle = "rgba(8,14,28,0.88)";
+          const w = g.measureText(name).width + 12;
+          g.fillRect(cx - w / 2, cy + 28, w, 18);
+          g.fillStyle = "rgba(255,255,255,0.95)";
+          g.fillText(name, cx, cy + 41);
+        });
+        g.textAlign = "start";
+      }
       const held = lock && lock.since === steadySince ? lock : null;
       const px = (held ? held.x : pointer.x) * W;
       const py = (held ? held.y : pointer.y) * H;
@@ -490,6 +537,29 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
       g.arc(px, py, 2.5, 0, Math.PI * 2);
       g.fillStyle = "rgba(255,255,255,0.98)";
       g.fill();
+    };
+
+    /** Press where the eye mouse is, once (a double blink, or "click" said). */
+    const clickNow = (now: number, said: string) => {
+      if (now - clickAt <= 900) return;
+      clickAt = now;
+      if (lock) lock.sticky = 0;
+      setStatus(said);
+      // Always let go, whatever the press did; say so if that fails
+      // (the native watchdog also lets go of an eye-held button after 1.5 s).
+      void api
+        .airButton(false, true)
+        .catch(() => undefined)
+        .finally(() => {
+          void api.airButton(false, false).catch(() => setStatus("Couldn't let go of the mouse button — click once with the real mouse."));
+        });
+      tell({
+        state: "ready",
+        message: "Clicked. Keep looking to steer.",
+        face: true,
+        calibrated: true,
+        clicks: true,
+      });
     };
 
     /**
@@ -978,48 +1048,54 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
       // another control.
       if (lockAsked === steadySince && Math.hypot(pointer.x - lockFrom.x, pointer.y - lockFrom.y) > 0.035) steadySince = now;
       const settled = now > calAt && now - steadySince >= FIXATION_MS;
-      if (lock && lock.since !== steadySince) lock = null;
+      if (lock && lock.since !== steadySince) {
+        // A picked control holds while the look stays near it; otherwise a new look is a new question.
+        if (lock.sticky && now < lock.sticky && Math.hypot(pointer.x - lock.x, pointer.y - lock.y) < 0.25) lock.since = steadySince;
+        else lock = null;
+      }
+      if (choice && now > choice.until) choice = null;
       if (settled && lockAsked !== steadySince) {
         lockAsked = steadySince;
         lockFrom = { x: pointer.x, y: pointer.y };
         const since = steadySince;
-        void api.eyeTarget(pointer.x, pointer.y).then((box) => {
-          if (!box || since !== steadySince) return;
-          lock = { x: box.nx + box.nw / 2, y: box.ny + box.nh / 2, nx: box.nx, ny: box.ny, nw: box.nw, nh: box.nh, since };
-        }).catch(() => undefined);
+        const asked = now;
+        if (choice) {
+          // Choosing: a look at a chip picks it; a look far away drops the choice.
+          const i = chipUnder(pointer, choice.chips, aspect());
+          if (i >= 0) {
+            lockOn(choice.targets[i], since, now + 4000);
+            choice = null;
+            setStatus(clicksRef.current ? "Picked — double blink or say “click”." : "Picked — say “click”.");
+          } else if (Math.hypot(pointer.x - choice.at.x, pointer.y - choice.at.y) > 0.25) choice = null;
+        } else if (!(lock && lock.sticky && now < lock.sticky)) {
+          const error = lookError(verdict?.accuracy);
+          const at = { x: pointer.x, y: pointer.y };
+          void api.eyeTargets(at.x, at.y, reachFor(error)).then((found) => {
+            if (since !== steadySince) return;
+            const p = pickTarget(found, error);
+            if (p.kind === "one") lockOn(p.target, since);
+            else if (p.kind === "choose") {
+              choice = { at, targets: p.targets, chips: fanOut(at, p.targets.length, aspect()), until: asked + 8000 };
+              setStatus("A few things here — look at a number, or say it.");
+            }
+          }).catch(() => undefined);
+        }
       }
       const aim = lock && lock.since === steadySince ? lock : pointer;
-      if (pointerMode && settled) void api.airPointer(aim.x, aim.y, true).catch(() => undefined);
+      lastPointerMode = pointerMode;
+      // While choosing, the mouse waits: nothing is under it until a chip is picked.
+      if (pointerMode && settled && !choice) void api.airPointer(aim.x, aim.y, true).catch(() => undefined);
       draw(true);
 
       const steady = now - steadySince >= 500;
-      if (pointerMode && eyeClickStep(clickState, {
+      // A double blink never presses while a choice is open: it would be a guess.
+      if (pointerMode && !choice && eyeClickStep(clickState, {
         blink: f.blink,
         now,
         enabled: clicksRef.current,
         ready: true,
         steady,
-      })) {
-        if (now - clickAt > 900) {
-          clickAt = now;
-          setStatus("Clicked — eyes steady.");
-          // Always let go, whatever the press did; say so if that fails
-          // (the native watchdog also lets go of an eye-held button after 1.5 s).
-          void api
-            .airButton(false, true)
-            .catch(() => undefined)
-            .finally(() => {
-              void api.airButton(false, false).catch(() => setStatus("Couldn't let go of the mouse button — click once with the real mouse."));
-            });
-          tell({
-            state: "ready",
-            message: "Clicked. Keep looking to steer.",
-            face: true,
-            calibrated: true,
-            clicks: true,
-          });
-        }
-      }
+      })) clickNow(now, "Clicked — eyes steady.");
 
       if (!autoFaceStatus) {
         autoFaceStatus = true;
@@ -1092,6 +1168,20 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
     const offRetry = on<number>(EV.airEyeRetry, retryCal);
     const offCancel = on<void>(EV.airEyeCancel, cancelCal);
     const offCam = on<void>(EV.airCamera, () => setCamKey((k) => k + 1));
+    // "Two" picks a choice; "click" presses what the look is locked on (airsafe::voice).
+    const offSay = on<{ click: boolean; pick: number }>(EV.airEyeSay, (say) => {
+      const now = performance.now();
+      if (say.pick > 0 && choice && choice.targets[say.pick - 1]) {
+        lockOn(choice.targets[say.pick - 1], steadySince, now + 4000);
+        choice = null;
+        if (lastPointerMode && lock) void api.airPointer(lock.x, lock.y, true).catch(() => undefined);
+        setStatus("Picked — say “click” to press it.");
+      } else if (say.click && lastPointerMode && !choice && lock && lock.since === steadySince) {
+        clickNow(now, "Clicked — you said “click”.");
+      } else if (say.click) {
+        setStatus(choice ? "Pick a number first." : lastPointerMode ? "Look at what to press first." : "The eye mouse isn't on yet, so nothing was pressed.");
+      }
+    });
     retryAction.current = retryCal;
     restartAction.current = startCal;
     cancelAction.current = cancelCal;
@@ -1236,6 +1326,7 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
       void offRetry.then((f) => f()).catch(() => undefined);
       void offCancel.then((f) => f()).catch(() => undefined);
       void offCam.then((f) => f()).catch(() => undefined);
+      void offSay.then((f) => f()).catch(() => undefined);
       retryAction.current = null;
       restartAction.current = null;
       cancelAction.current = null;

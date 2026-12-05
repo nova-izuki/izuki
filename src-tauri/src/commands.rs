@@ -2474,6 +2474,14 @@ pub async fn eye_target(nx: f64, ny: f64) -> Option<crate::air::Seen> {
     blocking(move || crate::air::eye_target(nx, ny, 0.06)).await.ok().flatten()
 }
 
+/// Eye Control: every control a steady look may mean, nearest first, within
+/// `reach` of the screen's width (the overlay sets it from how accurate the
+/// look measured). Several close together become a choice, not a guess.
+#[tauri::command]
+pub async fn eye_targets(nx: f64, ny: f64, reach: f64) -> Vec<crate::air::Near> {
+    blocking(move || crate::air::eye_targets(nx, ny, reach)).await.unwrap_or_default()
+}
+
 /// Where the desktop mate's character is in its window, so only clicks on it are caught.
 #[tauri::command]
 pub fn mate_hot(x: f64, y: f64, w: f64, h: f64) {

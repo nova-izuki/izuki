@@ -326,6 +326,40 @@ pub fn eye_target(nx: f64, ny: f64, reach: f64) -> Option<Seen> {
     Some(Seen { nx: (r.x - b.x) as f64 / w, ny: (r.y - b.y) as f64 / h, nw: r.w as f64 / w, nh: r.h as f64 / h, kind: "control", field })
 }
 
+/// One control a steady look may mean (Eye Control's choices), normalized like the pointer.
+#[derive(Debug, Clone, Serialize)]
+pub struct Near {
+    pub nx: f64,
+    pub ny: f64,
+    pub nw: f64,
+    pub nh: f64,
+    pub name: String,
+    pub field: bool,
+    /// How far the look is from its edge, a share of the screen's width (0: on it).
+    pub d: f64,
+}
+
+/// Eye Control: every control a steady look may mean, nearest first (at most
+/// four), so the overlay can offer a choice instead of guessing when a
+/// webcam's look lands between two. Same rules as [`eye_target`].
+pub fn eye_targets(nx: f64, ny: f64, reach: f64) -> Vec<Near> {
+    let b = crate::capture::virtual_bounds();
+    let (w, h) = (b.w.max(1) as f64, b.h.max(1) as f64);
+    let (x, y) = to_screen(nx, ny);
+    near(&eye_controls(), x, y, (reach.clamp(0.0, 0.2) * w) as i32, b.w)
+        .into_iter()
+        .take(4)
+        .map(|(d, c)| {
+            let r = c.rect;
+            Near { nx: (r.x - b.x) as f64 / w, ny: (r.y - b.y) as f64 / h, nw: r.w as f64 / w, nh: r.h as f64 / h, name: c.name.trim().chars().take(40).collect(), field: takes_typing(&c), d: d as f64 / w }
+        })
+        .collect()
+}
+
+fn takes_typing(c: &crate::uia::Control) -> bool {
+    matches!(c.kind.as_str(), "Edit" | "ComboBox" | "Document")
+}
+
 /// What a look can settle on: things you press, pick or type into. Panes,
 /// toolbars and lists are only the space around them.
 const AIMABLE: &[&str] = &[
@@ -333,11 +367,12 @@ const AIMABLE: &[&str] = &[
     "ComboBox", "Edit", "Slider", "Spinner", "DataItem", "Document", "HeaderItem",
 ];
 
-/// The control whose edge is closest to (x, y), within `radius` pixels; a
-/// smaller control wins a tie. Hidden, scrolled-away and pane-sized ones,
-/// and containers, don't count.
-fn nearest(controls: &[crate::uia::Control], x: i32, y: i32, radius: i32, screen_w: i32) -> Option<(Rect, bool)> {
-    let mut best: Option<(i64, Rect, bool)> = None;
+/// The controls within `radius` pixels of (x, y), with how far each one's
+/// edge is: closest first, a smaller one first in a tie. Hidden,
+/// scrolled-away and pane-sized ones, and containers, don't count, and of
+/// two in the same box (a row and its link) only one does.
+fn near(controls: &[crate::uia::Control], x: i32, y: i32, radius: i32, screen_w: i32) -> Vec<(i64, crate::uia::Control)> {
+    let mut found: Vec<(i64, i64, crate::uia::Control)> = Vec::new();
     for c in controls {
         let r = c.rect;
         if c.hidden || c.below || r.w < 6 || r.h < 6 || r.w >= screen_w / 2 || !AIMABLE.contains(&c.kind.as_str()) {
@@ -349,12 +384,21 @@ fn nearest(controls: &[crate::uia::Control], x: i32, y: i32, radius: i32, screen
         if d > radius as i64 {
             continue;
         }
-        let score = d * 4096 + (r.area() / 64).min(4095);
-        if best.as_ref().map_or(true, |(s, ..)| score < *s) {
-            best = Some((score, r, matches!(c.kind.as_str(), "Edit" | "ComboBox" | "Document")));
+        found.push((d * 4096 + (r.area() / 64).min(4095), d, c.clone()));
+    }
+    found.sort_by_key(|(score, ..)| *score);
+    let mut kept: Vec<(i64, crate::uia::Control)> = Vec::new();
+    for (_, d, c) in found {
+        if !kept.iter().any(|(_, k)| k.rect == c.rect) {
+            kept.push((d, c));
         }
     }
-    best.map(|(_, r, field)| (r, field))
+    kept
+}
+
+/// The nearest of [`near`], and whether it takes typing.
+fn nearest(controls: &[crate::uia::Control], x: i32, y: i32, radius: i32, screen_w: i32) -> Option<(Rect, bool)> {
+    near(controls, x, y, radius, screen_w).into_iter().next().map(|(_, c)| (c.rect, takes_typing(&c)))
 }
 
 /// The window in front's controls, walked at most every 2.5 s while it stays

@@ -559,6 +559,13 @@ pub fn voice(said: &str) -> Option<String> {
         stop("voice");
         return Some("Eye control stopped.".into());
     }
+    // While Eye Control is the mode: "click" or a choice's number, for the overlay.
+    if let Some(say) = eye_word(&t).filter(|_| eye_lane() && allowed()) {
+        if let Some(app) = APP.get() {
+            let _ = app.emit(crate::events::AIR_EYE_SAY, &say);
+        }
+        return Some(if say.pick > 0 { format!("Number {}.", say.pick) } else { "Okay.".into() });
+    }
     let paused = PAUSED.load(Ordering::SeqCst) != 0;
     if (t.starts_with("pause") && eye_words) || (t == "pause" && eye_active()) {
         pause(Pause::Asked);
@@ -570,9 +577,48 @@ pub fn voice(said: &str) -> Option<String> {
     None
 }
 
+/// What Eye Control was told by voice: press what the look is on, or pick a choice (1-4).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EyeSay {
+    pub click: bool,
+    pub pick: u8,
+}
+
+/// The eye's own short words, said on their own: "click" (or "select", "press
+/// it", "tap"), or a choice ("two", "number 2", "the second one"). Anything
+/// longer ("click the blue button") is a request for Izuki, not these.
+fn eye_word(t: &str) -> Option<EyeSay> {
+    let t = t.trim().trim_start_matches("the ").trim_end_matches(" one").trim();
+    let t = t.strip_prefix("number ").or_else(|| t.strip_prefix("option ")).unwrap_or(t);
+    const CLICK: &[&str] = &["click", "click it", "click that", "click this", "select", "select it", "select that", "press it", "press that", "tap", "tap it"];
+    if CLICK.contains(&t) {
+        return Some(EyeSay { click: true, pick: 0 });
+    }
+    let pick = match t {
+        "one" | "1" | "first" => 1,
+        "two" | "2" | "second" | "to" | "too" => 2,
+        "three" | "3" | "third" => 3,
+        "four" | "4" | "fourth" | "for" => 4,
+        _ => return None,
+    };
+    Some(EyeSay { click: false, pick })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_eyes_own_words() {
+        assert_eq!(eye_word("click"), Some(EyeSay { click: true, pick: 0 }));
+        assert_eq!(eye_word("select it"), Some(EyeSay { click: true, pick: 0 }));
+        assert_eq!(eye_word("two"), Some(EyeSay { click: false, pick: 2 }));
+        assert_eq!(eye_word("number 3"), Some(EyeSay { click: false, pick: 3 }));
+        assert_eq!(eye_word("the second one"), Some(EyeSay { click: false, pick: 2 }));
+        assert_eq!(eye_word("click the blue button"), None, "a request, not the eye's word");
+        assert_eq!(eye_word("five"), None);
+        assert_eq!(eye_word("open spotify"), None);
+    }
 
     // The flags are global: these tests take turns.
     static SERIAL: parking_lot::Mutex<()> = parking_lot::Mutex::new(());

@@ -514,6 +514,7 @@ pub fn run() {
             commands::air_keys,
             commands::air_target,
             commands::eye_target,
+            commands::eye_targets,
             commands::sites_change,
             commands::practical_say,
             commands::practical_turn,

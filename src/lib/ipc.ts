@@ -1098,6 +1098,8 @@ export const api = {
   sitesChange: (op: "allow" | "block" | "forget", host: string) =>
     call<{ allowed: string[]; blocked: string[]; note: string }>("sites_change", { op, host }, () => ({ allowed: [], blocked: [], note: "" })),
   eyeTarget: (nx: number, ny: number) => call<{ nx: number; ny: number; nw: number; nh: number; kind: string; field: boolean } | null>("eye_target", { nx, ny }, () => null),
+  /** Every control a steady look may mean, nearest first (eyePick.ts decides). */
+  eyeTargets: (nx: number, ny: number, reach: number) => call<import("./eyePick").Near[]>("eye_targets", { nx, ny, reach }, () => []),
   /** 24/7 PC fast, live: when it last looked and what it last did by itself. */
   /** Dictated text with its grammar and punctuation fixed (unchanged if no brain answers). */
   /** Hold a key down / let it go (Air control's game controls). */
@@ -1553,6 +1555,8 @@ export const EV = {
   airEyeRetry: "izuki://air-eye-retry",
   /** Frontend-only, overlay → Settings: live eye-control status. */
   airEyeStatus: "izuki://air-eye-status",
+  /** Rust-emitted (airsafe::voice): Eye Control was told "click" or a choice's number. */
+  airEyeSay: "izuki://air-eye-say",
   /** Rust-emitted: Air/Eye control's safety state changed (stopped, paused, resumed). */
   airSafety: "izuki://air-safety",
   /** Frontend-only: another camera was picked for Air control — reopen it. */
