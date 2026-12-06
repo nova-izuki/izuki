@@ -1811,7 +1811,7 @@ fn local_free_brain() -> Option<crate::settings::ProviderConfig> {
 /// starter brain takes turns: a request waits until its turn, never sent
 /// early, never sent around the limit. Longer than this, it isn't waited for.
 const STARTER_GAP: std::time::Duration = std::time::Duration::from_secs(45);
-const STARTER_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const STARTER_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 static STARTER_ASKED: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
 
 /// Izuki's keyless starter brain (the only one with a character limit and no key).
@@ -1838,7 +1838,16 @@ pub fn starter_wait_now() -> std::time::Duration {
 /// (two looks at once would both be early). False when stopped while waiting.
 pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
     static ONE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
-    let _one = ONE.lock();
+    // Queued behind another request to it: say so now and then, and Stop still works.
+    let _one = loop {
+        if let Some(one) = ONE.try_lock_for(std::time::Duration::from_secs(4)) {
+            break one;
+        }
+        if stop() {
+            return false;
+        }
+        crate::chat::say_waiting("The free AI is answering another request first — waiting for its turn.");
+    };
     let now = std::time::Instant::now();
     let rest_until = RESTING.lock().iter().find(|(p, _)| *p == crate::settings::ProviderId::Openai).map(|(_, u)| *u);
     let until = now + starter_wait(starter_asked(), rest_until, now);
@@ -1856,13 +1865,10 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
         let left = until.saturating_duration_since(std::time::Instant::now()).as_secs();
         if shown.map_or(true, |last| last.saturating_sub(left) >= 5) && left > 0 {
             shown = Some(left);
+            let says = format!("The free AI answers once every 45 seconds — waiting about {left} s for its turn.");
+            crate::chat::say_waiting(&says);
             if let Some(app) = crate::state::app() {
-                let _ = app.emit(
-                    crate::events::STATUS,
-                    crate::model::StatusEvent::info(format!(
-                        "The free AI answers once every 45 seconds — waiting about {left} s for its turn."
-                    )),
-                );
+                let _ = app.emit(crate::events::STATUS, crate::model::StatusEvent::info(says));
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
