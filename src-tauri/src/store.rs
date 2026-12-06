@@ -138,6 +138,19 @@ impl Store {
             // have heard yet that a phone paired in the background — don't
             // let that stale copy unpair it. (Unpairing makes a new code.)
             let current = &*guard;
+            // Older wake controls change only voice_wake_enabled. The Quick
+            // Touch activation also decides whether wake listening runs, so
+            // keep it in step here — otherwise heal() would undo the change
+            // they just saved ("hey" forces wake on, "manual" forces it off).
+            if next.voice_wake_enabled != current.voice_wake_enabled
+                && next.quick_touch_activation == current.quick_touch_activation
+            {
+                next.quick_touch_activation = if next.voice_wake_enabled {
+                    "manual_hey".into()
+                } else {
+                    "manual".into()
+                };
+            }
             // The site rules change only through change_sites, one site at a
             // time: a whole-settings save, however stale, never brings back
             // a site that was just blocked (siteaccess.rs).
