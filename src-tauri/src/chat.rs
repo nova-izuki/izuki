@@ -1079,20 +1079,23 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
     // Search the original string: Unicode case conversion can change byte
     // offsets (for example the ligature in "ﬁrst"), so those offsets must
     // never be used to slice the original answer.
-    for (at, _) in reply.match_indices('[') {
+    let mut from = 0;
+    while let Some(at) = reply[from..].find('[').map(|i| from + i) {
         let tail = &reply[at..];
-        // WRITE and EDIT carry a body to the end; other tags stop at their
-        // first ]. (EDIT used to stop there too: its change lines were cut
-        // off, so the Chat tab never offered the edit.)
-        let carries_body = |tag: &str| tail.get(..tag.len()).is_some_and(|s| s.eq_ignore_ascii_case(tag));
-        let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
-            tail
-        } else if let Some(tag) = whole_tag(tail) {
-            tag
-        } else { continue };
-        if let Some(tool) = parse_tool(slice) {
-            return Some((reply[..at].trim().to_string(), tool));
+        let word: String = tail[1..].chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        let names_tool = TOOL_WORDS.contains(&word.to_uppercase().as_str()) && tail[1 + word.len()..].trim_start().starts_with(':');
+        if !names_tool {
+            // Other brackets ("[READING]", a mood) are skipped whole: a tag
+            // inside them isn't the reply's step. A stray "[" is just text.
+            from = at + tag_end(tail).map_or(1, |end| end + 1);
+            continue;
         }
+        // The first tag that names a step decides: it reads whole or nothing
+        // runs, never a tag inside it ("[TYPE: 3 | hello [CLICK: 4]" clicks
+        // nothing). WRITE and EDIT carry a body to the end of the reply.
+        let carries_body = word.eq_ignore_ascii_case("WRITE") || word.eq_ignore_ascii_case("EDIT");
+        let slice = if carries_body { Some(tail) } else { whole_tag(tail) };
+        return slice.and_then(parse_tool).map(|tool| (reply[..at].trim().to_string(), tool));
     }
     None
 }
@@ -2480,6 +2483,16 @@ mod tool_tests {
             }
             assert_eq!(buried(&format!("Sure. {tag}")), None, "buried {tag}");
         }
+
+        // A step tag inside one that doesn't read is never run in its place.
+        for r in ["Sure. [TYPE: 3 | hello [CLICK: 4]", "[TYPE: 3 | hello [CLICK: 4]", "[TYPE: abc [CLICK: 4]]", "Ok [CLICK: x [CLICK: 4]]", "[curious] [TYPE: 3 | [CLICK: 4]"] {
+            assert_eq!(parse_tool(r), None, "{r:?}");
+            assert_eq!(lead(r), None, "{r:?}");
+            assert_eq!(buried(r), None, "{r:?}");
+        }
+        // Brackets that aren't a step are skipped whole, so a step inside them isn't the reply's.
+        assert_eq!(buried("[note: see [CLICK: 4]] then I answer"), None);
+        assert_eq!(buried("[READING] then [READ: notes]"), Some(Tool::Read("notes".into())));
 
         // Two tags written as one plan: never one tag holding the other; the first leads.
         let two = "[BROWSE: https://example.org/] [CLICK: 1]";
