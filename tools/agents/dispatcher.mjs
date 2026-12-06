@@ -394,16 +394,15 @@ async function run(t) {
   if (exit.error) { clearTree(tree); throw new SetupError(`Claude Code didn't start: ${exit.error.message}`); }
   const code = exit.code ?? (exit.signal ? `signal ${exit.signal}` : 'unknown');
   // Anything the run left going (a background build) is stopped before its
-  // folder goes, so nothing is orphaned or holds files open: the processes
-  // recorded under Claude while it ran, plus anything whose command line
-  // names the task's folder (started in the last minute, say).
+  // folder goes, so nothing is orphaned or holds files open. Only the
+  // descendants recorded under Claude while it ran are eligible, and only
+  // when their PID and start time are still the same. Never sweep by command
+  // line or name: another agent's run, or the owner's own app, can mention
+  // the same folder and is not ours to stop.
   try {
     const stopped = stopRecorded(recorded);
     if (stopped) say(`#${t.number}: stopped ${stopped} process(es) the run left going`);
   } catch (e) { say(`#${t.number}: couldn't stop its leftover processes (${String(e.message).split('\n')[0]})`); }
-  try {
-    execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${path.basename(WORK)}*${path.basename(tree)}*' -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { stdio: 'ignore', windowsHide: true, timeout: 30000 });
-  } catch (e) { say(`#${t.number}: couldn't search for processes in its folder (${String(e.message).split('\n')[0]})`); }
 
   const result = /RESULT:\s*(done|failed|paused)\b\s*(\S+)?[^\n]*/i.exec(lastResult.split('\n').filter(Boolean).pop() || '') || /RESULT:\s*(done|failed|paused)\b\s*(\S+)?[^\n]*/i.exec(lastResult);
   const summary = (result?.[0] || lastResult.slice(-300) || `the run exited with code ${code}`).trim();

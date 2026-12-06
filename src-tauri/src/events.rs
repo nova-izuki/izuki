@@ -14,6 +14,10 @@ pub const WATCHERS_CHANGED: &str = "izuki://watchers-changed";
 pub const NAVIGATE: &str = "izuki://navigate";
 pub const CURSOR: &str = "izuki://cursor";
 pub const PUSH_TO_TALK: &str = "izuki://push-to-talk";
+/// Quick Touch opened, released or was cancelled: `{ phase: "press" |
+/// "release" | "cancel", source, x, y }`. The capsule lives in the overlay,
+/// so Rust opens it before the first press reaches the frontend.
+pub const QUICK_TOUCH: &str = "izuki://quick-touch";
 /// The push-to-talk key came back up — ends a held-down recording.
 pub const PUSH_TO_TALK_RELEASE: &str = "izuki://push-to-talk-release";
 /// Hold-to-dictate: talk and it's typed into whatever box you're already in.

@@ -4463,7 +4463,16 @@ pub fn with_conversation(asked: &str, prompt: &str, recent: &[crate::chat::Turn]
         .take(6)
         .map(|t| {
             let who = if t.role == "assistant" { "Izuki" } else { "User" };
-            let text: String = t.content.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect();
+            // Earlier turns may themselves be client envelopes. Defuse their
+            // markers before adding them as context: a truncated old envelope
+            // must never be mistaken for the current request's boundary.
+            let text: String = crate::vision::defuse(&t.content)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(400)
+                .collect();
             format!("{who}: {text}")
         })
         .collect();

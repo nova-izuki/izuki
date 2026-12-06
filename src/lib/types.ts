@@ -266,6 +266,16 @@ export interface Settings {
   /** Hold to dictate into whatever box you're already in. */
   hotkey_dictate: string;
   hotkey_ask?: string;
+  /** Quick Touch: one press opens the compact contextual capsule. */
+  hotkey_quick_touch?: string;
+  /** manual_hey (all routes), manual (no wake stream) or hey (wake only). */
+  quick_touch_activation?: "manual_hey" | "manual" | "hey";
+  /** ctrl_right, right_hold, middle_hold, side1, side2 or off. A short right-click stays untouched. */
+  quick_touch_gesture?: "ctrl_right" | "right_hold" | "middle_hold" | "side1" | "side2" | "off";
+  /** click-to-record (default), hold-to-talk or continuous conversation. */
+  quick_touch_recording?: "click" | "hold" | "continuous";
+  /** Keep a small Quick Touch button at the bottom-right of the desktop. */
+  quick_touch_floating?: boolean;
   /** Tidy dictation (fillers, false starts, grammar) before typing it. */
   dictate_tidy: boolean;
 

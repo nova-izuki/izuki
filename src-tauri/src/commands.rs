@@ -22,6 +22,64 @@ use crate::{automation, planner};
 
 type R<T> = Result<T, String>;
 
+/// The smallest useful picture of what the person is pointing at. Quick Touch
+/// shows the app and control as a quiet caption; the brain still receives
+/// the normal screen/selection context through the existing request path.
+#[derive(serde::Serialize)]
+pub struct QuickTouchContext {
+    x: i32,
+    y: i32,
+    app: String,
+    title: String,
+    control: String,
+    control_rect: Option<crate::model::Rect>,
+    selection: String,
+}
+
+#[tauri::command]
+pub fn quick_touch_show(app: AppHandle) {
+    crate::quicktouch::explicit(&app);
+}
+
+/// Hey-only activation: the wake detector already decided this was
+/// intentional, so it bypasses the manual-gesture switch.
+#[tauri::command]
+pub fn quick_touch_wake(app: AppHandle) {
+    crate::quicktouch::wake(&app);
+}
+
+/// A configured Air-control hand gesture opens Quick Touch. It is a manual
+/// route, so "Hey Nova only" keeps it quiet just like a pointer gesture.
+#[tauri::command]
+pub fn quick_touch_gesture(app: AppHandle) {
+    crate::quicktouch::activate(&app, "hand", "press");
+}
+
+#[tauri::command]
+pub async fn quick_touch_context() -> R<QuickTouchContext> {
+    blocking(|| {
+        let (x, y) = capture::cursor_pos();
+        let controls = uia::list_controls(180);
+        // A window/document often contains the whole screen; the smallest
+        // containing control is the button or text actually under the pointer.
+        let under = controls
+            .iter()
+            .filter(|c| x >= c.rect.x && x < c.rect.x + c.rect.w && y >= c.rect.y && y < c.rect.y + c.rect.h)
+            .min_by_key(|c| c.rect.w.max(0).saturating_mul(c.rect.h.max(0)))
+            .or_else(|| controls.iter().find(|c| c.focused));
+        QuickTouchContext {
+            x,
+            y,
+            app: uia::foreground_app(),
+            title: uia::foreground_title(),
+            control: under.map(|c| c.name.clone()).unwrap_or_default(),
+            control_rect: under.map(|c| c.rect),
+            selection: uia::selected_text(1600),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn read_chat_attachment(name: String, data: String) -> R<crate::attachments::DocumentText> {
     blocking(move || {
@@ -87,6 +145,7 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
         settings.air_enabled = false;
     }
     let saved = state::store().set_settings(settings);
+    crate::quicktouch::apply(&saved);
     crate::bugs::set_enabled(saved.send_bug_reports);
     // A changed key: what its old key was refused doesn't hold for the new one.
     for p in &saved.providers {
@@ -96,6 +155,15 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
     }
     if saved.mate_enabled != previous.mate_enabled {
         crate::mate::apply(&app);
+    }
+    // Turning the optional floating button on/off should take effect now,
+    // without a restart. Never hide an overlay that still has another job.
+    if saved.quick_touch_floating != previous.quick_touch_floating {
+        if saved.quick_touch_floating && saved.quick_touch_activation != "hey" {
+            let _ = crate::overlay::show_follow(&app);
+        } else if !crate::overlay::stays_up(&saved) {
+            let _ = crate::overlay::hide_overlay(&app);
+        }
     }
 
     if saved.backdrop != previous.backdrop {
@@ -111,6 +179,9 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
         // These two were missing: a new dictate (or ask) key did nothing until a restart.
         || saved.hotkey_dictate != previous.hotkey_dictate
         || saved.hotkey_ask != previous.hotkey_ask
+        // Quick Touch has its own chord; without this a reassignment did
+        // nothing until Izuki restarted.
+        || saved.hotkey_quick_touch != previous.hotkey_quick_touch
     {
         crate::hotkey::rebind(&app, &saved);
     }

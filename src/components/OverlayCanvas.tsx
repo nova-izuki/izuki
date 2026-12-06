@@ -28,6 +28,8 @@ import { RadialMenu } from "./RadialMenu";
 import { VoiceOrb } from "./VoiceOrb";
 import { CursorWave, type TalkWaveState } from "./CursorWave";
 import { createDrawSurface, TOOL_COLOUR, type DrawSurface } from "../lib/draw";
+import { takeMark } from "../lib/quickTouchBridge";
+import { withObservedContext, type ObservedContext } from "../lib/observedContext";
 import { workArea } from "../lib/floating";
 import { hitTest, reassertHit, resetHit, scrollableAt } from "../lib/hitTest";
 import { api, EV, emit, on } from "../lib/ipc";
@@ -35,6 +37,7 @@ import { useDictation } from "../hooks/useDictation";
 import { VoiceSphere } from "./VoiceSphere";
 import { TranscriptBar } from "./TranscriptBar";
 import { QuickAsk, QUICK_ASK_WIDTH } from "./QuickAsk";
+import { QuickTouch } from "./QuickTouch";
 import { EdgeGlow } from "./EdgeGlow";
 import { cx } from "./ui";
 import type {
@@ -77,6 +80,46 @@ export function OverlayCanvas() {
    * `hotkey_quickdraw` handling further down.
    */
   const [mode, setMode] = useState<"draw" | "watch" | "preview" | "follow" | "quickdraw">("draw");
+  // Quick Touch can be the very first thing the overlay is ever shown for, so
+  // its mode event is not a safe way to arm hit-testing: the page may not have
+  // loaded yet. Its capsule reports being open instead, exactly so a compact
+  // widget stays clickable in whatever mode the overlay happens to be in.
+  const [quickTouchOpen, setQuickTouchOpen] = useState(false);
+  const quickTouchOpenRef = useRef(false);
+  quickTouchOpenRef.current = quickTouchOpen;
+  /** The capsule's own listener is live. Until it is, this canvas catches a
+   *  press and hands it over, or the first Quick Touch after the overlay
+   *  closed would be lost while the capsule is still mounting. */
+  const quickTouchMounted = useRef(false);
+  const [pendingPress, setPendingPress] = useState<
+    { x: number; y: number; source: string; released: boolean } | null
+  >(null);
+
+  // Catch the press before the capsule exists. Native shows the overlay on
+  // the same event, so this canvas is already mounted and listening; the
+  // capsule gets the press as soon as its own listener is live.
+  useEffect(() => {
+    const sub = on<{ phase: string; source: string; x: number; y: number }>(EV.quickTouch, (p) => {
+      if (!p || typeof p.phase !== "string") return;
+      if (p.phase === "cancel") {
+        setPendingPress(null);
+        return;
+      }
+      if (quickTouchMounted.current) return;
+      if (p.phase === "press") {
+        setPendingPress({
+          x: Number(p.x) || 0,
+          y: Number(p.y) || 0,
+          source: String(p.source || ""),
+          released: false,
+        });
+        setOpen(true);
+      } else if (p.phase === "release") {
+        setPendingPress((q) => (q ? { ...q, released: true } : q));
+      }
+    });
+    return () => void sub.then((stop) => stop());
+  }, []);
   const [frozen, setFrozen] = useState<string | null>(null);
   const [desktop, setDesktop] = useState<DesktopBounds>({ x: 0, y: 0, w: 0, h: 0, scale: 1 });
   const [tool, setTool] = useState<ShapeKind>("pen");
@@ -96,6 +139,9 @@ export function OverlayCanvas() {
   }, [drawing]);
   const [menu, setMenu] = useState<{ x: number; y: number; markId: string | null } | null>(null);
   const [prompt, setPrompt] = useState("");
+  /** Context handed over with a Quick Touch Mark, attached when it is sent —
+   *  never shown in the prompt box. */
+  const markContext = useRef<ObservedContext | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number; confidence: number } | null>(null);
@@ -243,10 +289,10 @@ export function OverlayCanvas() {
   // Outside drawing, the overlay must never swallow the whole screen's
   // clicks (it looked like a frozen, blurred screen). Re-check it steadily.
   useEffect(() => {
-    if (mode !== "follow" && mode !== "preview") return;
+    if (mode !== "follow" && mode !== "preview" && !quickTouchOpen) return;
     const t = setInterval(reassertHit, 1500);
     return () => clearInterval(t);
-  }, [mode]);
+  }, [mode, quickTouchOpen]);
 
   /**
    * Quickdraw's oval chat, beside the mark, once the keys are let go
@@ -297,6 +343,7 @@ export function OverlayCanvas() {
     setCallouts([]);
     setMarks([]);
     setPrompt("");
+    markContext.current = null;
     setMenu(null);
     setFrozen(null);
     setBusy(false);
@@ -308,8 +355,8 @@ export function OverlayCanvas() {
 
   const commit = useCallback(async (said?: string) => {
     const current = marksRef.current;
-    const text = (said ?? prompt).trim();
-    if (!current.length && !text) {
+    const spoken = (said ?? prompt).trim();
+    if (!current.length && !spoken) {
       if (helpRef.current) {
         setHelp(null);
         void api.answerHelp(null);
@@ -317,6 +364,11 @@ export function OverlayCanvas() {
       close();
       return;
     }
+    // A Quick Touch Mark carries the app, window, control and selection it was
+    // opened over. Attach them through the one observed envelope at the moment
+    // of sending; the prompt the person sees stays just their words.
+    const text = markContext.current ? withObservedContext(spoken, markContext.current) : spoken;
+    markContext.current = null;
 
     setBusy(true);
 
@@ -486,6 +538,17 @@ export function OverlayCanvas() {
         setCallouts([]);
         setMarks([]);
         setPrompt("");
+        markContext.current = null;
+        // Quick Touch's Mark button hands the words it already heard to this
+        // same draw session, so circles, arrows, pen and regions add context
+        // to one instruction instead of starting a second request.
+        if (p.mode === "draw") {
+          const held = takeMark();
+          if (held) {
+            setPrompt(held.text);
+            markContext.current = held.context ?? null;
+          }
+        }
         setFrozen(null);
         setBusy(false);
         setMode(p.mode);
@@ -684,7 +747,7 @@ export function OverlayCanvas() {
         mouse.current = { x: cx, y: cy };
         if (waveRef.current) waveRef.current.style.transform = `translate(${cx + 14}px, ${cy + 22}px)`;
         const m = modeRef.current;
-        if (m !== "follow" && m !== "preview") return;
+        if (m !== "follow" && m !== "preview" && !quickTouchOpenRef.current) return;
         islandPointer(cx, cy);
         hitTest(cx, cy);
       }),
@@ -910,6 +973,15 @@ export function OverlayCanvas() {
         <ApprovalCard />
         <IslandChatWorkspace />
         <AskBar />
+        <QuickTouch
+          desktop={desktop}
+          onOpenChange={setQuickTouchOpen}
+          pendingPress={pendingPress}
+          onPendingPress={() => setPendingPress(null)}
+          onMounted={(mounted) => {
+            quickTouchMounted.current = mounted;
+          }}
+        />
         {islandOn && <Island
             always={islandAlways}
             free={islandFree}
