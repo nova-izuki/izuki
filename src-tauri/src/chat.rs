@@ -1104,7 +1104,7 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
 /// brackets ("[TYPE: 3 | [x]]") is never cut short; anything less clear is
 /// no tag.
 fn tag_reply(raw: &str) -> (String, Option<Tool>) {
-    let head = raw.trim_start();
+    let head = after_mood(raw);
     let tool = parse_tool(raw)
         .or_else(|| parse_tool(head.lines().next().unwrap_or("").trim_end()))
         // A tag with no bracket inside ends at its first "]", so notes after it on the same line drop.
@@ -2393,6 +2393,7 @@ mod tool_tests {
         assert_eq!(tag_reply("[READ: notes] and more"), (String::new(), Some(Tool::Read("notes".into()))));
         assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:7235/] Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:7235/".into()))));
         assert_eq!(tag_reply("[not a tag at all"), (String::new(), None));
+        assert_eq!(tag_reply("[curious] [BROWSE: https://example.org] Need exact only tag yes."), (String::new(), Some(Tool::Browse("https://example.org".into()))));
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
             parse_tool("[WRITE: Desktop/notes.txt]\n```\nBuy milk [x]\nCall Sam\n```"),
