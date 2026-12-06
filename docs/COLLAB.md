@@ -33,6 +33,13 @@ assistant is also changing.
   `Stop-Process -Name izuki`, or a kill by port: they also end the owner's installed Izuki and the other
   assistants' test copies (three of Claude's copies ended mid-test with exit code 1, which is what
   `taskkill /F` leaves). Keep the PID you started, and stop only that one.
+- **Build from a short path** (owner, 2026-12-06). A Tauri build writes
+  `target\debug\build\izuki\<16>\out\tauri-codegen-assets\<64>.webp`. Under a worktree's own
+  `src-tauri\target`, that already passes Windows' 260-character limit (265 from `.work\nova`, more
+  from longer worktree names). Build in the normal checkout, or set
+  `CARGO_TARGET_DIR=<repo>\.work\tc` (Claude) or `<repo>\.work\tf` (Freebuff): about 247 characters, inside the
+  ignored `.work`, one folder each, so two builds never wait on one lock. `git config core.longpaths
+  true` is set for this repository. CI builds from a short checkout and isn't affected.
 - **One rule for what the person asked** (2026-12-05): only the person's own words authorize an
   action. `attachments::typed_only` gives them: attached files and Quick Touch's `[OBSERVED CONTEXT]`
   block (`src/lib/observedContext.ts`) are cut. Send/Pay/Delete and similar presses that those words
