@@ -1363,15 +1363,10 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         // first ]. (EDIT used to stop there too: its change lines were cut
         // off, so the Chat tab never offered the edit.)
         let carries_body = |tag: &str| tail.get(..tag.len()).is_some_and(|s| s.eq_ignore_ascii_case(tag));
-        // Typed text, a command or a flow may hold a "]": theirs ends at the
-        // "]" before the next tag ("[TYPE: 4 | see [note] below] [CLICK: 2]"),
-        // or at the last one.
-        let holds_brackets = ["[TYPE:", "[RUN:", "[FLOW:", "[IZUKI:", "[COPY:"].iter().any(|t| carries_body(t));
-        let ends = || tail.match_indices(']').map(|(i, _)| i);
         let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
             tail
-        } else if let Some(end) = ends().find(|&i| holds_brackets && tag_follows(&tail[i + 1..])).or_else(|| if holds_brackets { ends().last() } else { ends().next() }) {
-            &tail[..=end]
+        } else if let Some(tag) = whole_tag(tail) {
+            tag
         } else { continue };
         if let Some(tool) = parse_tool(slice) {
             return Some((reply[..at].trim().to_string(), tool));
@@ -1432,23 +1427,47 @@ fn claims_success(a: &str) -> bool {
 /// An answer saying it didn't work (or not fully).
 const OWNS_UP: &[&str] = &["didn't", "did not", "couldn't", "could not", "failed", "wasn't", "unable", "error", "isn't", "can't", "not done", "hasn't", "haven't"];
 
-/// "…] [CLICK: 1" inside what would be one tag's argument: a second tag, so
-/// "[BROWSE: url] [CLICK: 1]" is never a page called "url] [CLICK: 1". (A
-/// "]" alone may belong to the argument: a command, typed text.)
-fn second_tag(arg: &str) -> bool {
-    arg.match_indices(']').any(|(at, _)| tag_follows(&arg[at + 1..]))
-}
-
-/// What comes next starts a tool tag ("[CLICK: 1").
-fn tag_follows(next: &str) -> bool {
-    next.trim_start().strip_prefix('[').is_some_and(names_a_step)
-}
-
 /// A reply that starts with a tag: the tag, or, when a weak model wrote its
 /// whole plan at once ("[BROWSE: …] [CLICK: 1] [CLICK: 1]"), its first one.
 /// The later steps are planned again from the page the first one shows.
 fn first_tool(reply: &str) -> Option<(String, Tool)> {
     parse_tool(reply).map(|t| (String::new(), t)).or_else(|| find_tool(reply))
+}
+
+/// Where the tag that opens `s` (with "[") closes: the "]" that pairs with
+/// it, counting the brackets in between. None when they never pair up: a
+/// tag cut short ("[TYPE: 3 | hello [draft]") is no tag, so nothing is typed.
+fn tag_end(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in s.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The tag that opens `s`, up to its own closing bracket, when what follows
+/// has no stray "]": "[TYPE: 3 | smile :]]" may mean "smile :]", so it isn't
+/// read as typing "smile :" with notes after.
+fn whole_tag(s: &str) -> Option<&str> {
+    let end = tag_end(s)?;
+    let mut depth = 0usize;
+    for c in s[end + 1..].chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+    }
+    Some(&s[..=end])
 }
 
 fn parse_tool(reply: &str) -> Option<Tool> {
@@ -1474,12 +1493,16 @@ fn parse_tool(reply: &str) -> Option<Tool> {
         let body = body.strip_prefix("```").map(|b| b.split_once('\n').map(|(_, r)| r).unwrap_or("").trim_end_matches("```").trim()).unwrap_or(body);
         return (!path.is_empty() && !body.is_empty()).then(|| Tool::Edit(path, body.to_string()));
     }
-    let inner = rest.strip_prefix('[')?;
-    let end = inner.rfind(']')?;
-    if !rest[end + 2..].trim().is_empty() || second_tag(&inner[..end]) {
+    if !rest.starts_with('[') {
         return None;
     }
-    let (word, arg) = inner[..end].split_once(':')?;
+    // The tag's own closing bracket, and nothing after it: "[BROWSE: x] [CLICK: 1]"
+    // is not a page called "x] [CLICK: 1", and an unpaired "[" types nothing.
+    let end = tag_end(rest)?;
+    if !rest[end + 1..].trim().is_empty() {
+        return None;
+    }
+    let (word, arg) = rest[1..end].split_once(':')?;
     let arg = arg.trim();
     let word = word.trim().to_uppercase();
     // A one-line tag ends at its first "]": "[BROWSE: url] [discard?]" opened
@@ -3384,17 +3407,7 @@ mod tool_tests {
         assert!(prose.starts_with("Let's check"));
         // A plain answer has no tool.
         assert!(find_tool("Sure, here's a poem about cats.").is_none());
-        // The free AI's own notes after a clean tag (1.0.233's real-AI check): the tag stands.
-        let tag_reply = |r: &str| (String::new(), first_tool(r).map(|(_, t)| t));
-        assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:27802/]\nWinvalid? Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:27802/".into()))));
-        // Brackets inside the tag stay whole, with notes on the next line or the same one.
-        assert_eq!(tag_reply("[TYPE: 3 | [x]]\nDone, now answer."), (String::new(), parse_tool("[TYPE: 3 | [x]]")));
         assert!(matches!(parse_tool("[TYPE: 3 | [x]]"), Some(Tool::Type(3, ref t, _)) if t == "[x]"), "{:?}", parse_tool("[TYPE: 3 | [x]]"));
-        assert_eq!(tag_reply("[TYPE: 3 | [x]] then notes"), (String::new(), parse_tool("[TYPE: 3 | [x]]")), "a bracket inside, notes after: still whole");
-        assert_eq!(tag_reply("[READ: notes] and more"), (String::new(), Some(Tool::Read("notes".into()))));
-        assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:7235/] Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:7235/".into()))));
-        assert_eq!(tag_reply("[not a tag at all"), (String::new(), None));
-        assert_eq!(tag_reply("[curious] [BROWSE: https://example.org] Need exact only tag yes."), (String::new(), Some(Tool::Browse("https://example.org".into()))));
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
             parse_tool("[WRITE: Desktop/notes.txt]\n```\nBuy milk [x]\nCall Sam\n```"),
@@ -3402,6 +3415,76 @@ mod tool_tests {
         );
         assert_eq!(classify("[WRI"), None);
         assert_eq!(classify("[WRITE: a"), Some(true));
+    }
+
+    /// The whole class, through every way a reply is read: the clean tag
+    /// (`parse_tool`), the leading tag with the AI's notes (`first_tool`) and a
+    /// tag buried in prose (`find_tool`). A tag is read whole, up to its own
+    /// closing bracket, or not at all: never cut short, never two tags as one.
+    #[test]
+    fn a_tag_is_read_whole_or_not_at_all() {
+        let lead = |r: &str| first_tool(r).map(|(_, t)| t);
+        let buried = |r: &str| find_tool(r).map(|(_, t)| t);
+        let ty = |t: &str, enter: bool| Some(Tool::Type(3, t.into(), enter));
+        let browse = Some(Tool::Browse("https://example.org/".into()));
+
+        // Brackets inside the text stay whole, wherever the tag is.
+        for tag in ["[TYPE: 3 | [x]]", "[TYPE: 3 | a [b] c]", "[TYPE: 3 | [[x]] ok]"] {
+            let want = parse_tool(tag);
+            assert!(matches!(want, Some(Tool::Type(3, ..))), "{tag}");
+            for r in [tag.to_string(), format!("[curious] {tag}"), format!("{tag}\nnotes"), format!("{tag} then notes")] {
+                assert_eq!(lead(&r), want, "{r:?}");
+            }
+            assert_eq!(buried(&format!("Sure. {tag} Done.")), want, "buried {tag}");
+        }
+        assert_eq!(parse_tool("[TYPE: 3 | a [b] c]"), ty("a [b] c", false));
+
+        // The AI's notes after the tag, on the same line or the next, with or without a mood.
+        for r in [
+            "[BROWSE: https://example.org/]\nWinvalid? Need exact only tag yes.",
+            "[BROWSE: https://example.org/] Need exact only tag yes.",
+            "[curious] [BROWSE: https://example.org/] notes",
+            "[curious]\n[BROWSE: https://example.org/]\nnotes",
+        ] {
+            assert_eq!(lead(r), browse, "{r:?}");
+        }
+
+        // Brackets that never pair up: no tool, through any path, Enter or not.
+        for tag in [
+            "[TYPE: 3 | hello [draft]",
+            "[TYPE: 3 | hello [draft\u{23ce}]",
+            "[TYPE: 3 | [x\u{23ce}]",
+            "[TYPE: 3 | [[x]",
+            "[CLICK: [4]",
+            "[BROWSE: https://example.org/",
+            "[not a tag at all",
+        ] {
+            assert_eq!(parse_tool(tag), None, "{tag}");
+            for r in [tag.to_string(), format!("[curious] {tag}"), format!("{tag}\nnotes"), format!("[curious]\n{tag}\nnotes")] {
+                assert_eq!(lead(&r), None, "{r:?}");
+            }
+            assert_eq!(buried(&format!("Sure. {tag}")), None, "buried {tag}");
+        }
+
+        // Two tags written as one plan: never one tag holding the other; the first leads.
+        let two = "[BROWSE: https://example.org/] [CLICK: 1]";
+        assert_eq!(parse_tool(two), None);
+        assert_eq!(lead(two), browse);
+        assert_eq!(buried(&format!("First: {two}")), browse);
+
+        // A tag over several lines still reads whole; a stray "]" inside closes it early: no tool.
+        assert_eq!(parse_tool("[TYPE: 3 | line one\nline two]"), ty("line one\nline two", false));
+        assert_eq!(parse_tool("[TYPE: 3 | smile :]]"), None);
+        assert_eq!(lead("[TYPE: 3 | smile :]]"), None, "the text would be cut at ':'");
+        assert_eq!(buried("Sure. [TYPE: 3 | smile :]] ok"), None);
+
+        // WRITE and EDIT carry a body that may hold anything.
+        assert_eq!(parse_tool("[WRITE: a.txt]\nlist [x] and ] and ["), Some(Tool::Write("a.txt".into(), "list [x] and ] and [\n".into())));
+        assert!(matches!(buried("Saving. [EDIT: a.docx]\nreplace [old] with new"), Some(Tool::Edit(..))));
+
+        assert_eq!(tag_end("[a [b] c] d"), Some(8));
+        assert_eq!(tag_end("[a [b c"), None);
+        assert_eq!(tag_end("]["), None);
     }
 
     #[test]
