@@ -711,7 +711,9 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 Some(raw) => {
                     let (prose, tool) = tag_reply(&raw);
                     if tool.is_none() {
-                        eprintln!("[chat] request={id} a tag Izuki couldn't read: {}", raw.chars().take(160).collect::<String>().replace('\n', " | "));
+                        // Only the tag's name: its text may hold an address or a number.
+                        let name: String = raw.trim_start().chars().skip(1).take_while(|c| c.is_ascii_alphabetic()).take(12).collect();
+                        eprintln!("[chat] request={id} a [{name}] tag Izuki couldn't read");
                     }
                     (prose, tool)
                 }
@@ -1096,13 +1098,18 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
 }
 
 /// A reply that began with a tag: that tag, even when the model wrote its own
-/// notes after it. The free AI does this ("[BROWSE: …]\nNeed exact only tag
-/// yes."), and the whole reply then read as no tag at all.
+/// notes on the lines after it. The free AI does this ("[BROWSE: …]\nNeed
+/// exact only tag yes."), and the whole reply then read as no tag at all.
+/// Only a first line that is a whole tag by itself counts, so a tag holding
+/// brackets ("[TYPE: 3 | [x]]") is never cut short; anything less clear is
+/// no tag.
 fn tag_reply(raw: &str) -> (String, Option<Tool>) {
-    match parse_tool(raw) {
-        Some(tool) => (String::new(), Some(tool)),
-        None => find_tool(raw).map_or((String::new(), None), |(prose, tool)| (prose, Some(tool))),
-    }
+    let head = raw.trim_start();
+    let tool = parse_tool(raw)
+        .or_else(|| parse_tool(head.lines().next().unwrap_or("").trim_end()))
+        // A tag with no bracket inside ends at its first "]", so notes after it on the same line drop.
+        .or_else(|| head.find(']').map(|end| &head[..=end]).filter(|tag| tag.matches('[').count() == 1).and_then(parse_tool));
+    (String::new(), tool)
 }
 
 fn parse_tool(reply: &str) -> Option<Tool> {
@@ -2379,7 +2386,12 @@ mod tool_tests {
         assert!(find_tool("Sure, here's a poem about cats.").is_none());
         // The free AI's own notes after a clean tag (1.0.233's real-AI check): the tag stands.
         assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:27802/]\nWinvalid? Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:27802/".into()))));
+        // Brackets inside the tag stay whole; notes on the same line make it unclear: no tag.
+        assert_eq!(tag_reply("[TYPE: 3 | [x]]\nDone, now answer."), (String::new(), parse_tool("[TYPE: 3 | [x]]")));
+        assert!(matches!(parse_tool("[TYPE: 3 | [x]]"), Some(Tool::Type(3, ref t, _)) if t == "[x]"), "{:?}", parse_tool("[TYPE: 3 | [x]]"));
+        assert_eq!(tag_reply("[TYPE: 3 | [x]] then notes"), (String::new(), None), "a bracket inside and notes after: unclear");
         assert_eq!(tag_reply("[READ: notes] and more"), (String::new(), Some(Tool::Read("notes".into()))));
+        assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:7235/] Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:7235/".into()))));
         assert_eq!(tag_reply("[not a tag at all"), (String::new(), None));
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
