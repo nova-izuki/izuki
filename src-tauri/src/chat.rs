@@ -708,7 +708,15 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
-                Some(raw) => (String::new(), parse_tool(&raw)),
+                Some(raw) => {
+                    let (prose, tool) = tag_reply(&raw);
+                    if tool.is_none() {
+                        // Only the tag's name: its text may hold an address or a number.
+                        let name: String = raw.trim_start().chars().skip(1).take_while(|c| c.is_ascii_alphabetic()).take(12).collect();
+                        eprintln!("[chat] request={id} a [{name}] tag Izuki couldn't read");
+                    }
+                    (prose, tool)
+                }
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
@@ -1071,22 +1079,74 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
     // Search the original string: Unicode case conversion can change byte
     // offsets (for example the ligature in "ﬁrst"), so those offsets must
     // never be used to slice the original answer.
-    for (at, _) in reply.match_indices('[') {
+    let mut from = 0;
+    while let Some(at) = reply[from..].find('[').map(|i| from + i) {
         let tail = &reply[at..];
-        // WRITE and EDIT carry a body to the end; other tags stop at their
-        // first ]. (EDIT used to stop there too: its change lines were cut
-        // off, so the Chat tab never offered the edit.)
-        let carries_body = |tag: &str| tail.get(..tag.len()).is_some_and(|s| s.eq_ignore_ascii_case(tag));
-        let slice = if carries_body("[WRITE:") || carries_body("[EDIT:") {
-            tail
-        } else if let Some(end) = tail.find(']') {
-            &tail[..=end]
-        } else { continue };
-        if let Some(tool) = parse_tool(slice) {
-            return Some((reply[..at].trim().to_string(), tool));
+        // Spaces before the name count as parse_tool counts them ("[ READ: x]").
+        let head = tail[1..].trim_start();
+        let word: String = head.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        let names_tool = TOOL_WORDS.contains(&word.to_uppercase().as_str()) && head[word.len()..].trim_start().starts_with(':');
+        if !names_tool {
+            // Other brackets ("[READING]", a mood) are skipped whole: a tag
+            // inside them isn't the reply's step. A stray "[" is just text.
+            from = at + tag_end(tail).map_or(1, |end| end + 1);
+            continue;
+        }
+        // The first tag that names a step decides: it reads whole or nothing
+        // runs, never a tag inside it ("[TYPE: 3 | hello [CLICK: 4]" clicks
+        // nothing). WRITE and EDIT carry a body to the end of the reply.
+        let carries_body = word.eq_ignore_ascii_case("WRITE") || word.eq_ignore_ascii_case("EDIT");
+        let slice = if carries_body { Some(tail) } else { whole_tag(tail) };
+        return slice.and_then(parse_tool).map(|tool| (reply[..at].trim().to_string(), tool));
+    }
+    None
+}
+
+/// Where the tag that opens `s` (with "[") closes: the "]" that pairs with
+/// it, counting the brackets in between. None when they never pair up: a
+/// tag cut short ("[TYPE: 3 | hello [draft]") is no tag, so nothing is typed.
+fn tag_end(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in s.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
         }
     }
     None
+}
+
+/// The tag that opens `s`, up to its own closing bracket, when what follows
+/// has no stray "]": "[TYPE: 3 | smile :]]" may mean "smile :]", so it isn't
+/// read as typing "smile :" with notes after.
+fn whole_tag(s: &str) -> Option<&str> {
+    let end = tag_end(s)?;
+    let mut depth = 0usize;
+    for c in s[end + 1..].chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+    }
+    Some(&s[..=end])
+}
+
+/// A reply that began with a tag: that tag, even when the model wrote its own
+/// notes after it, on the same line or the next. The free AI does this
+/// ("[BROWSE: …]\nNeed exact only tag yes."), and the whole reply then read
+/// as no tag at all. The tag ends at its own closing bracket, so one holding
+/// brackets ("[TYPE: 3 | [x]]") is never cut short.
+fn tag_reply(raw: &str) -> (String, Option<Tool>) {
+    let head = after_mood(raw);
+    let tool = parse_tool(raw).or_else(|| whole_tag(head).and_then(parse_tool));
+    (String::new(), tool)
 }
 
 fn parse_tool(reply: &str) -> Option<Tool> {
@@ -1112,12 +1172,16 @@ fn parse_tool(reply: &str) -> Option<Tool> {
         let body = body.strip_prefix("```").map(|b| b.split_once('\n').map(|(_, r)| r).unwrap_or("").trim_end_matches("```").trim()).unwrap_or(body);
         return (!path.is_empty() && !body.is_empty()).then(|| Tool::Edit(path, body.to_string()));
     }
-    let inner = rest.strip_prefix('[')?;
-    let end = inner.rfind(']')?;
-    if !rest[end + 2..].trim().is_empty() {
+    if !rest.starts_with('[') {
         return None;
     }
-    let (word, arg) = inner[..end].split_once(':')?;
+    // The tag's own closing bracket, and nothing after it: "[BROWSE: x] [CLICK: 1]"
+    // is not a page called "x] [CLICK: 1", and an unpaired "[" types nothing.
+    let end = tag_end(rest)?;
+    if !rest[end + 1..].trim().is_empty() {
+        return None;
+    }
+    let (word, arg) = rest[1..end].split_once(':')?;
     let arg = arg.trim();
     match word.trim().to_uppercase().as_str() {
         "SEARCH" if !arg.is_empty() => Some(Tool::Search(arg.to_string())),
@@ -1148,6 +1212,8 @@ fn parse_tool(reply: &str) -> Option<Tool> {
 fn run_tool(tool: &Tool, last_user: &str) -> String {
     match tool {
         Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
+        // Not the typed text: it can be an address or a name.
+        Tool::Type(..) => eprintln!("[chat] tool: Type"),
         _ => eprintln!("[chat] tool: {tool:?}"),
     }
     let r = match tool {
@@ -1527,6 +1593,18 @@ thread_local! {
     static DEEP_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This request has already been cut down once after a 413.
     static SHRUNK_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The chat reply this racing thread answers (0: not a chat reply).
+    static REQUEST_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The free AI's turn, said in the chat reply waiting for it (brain.rs
+/// starter_turn): shown there, and that reply's wait starts over. Only that
+/// reply's: another task's wait never reaches it.
+pub(crate) fn say_waiting(text: &str) {
+    let id = REQUEST_HERE.with(|r| r.get());
+    if let (true, Some(app)) = (id != 0, crate::state::app()) {
+        let _ = app.emit(DELTA, Delta { id, text: String::new(), done: false, error: None, status: Some(text.into()), action: None, step: None, call: None });
+    }
 }
 fn is_deep(id: u64) -> bool {
     DEEP.lock().contains(&id)
@@ -1572,6 +1650,7 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let deep = is_deep(id);
         std::thread::spawn(move || {
             DEEP_HERE.with(|d| d.set(deep));
+            REQUEST_HERE.with(|r| r.set(id));
             let started = Instant::now();
             let first = Mutex::new(None::<u128>);
             let stop = || {
@@ -1633,7 +1712,9 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let local = chain[..launched].iter().any(|c| c.on_this_pc());
         // Nobody has said a word for this long: stop waiting and say why.
         let deep = is_deep(id);
-        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 });
+        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 })
+            // The free starter's turn (up to a minute) is a wait on purpose, not silence.
+            + if chain[..launched].iter().any(crate::brain::is_starter) { crate::brain::STARTER_MAX_WAIT } else { Duration::ZERO };
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());
             return emit(String::new(), true, Some(errors.join("; ")));
@@ -2346,6 +2427,7 @@ mod tool_tests {
         assert!(prose.starts_with("Let's check"));
         // A plain answer has no tool.
         assert!(find_tool("Sure, here's a poem about cats.").is_none());
+        assert!(matches!(parse_tool("[TYPE: 3 | [x]]"), Some(Tool::Type(3, ref t, _)) if t == "[x]"), "{:?}", parse_tool("[TYPE: 3 | [x]]"));
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
             parse_tool("[WRITE: Desktop/notes.txt]\n```\nBuy milk [x]\nCall Sam\n```"),
@@ -2353,6 +2435,89 @@ mod tool_tests {
         );
         assert_eq!(classify("[WRI"), None);
         assert_eq!(classify("[WRITE: a"), Some(true));
+    }
+
+    /// The whole class, through every way a reply is read: the clean tag
+    /// (`parse_tool`), the leading tag with the AI's notes (`tag_reply`) and a
+    /// tag buried in prose (`find_tool`). A tag is read whole, up to its own
+    /// closing bracket, or not at all: never cut short, never two tags as one.
+    #[test]
+    fn a_tag_is_read_whole_or_not_at_all() {
+        let lead = |r: &str| tag_reply(r).1;
+        let buried = |r: &str| find_tool(r).map(|(_, t)| t);
+        let ty = |t: &str, enter: bool| Some(Tool::Type(3, t.into(), enter));
+        let browse = Some(Tool::Browse("https://example.org/".into()));
+
+        // Brackets inside the text stay whole, wherever the tag is.
+        for tag in ["[TYPE: 3 | [x]]", "[TYPE: 3 | a [b] c]", "[TYPE: 3 | [[x]] ok]"] {
+            let want = parse_tool(tag);
+            assert!(matches!(want, Some(Tool::Type(3, ..))), "{tag}");
+            for r in [tag.to_string(), format!("[curious] {tag}"), format!("{tag}\nnotes"), format!("{tag} then notes")] {
+                assert_eq!(lead(&r), want, "{r:?}");
+            }
+            assert_eq!(buried(&format!("Sure. {tag} Done.")), want, "buried {tag}");
+        }
+        assert_eq!(parse_tool("[TYPE: 3 | a [b] c]"), ty("a [b] c", false));
+
+        // The AI's notes after the tag, on the same line or the next, with or without a mood.
+        for r in [
+            "[BROWSE: https://example.org/]\nWinvalid? Need exact only tag yes.",
+            "[BROWSE: https://example.org/] Need exact only tag yes.",
+            "[curious] [BROWSE: https://example.org/] notes",
+            "[curious]\n[BROWSE: https://example.org/]\nnotes",
+        ] {
+            assert_eq!(lead(r), browse, "{r:?}");
+        }
+
+        // Brackets that never pair up: no tool, through any path, Enter or not.
+        for tag in [
+            "[TYPE: 3 | hello [draft]",
+            "[TYPE: 3 | hello [draft\u{23ce}]",
+            "[TYPE: 3 | [x\u{23ce}]",
+            "[TYPE: 3 | [[x]",
+            "[CLICK: [4]",
+            "[BROWSE: https://example.org/",
+            "[not a tag at all",
+        ] {
+            assert_eq!(parse_tool(tag), None, "{tag}");
+            for r in [tag.to_string(), format!("[curious] {tag}"), format!("{tag}\nnotes"), format!("[curious]\n{tag}\nnotes")] {
+                assert_eq!(lead(&r), None, "{r:?}");
+            }
+            assert_eq!(buried(&format!("Sure. {tag}")), None, "buried {tag}");
+        }
+
+        // A step tag inside one that doesn't read is never run in its place.
+        for r in ["Sure. [TYPE: 3 | hello [CLICK: 4]", "[TYPE: 3 | hello [CLICK: 4]", "[TYPE: abc [CLICK: 4]]", "Ok [CLICK: x [CLICK: 4]]", "[curious] [TYPE: 3 | [CLICK: 4]", "Sure. [ TYPE: 3 | hello [CLICK: 4]"] {
+            assert_eq!(parse_tool(r), None, "{r:?}");
+            assert_eq!(lead(r), None, "{r:?}");
+            assert_eq!(buried(r), None, "{r:?}");
+        }
+        // Brackets that aren't a step are skipped whole, so a step inside them isn't the reply's.
+        assert_eq!(buried("[note: see [CLICK: 4]] then I answer"), None);
+        assert_eq!(buried("[READING] then [READ: notes]"), Some(Tool::Read("notes".into())));
+        // Spaces before the name read as parse_tool reads them.
+        assert_eq!(buried("Let me check. [ READ: notes]"), Some(Tool::Read("notes".into())));
+        assert_eq!(lead("[ READ: notes]"), Some(Tool::Read("notes".into())));
+
+        // Two tags written as one plan: never one tag holding the other; the first leads.
+        let two = "[BROWSE: https://example.org/] [CLICK: 1]";
+        assert_eq!(parse_tool(two), None);
+        assert_eq!(lead(two), browse);
+        assert_eq!(buried(&format!("First: {two}")), browse);
+
+        // A tag over several lines still reads whole; a stray "]" inside closes it early: no tool.
+        assert_eq!(parse_tool("[TYPE: 3 | line one\nline two]"), ty("line one\nline two", false));
+        assert_eq!(parse_tool("[TYPE: 3 | smile :]]"), None);
+        assert_eq!(lead("[TYPE: 3 | smile :]]"), None, "the text would be cut at ':'");
+        assert_eq!(buried("Sure. [TYPE: 3 | smile :]] ok"), None);
+
+        // WRITE and EDIT carry a body that may hold anything.
+        assert_eq!(parse_tool("[WRITE: a.txt]\nlist [x] and ] and ["), Some(Tool::Write("a.txt".into(), "list [x] and ] and [\n".into())));
+        assert!(matches!(buried("Saving. [EDIT: a.docx]\nreplace [old] with new"), Some(Tool::Edit(..))));
+
+        assert_eq!(tag_end("[a [b] c] d"), Some(8));
+        assert_eq!(tag_end("[a [b c"), None);
+        assert_eq!(tag_end("]["), None);
     }
 
     #[test]
