@@ -61,6 +61,9 @@ a process is only safe to stop when it is the process this run started. Record
 the PID at launch and verify its executable path before stopping it:
 
 ```powershell
+# Section 0 leaves PowerShell in src-tauri; the launch and PID paths below
+# are relative to the repository root.
+Set-Location ..
 $exe = (Resolve-Path .\src-tauri\target\debug\izuki.exe).Path
 $env:IZUKI_INSTANCE = "quickaccept"
 $env:IZUKI_TEST_DESKTOP = "1"
@@ -271,15 +274,18 @@ Use disposable test content only.
 
 ## 8. Performance and privacy
 
-- [ ] With the capsule idle/closed, no microphone or screen-capture indicator
-      is active. Task Manager shows no steady CPU/GPU drain from a hidden
-      capsule animation.
+- [ ] With **Manual only** selected (wake listening off), with the capsule
+      idle/closed, no microphone or screen-capture indicator is active. Task
+      Manager shows no steady CPU/GPU drain from a hidden capsule animation.
+      (Manual + Hey Nova keeps its wake listener active by design; in that mode
+      check only that the capsule's own capture stops, not the mic icon.)
 - [ ] While listening, only the mic indicator is active; no continuous screen
       capture occurs.
 - [ ] Opening/closing 20 times does not leak overlay windows or leave a wake
       pause stuck.
 - [ ] The capsule never opens on its own while typing, clicking normally,
-      switching apps or using Ctrl+right for a menu.
+      switching apps, or using plain right-click / an unconfigured gesture.
+      (The configured Ctrl+right gesture is a positive test, in Section 1.)
 - [ ] Logs do not contain the selected text, passwords, keys or full screens.
 
 ## Evidence and reporting

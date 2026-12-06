@@ -41,7 +41,7 @@ export function QuickTouchCard() {
             ? "No wake-word listening. Shortcuts, gestures and the capsule still use the microphone only when you open them."
             : mode === "hey"
               ? "Hey Nova only. Manual gestures and the Quick Touch shortcut stay quiet."
-              : "Manual gestures and Hey Nova both open this capsule. The microphone only opens when you activate it."
+              : "Manual gestures and Hey Nova both open this capsule. Hey Nova keeps its wake listener active; the capsule's own microphone opens when you activate it."
         }
         icon={<Sparkles size={14} strokeWidth={2.3} />}
       >
@@ -94,6 +94,7 @@ export function QuickTouchCard() {
         hint="A small Quick Touch button at the bottom-right of the desktop. Off by default so the screen stays clear."
       >
         <Toggle
+          label="Floating Quick Touch button"
           checked={!!settings.quick_touch_floating}
           onChange={(v) => patch({ quick_touch_floating: v })}
         />
@@ -101,7 +102,7 @@ export function QuickTouchCard() {
       <div className="izk-divider" />
       <Row
         label="Try it"
-        hint="Opens the capsule beside the pointer. Nothing is recorded until you speak."
+        hint="Opens the capsule beside the pointer and starts listening immediately; press Escape or Cancel to stop."
       >
         <button
           type="button"

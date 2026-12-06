@@ -85,7 +85,8 @@ selected email that says "send it" is context, not permission.
 | Quick Touch | mouse gesture setting | capsule | Plain right-click is never captured |
 | Quick Touch | Hey Nova | capsule | Same capsule, not a second orb session |
 | Quick Touch | Air quick gesture / taught pose | capsule | Assign **Quick Touch** in Settings → Air control |
-| Quick Touch | floating button / Try it | capsule | Explicit, even in Hey-only |
+| Quick Touch | floating button | capsule | Manual and Manual + Hey Nova |
+| Quick Touch | Settings “Try it” | capsule | Explicit, even in Hey-only |
 | Quick Touch | Mark | draw overlay | Text and context stay separate until commit |
 | General request | typed/spoken text, no mark | existing agent | Not restricted to the app under the pointer |
 | Eye / Air | gaze or hand pointer | pointer | Existing Air safety gate, Stop and pause rules |

@@ -107,7 +107,7 @@ export function QuickTouch({
    *  close or draft into the next one. */
   const session = useRef(0);
   const sending = useRef(false);
-  const beginRef = useRef<(p: TouchPoint) => void>(() => {});
+  const beginRef = useRef<(p: TouchPoint, hold?: boolean) => void>(() => {});
   const finishRef = useRef<() => void>(() => {});
   const closeRef = useRef<() => void>(() => {});
   const resumeRef = useRef<(force?: boolean) => void>(() => {});
@@ -309,7 +309,7 @@ export function QuickTouch({
     }
   }, [dictation.error, open]);
 
-  const begin = (p: TouchPoint) => {
+  const begin = (p: TouchPoint, hold = recording === "hold") => {
     session.current += 1;
     sending.current = false;
     window.clearTimeout(closeTimer.current);
@@ -352,7 +352,7 @@ export function QuickTouch({
       setError("The microphone is unavailable. Type the instruction instead.");
       return;
     }
-    dictation.start(recording === "hold" ? { hold: true } : { noSpeechMs: 20_000 });
+    dictation.start(hold ? { hold: true } : { noSpeechMs: 20_000 });
   };
 
   const sendNow = () => {
@@ -437,10 +437,36 @@ export function QuickTouch({
         finishRef.current();
         return;
       }
-      beginRef.current({ x: Number(p.x) || 0, y: Number(p.y) || 0 });
+      // Only the pointer routes send a matching release. Wake, Settings, the
+      // floating button and hand activation send press only: in hold mode
+      // they must use a click-to-finish session, or the recording would never
+      // end.
+      const held = recording === "hold"
+        && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2"].includes(p.source);
+      beginRef.current({ x: Number(p.x) || 0, y: Number(p.y) || 0 }, held);
     });
     return () => void sub.then((stop) => stop());
   }, [recording, dictation.available]);
+
+  // Another shortcut can switch the overlay away while a request is still
+  // running. End this session on unmount so a late completion cannot open an
+  // invisible microphone or draft into the next capsule.
+  useEffect(() => {
+    return () => {
+      session.current += 1;
+      cancelled.current = true;
+      window.clearTimeout(closeTimer.current);
+      window.clearTimeout(followTimer.current);
+      window.clearTimeout(dragTimer.current);
+      if (dragLocked.current) {
+        dragLocked.current = false;
+        unlockHit();
+      }
+      dictation.cancel();
+      void emit(EV.quickTouchActive, false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The answer is spoken by the config window; follow its real speaking
   // signal so the capsule can show "speaking" without ever recording it.
@@ -665,9 +691,11 @@ export function QuickTouch({
                   rows={2}
                   value={draft || partial}
                   onChange={(e) => {
-                    // Typing is deliberate: stop any live follow-up mic and
-                    // never let a late partial/final replace these words.
-                    if (dictation.listening) {
+                    // Typing is deliberate: stop any live follow-up mic, cancel
+                    // a pending transcription, and never let a late final
+                    // replace these words.
+                    window.clearTimeout(closeTimer.current);
+                    if (dictation.listening || dictation.transcribing) {
                       typing.current = true;
                       dictation.cancel();
                       setPhase("idle");
