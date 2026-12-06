@@ -1004,7 +1004,7 @@ impl Settings {
         // "Glow only" without the glow would leave nothing showing Izuki is there.
         if !self.edge_glow { self.glow_only = false; }
         if !["liquid", "ferrofluid", "dew", "ripple", "constellation", "particles", "face", "ferro"].contains(&self.orb_style.as_str()) && !face_ok(&self.orb_style) && !toon_ok(&self.orb_style) { self.orb_style = "liquid".into(); }
-        if !["auto", "silk", "bars", "mirror", "neon", "dots"].contains(&self.island_wave.as_str()) { self.island_wave = default_island_wave(); }
+        if !["auto", "silk", "pillars", "bars", "mirror", "neon", "dots"].contains(&self.island_wave.as_str()) { self.island_wave = default_island_wave(); }
         if !["default", "glass", "bubble", "squircle", "outline", "aero", "nova", "windows", "dot", "strip", "notch", "float"].contains(&self.island_style.as_str()) { self.island_style = default_island_style(); }
         if !["small", "normal", "large"].contains(&self.island_size.as_str()) { self.island_size = default_island_size(); }
         self.island_opacity = self.island_opacity.clamp(50, 100);
@@ -1540,6 +1540,14 @@ mod tests {
         s.island_accent = "not-a-colour".into();
         s.heal();
         assert_eq!(s.island_style, "notch", "the new shape survives a heal");
+        // Every waveform the UI can save survives a heal ("pillars" was reset to auto).
+        let ts = include_str!("../../src/lib/types.ts");
+        let waves = ts.lines().find(|l| l.trim_start().starts_with("island_wave:")).expect("island_wave in types.ts");
+        for w in waves.split('"').skip(1).step_by(2) {
+            s.island_wave = w.into();
+            s.heal();
+            assert_eq!(s.island_wave, w, "{w} survives a heal");
+        }
         assert_eq!(s.island_opacity, 50);
         assert_eq!(s.island_blur, 24);
         assert_eq!(s.island_accent, "#22d3ee");
