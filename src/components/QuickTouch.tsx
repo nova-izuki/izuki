@@ -61,11 +61,19 @@ const BARS = 9;
 export function QuickTouch({
   desktop,
   onOpenChange,
+  pendingPress,
+  onPendingPress,
+  onMounted,
 }: {
   desktop: DesktopBounds;
   /** The overlay must hit-test while the capsule is up, even when it was
    *  shown for Quick Touch alone (see Quick Touch's own overlay). */
   onOpenChange?: (open: boolean) => void;
+  /** A press the overlay caught while this capsule was still mounting. */
+  pendingPress?: { x: number; y: number; source: string; released: boolean } | null;
+  onPendingPress?: () => void;
+  /** True once this capsule's listener is actually receiving events. */
+  onMounted?: (mounted: boolean) => void;
 }) {
   const calm = useReducedMotion();
   // The overlay window deliberately keeps the shared store on placeholders:
@@ -88,6 +96,7 @@ export function QuickTouch({
   const [error, setError] = useState("");
   const [speaking, setSpeaking] = useState(false);
   const level = useRef(0);
+  const aliveTimer = useRef<number | undefined>(undefined);
   const openRef = useRef(false);
   const phaseRef = useRef<Phase>("idle");
   const expandedRef = useRef(false);
@@ -324,6 +333,13 @@ export function QuickTouch({
     setSpeaking(false);
     setOpen(true);
     void emit(EV.quickTouchActive, true);
+    // Keep saying so while the capsule stays open: the wake detector pauses
+    // on this signal and only resumes when it stops hearing from us (a real
+    // close, unmount or crash), not while an idle capsule is still on screen.
+    window.clearInterval(aliveTimer.current);
+    aliveTimer.current = window.setInterval(() => {
+      if (openRef.current) void emit(EV.quickTouchActive, true);
+    }, 60_000);
     setPhase("listening");
     setError("");
     setDraft("");
@@ -445,8 +461,34 @@ export function QuickTouch({
         && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2"].includes(p.source);
       beginRef.current({ x: Number(p.x) || 0, y: Number(p.y) || 0 }, held);
     });
-    return () => void sub.then((stop) => stop());
+    void sub.then((stop) => {
+      onMounted?.(true);
+      void stop;
+    });
+    return () => {
+      onMounted?.(false);
+      void sub.then((stop) => stop());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recording, dictation.available]);
+
+  // A press that arrived while this capsule was mounting still starts the
+  // session. If its release came too, in hold mode the hold was over before
+  // there was anything to record, so it is dropped rather than left open.
+  const consumedPress = useRef<typeof pendingPress>(null);
+  useEffect(() => {
+    if (!pendingPress || consumedPress.current === pendingPress) return;
+    consumedPress.current = pendingPress;
+    onPendingPress?.();
+    // The live listener already started this one while it was being handed
+    // over; never restart the session on a stale handoff.
+    if (openRef.current) return;
+    const held = recording === "hold"
+      && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2"].includes(pendingPress.source);
+    if (pendingPress.released && held) return;
+    beginRef.current({ x: pendingPress.x, y: pendingPress.y }, held);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPress, recording]);
 
   // Another shortcut can switch the overlay away while a request is still
   // running. End this session on unmount so a late completion cannot open an
@@ -458,6 +500,7 @@ export function QuickTouch({
       window.clearTimeout(closeTimer.current);
       window.clearTimeout(followTimer.current);
       window.clearTimeout(dragTimer.current);
+      window.clearInterval(aliveTimer.current);
       if (dragLocked.current) {
         dragLocked.current = false;
         unlockHit();

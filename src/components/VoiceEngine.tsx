@@ -672,6 +672,10 @@ export function VoiceEngine() {
   /** The Quick Touch capsule is open: it owns the microphone, so the wake
    *  detector must not open a second one behind it. */
   const [quickTouchActive, setQuickTouchActive] = useState(false);
+  // A live capsule renews its claim once a minute. Counting those renewals
+  // restarts the recovery timer below, so the pause lasts as long as the
+  // capsule is really open and still allows a crashed one to be cleared.
+  const [quickTouchBeat, setQuickTouchBeat] = useState(0);
   /** Words caught with the wake word while you were still talking. */
   const pendingPrefix = useRef("");
   /** Working on a request (thinking, looking, clicking) — the orb says "Thinking…". */
@@ -1791,7 +1795,10 @@ ${result}`);
   const wakeActive = enabled && !sessionOn && !wakeNap && !ptTListening && !transcribing && !quickTouchActive;
   const [customWake, setCustomWake] = useState<string[]>([]);
   useEffect(() => {
-    const off = on<boolean>(EV.quickTouchActive, (active) => setQuickTouchActive(!!active));
+    const off = on<boolean>(EV.quickTouchActive, (active) => {
+      setQuickTouchActive(!!active);
+      if (active) setQuickTouchBeat((n) => n + 1);
+    });
     return () => void off.then((stop) => stop());
   }, []);
 
@@ -1801,7 +1808,7 @@ ${result}`);
     if (!quickTouchActive) return;
     const timer = window.setTimeout(() => setQuickTouchActive(false), 180_000);
     return () => window.clearTimeout(timer);
-  }, [quickTouchActive]);
+  }, [quickTouchActive, quickTouchBeat]);
 
   useEffect(() => {
     const load = () => void api.listWakewords().then(setCustomWake).catch(() => undefined);

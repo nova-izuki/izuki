@@ -87,6 +87,39 @@ export function OverlayCanvas() {
   const [quickTouchOpen, setQuickTouchOpen] = useState(false);
   const quickTouchOpenRef = useRef(false);
   quickTouchOpenRef.current = quickTouchOpen;
+  /** The capsule's own listener is live. Until it is, this canvas catches a
+   *  press and hands it over, or the first Quick Touch after the overlay
+   *  closed would be lost while the capsule is still mounting. */
+  const quickTouchMounted = useRef(false);
+  const [pendingPress, setPendingPress] = useState<
+    { x: number; y: number; source: string; released: boolean } | null
+  >(null);
+
+  // Catch the press before the capsule exists. Native shows the overlay on
+  // the same event, so this canvas is already mounted and listening; the
+  // capsule gets the press as soon as its own listener is live.
+  useEffect(() => {
+    const sub = on<{ phase: string; source: string; x: number; y: number }>(EV.quickTouch, (p) => {
+      if (!p || typeof p.phase !== "string") return;
+      if (p.phase === "cancel") {
+        setPendingPress(null);
+        return;
+      }
+      if (quickTouchMounted.current) return;
+      if (p.phase === "press") {
+        setPendingPress({
+          x: Number(p.x) || 0,
+          y: Number(p.y) || 0,
+          source: String(p.source || ""),
+          released: false,
+        });
+        setOpen(true);
+      } else if (p.phase === "release") {
+        setPendingPress((q) => (q ? { ...q, released: true } : q));
+      }
+    });
+    return () => void sub.then((stop) => stop());
+  }, []);
   const [frozen, setFrozen] = useState<string | null>(null);
   const [desktop, setDesktop] = useState<DesktopBounds>({ x: 0, y: 0, w: 0, h: 0, scale: 1 });
   const [tool, setTool] = useState<ShapeKind>("pen");
@@ -940,7 +973,15 @@ export function OverlayCanvas() {
         <ApprovalCard />
         <IslandChatWorkspace />
         <AskBar />
-        <QuickTouch desktop={desktop} onOpenChange={setQuickTouchOpen} />
+        <QuickTouch
+          desktop={desktop}
+          onOpenChange={setQuickTouchOpen}
+          pendingPress={pendingPress}
+          onPendingPress={() => setPendingPress(null)}
+          onMounted={(mounted) => {
+            quickTouchMounted.current = mounted;
+          }}
+        />
         {islandOn && <Island
             always={islandAlways}
             free={islandFree}

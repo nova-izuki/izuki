@@ -242,6 +242,24 @@ unsafe extern "system" fn mouse_hook(
             || (GetAsyncKeyState(VK_RCONTROL.0 as i32) as u16 & 0x8000) != 0
     };
 
+    // A release whose gesture changed under it (settings switched mid-click,
+    // or Ctrl let go before the button) must still end the press it belongs
+    // to. Otherwise RIGHT_DOWN stays set and the next click looks like this
+    // click's release. The same goes for a plain right-button press starting
+    // while an older press is unaccounted for.
+    if msg == WM_RBUTTONUP && gesture != 1 && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+        RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
+        RIGHT_STARTED.store(false, Ordering::SeqCst);
+        *RIGHT_AT.lock() = None;
+        return call_next();
+    }
+    if msg == WM_RBUTTONDOWN && !ctrl() && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+        RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
+        RIGHT_STARTED.store(false, Ordering::SeqCst);
+        *RIGHT_AT.lock() = None;
+        return call_next();
+    }
+
     // Ctrl + right-click. A plain right-click is always passed through.
     if gesture == 1 {
         if msg == WM_RBUTTONDOWN && ctrl() {
