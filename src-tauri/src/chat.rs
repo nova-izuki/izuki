@@ -1633,7 +1633,9 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let local = chain[..launched].iter().any(|c| c.on_this_pc());
         // Nobody has said a word for this long: stop waiting and say why.
         let deep = is_deep(id);
-        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 });
+        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 })
+            // The free starter's turn (up to a minute) is a wait on purpose, not silence.
+            + if chain[..launched].iter().any(crate::brain::is_starter) { crate::brain::STARTER_MAX_WAIT } else { Duration::ZERO };
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());
             return emit(String::new(), true, Some(errors.join("; ")));

@@ -1815,7 +1815,7 @@ fn local_free_brain() -> Option<crate::settings::ProviderConfig> {
 /// starter brain takes turns: a request waits until its turn, never sent
 /// early, never sent around the limit. Longer than this, it isn't waited for.
 const STARTER_GAP: std::time::Duration = std::time::Duration::from_secs(45);
-const STARTER_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+pub(crate) const STARTER_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 static STARTER_ASKED: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
 
 /// Izuki's keyless starter brain (the only one with a character limit and no key).
@@ -1856,9 +1856,14 @@ pub fn starter_turn(stop: &dyn Fn() -> bool) -> bool {
             if let Some(app) = crate::state::app() {
                 let _ = app.emit(
                     crate::events::STATUS,
-                    crate::model::StatusEvent::info(format!(
-                        "The free AI answers once every 45 seconds — waiting about {left} s for its turn."
-                    )),
+                    // `detail` marks it, so a chat waiting for first words
+                    // knows the wait is on purpose and keeps waiting.
+                    crate::model::StatusEvent {
+                        detail: Some("starter_wait".into()),
+                        ..crate::model::StatusEvent::info(format!(
+                            "The free AI answers once every 45 seconds — waiting about {left} s for its turn."
+                        ))
+                    },
                 );
             }
         }
