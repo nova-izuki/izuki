@@ -2100,14 +2100,23 @@ pub fn selected_text(max_chars: usize) -> String {
     use uiautomation::UIAutomation;
     let Ok(automation) = UIAutomation::new().or_else(|_| UIAutomation::new_direct()) else { return String::new() };
     let Ok(focused) = automation.get_focused_element() else { return String::new() };
-    if focused.is_password().unwrap_or(false) {
+    // Fail closed: if the password state can't be read, treat it as a
+    // password and read nothing. The neighbouring focused_value() does the
+    // same.
+    if focused.is_password().unwrap_or(true) {
         return String::new();
     }
     let Ok(pattern) = focused.get_pattern::<UITextPattern>() else { return String::new() };
     let Ok(ranges) = pattern.get_selection() else { return String::new() };
     let mut out = String::new();
     for range in ranges {
-        if let Ok(text) = range.get_text(-1) {
+        // Ask only for what is still useful: `get_text(-1)` would transfer and
+        // allocate the whole selected document before we truncate it.
+        let left = max_chars.saturating_sub(out.chars().count());
+        if left == 0 {
+            break;
+        }
+        if let Ok(text) = range.get_text(left as i32) {
             if !out.is_empty() {
                 out.push('\n');
             }

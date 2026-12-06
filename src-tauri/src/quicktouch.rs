@@ -10,7 +10,7 @@
 //! overlay and emits `izuki://quick-touch`; one listener switches between
 //! click-to-record, hold-to-talk and continuous conversation.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -32,7 +32,11 @@ static RIGHT_STARTED: AtomicBool = AtomicBool::new(false);
 static MIDDLE_DOWN: AtomicBool = AtomicBool::new(false);
 static MIDDLE_STARTED: AtomicBool = AtomicBool::new(false);
 static SIDE_DOWN: AtomicBool = AtomicBool::new(false);
-static RIGHT_AT: parking_lot::Mutex<Option<(Instant, (i32, i32))>> = parking_lot::Mutex::new(None);
+/// One generation per press: a hold timer only claims the press it was
+/// started for, never a later press that reused the same flags.
+static RIGHT_GEN: AtomicU64 = AtomicU64::new(0);
+static MIDDLE_GEN: AtomicU64 = AtomicU64::new(0);
+static RIGHT_AT: parking_lot::Mutex<Option<(u64, Instant, (i32, i32))>> = parking_lot::Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 fn gesture_code(value: &str) -> u8 {
@@ -44,6 +48,12 @@ fn gesture_code(value: &str) -> u8 {
         "right_hold" => 5,
         _ => 0,
     }
+}
+
+/// XBUTTON1/XBUTTON2 live in the high word of MSLLHOOKSTRUCT.mouseData.
+#[cfg(windows)]
+fn side_button(mouse_data: u32) -> u16 {
+    ((mouse_data >> 16) & 0xFFFF) as u16
 }
 
 fn recording_code(value: &str) -> u8 {
@@ -113,10 +123,13 @@ pub fn explicit(app: &AppHandle) {
 /// listening surface, not a task — its wake pause would stay held until the
 /// three-minute backstop.
 pub fn cancel(app: &AppHandle) {
-    let _ = app.emit(
-        events::QUICK_TOUCH,
-        serde_json::json!({ "phase": "cancel", "source": "escape" }),
-    );
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        let _ = app.emit(
+            events::QUICK_TOUCH,
+            serde_json::json!({ "phase": "cancel", "source": "escape" }),
+        );
+    });
 }
 
 fn emit_activation(app: &AppHandle, source: &str, phase: &str, force: bool) {
@@ -124,26 +137,23 @@ fn emit_activation(app: &AppHandle, source: &str, phase: &str, force: bool) {
         return;
     }
     let (x, y) = crate::capture::cursor_pos();
-    if phase == "press" {
-        // The overlay must exist before the frontend can show the capsule.
-        // show_follow does not focus the app, so this is safe while typing
-        // in another window. Window work belongs on the main thread, not the
-        // low-level mouse-hook thread.
-        let app = app.clone();
-        let source = source.to_string();
-        let _ = app.clone().run_on_main_thread(move || {
+    // Every phase goes through the same main-thread queue as the window work,
+    // so a quick release or cancel can never overtake its press.
+    let app = app.clone();
+    let source = source.to_string();
+    let phase = phase.to_string();
+    let _ = app.clone().run_on_main_thread(move || {
+        if phase == "press" {
+            // The overlay must exist before the frontend can show the capsule.
+            // show_follow does not focus the app, so this is safe while typing
+            // in another window.
             let _ = crate::overlay::show_follow(&app);
-            let _ = app.emit(
-                events::QUICK_TOUCH,
-                serde_json::json!({ "phase": "press", "source": source, "x": x, "y": y }),
-            );
-        });
-        return;
-    }
-    let _ = app.emit(
-        events::QUICK_TOUCH,
-        serde_json::json!({ "phase": phase, "source": source, "x": x, "y": y }),
-    );
+        }
+        let _ = app.emit(
+            events::QUICK_TOUCH,
+            serde_json::json!({ "phase": phase, "source": source, "x": x, "y": y }),
+        );
+    });
 }
 
 /// True when a manual gesture may open Quick Touch. Used by the shortcut path
@@ -235,13 +245,26 @@ unsafe extern "system" fn mouse_hook(
     // Ctrl + right-click. A plain right-click is always passed through.
     if gesture == 1 {
         if msg == WM_RBUTTONDOWN && ctrl() {
+            let generation = RIGHT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
             RIGHT_DOWN.store(true, Ordering::SeqCst);
             RIGHT_STARTED.store(false, Ordering::SeqCst);
-            *RIGHT_AT.lock() = Some((Instant::now(), (mouse.pt.x, mouse.pt.y)));
+            *RIGHT_AT.lock() = Some((generation, Instant::now(), (mouse.pt.x, mouse.pt.y)));
             if recording == 1 {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(320));
-                    if RIGHT_DOWN.load(Ordering::SeqCst)
+                    // The same press must still be down, at the same place: a
+                    // later press must not inherit this timer, and a drag is
+                    // never a hold.
+                    let still = RIGHT_GEN.load(Ordering::SeqCst) == generation
+                        && RIGHT_DOWN.load(Ordering::SeqCst)
+                        && RIGHT_AT.lock().as_ref().is_some_and(|(g, _, (sx, sy))| {
+                            if *g != generation {
+                                return false;
+                            }
+                            let (nx, ny) = crate::capture::cursor_pos();
+                            (nx - sx).abs() <= 8 && (ny - sy).abs() <= 8
+                        });
+                    if still
                         && MANUAL.load(Ordering::SeqCst)
                         && !RIGHT_STARTED.swap(true, Ordering::SeqCst)
                     {
@@ -256,8 +279,9 @@ unsafe extern "system" fn mouse_hook(
             return call_next();
         }
         if msg == WM_RBUTTONUP && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+            RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
             let start = RIGHT_AT.lock().take();
-            let deliberate = start.is_some_and(|(at, (sx, sy))| {
+            let deliberate = start.is_some_and(|(_, at, (sx, sy))| {
                 let dx = (mouse.pt.x - sx).abs();
                 let dy = (mouse.pt.y - sy).abs();
                 at.elapsed().as_millis() <= 900 && dx <= 8 && dy <= 8
@@ -289,16 +313,20 @@ unsafe extern "system" fn mouse_hook(
     // button, so it is opt-in and off by default.
     if gesture == 5 {
         if msg == WM_RBUTTONDOWN {
+            let generation = RIGHT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
             RIGHT_DOWN.store(true, Ordering::SeqCst);
             RIGHT_STARTED.store(false, Ordering::SeqCst);
-            let at = (Instant::now(), (mouse.pt.x, mouse.pt.y));
-            *RIGHT_AT.lock() = Some(at);
+            *RIGHT_AT.lock() = Some((generation, Instant::now(), (mouse.pt.x, mouse.pt.y)));
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(550));
-                let still = RIGHT_AT.lock().is_some_and(|(_, (x, y))| {
-                    let (nx, ny) = crate::capture::cursor_pos();
-                    (nx - x).abs() <= 8 && (ny - y).abs() <= 8
-                });
+                let still = RIGHT_GEN.load(Ordering::SeqCst) == generation
+                    && RIGHT_AT.lock().as_ref().is_some_and(|(g, _, (x, y))| {
+                        if *g != generation {
+                            return false;
+                        }
+                        let (nx, ny) = crate::capture::cursor_pos();
+                        (nx - x).abs() <= 8 && (ny - y).abs() <= 8
+                    });
                 if still
                     && RIGHT_DOWN.load(Ordering::SeqCst)
                     && MANUAL.load(Ordering::SeqCst)
@@ -312,6 +340,7 @@ unsafe extern "system" fn mouse_hook(
             return call_next();
         }
         if msg == WM_RBUTTONUP && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+            RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
             *RIGHT_AT.lock() = None;
             if RIGHT_STARTED.swap(false, Ordering::SeqCst) {
                 if let Some(app) = APP.get() {
@@ -327,11 +356,13 @@ unsafe extern "system" fn mouse_hook(
     // normal paste/autoscroll behaviour, and a 320 ms hold opens the capsule.
     if gesture == 2 {
         if msg == WM_MBUTTONDOWN {
+            let generation = MIDDLE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
             MIDDLE_DOWN.store(true, Ordering::SeqCst);
             MIDDLE_STARTED.store(false, Ordering::SeqCst);
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(320));
-                if MIDDLE_DOWN.load(Ordering::SeqCst)
+                if MIDDLE_GEN.load(Ordering::SeqCst) == generation
+                    && MIDDLE_DOWN.load(Ordering::SeqCst)
                     && MANUAL.load(Ordering::SeqCst)
                     && !MIDDLE_STARTED.swap(true, Ordering::SeqCst)
                 {
@@ -344,6 +375,7 @@ unsafe extern "system" fn mouse_hook(
             return call_next();
         }
         if msg == WM_MBUTTONUP && MIDDLE_DOWN.swap(false, Ordering::SeqCst) {
+            MIDDLE_GEN.fetch_add(1, Ordering::SeqCst);
             if MIDDLE_STARTED.swap(false, Ordering::SeqCst) {
                 if let Some(app) = APP.get() {
                     activate(app, "middle_hold", "release");
@@ -353,12 +385,12 @@ unsafe extern "system" fn mouse_hook(
         }
     }
 
-    // Mouse side buttons. `mouseData` carries XBUTTON1/XBUTTON2 in its low
+    // Mouse side buttons. `mouseData` carries XBUTTON1/XBUTTON2 in its high
     // word. Swallow only the configured one: the other keeps browsing back
     // and forward exactly as before.
     if gesture == 3 || gesture == 4 {
         let want = if gesture == 3 { 1 } else { 2 };
-        let button = (mouse.mouseData & 0xFFFF) as u16;
+        let button = side_button(mouse.mouseData);
         if matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONUP) && button == want {
             if msg == WM_XBUTTONDOWN {
                 SIDE_DOWN.store(true, Ordering::SeqCst);
@@ -380,6 +412,14 @@ unsafe extern "system" fn mouse_hook(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn side_buttons_use_the_high_word() {
+        assert_eq!(side_button(1 << 16), 1);
+        assert_eq!(side_button(2 << 16), 2);
+        assert_eq!(side_button(0), 0);
+    }
 
     #[test]
     fn gestures_and_recording_are_stable_ids() {

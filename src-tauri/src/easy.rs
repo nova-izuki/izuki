@@ -128,21 +128,24 @@ pub fn user_text(req: &VisionRequest) -> String {
     s.push_str(crate::vision::OBSERVED_OPEN);
     s.push('\n');
     if !req.app.is_empty() {
-        s.push_str(&format!("App in front: {}", req.app));
+        s.push_str(&format!("App in front: {}", crate::vision::defuse(&req.app)));
         if !req.window_title.is_empty() {
-            s.push_str(&format!(" — {}", req.window_title));
+            s.push_str(&format!(" — {}", crate::vision::defuse(&req.window_title)));
         }
         s.push('\n');
     }
     if req.windows.len() > 1 {
-        s.push_str(&format!("Open windows: {}\n", req.windows.join(" | ")));
+        s.push_str(&format!(
+            "Open windows: {}\n",
+            crate::vision::defuse(&req.windows.join(" | "))
+        ));
     }
     if !req.controls.is_empty() {
         s.push_str("Controls you can act on (use the number):\n");
         for c in &req.controls {
             let mut extra = String::new();
             if !c.value.is_empty() {
-                extra.push_str(&format!(" = \"{}\"", c.value));
+                extra.push_str(&format!(" = \"{}\"", crate::vision::defuse(&c.value)));
             }
             if c.focused {
                 extra.push_str(" (typing goes here)");
@@ -150,7 +153,11 @@ pub fn user_text(req: &VisionRequest) -> String {
             if c.below {
                 extra.push_str(" (further down — Izuki scrolls to it)");
             }
-            let name = if c.name.is_empty() { "(no label)".to_string() } else { format!("\"{}\"", c.name) };
+            let name = if c.name.is_empty() {
+                "(no label)".to_string()
+            } else {
+                format!("\"{}\"", crate::vision::defuse(&c.name))
+            };
             s.push_str(&format!("[{}] {} {name}{extra}\n", c.id, c.kind.to_lowercase()));
         }
     }

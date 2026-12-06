@@ -281,12 +281,13 @@ export function QuickTouch({
       setError("The microphone is unavailable. Type the instruction instead.");
       return;
     }
-    const started = Date.now();
     const waitForQuiet = () => {
       if (!openRef.current || cancelled.current || recording !== "continuous" || ending.current) return;
       if (!force && (dictation.listening || dictation.transcribing)) return;
-      // A missed speaking=false event must not wedge follow-ups forever.
-      if (speakingRef.current && Date.now() - started < 15_000) {
+      // Never open the microphone while Izuki is still speaking: a 15 s cap
+      // let a longer answer be captured as a new request. Trust the shared
+      // speaking signal; Escape closes a capsule whose signal went missing.
+      if (speakingRef.current) {
         followTimer.current = window.setTimeout(waitForQuiet, 280);
         return;
       }

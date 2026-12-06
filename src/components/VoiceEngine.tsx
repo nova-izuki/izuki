@@ -1003,7 +1003,9 @@ export function VoiceEngine() {
     // Classroom requests deliberately keep the pen overlay open until the
     // spoken explanation has finished. That also makes the caller wait, so
     // TeachingCard cannot resume a paused video halfway through a lesson.
-    const teaching = t.startsWith("Explain this video frame on my screen.");
+    // The instruction now travels inside the observed-context envelope, so it
+    // is no longer at the very start of the string.
+    const teaching = t.includes("Explain this video frame on my screen.");
     // Anything new cuts Izuki off — like talking over someone.
     stopAllSpeech("a new request", useIzuki.getState().settings.speak_responses);
     const at = ++requestSeq;
