@@ -1082,8 +1082,10 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
     let mut from = 0;
     while let Some(at) = reply[from..].find('[').map(|i| from + i) {
         let tail = &reply[at..];
-        let word: String = tail[1..].chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-        let names_tool = TOOL_WORDS.contains(&word.to_uppercase().as_str()) && tail[1 + word.len()..].trim_start().starts_with(':');
+        // Spaces before the name count as parse_tool counts them ("[ READ: x]").
+        let head = tail[1..].trim_start();
+        let word: String = head.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        let names_tool = TOOL_WORDS.contains(&word.to_uppercase().as_str()) && head[word.len()..].trim_start().starts_with(':');
         if !names_tool {
             // Other brackets ("[READING]", a mood) are skipped whole: a tag
             // inside them isn't the reply's step. A stray "[" is just text.
@@ -2485,7 +2487,7 @@ mod tool_tests {
         }
 
         // A step tag inside one that doesn't read is never run in its place.
-        for r in ["Sure. [TYPE: 3 | hello [CLICK: 4]", "[TYPE: 3 | hello [CLICK: 4]", "[TYPE: abc [CLICK: 4]]", "Ok [CLICK: x [CLICK: 4]]", "[curious] [TYPE: 3 | [CLICK: 4]"] {
+        for r in ["Sure. [TYPE: 3 | hello [CLICK: 4]", "[TYPE: 3 | hello [CLICK: 4]", "[TYPE: abc [CLICK: 4]]", "Ok [CLICK: x [CLICK: 4]]", "[curious] [TYPE: 3 | [CLICK: 4]", "Sure. [ TYPE: 3 | hello [CLICK: 4]"] {
             assert_eq!(parse_tool(r), None, "{r:?}");
             assert_eq!(lead(r), None, "{r:?}");
             assert_eq!(buried(r), None, "{r:?}");
@@ -2493,6 +2495,9 @@ mod tool_tests {
         // Brackets that aren't a step are skipped whole, so a step inside them isn't the reply's.
         assert_eq!(buried("[note: see [CLICK: 4]] then I answer"), None);
         assert_eq!(buried("[READING] then [READ: notes]"), Some(Tool::Read("notes".into())));
+        // Spaces before the name read as parse_tool reads them.
+        assert_eq!(buried("Let me check. [ READ: notes]"), Some(Tool::Read("notes".into())));
+        assert_eq!(lead("[ READ: notes]"), Some(Tool::Read("notes".into())));
 
         // Two tags written as one plan: never one tag holding the other; the first leads.
         let two = "[BROWSE: https://example.org/] [CLICK: 1]";
