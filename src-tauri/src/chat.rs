@@ -1106,7 +1106,8 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
 fn tag_reply(raw: &str) -> (String, Option<Tool>) {
     let head = after_mood(raw);
     let tool = parse_tool(raw)
-        .or_else(|| parse_tool(head.lines().next().unwrap_or("").trim_end()))
+        // Only a first line whose brackets pair up: "[TYPE: 3 | [x" must not type "[x".
+        .or_else(|| head.lines().next().map(str::trim_end).filter(|l| l.matches('[').count() == l.matches(']').count()).and_then(parse_tool))
         // A tag with no bracket inside ends at its first "]", so notes after it on the same line drop.
         .or_else(|| head.find(']').map(|end| &head[..=end]).filter(|tag| tag.matches('[').count() == 1).and_then(parse_tool));
     (String::new(), tool)
@@ -1171,6 +1172,8 @@ fn parse_tool(reply: &str) -> Option<Tool> {
 fn run_tool(tool: &Tool, last_user: &str) -> String {
     match tool {
         Tool::Weather(_) => eprintln!("[chat] tool: Weather"),
+        // Not the typed text: it can be an address or a name.
+        Tool::Type(..) => eprintln!("[chat] tool: Type"),
         _ => eprintln!("[chat] tool: {tool:?}"),
     }
     let r = match tool {
@@ -2394,6 +2397,7 @@ mod tool_tests {
         assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:7235/] Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:7235/".into()))));
         assert_eq!(tag_reply("[not a tag at all"), (String::new(), None));
         assert_eq!(tag_reply("[curious] [BROWSE: https://example.org] Need exact only tag yes."), (String::new(), Some(Tool::Browse("https://example.org".into()))));
+        assert_eq!(tag_reply("[curious]\n[TYPE: 3 | [x\u{23ce}]\nnotes"), (String::new(), None), "an unpaired bracket: no cut-off typing");
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
             parse_tool("[WRITE: Desktop/notes.txt]\n```\nBuy milk [x]\nCall Sam\n```"),
