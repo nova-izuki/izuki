@@ -54,12 +54,15 @@ export const CHIP = 0.045;
 export function fanOut(at: Pt, n: number, aspect: number): Pt[] {
   const angles: Record<number, number[]> = { 2: [180, 0], 3: [-90, 30, 150], 4: [-90, 0, 90, 180] };
   const edge = 0.05;
-  return (angles[n] ?? angles[4]).slice(0, n).map((deg) => {
+  const raw = (angles[n] ?? angles[4]).slice(0, n).map((deg) => {
     const r = (deg * Math.PI) / 180;
-    const x = at.x + FAN * Math.cos(r);
-    const y = at.y + FAN * aspect * Math.sin(r);
-    return { x: Math.min(1 - edge, Math.max(edge, x)), y: Math.min(1 - edge, Math.max(edge, y)) };
+    return { x: at.x + FAN * Math.cos(r), y: at.y + FAN * aspect * Math.sin(r) };
   });
+  // The whole fan moves inside the screen, so near a corner each chip keeps its own place.
+  const shift = (v: number[]) => Math.max(0, edge - Math.min(...v)) - Math.max(0, Math.max(...v) - (1 - edge));
+  const dx = shift(raw.map((p) => p.x));
+  const dy = shift(raw.map((p) => p.y));
+  return raw.map((p) => ({ x: p.x + dx, y: p.y + dy }));
 }
 
 /** The chip a look is on (its index), or -1. */

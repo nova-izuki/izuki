@@ -84,6 +84,19 @@ for (let t = 633; t < 900; t += 33) aimHold(s, { x: 0.51, y: 0.5 }, t);
 const after = aimStep(s, { x: 0.51, y: 0.5 }, ring, 900, 0.4);
 check("after a pinch the ring stays put", Math.abs(after.x - 0.5) < 1e-9);
 
+// 9. Fine aim near the edge, then a slow push to it: the ring still reaches the edge.
+s = newAim();
+ring = play(s, { x: 0.9, y: 0.5 }, 0, 600, () => ({ x: 0.9, y: 0.5 }), 0.4).pop();
+check("fine aim near the edge", s.fine);
+rs = play(s, ring, 600, 2000, (t) => ({ x: Math.min(1, 0.9 + 0.08 * t), y: 0.5 }), 0.4);
+check(`a slow push reaches the edge (ring at ${rs[rs.length - 1].x.toFixed(3)})`, rs[rs.length - 1].x > 0.995);
+
+// 10. Fine aim in Balanced, then Fast is picked: the ring follows the hand at once.
+s = newAim();
+ring = play(s, { x: 0.5, y: 0.5 }, 0, 600, () => ({ x: 0.5, y: 0.5 }), 0.4).pop();
+const fast = aimStep(s, { x: 0.52, y: 0.5 }, ring, 633, 1);
+check("switching to Fast ends fine aim", !s.fine && fast.x === 0.52);
+
 if (failed) {
   console.error(`${failed} air aim check(s) failed`);
   process.exit(1);

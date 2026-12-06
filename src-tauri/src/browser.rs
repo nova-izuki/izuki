@@ -232,21 +232,19 @@ pub fn browse(url: &str) -> Result<String> {
 /// Click thing number `n` from the last look, then read what's there now.
 /// `said`: the person's own words, for [`needs_yes`].
 pub fn click(n: u32, said: &str, alive: &dyn Fn() -> bool) -> Result<String> {
-    approved(n, said, alive, |yes| press(n, yes))
+    approved(n, said, alive, |c| press(n, c))
 }
 
-fn press(n: u32, yes: Option<(&str, &crate::approvals::Action)>) -> Result<String> {
+fn press(n: u32, c: Cleared) -> Result<String> {
     let _one = BUSY.lock();
     // After the lock: a download an earlier step started while this one waited isn't this click's.
     let since = Instant::now();
     let w = window()?;
-    if let Some(no) = gate(&w, n, false) {
-        return Err(anyhow!("{no}"));
-    }
+    still_judged(&w, n, c)?;
     reveal();
     let (_in, n) = enter(n)?;
     let what = named(&w, n);
-    still_yes(&w, &what, yes)?;
+    still_yes(&w, &what, c.yes)?;
     let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
@@ -495,19 +493,17 @@ fn moved_line(moved: &str) -> String {
 /// a range), "alt", "double", "right", or "hold" (pressed, then let go after
 /// a moment, for a long press). Then checked, as a click is.
 pub fn click_with(n: u32, how: &str, said: &str, alive: &dyn Fn() -> bool) -> Result<String> {
-    approved(n, said, alive, |yes| press_with(n, how, yes))
+    approved(n, said, alive, |c| press_with(n, how, c))
 }
 
-fn press_with(n: u32, how: &str, yes: Option<(&str, &crate::approvals::Action)>) -> Result<String> {
+fn press_with(n: u32, how: &str, c: Cleared) -> Result<String> {
     let _one = BUSY.lock();
     let w = window()?;
-    if let Some(no) = gate(&w, n, false) {
-        return Err(anyhow!("{no}"));
-    }
+    still_judged(&w, n, c)?;
     reveal();
     let (_in, n) = enter(n)?;
     let what = named(&w, n);
-    still_yes(&w, &what, yes)?;
+    still_yes(&w, &what, c.yes)?;
     let mut result = run(&w, &format!("window.__izukiPage.clickWith({n}, {})", serde_json::to_string(how.trim())?))?;
     if result == "hold" {
         std::thread::sleep(Duration::from_millis(800));
@@ -675,6 +671,12 @@ struct Head {
 /// `answering`: typing, dragging or selecting, which answer a question
 /// whatever control they touch (an ordering question is answered by dragging).
 fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
+    quiz_refusal(&now_read(w)?, n, answering)
+}
+
+/// The page as it is right now, for judging a step: its title, address and
+/// words (frames' too) read again, its numbered things still the chat's look.
+fn now_read(w: &WebviewWindow) -> Option<Snap> {
     let last = LAST.lock().clone()?;
     let head = |r: String| serde_json::from_str::<Head>(&r).ok();
     let now = run_top(w, HEAD_JS).ok().and_then(head);
@@ -687,7 +689,7 @@ fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
         Some(h) => Snap { title: h.title, url: h.url, text: format!("{}\n{}", h.text, frames), ..last },
         None => Snap { text: format!("{}\n{}", last.text, frames), ..last },
     };
-    quiz_refusal(&snap, n, answering)
+    Some(snap)
 }
 
 /// Whether pressing thing `n` needs the person's yes first (approvals.rs): a
@@ -707,7 +709,8 @@ fn needs_yes(snap: &Snap, n: u32, said: &str, mode: crate::approvals::Mode) -> O
     // A plain "Yes" or "OK" means what the page's question asks (and the person asks for that).
     let (kind, means) = match kind_of_control(&label, place) {
         Some(kind) => (kind, label.clone()),
-        None => kind_in_context(&label, &snap.text, place)?,
+        // The question may be in a frame (a "Yes" under "Delete these files?" from another site).
+        None => kind_in_context(&label, &format!("{}\n{}", snap.text, snap.frames), place)?,
     };
     let asked = kind.tier() == Tier::Consequential && mode != Mode::Manual && asked_for(&means, said);
     (!asked).then_some((kind, label))
@@ -716,17 +719,28 @@ fn needs_yes(snap: &Snap, n: u32, said: &str, mode: crate::approvals::Mode) -> O
 /// A press that [`needs_yes`]: asked for (one card, the browser not held while
 /// it waits), then `act` runs with the yes to check again right before, and
 /// the card shows how it went. A permission they gave counts as a yes.
-fn approved(n: u32, said: &str, alive: &dyn Fn() -> bool, act: impl FnOnce(Option<(&str, &crate::approvals::Action)>) -> Result<String>) -> Result<String> {
+fn approved(n: u32, said: &str, alive: &dyn Fn() -> bool, act: impl FnOnce(Cleared) -> Result<String>) -> Result<String> {
     use crate::approvals::{self as engine, Answer};
     let Some((kind, label)) = LAST.lock().as_ref().and_then(|s| needs_yes(s, n, said, engine::mode())) else {
-        return act(None);
+        return act(Cleared { yes: None, judged: None, said });
     };
-    let site = { let _one = BUSY.lock(); run_top(&window()?, "location.href").unwrap_or_default() };
-    let action = engine::Action { kind, surface: "chat".into(), app: "Izuki browser".into(), site, target: label.clone(), ..Default::default() };
+    // What the yes covers: the page, and what's filled in on it (who it goes to, the message).
+    let (site, prepared) = {
+        let _one = BUSY.lock();
+        let w = window()?;
+        (run_top(&w, "location.href").unwrap_or_default(), filled(&w).unwrap_or_default())
+    };
+    let action = engine::Action { kind, surface: "chat".into(), app: "Izuki browser".into(), site, target: label.clone(), prepared, ..Default::default() };
+    let judged = Some(kind);
     match engine::check(&action, alive) {
-        (Answer::Yes, None) => act(None),
+        // Stopped (a mission cancelled) as the yes came: nothing is pressed.
+        (Answer::Yes, id) if !alive() => {
+            if let Some(id) = id { engine::void(&id); }
+            Err(anyhow!("The task was stopped, so nothing was pressed."))
+        }
+        (Answer::Yes, None) => act(Cleared { yes: None, judged, said }),
         (Answer::Yes, Some(id)) => {
-            let r = act(Some((&id, &action)));
+            let r = act(Cleared { yes: Some((&id, &action)), judged, said });
             let ok = r.as_ref().is_ok_and(|s| !s.contains("(not confirmed") && !s.contains(UNCHANGED));
             let how = match &r { Ok(s) => s.lines().next().unwrap_or_default().trim_start_matches(DID).to_string(), Err(e) => e.to_string() };
             engine::finish(&id, ok, &how);
@@ -737,10 +751,55 @@ fn approved(n: u32, said: &str, alive: &dyn Fn() -> bool, act: impl FnOnce(Optio
     }
 }
 
-/// Right before an approved press: still the page and control said yes to.
+/// What [`approved`] settled for a press, checked again right before it.
+#[derive(Clone, Copy)]
+struct Cleared<'a> {
+    /// The card's id and what its yes covered.
+    yes: Option<(&'a str, &'a crate::approvals::Action)>,
+    /// What the press was judged to be from the chat's read (None: nothing to ask).
+    judged: Option<crate::approvals::Kind>,
+    /// The person's own words.
+    said: &'a str,
+}
+
+/// Right before any press, under the lock: the page as it is now. A graded
+/// quiz refuses; a press that now needs a yes it wasn't judged to need (a
+/// question that appeared, a Send that became a Pay) presses nothing, and the
+/// chat reads the page again, which asks properly.
+fn still_judged(w: &WebviewWindow, n: u32, c: Cleared) -> Result<()> {
+    let Some(now) = now_read(w) else { return Ok(()) };
+    if let Some(no) = quiz_refusal(&now, n, false) {
+        return Err(anyhow!("{no}"));
+    }
+    match needs_yes(&now, n, c.said, crate::approvals::mode()) {
+        Some((kind, label)) if Some(kind) != c.judged => Err(anyhow!(
+            "The page changed since it was read: pressing \u{201C}{label}\u{201D} now needs the person's yes (it would {}). \
+             Nothing was pressed. Read the page again ([BROWSE: here]) and press it once more.",
+            kind.verb()
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// What's filled in on the page and its frames right now (who it goes to, the
+/// message, the choices): what a yes to pressing Send covers. Read without
+/// renumbering anything.
+/// shortcut: each field's first 160 characters (browser-page.js valueOf); a change past them isn't seen.
+fn filled(w: &WebviewWindow) -> Result<String> {
+    const FILLED_JS: &str = "window.__izukiPage ? window.__izukiPage.filled() : ''";
+    let mut all = run_top(w, FILLED_JS)?;
+    for id in FRAMES_SEEN.lock().clone() {
+        all.push('\n');
+        all.push_str(&run_frame(w, id, FILLED_JS, Duration::from_secs(2)).unwrap_or_default());
+    }
+    Ok(all.chars().take(1500).collect())
+}
+
+/// Right before an approved press: still the page, control and filled-in content said yes to.
 fn still_yes(w: &WebviewWindow, what: &str, yes: Option<(&str, &crate::approvals::Action)>) -> Result<()> {
     let Some((id, action)) = yes else { return Ok(()) };
-    let now = crate::approvals::Action { site: run_top(w, "location.href").unwrap_or_default(), ..action.clone() };
+    let prepared = filled(w).map_err(|_| anyhow!("Izuki couldn't read the page again to check what the yes covered, so nothing was pressed. Read it again."))?;
+    let now = crate::approvals::Action { site: run_top(w, "location.href").unwrap_or_default(), prepared, ..action.clone() };
     if !what.contains(&format!("\u{201C}{}\u{201D}", action.target)) {
         crate::approvals::void(id);
     } else if crate::approvals::still_same(id, &now) {
@@ -1202,6 +1261,11 @@ mod quiz_gate_tests {
         // A plain "Yes, I'm sure" under "Delete your account?" is a delete, not a plain click.
         let sure = page("Settings", "https://app.example/settings", "Delete your account? This can't be undone.", &["1. [button] Cancel", "2. [button] Yes, I'm sure"]);
         assert_eq!(needs_yes(&sure, 2, "check my settings", Mode::Smart), Some((Kind::Delete, "Yes, I'm sure".into())));
+        // The question is in a frame from another site: its "Yes" still means it.
+        let mut framed = page("Files", "https://drive.example/", "Your files", &["1. [button] Upload", "1001. [button] Yes"]);
+        framed.frames = "\n[Part of the page from https://tool.example/ (Cleanup), its things numbered from 1001:]\nDelete these files?\n".into();
+        framed.frame_urls = vec!["https://tool.example/".into()];
+        assert_eq!(needs_yes(&framed, 1001, "tidy my drive", Mode::Smart).map(|(k, _)| k), Some(Kind::Delete));
         assert_eq!(needs_yes(&sure, 2, "delete my account", Mode::Smart), None, "asked for by the person");
         assert_eq!(needs_yes(&sure, 1, "check my settings", Mode::Smart), None, "Cancel is free");
     }

@@ -9,7 +9,7 @@
 // No retries: a check that fails is reported, never run again until it passes.
 //
 //   node tools/acceptance.mjs <izuki.exe built with the pages inside> [--real-ai]
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const exe = process.argv[2];
@@ -23,9 +23,10 @@ const free = [
   ['restart with "+", scripted brain', 'restart-check.mjs', ['restartscrplus', '--plus', '--scripted']],
   ['approvals: read vs asked', 'approval-check.mjs', []],
   ['frames', 'frame-check.mjs', []],
-  ['missions', 'mission-check.mjs', []],
 ];
 const real = [
+  // A mission's steps come from its AI: no scripted brain reaches it.
+  ['missions', 'mission-check.mjs', []],
   ['restart, real AI', 'restart-check.mjs', ['restart']],
   ['restart with "+", real AI', 'restart-check.mjs', ['restartplus', '--plus']],
   ['reorder and routine', 'reorder-routine-check.mjs', []],
@@ -35,19 +36,32 @@ const real = [
   ['frames, real AI', 'frame-check.mjs', ['--ai']],
 ];
 const results = [];
-const run = ([name, script, args]) => {
+const run = ([name, script, args]) => new Promise((done) => {
   const began = Date.now();
   console.log(`\n=== ${name} ===`);
-  const r = spawnSync(process.execPath, [`tools/${script}`, exe, ...args], { stdio: 'inherit', timeout: 20 * 60_000 });
-  const ok = r.status === 0;
-  results.push({ name, ok, why: ok ? '' : r.error ? r.error.message : `exit ${r.status ?? r.signal}`, s: Math.round((Date.now() - began) / 1000) });
-};
-for (const c of free) run(c);
+  const own = process.platform !== 'win32';
+  const child = spawn(process.execPath, [`tools/${script}`, exe, ...args], { stdio: 'inherit', detached: own });
+  // Past 20 minutes the check is stopped with what it started (its test copy
+  // too, which its own cleanup can't close then): its process tree, by its PID.
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    if (own) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
+    else spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  }, 20 * 60_000);
+  child.on('exit', (code, signal) => {
+    clearTimeout(timer);
+    const ok = code === 0 && !late;
+    results.push({ name, ok, why: ok ? '' : late ? 'over 20 minutes, stopped' : `exit ${code ?? signal}`, s: Math.round((Date.now() - began) / 1000) });
+    done();
+  });
+});
+for (const c of free) await run(c);
 if (realAi) {
   for (const c of real) {
     // The free starter answers about once every 45 s: room between checks.
     await new Promise((r) => setTimeout(r, 50_000));
-    run(c);
+    await run(c);
   }
 }
 console.log('\nAcceptance:');

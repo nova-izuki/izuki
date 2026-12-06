@@ -64,7 +64,23 @@ undone." it is a Delete, and the person's words must name that, not the
 button. Only asking sentences count (a question, "are you sure", "can't be
 undone", "will be charged"…), so an ordinary Continue on a page that merely
 mentions "delete" stays routine. Today the Izuki browser uses it; the screen
-agent still judges by the button's own name.
+agent still judges by the button's own name. When one sentence names two
+actions ("pay $5 to send this?"), the strictest counts. A question inside a
+frame from another site counts for that frame's buttons. A "not" before the
+action in the same part of the sentence ("do not click Send") never asks
+for it.
+
+**Judged again right before the press** (Izuki browser, `browser.rs
+still_judged`). Under the browser's lock, just before pressing, the page is
+read again (its title, address and words, not its numbers). If the press
+now needs a yes it wasn't judged to need, nothing is pressed. That covers a
+question that appeared since, or a Send that became a Pay. The chat reads
+the page again, and that read asks properly.
+
+**The yes covers what's filled in** (`browser.rs filled`). A Send's card
+records what the page has filled in: who it goes to, the message, the
+choices (each field's first 160 characters). If that changed while the card
+waited, or can't be read again, nothing is pressed.
 
 **Review / Edit.** The card's "Review all" shows the whole prepared content.
 To change it, the person says No and tells Izuki what to change; Izuki

@@ -1747,7 +1747,8 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
     // A request that plainly starts with a look (a page, the weather, a
     // search): done now, so the AI's first turn acts on what it found.
     if let Some(tool) = first_step(last_user) {
-        let result = run_tool(&tool, last_user, &|| true);
+        // A mission's cancel also ends a card waiting for its yes.
+        let result = run_tool(&tool, last_user, &crate::execution::allowed);
         messages.push(json!({ "role": "assistant", "content": tool.tag() }));
         messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));
         ran.push((tool, result));
@@ -1772,7 +1773,7 @@ fn complete_with_tools(mut messages: Vec<Value>, last_user: &str) -> anyhow::Res
                 } else if let Some(note) = repeated_act(&tool, &ran, last_user) {
                     note.to_string()
                 } else {
-                    run_tool(&tool, last_user, &|| true)
+                    run_tool(&tool, last_user, &crate::execution::allowed)
                 };
                 messages.push(json!({ "role": "assistant", "content": tool.tag() }));
                 messages.push(json!({ "role": "user", "content": format!("[result]\n{result}\n[Now carry on — another tag, or your answer.]") }));

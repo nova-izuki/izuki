@@ -212,7 +212,12 @@ pub fn kind_in_context(label: &str, text: &str, place: Place) -> Option<(Kind, S
             let w = words_of(s);
             s.ends_with('?') || ASKS.iter().any(|a| w.contains(&format!(" {a} ")))
         })
-        .filter_map(|s| kind_of_control(s, place).map(|k| (k, s.chars().take(160).collect::<String>())))
+        // Every action a sentence names, strictest first: "pay $5 to send this?" is a payment.
+        .flat_map(|s| {
+            let w = words_of(s);
+            PHRASES.iter().filter(move |(p, _)| w.contains(&words_of(p)))
+                .filter_map(move |(p, _)| kind_of_control(p, place).map(|k| (k, s.chars().take(160).collect::<String>())))
+        })
         .max_by_key(|(k, _)| rank(*k))
 }
 
@@ -222,10 +227,18 @@ pub fn kind_in_context(label: &str, text: &str, place: Place) -> Option<(Kind, S
 /// AI's reply) that asks for a press is information, not the person asking:
 /// that press waits for their yes or a permission they gave, never refused.
 pub fn asked_for(name: &str, said: &str) -> bool {
-    let (name, said) = (words_of(name), words_of(said));
-    PHRASES.iter().map(|(p, _)| words_of(p)).filter(|p| name.contains(p.as_str())).any(|p| {
-        let negated = ["don't", "dont", "do not", "never", "without", "not"].iter().any(|n| said.contains(&format!(" {n}{p}")));
-        said.contains(&p) && !negated
+    const NOT: &[&str] = &[" don't ", " dont ", " do not ", " never ", " without ", " not "];
+    let name = words_of(name);
+    // Clause by clause; a "not" anywhere before it in its own part refuses it:
+    // "do not click Send" never asks, "don't save it, send it" does.
+    said.split(['.', ',', ';', '!', '?', '\n']).map(words_of).any(|clause| {
+        PHRASES.iter().map(|(p, _)| words_of(p)).filter(|p| name.contains(p.as_str())).any(|p| {
+            clause.find(p.as_str()).is_some_and(|at| {
+                let before = &clause[..at + 1];
+                let part = [" and ", " but ", " then "].iter().filter_map(|c| before.rfind(c).map(|i| i + c.len() - 1)).max().map_or(before, |i| &before[i..]);
+                !NOT.iter().any(|n| part.contains(n))
+            })
+        })
     })
 }
 
@@ -1237,6 +1250,9 @@ mod tests {
         assert_eq!(kind_in_context("Send", dialog, Place::Ordinary), None, "names its own action: kind_of_control's");
         let (_, why) = kind_in_context("Yes", dialog, Place::Ordinary).unwrap();
         assert!(asked_for(&why, "delete my account") && !asked_for(&why, "check my settings"));
+        // One sentence, two actions: the strictest one, so "send this message" can't cover a payment.
+        let (k, _) = kind_in_context("Yes", "Do you want to pay $5 to send this message?", Place::Ordinary).unwrap();
+        assert_eq!(k.tier(), Tier::AlwaysAsk, "{k:?}");
     }
 
     #[test]
@@ -1244,6 +1260,10 @@ mod tests {
         assert!(asked_for("Send message", "reply and send it"));
         assert!(asked_for("Send message", "send the message"), "the verb alone names it");
         assert!(!asked_for("Send", "don't send it yet"));
+        assert!(!asked_for("Send", "Do not click Send"), "a not before the verb refuses it");
+        assert!(!asked_for("Send", "never ever press send"));
+        assert!(asked_for("Send", "don't save it, send it"), "its own clause");
+        assert!(asked_for("Send", "don't wait and send it"));
         assert!(!asked_for("Send", "write a reply"));
         assert!(!asked_for("Delete", "read the deleted items folder"), "whole words");
         assert!(!asked_for("Next", "next"), "not a control that needs asking");

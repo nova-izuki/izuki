@@ -75,6 +75,8 @@
     if (el.tagName === 'SELECT') return el.selectedOptions[0] ? ` = ${el.selectedOptions[0].text.trim().slice(0, 80)} (${el.options.length} choices)` : '';
     if (el.matches('input[type=checkbox],input[type=radio],input[type=file]')) return '';
     if (el.matches('input,textarea')) return el.value ? ' = ' + el.value.slice(0, 160) : '';
+    // A rich message box (most mail sites): what it says is its value.
+    if (el.isContentEditable) { const t = (el.innerText || '').trim(); return t ? ' = ' + t.slice(0, 160) : ''; }
     const v = el.getAttribute('aria-valuetext') || el.getAttribute('aria-valuenow');
     // A slider's range: what TYPE may set it to.
     const lo = el.getAttribute('aria-valuemin') ?? (el.matches('input[type=range]') ? el.min || '0' : null), hi = el.getAttribute('aria-valuemax') ?? (el.matches('input[type=range]') ? el.max || '100' : null);
@@ -235,6 +237,13 @@
     // read are false (the page's own look already lists them).
     outside() {
       try { for (let w = window; w !== w.top; w = w.parent) void w.parent.document.body; return false; } catch { return true; }
+    },
+    // What's filled in now, of the things last listed (browser.rs filled): no renumbering.
+    filled() {
+      return [...targets.values()].map(({ el, label: name }) => {
+        const v = el.isConnected ? valueOf(el) : '';
+        return v ? `${name || '(empty)'}${v}` : '';
+      }).filter(Boolean).join('\n');
     },
     // Item n as the person reads it ("button “Add box”"): numbers change with the page, names don't.
     named(n) { const t = targets.get(n); return t ? `${kindOf(t.el)} \u201C${t.label || '(empty)'}\u201D` : ''; },

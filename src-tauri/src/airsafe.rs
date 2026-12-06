@@ -588,8 +588,10 @@ pub struct EyeSay {
 /// it", "tap"), or a choice ("two", "number 2", "the second one"). Anything
 /// longer ("click the blue button") is a request for Izuki, not these.
 fn eye_word(t: &str) -> Option<EyeSay> {
-    let t = t.trim().trim_start_matches("the ").trim_end_matches(" one").trim();
+    // "number"/"option" first, so "number one" keeps its one; then "the first one" loses its "one".
+    let t = t.trim().trim_start_matches("the ");
     let t = t.strip_prefix("number ").or_else(|| t.strip_prefix("option ")).unwrap_or(t);
+    let t = t.trim_end_matches(" one").trim();
     const CLICK: &[&str] = &["click", "click it", "click that", "click this", "select", "select it", "select that", "press it", "press that", "tap", "tap it"];
     if CLICK.contains(&t) {
         return Some(EyeSay { click: true, pick: 0 });
@@ -614,6 +616,9 @@ mod tests {
         assert_eq!(eye_word("select it"), Some(EyeSay { click: true, pick: 0 }));
         assert_eq!(eye_word("two"), Some(EyeSay { click: false, pick: 2 }));
         assert_eq!(eye_word("number 3"), Some(EyeSay { click: false, pick: 3 }));
+        assert_eq!(eye_word("number one"), Some(EyeSay { click: false, pick: 1 }));
+        assert_eq!(eye_word("option one"), Some(EyeSay { click: false, pick: 1 }));
+        assert_eq!(eye_word("one"), Some(EyeSay { click: false, pick: 1 }));
         assert_eq!(eye_word("the second one"), Some(EyeSay { click: false, pick: 2 }));
         assert_eq!(eye_word("click the blue button"), None, "a request, not the eye's word");
         assert_eq!(eye_word("five"), None);

@@ -49,7 +49,8 @@ export function aimStep(s: AimState, hand: Pt, ring: Pt, now: number, gain: numb
   s.hand = hand;
   s.at = now;
   // The first look, or the hand was gone a while: straight to where it points.
-  if (!prev || dt <= 0 || dt > 0.25) {
+  // Fast mode (gain 1) never fine-aims: anything left from Balanced ends here.
+  if (!prev || dt <= 0 || dt > 0.25 || gain >= 1) {
     s.fine = false;
     s.gliding = false;
     s.slowSince = 0;
@@ -59,7 +60,9 @@ export function aimStep(s: AimState, hand: Pt, ring: Pt, now: number, gain: numb
   if (speed >= SLOW) s.slowSince = 0;
   else if (!s.slowSince) s.slowSince = now;
   const off = Math.hypot(hand.x - ring.x, hand.y - ring.y);
-  if (s.fine && (speed > FAST || off > FAR)) {
+  // At an edge the hand can't move further, so fine aim could never get there: glide to it.
+  const edge = hand.x <= 0 || hand.x >= 1 || hand.y <= 0 || hand.y >= 1;
+  if (s.fine && (speed > FAST || off > FAR || edge)) {
     s.fine = false;
     s.gliding = true;
   } else if (!s.fine && !s.gliding && gain < 1 && s.slowSince && now - s.slowSince >= FINE_AFTER_MS) {

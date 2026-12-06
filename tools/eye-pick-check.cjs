@@ -44,7 +44,12 @@ for (const n of [2, 3, 4]) {
   check(`${n} chips: a look on each picks it`, chips.every((c, i) => chipUnder(c, chips, aspect) === i));
 }
 const corner = fanOut({ x: 0.01, y: 0.01 }, 4, aspect);
-check("chips in a corner stay on screen", corner.every((c) => c.x >= 0.05 && c.x <= 0.95 && c.y >= 0.05 && c.y <= 0.95));
+const inside = (c) => c.x >= 0.05 - 1e-9 && c.x <= 0.95 + 1e-9 && c.y >= 0.05 - 1e-9 && c.y <= 0.95 + 1e-9;
+check("chips in a corner stay on screen", corner.every(inside));
+for (const at of [{ x: 0.01, y: 0.01 }, { x: 0.99, y: 0.99 }, { x: 0.99, y: 0.02 }, { x: 0.02, y: 0.98 }]) {
+  const cs = fanOut(at, 4, aspect);
+  check(`by a corner (${at.x}, ${at.y}) each chip keeps its own place`, cs.every(inside) && cs.every((c, i) => chipUnder(c, cs, aspect) === i));
+}
 const chips = fanOut({ x: 0.5, y: 0.5 }, 4, aspect);
 check("a look between chips picks none", chipUnder({ x: 0.5, y: 0.5 }, chips, aspect) === -1);
 check("a look a little off a chip still picks it", chipUnder({ x: chips[1].x - 0.03, y: chips[1].y + 0.02 }, chips, aspect) === 1);

@@ -229,6 +229,8 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
     /** Several controls a look could mean, offered as numbered chips (eyePick.ts). */
     let choice: { at: Pt; targets: Near[]; chips: Pt[]; until: number } | null = null;
     let lastPointerMode = false;
+    /** The look whose nearby controls are still being found: no click until they are. */
+    let looking = -1;
     const aspect = () => window.innerWidth / Math.max(1, window.innerHeight);
     const lockOn = (t: Near, since: number, sticky = 0) => {
       lock = { x: t.nx + t.nw / 2, y: t.ny + t.nh / 2, nx: t.nx, ny: t.ny, nw: t.nw, nh: t.nh, since, sticky };
@@ -739,6 +741,10 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
       if (!startCalibration(cal, gate, performance.now())) return;
       check = null;
       verdict = null;
+      // Nothing from before calibration can be pressed during it ("click" said now).
+      lock = null;
+      choice = null;
+      lastPointerMode = false;
       setCheckView(null);
       calHadGaze = false;
       jumpState = newGazeJumpState();
@@ -1070,7 +1076,10 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
         } else if (!(lock && lock.sticky && now < lock.sticky)) {
           const error = lookError(verdict?.accuracy);
           const at = { x: pointer.x, y: pointer.y };
-          void api.eyeTargets(at.x, at.y, reachFor(error)).then((found) => {
+          looking = since;
+          void api.eyeTargets(at.x, at.y, reachFor(error)).finally(() => {
+            if (looking === since) looking = -1;
+          }).then((found) => {
             if (since !== steadySince) return;
             const p = pickTarget(found, error);
             if (p.kind === "one") lockOn(p.target, since);
@@ -1089,7 +1098,8 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
 
       const steady = now - steadySince >= 500;
       // A double blink never presses while a choice is open: it would be a guess.
-      if (pointerMode && !choice && eyeClickStep(clickState, {
+      // Nor while the controls near the look are still being found: they may need a choice.
+      if (pointerMode && !choice && looking !== steadySince && eyeClickStep(clickState, {
         blink: f.blink,
         now,
         enabled: clicksRef.current,
@@ -1176,7 +1186,7 @@ export function EyeControl({ sensitivity, clicks }: { sensitivity: EyeSensitivit
         choice = null;
         if (lastPointerMode && lock) void api.airPointer(lock.x, lock.y, true).catch(() => undefined);
         setStatus("Picked — say “click” to press it.");
-      } else if (say.click && lastPointerMode && !choice && lock && lock.since === steadySince) {
+      } else if (say.click && lastPointerMode && !choice && looking !== steadySince && lock && lock.since === steadySince) {
         clickNow(now, "Clicked — you said “click”.");
       } else if (say.click) {
         setStatus(choice ? "Pick a number first." : lastPointerMode ? "Look at what to press first." : "The eye mouse isn't on yet, so nothing was pressed.");

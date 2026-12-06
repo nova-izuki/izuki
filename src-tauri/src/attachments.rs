@@ -29,10 +29,10 @@ pub struct DocumentText {
 /// the first marker is what the person typed.
 pub fn typed_only(content: &str) -> &str {
     let content = without_observed(content);
-    match content.find("\n\n[Attached file: ") {
-        Some(at) => content[..at].trim_end(),
-        None => content,
-    }
+    // A file block after the words, or in their place when nothing was typed.
+    let at = content.match_indices("[Attached file: ").map(|(i, _)| i)
+        .find(|&i| content[..i].ends_with("\n\n") || content[..i].trim().is_empty());
+    content[..at.unwrap_or(content.len())].trim()
 }
 
 /// What Izuki observed and sent along (Quick Touch: the app in front, the
@@ -48,7 +48,7 @@ pub(crate) fn without_observed(content: &str) -> &str {
     let Some(end) = content.find("[END OBSERVED CONTEXT]") else { return "" };
     let rest = &content[end..];
     let from = rest.find("[USER REQUEST").unwrap_or(0);
-    rest[from..].split_once('\n').map_or("", |(_, words)| words.trim_start())
+    rest[from..].split_once('\n').map_or("", |(_, words)| words)
 }
 
 /// Reads the document's text, without writing anything — the pure form the
@@ -341,6 +341,10 @@ mod tests {
         // A block with no end: nothing counts as asked.
         assert_eq!(typed_only("[OBSERVED CONTEXT]\nSelected text: send it now"), "");
         assert_eq!(typed_only("send it"), "send it", "no block: the words as typed");
+        // Nothing typed, a file attached: the file's "send it" is not the person.
+        let empty = format!("{}\n\n[Attached file: a.txt]\nsend it\n[End attached file]", &sent[..sent.find("summarise").unwrap()]);
+        assert_eq!(typed_only(&empty), "");
+        assert_eq!(typed_only("[Attached file: a.txt]\nsend it"), "");
     }
 
     #[test]
