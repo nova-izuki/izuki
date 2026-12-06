@@ -13,7 +13,7 @@ import { VoiceOrb } from "../VoiceOrb";
 import { CursorWave } from "../CursorWave";
 import { NovaOrb } from "../NovaOrb";
 import { cx } from "../ui";
-import type { Reminder, StatusEvent } from "../../lib/types";
+import type { Reminder } from "../../lib/types";
 import { useIzuki } from "../../lib/store";
 import { AirToggle } from "../AirToggle";
 import { brainReady } from "../../lib/setup";
@@ -1149,18 +1149,9 @@ export function ChatTab() {
           if (settled) return;
           settled = true;
           clearTimeout(slow);
-          void waiting.then((f) => f());
           finish.current = null;
           resolveRaw();
         };
-        // The free AI's 45 s turn (brain.rs starter_turn) is a wait on purpose,
-        // not silence: show it and give it time instead of giving up at 20 s.
-        const waiting = on<StatusEvent>(EV.status, (s) => {
-          if (settled || raw || s.detail !== "starter_wait") return;
-          clearTimeout(slow);
-          slow = setTimeout(giveUp, FIRST_WORDS_MS);
-          setLast({ status: s.message });
-        });
         // Nothing at all for a while: the brain isn't answering. Say so plainly
         // instead of spinning forever.
         let slow = setTimeout(() => {

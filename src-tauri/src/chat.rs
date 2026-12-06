@@ -708,7 +708,13 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
-                Some(raw) => (String::new(), parse_tool(&raw)),
+                Some(raw) => {
+                    let (prose, tool) = tag_reply(&raw);
+                    if tool.is_none() {
+                        eprintln!("[chat] request={id} a tag Izuki couldn't read: {}", raw.chars().take(160).collect::<String>().replace('\n', " | "));
+                    }
+                    (prose, tool)
+                }
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
@@ -1087,6 +1093,16 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         }
     }
     None
+}
+
+/// A reply that began with a tag: that tag, even when the model wrote its own
+/// notes after it. The free AI does this ("[BROWSE: …]\nNeed exact only tag
+/// yes."), and the whole reply then read as no tag at all.
+fn tag_reply(raw: &str) -> (String, Option<Tool>) {
+    match parse_tool(raw) {
+        Some(tool) => (String::new(), Some(tool)),
+        None => find_tool(raw).map_or((String::new(), None), |(prose, tool)| (prose, Some(tool))),
+    }
 }
 
 fn parse_tool(reply: &str) -> Option<Tool> {
@@ -1527,6 +1543,18 @@ thread_local! {
     static DEEP_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This request has already been cut down once after a 413.
     static SHRUNK_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The chat reply this racing thread answers (0: not a chat reply).
+    static REQUEST_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The free AI's turn, said in the chat reply waiting for it (brain.rs
+/// starter_turn): shown there, and that reply's wait starts over. Only that
+/// reply's: another task's wait never reaches it.
+pub(crate) fn say_waiting(text: &str) {
+    let id = REQUEST_HERE.with(|r| r.get());
+    if let (true, Some(app)) = (id != 0, crate::state::app()) {
+        let _ = app.emit(DELTA, Delta { id, text: String::new(), done: false, error: None, status: Some(text.into()), action: None, step: None, call: None });
+    }
 }
 fn is_deep(id: u64) -> bool {
     DEEP.lock().contains(&id)
@@ -1572,6 +1600,7 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let deep = is_deep(id);
         std::thread::spawn(move || {
             DEEP_HERE.with(|d| d.set(deep));
+            REQUEST_HERE.with(|r| r.set(id));
             let started = Instant::now();
             let first = Mutex::new(None::<u128>);
             let stop = || {
@@ -2348,6 +2377,10 @@ mod tool_tests {
         assert!(prose.starts_with("Let's check"));
         // A plain answer has no tool.
         assert!(find_tool("Sure, here's a poem about cats.").is_none());
+        // The free AI's own notes after a clean tag (1.0.233's real-AI check): the tag stands.
+        assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:27802/]\nWinvalid? Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:27802/".into()))));
+        assert_eq!(tag_reply("[READ: notes] and more"), (String::new(), Some(Tool::Read("notes".into()))));
+        assert_eq!(tag_reply("[not a tag at all"), (String::new(), None));
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
             parse_tool("[WRITE: Desktop/notes.txt]\n```\nBuy milk [x]\nCall Sam\n```"),
