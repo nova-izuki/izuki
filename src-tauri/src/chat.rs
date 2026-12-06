@@ -708,7 +708,15 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             // The tool to run: a clean leading tag, or one buried in the
             // buffered answer (with the prose before it worth keeping).
             let (prose, tool) = match tag.into_inner() {
-                Some(raw) => (String::new(), parse_tool(&raw)),
+                Some(raw) => {
+                    let (prose, tool) = tag_reply(&raw);
+                    if tool.is_none() {
+                        // Only the tag's name: its text may hold an address or a number.
+                        let name: String = raw.trim_start().chars().skip(1).take_while(|c| c.is_ascii_alphabetic()).take(12).collect();
+                        eprintln!("[chat] request={id} a [{name}] tag Izuki couldn't read");
+                    }
+                    (prose, tool)
+                }
                 None => {
                     let ans = answered.into_inner();
                     match find_tool(&ans) {
@@ -1087,6 +1095,21 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
         }
     }
     None
+}
+
+/// A reply that began with a tag: that tag, even when the model wrote its own
+/// notes on the lines after it. The free AI does this ("[BROWSE: …]\nNeed
+/// exact only tag yes."), and the whole reply then read as no tag at all.
+/// Only a first line that is a whole tag by itself counts, so a tag holding
+/// brackets ("[TYPE: 3 | [x]]") is never cut short; anything less clear is
+/// no tag.
+fn tag_reply(raw: &str) -> (String, Option<Tool>) {
+    let head = raw.trim_start();
+    let tool = parse_tool(raw)
+        .or_else(|| parse_tool(head.lines().next().unwrap_or("").trim_end()))
+        // A tag with no bracket inside ends at its first "]", so notes after it on the same line drop.
+        .or_else(|| head.find(']').map(|end| &head[..=end]).filter(|tag| tag.matches('[').count() == 1).and_then(parse_tool));
+    (String::new(), tool)
 }
 
 fn parse_tool(reply: &str) -> Option<Tool> {
@@ -1527,6 +1550,18 @@ thread_local! {
     static DEEP_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This request has already been cut down once after a 413.
     static SHRUNK_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The chat reply this racing thread answers (0: not a chat reply).
+    static REQUEST_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The free AI's turn, said in the chat reply waiting for it (brain.rs
+/// starter_turn): shown there, and that reply's wait starts over. Only that
+/// reply's: another task's wait never reaches it.
+pub(crate) fn say_waiting(text: &str) {
+    let id = REQUEST_HERE.with(|r| r.get());
+    if let (true, Some(app)) = (id != 0, crate::state::app()) {
+        let _ = app.emit(DELTA, Delta { id, text: String::new(), done: false, error: None, status: Some(text.into()), action: None, step: None, call: None });
+    }
 }
 fn is_deep(id: u64) -> bool {
     DEEP.lock().contains(&id)
@@ -1572,6 +1607,7 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let deep = is_deep(id);
         std::thread::spawn(move || {
             DEEP_HERE.with(|d| d.set(deep));
+            REQUEST_HERE.with(|r| r.set(id));
             let started = Instant::now();
             let first = Mutex::new(None::<u128>);
             let stop = || {
@@ -1633,7 +1669,9 @@ fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(Str
         let local = chain[..launched].iter().any(|c| c.on_this_pc());
         // Nobody has said a word for this long: stop waiting and say why.
         let deep = is_deep(id);
-        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 });
+        let first_words = Duration::from_secs(if local { 240 } else if deep { 150 } else { 40 })
+            // The free starter's turn (up to a minute) is a wait on purpose, not silence.
+            + if chain[..launched].iter().any(crate::brain::is_starter) { crate::brain::STARTER_MAX_WAIT } else { Duration::ZERO };
         if winner.load(Ordering::SeqCst) == usize::MAX && launched == chain.len() && since.elapsed() > first_words {
             errors.push("no answer in time".into());
             return emit(String::new(), true, Some(errors.join("; ")));
@@ -2346,6 +2384,15 @@ mod tool_tests {
         assert!(prose.starts_with("Let's check"));
         // A plain answer has no tool.
         assert!(find_tool("Sure, here's a poem about cats.").is_none());
+        // The free AI's own notes after a clean tag (1.0.233's real-AI check): the tag stands.
+        assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:27802/]\nWinvalid? Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:27802/".into()))));
+        // Brackets inside the tag stay whole; notes on the same line make it unclear: no tag.
+        assert_eq!(tag_reply("[TYPE: 3 | [x]]\nDone, now answer."), (String::new(), parse_tool("[TYPE: 3 | [x]]")));
+        assert!(matches!(parse_tool("[TYPE: 3 | [x]]"), Some(Tool::Type(3, ref t, _)) if t == "[x]"), "{:?}", parse_tool("[TYPE: 3 | [x]]"));
+        assert_eq!(tag_reply("[TYPE: 3 | [x]] then notes"), (String::new(), None), "a bracket inside and notes after: unclear");
+        assert_eq!(tag_reply("[READ: notes] and more"), (String::new(), Some(Tool::Read("notes".into()))));
+        assert_eq!(tag_reply("[BROWSE: http://127.0.0.1:7235/] Need exact only tag yes."), (String::new(), Some(Tool::Browse("http://127.0.0.1:7235/".into()))));
+        assert_eq!(tag_reply("[not a tag at all"), (String::new(), None));
         assert_eq!(parse_tool("[RUN: Get-PSDrive C]"), Some(Tool::Run("Get-PSDrive C".into())));
         assert_eq!(
             parse_tool("[WRITE: Desktop/notes.txt]\n```\nBuy milk [x]\nCall Sam\n```"),
