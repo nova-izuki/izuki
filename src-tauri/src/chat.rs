@@ -2992,7 +2992,8 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     let on_page = last_result.is_some_and(|r| r.starts_with("Page: ") || r.starts_with(crate::browser::DID));
     let asked_for_words = messages.iter().rev().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str())
         .find(|c| !c.starts_with('['))
-        .is_some_and(|c| ["draft", "write", "reply", "compose", "message", "word"].iter().any(|w| c.to_lowercase().contains(w)));
+        // Asking for writing, not a field's name ("the message field").
+        .is_some_and(|c| ["draft", "compose", "write a ", "write me", "write up", "reply saying", "reply that", "a reply", "rephrase", "reword"].iter().any(|w| c.to_lowercase().contains(w)));
     let page_step = on_page && !asked_for_words && !a.contains("i'll go with")
         && ["i'll add", "i'll go", "i'll type", "i'll enter", "i'll fill", "i'll select", "i'll pick", "i'll choose", "i'll open", "i'll scroll", "i'll tap", "i'll hit"]
             .iter().any(|w| a.contains(w));
@@ -3356,6 +3357,10 @@ mod tool_tests {
         let mut draft = asked("Read https://example.com and draft a reply saying I'll add the paragraph tomorrow");
         draft.push(json!({ "role": "user", "content": "[result]\nPage: Example (https://example.com)\nHello.\n[Now carry on — another tag, or your answer.]" }));
         assert!(needs_correction("Draft: I'll add the paragraph tomorrow.", &draft).is_none());
+        // A field's name is not a request for writing: the promised entry is still sent back.
+        let mut field = asked("Open https://example.com and enter Hello into the message field");
+        field.push(json!({ "role": "user", "content": "[result]\nPage: Example (https://example.com)\n[3] Message\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("I'll enter Hello into the message field.", &field).is_some());
         let mut weather = asked("park or museum this afternoon?");
         weather.push(json!({ "role": "user", "content": "[result]\nRain is forecast from 2 pm, 14 °C.\n[Now carry on — another tag, or your answer.]" }));
         assert!(needs_correction("I'll go with the museum: rain is forecast this afternoon, and it's indoors.", &weather).is_none());
