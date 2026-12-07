@@ -151,11 +151,13 @@
     return { x: r.left + x, y: r.top + y };
   };
   const AT = /\bat\s*(\d+)\s*[, x]\s*(\d+)/, ALONG = /^\s*from\s*(\d+)\s*[, x]\s*(\d+)\s*to\s*(\d+)\s*[, x]\s*(\d+)\s*$/i;
+  // Izuki's own toolbar (hidden while dragging, then put back) is not the page changing.
+  const ours = (n) => !!(n.nodeType === 1 ? n : n.parentElement)?.closest?.('#__izuki_nav');
   const watch = (el) => {
     changed = '';
     let changes = 0;
     const roots = new Set([el.ownerDocument, document, el.getRootNode()]);
-    const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
+    const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.filter((m) => !ours(m.target)).length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
     return { el, kind: kindOf(el), before: stateKey(el), url: location.href, text: new Set(lines()), changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
   };
   // A custom slider: arrow keys, one step at a time, until it reads the target.
@@ -232,11 +234,13 @@
         text: (document.body?.innerText || '').replace(/\n{3,}/g, '\n\n').slice(0, 9000), items,
         password: [...document.querySelectorAll('input[type=password]')].some(visible) });
     },
-    // A frame the page itself can't read into (another site's, or inside
-    // one): browser.rs asks it directly. The page itself and frames it can
-    // read are false (the page's own look already lists them).
+    // A frame its own parent can't read into (another site's): browser.rs
+    // asks it directly. The page itself, and frames their parent can read,
+    // are false: the parent's look already lists them (a site's frame lists
+    // its own same-site frames, so they aren't numbered twice).
     outside() {
-      try { for (let w = window; w !== w.top; w = w.parent) void w.parent.document.body; return false; } catch { return true; }
+      if (window === window.top) return false;
+      try { void window.parent.document.body; return false; } catch { return true; }
     },
     // What's filled in now, of the things last listed (browser.rs filled): no renumbering.
     filled() {
@@ -349,17 +353,15 @@
         const start = from.getBoundingClientRect(), steps = [];
         let cancel = () => {};
         // Before the drop: the place is still on the page, and what the hand is
-        // over is that place, in it, or its list (a list that reorders as the
-        // hand passes shifts the place on purpose, so the item itself, or a
-        // neighbour when both are in that list, counts). Anything else there:
+        // over is that place or in it (a list that reorders as the hand passes
+        // moves the item itself there, so that counts too). Anything else there:
         // the page moved, nothing is dropped.
         const stillThere = () => {
+          // A route inside a drawing area: the end must still be on that area.
+          if (route) { const over = doc.elementFromPoint(b.x, b.y); return !!over && from.contains(over); }
           if (!to) return true;
-          const over = to.isConnected && doc.elementFromPoint(b.x, b.y), list = to.parentElement;
-          // The row of that list the hand is over (its text or icon counts as the row).
-          let row = over;
-          while (row && row.parentElement !== list) row = row.parentElement;
-          return !!over && (to.contains(over) || over.contains(to) || from.contains(over) || over.contains(from) || (!!row && from.parentElement === list && list !== doc.body));
+          const over = to.isConnected && doc.elementFromPoint(b.x, b.y);
+          return !!over && (to.contains(over) || over.contains(to) || from.contains(over) || over.contains(from));
         };
         const MOVED = 'The place to drop it moved or is gone, so nothing was dropped. Read the page again.';
         pending?.stop(); pending = watch(from);
@@ -424,9 +426,10 @@
         down();
         if (kind === 'hold') {
           // Let go only onto the same control, still there and usable; otherwise no click.
-          held = () => {
+          held = (stop) => {
+            if (stop) { fire('pointercancel'); return 'The task was stopped while it was held, so it wasn’t clicked.'; }
             const now = el.ownerDocument.elementFromPoint(p.x, p.y);
-            if (!el.isConnected || el.disabled || el.getAttribute('aria-disabled') === 'true' || !actionable(el) || !(now && (el.contains(now) || now.contains(el)))) {
+            if (!target.isConnected || !el.isConnected || el.disabled || el.getAttribute('aria-disabled') === 'true' || !actionable(el) || !(now && (target.contains(now) || now.contains(target)))) {
               fire('pointercancel');
               return 'The control changed while it was held, so it wasn\u2019t clicked. Read the page again.';
             }
@@ -443,7 +446,8 @@
       } catch (e) { return String(e.message); }
     },
     // Let go of the button clickWith(n, 'hold') pressed.
-    release() { const h = held; held = null; return h ? h() : 'Nothing was held.'; },
+    // `stop`: let go without a click (the task was stopped while it was held).
+    release(stop) { const h = held; held = null; return h ? h(stop) : 'Nothing was held.'; },
     // Select text as a person sweeps across it: `text` inside item n, or
     // anywhere on the page when n is 0; all of item n when `text` is empty.
     select(n, text) {
@@ -521,8 +525,16 @@
         // A real form submission is one action; synthetic Enter plus submit
         // used to submit some forms twice.
         if (submit) {
-          if (el.form?.requestSubmit) el.form.requestSubmit();
-          else return 'Text entered. Use the visible submit button to finish.';
+          if (!el.form?.requestSubmit) return 'Text entered. Use the visible submit button to finish.';
+          // Only a search is sent by typing. Any other form (Send, Pay, Submit
+          // an assignment) is finished by pressing its own button, which is
+          // checked and asked about like every press (approvals.rs).
+          const button = el.form.querySelector('button[type=submit],input[type=submit],button:not([type])');
+          const label = String(button?.innerText || button?.value || button?.getAttribute('aria-label') || '').trim();
+          const about = [el.type, el.name, el.id, el.placeholder, el.getAttribute('role'), el.getAttribute('aria-label')].join(' ');
+          const search = el.type === 'search' || /search|\bq\b|query/i.test(about) || /^(search|go|find|filter)$/i.test(label);
+          if (!search) return `Text entered, not sent. To finish, press the form's own button${label ? ` (“${label.slice(0, 40)}”)` : ''} with a click.`;
+          el.form.requestSubmit();
         }
         return 'ok';
       } catch (e) { return String(e.message); }

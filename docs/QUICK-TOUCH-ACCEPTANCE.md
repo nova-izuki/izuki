@@ -66,16 +66,20 @@ the PID at launch and verify its executable path before stopping it:
 Set-Location ..
 $exe = (Resolve-Path .\src-tauri\target\debug\izuki.exe).Path
 $env:IZUKI_INSTANCE = "quickaccept"
+# "1" turns the desktop hooks on, the Quick Touch mouse hook included: this
+# copy has its own data, but shares the real desktop, mouse and keyboard.
 $env:IZUKI_TEST_DESKTOP = "1"
+New-Item -ItemType Directory -Force ..\quick-qa -ErrorAction Stop | Out-Null
 $p = Start-Process -FilePath $exe -PassThru
-$p.Id | Set-Content ..\quick-qa\izuki-quickaccept.pid
+# The PID and its start time: Windows reuses PIDs, so cleanup checks both.
+"$($p.Id) $($p.StartTime.ToFileTimeUtc())" | Set-Content ..\quick-qa\izuki-quickaccept.pid
 ```
 
 ```powershell
 $exe = (Resolve-Path .\src-tauri\target\debug\izuki.exe).Path
-$testPid = [int](Get-Content ..\quick-qa\izuki-quickaccept.pid)
-$p = Get-Process -Id $testPid -ErrorAction Stop
-if ($p.Path -eq $exe) { Stop-Process -Id $testPid }
+$testPid, $started = (Get-Content ..\quick-qa\izuki-quickaccept.pid).Split(' ')
+$p = Get-Process -Id ([int]$testPid) -ErrorAction Stop
+if ($p.Path -eq $exe -and $p.StartTime.ToFileTimeUtc() -eq [long]$started) { Stop-Process -Id $p.Id }
 else { Write-Error "PID $testPid is not the isolated Quick Touch build" }
 ```
 

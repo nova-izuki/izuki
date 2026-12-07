@@ -910,7 +910,7 @@ export function OverlayCanvas() {
     window.addEventListener("izuki:island-chat-visible", changed);
     return () => window.removeEventListener("izuki:island-chat-visible", changed);
   }, []);
-  const idle = open && mode === "follow" && !taskActive && !chatOn && !islandOn && !islandChatVisible && !talkWave && !air && !listening && !caption && orb === "hidden" && !transcript;
+  const idle = open && mode === "follow" && !taskActive && !chatOn && !islandOn && !islandChatVisible && !talkWave && !air && !listening && !caption && orb === "hidden" && !transcript && !quickTouchOpen;
   useEffect(() => {
     if (!idle) return;
     const t = setTimeout(() => void api.closeOverlay(), 1500);

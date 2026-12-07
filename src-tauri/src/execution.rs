@@ -125,6 +125,8 @@ pub(crate) struct Context {
     journal: Option<Arc<crate::mission_journal::Journal>>,
     /// May this task drive the real mouse and keyboard (`desktop_allowed`)?
     desktop: AtomicBool,
+    /// Only while the person stays away: their own input takes the screen back (`person_back`).
+    while_away: AtomicBool,
     /// May this task read the PC's files and clipboard (`local_data_allowed`)?
     local_data: AtomicBool,
 }
@@ -170,20 +172,26 @@ impl Scope {
 
     fn create(contract: &TaskContract, cancelled: impl Fn() -> bool + Send + Sync + 'static, journal: Option<Arc<crate::mission_journal::Journal>>) -> Result<Self, &'static str> {
         contract.validate(&contract.objective)?;
-        let context = Arc::new(Context { budget: contract.budget.clone(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal, desktop: AtomicBool::new(true), local_data: AtomicBool::new(true) });
+        let context = Arc::new(Context { budget: contract.budget.clone(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal, desktop: AtomicBool::new(true), while_away: AtomicBool::new(false), local_data: AtomicBool::new(true) });
         Ok(install(context))
     }
 
     /// A screen task's budget. Not a saved mission, so there is no contract
     /// on disk to check; the budget is fixed here.
     pub fn interactive(cancelled: impl Fn() -> bool + Send + Sync + 'static) -> Self {
-        install(Arc::new(Context { budget: Budget::interactive(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal: None, desktop: AtomicBool::new(true), local_data: AtomicBool::new(true) }))
+        install(Arc::new(Context { budget: Budget::interactive(), started: Instant::now(), usage: Mutex::new(Usage::default()), cancelled: Arc::new(cancelled), journal: None, desktop: AtomicBool::new(true), while_away: AtomicBool::new(false), local_data: AtomicBool::new(true) }))
     }
 
     /// A background run: it may not take the real screen (the person is
     /// using it). `desktop_allowed` says no, so the screen lane waits instead.
     pub fn keep_off_desktop(&self) {
         self.context.desktop.store(false, Ordering::SeqCst);
+    }
+
+    /// A background run started while the person was away: it may use the
+    /// screen only until they come back (`person_back`).
+    pub fn desktop_while_away(&self) {
+        self.context.while_away.store(true, Ordering::SeqCst);
     }
 
     /// A task asked for from another device (the phone): the PC's files and
@@ -225,6 +233,11 @@ pub fn charge(work: Work) -> Result<(), StopReason> { current().map_or(Ok(()), |
 pub fn allowed() -> bool { check().is_ok() }
 /// May the current task drive the real mouse and keyboard? Always outside a task.
 pub fn desktop_allowed() -> bool { current().is_none_or(|c| c.desktop.load(Ordering::SeqCst)) }
+/// The person touched the PC during a run that had the screen only while
+/// they were away: it loses the screen for good (`desktop_allowed` says no).
+pub fn person_back() -> bool {
+    current().is_some_and(|c| c.while_away.load(Ordering::SeqCst) && { c.desktop.store(false, Ordering::SeqCst); true })
+}
 /// May the current task read the PC's files and clipboard? Always outside a task.
 pub fn local_data_allowed() -> bool { current().is_none_or(|c| c.local_data.load(Ordering::SeqCst)) }
 /// A saved mission's run (its steps are journalled): the chat loop may go longer.
@@ -294,7 +307,7 @@ mod tests {
         s.finish(&mut reply);
         assert_eq!(reply.outcome, TaskOutcome::Cancelled);
         drop(s);
-        let context = Arc::new(Context { budget: c.budget, started: Instant::now() - Duration::from_secs(181), usage: Mutex::new(Usage::default()), cancelled: Arc::new(|| false), journal: None, desktop: AtomicBool::new(true), local_data: AtomicBool::new(true) });
+        let context = Arc::new(Context { budget: c.budget, started: Instant::now() - Duration::from_secs(181), usage: Mutex::new(Usage::default()), cancelled: Arc::new(|| false), journal: None, desktop: AtomicBool::new(true), while_away: AtomicBool::new(false), local_data: AtomicBool::new(true) });
         let _s = install(context);
         assert_eq!(charge(Work::Action), Err(StopReason::Deadline));
         let mut reply = crate::companion::Reply { outcome: TaskOutcome::Verified, ..Default::default() };
@@ -327,6 +340,21 @@ mod tests {
         assert!(!local_data_allowed());
         drop(s);
         assert!(desktop_allowed() && local_data_allowed(), "the next task starts allowed");
+    }
+
+    /// A run that took the screen while the person was away gives it back,
+    /// for good, once they return; a run without that limit is never stopped by it.
+    #[test]
+    fn a_run_while_away_gives_the_screen_back() {
+        let s = Scope::enter(&TaskContract::new("Read inbox"), || false).unwrap();
+        assert!(!person_back(), "no limit: the person's input doesn't take the screen");
+        assert!(desktop_allowed());
+        s.desktop_while_away();
+        assert!(desktop_allowed(), "still away");
+        assert!(person_back());
+        assert!(!desktop_allowed(), "back: the screen is theirs for the rest of the run");
+        drop(s);
+        assert!(desktop_allowed() && !person_back(), "the next task starts allowed");
     }
 
     #[test]

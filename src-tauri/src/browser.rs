@@ -245,7 +245,8 @@ fn press(n: u32, c: Cleared) -> Result<String> {
     let (_in, n) = enter(n)?;
     let what = named(&w, n);
     still_yes(&w, &what, c.yes)?;
-    let result = run(&w, &format!("window.__izukiPage.click({n})"))?;
+    // Sent, but its answer lost: it may have happened (never recorded as failed).
+    let Ok(result) = run(&w, &format!("window.__izukiPage.click({n})")) else { return Ok(lost(&format!("click the {what}"))) };
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
     // Found is not done: the control's own state (or the page) must show the
@@ -256,7 +257,7 @@ fn press(n: u32, c: Cleared) -> Result<String> {
         settle(&w);
         outcome = checked(&w);
     }
-    let page = snapshot(&w)?;
+    let page = read_after(&w);
     // A download changes nothing on the page: it is the click's result,
     // seen only once the file is there.
     let (got, finished) = download_line(since);
@@ -289,7 +290,11 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
     }
     let file = upload_file(path, &crate::store::data_dir())?;
     let name = file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    // The file as the card shows it: if it changes before it's attached, the yes didn't cover it.
+    // shortcut: size and modified time, not the contents; a same-size rewrite within the clock's resolution isn't seen.
+    let stamp = || std::fs::metadata(&file).ok().map(|m| (m.len(), m.modified().ok()));
+    let shown = stamp();
+    let size = shown.map_or(0, |(len, _)| len);
     let action = |w: &WebviewWindow, what: &str| crate::approvals::Action {
         kind: crate::approvals::Kind::Share,
         surface: "chat".into(),
@@ -319,13 +324,18 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
         crate::approvals::Answer::Gone(why) => return Err(anyhow!("{why}")),
     }
     let _one = BUSY.lock();
+    // Stopped while the card or the browser waited: nothing is attached.
+    if !alive() {
+        if let Some(id) = &id { crate::approvals::void(id); }
+        return Err(anyhow!("The task was stopped, so nothing was uploaded."));
+    }
     let w = window()?;
     reveal();
-    // Still the page, field and file that were approved.
-    if let Some(id) = &id {
-        if !crate::approvals::still_same(id, &action(&w, &named(&w, n))) || input(&w) != key {
-            return Err(anyhow!("The page changed after the yes, so nothing was uploaded. Read it again."));
-        }
+    // Still the page, field and file that were approved (or that a saved permission covers).
+    let page_same = id.as_ref().is_none_or(|id| crate::approvals::still_same(id, &action(&w, &named(&w, n))));
+    if !page_same || input(&w) != key || stamp() != shown {
+        if let Some(id) = &id { crate::approvals::void(id); }
+        return Err(anyhow!("The page or the file changed after the yes, so nothing was uploaded. Read the page again."));
     }
     let attached = set_file(&w, n, &file);
     settle(&w);
@@ -341,7 +351,7 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
         return Err(anyhow!("The upload field didn't take {name}. Read the page again."));
     }
     let did = format!("{DID}attach “{name}” to the {what}") + &change_line(&w);
-    Ok(format!("{did}\n{}", snapshot(&w)?))
+    Ok(format!("{did}\n{}", read_after(&w)))
 }
 
 /// The file for an upload: a real file of at most 100 MB, never Izuki's own
@@ -418,6 +428,19 @@ fn did_line(what: &str, outcome: &str) -> String {
     format!("{DID}{what}{why}")
 }
 
+/// The page after a step was sent to it. Unreadable is not "the step didn't
+/// happen": the step's own line still says what was done.
+fn read_after(w: &WebviewWindow) -> String {
+    snapshot(w).unwrap_or_else(|_| "(Izuki couldn't read the page after this step. Read it again ([BROWSE: here]) before doing anything else.)".into())
+}
+
+/// A step sent to the page whose answer was lost: it may have happened, so
+/// it's on the record as not confirmed (ledger.rs), never as failed.
+fn lost(what: &str) -> String {
+    did_line(what, "unknown") + "
+Read the page again ([BROWSE: here]) to see whether it happened; don't repeat it blindly."
+}
+
 /// Did the step do what it does? The page's own answer; "unknown" when it
 /// couldn't be asked (a frame that went away): never taken as done.
 fn checked(w: &WebviewWindow) -> String {
@@ -466,7 +489,7 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
     let Some(moved) = result.strip_prefix("ok") else { return Err(anyhow!("{result}")) };
     settle(&w);
     let outcome = checked(&w);
-    let page = snapshot(&w)?;
+    let page = read_after(&w);
     let did = did_line(&format!("drag the {what} {place}"), &outcome) + &moved_line(moved) + &change_line(&w);
     Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
@@ -504,15 +527,21 @@ fn press_with(n: u32, how: &str, c: Cleared) -> Result<String> {
     let (_in, n) = enter(n)?;
     let what = named(&w, n);
     still_yes(&w, &what, c.yes)?;
-    let mut result = run(&w, &format!("window.__izukiPage.clickWith({n}, {})", serde_json::to_string(how.trim())?))?;
-    if result == "hold" {
-        std::thread::sleep(Duration::from_millis(800));
-        result = run(&w, "window.__izukiPage.release()")?;
-    }
+    let sent = (|| {
+        let mut result = run(&w, &format!("window.__izukiPage.clickWith({n}, {})", serde_json::to_string(how.trim())?))?;
+        if result == "hold" {
+            std::thread::sleep(Duration::from_millis(800));
+            // Stopped while it was held: let go without the click.
+            let stop = !(c.alive)();
+            result = run(&w, &format!("window.__izukiPage.release({stop})"))?;
+        }
+        anyhow::Ok(result)
+    })();
+    let Ok(result) = sent else { return Ok(lost(&format!("{} click the {what}", how.trim()))) };
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
     let outcome = checked(&w);
-    let page = snapshot(&w)?;
+    let page = read_after(&w);
     let did = did_line(&format!("{} click the {what}", how.trim()), &outcome) + &change_line(&w);
     Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
@@ -536,7 +565,7 @@ pub fn select(n: u32, text: &str) -> Result<String> {
     let got = run(&w, "window.__izukiPage.selected()").unwrap_or_default();
     let got = got.trim();
     if got.is_empty() { return Err(anyhow!("nothing ended up selected")); }
-    let page = snapshot(&w)?;
+    let page = read_after(&w);
     let did = did_line(&format!("select “{}”", crate::web::clip(got, 80)), "ok") + &change_line(&w);
     Ok(format!("{did}\nSelected now: “{}”\n{page}", crate::web::clip(got, 300)))
 }
@@ -552,13 +581,15 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let (_in, n) = enter(n)?;
     let what = named(&w, n);
     let value = serde_json::to_string(text)?;
-    let result = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})"))?;
+    let Ok(result) = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})")) else {
+        return Ok(lost(&format!("enter text in the {what}{}", if submit { " and submit" } else { "" })));
+    };
     if result != "ok" { return Err(anyhow!("{result}")); }
     settle(&w);
     // A choice picked from a custom drop-down is checked like a click (a
     // field typed into has nothing pending: "ok").
     let outcome = checked(&w);
-    let page = snapshot(&w)?;
+    let page = read_after(&w);
     let shown: String = text.chars().take(60).collect();
     let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), &outcome) + &change_line(&w);
     Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
@@ -722,7 +753,7 @@ fn needs_yes(snap: &Snap, n: u32, said: &str, mode: crate::approvals::Mode) -> O
 fn approved(n: u32, said: &str, alive: &dyn Fn() -> bool, act: impl FnOnce(Cleared) -> Result<String>) -> Result<String> {
     use crate::approvals::{self as engine, Answer};
     let Some((kind, label)) = LAST.lock().as_ref().and_then(|s| needs_yes(s, n, said, engine::mode())) else {
-        return act(Cleared { yes: None, judged: None, said });
+        return act(Cleared { yes: None, judged: None, said, alive });
     };
     // What the yes covers: the page, and what's filled in on it (who it goes to, the message).
     let (site, prepared) = {
@@ -738,9 +769,9 @@ fn approved(n: u32, said: &str, alive: &dyn Fn() -> bool, act: impl FnOnce(Clear
             if let Some(id) = id { engine::void(&id); }
             Err(anyhow!("The task was stopped, so nothing was pressed."))
         }
-        (Answer::Yes, None) => act(Cleared { yes: None, judged, said }),
+        (Answer::Yes, None) => act(Cleared { yes: None, judged, said, alive }),
         (Answer::Yes, Some(id)) => {
-            let r = act(Cleared { yes: Some((&id, &action)), judged, said });
+            let r = act(Cleared { yes: Some((&id, &action)), judged, said, alive });
             let ok = r.as_ref().is_ok_and(|s| !s.contains("(not confirmed") && !s.contains(UNCHANGED));
             let how = match &r { Ok(s) => s.lines().next().unwrap_or_default().trim_start_matches(DID).to_string(), Err(e) => e.to_string() };
             engine::finish(&id, ok, &how);
@@ -760,6 +791,8 @@ struct Cleared<'a> {
     judged: Option<crate::approvals::Kind>,
     /// The person's own words.
     said: &'a str,
+    /// The task is still going (not stopped while this press waited for the browser).
+    alive: &'a dyn Fn() -> bool,
 }
 
 /// Right before any press, under the lock: the page as it is now. A graded
@@ -767,6 +800,14 @@ struct Cleared<'a> {
 /// question that appeared, a Send that became a Pay) presses nothing, and the
 /// chat reads the page again, which asks properly.
 fn still_judged(w: &WebviewWindow, n: u32, c: Cleared) -> Result<()> {
+    // Under the lock, so a Stop pressed while this press waited for it counts.
+    if !(c.alive)() {
+        return Err(anyhow!("The task was stopped, so nothing was pressed."));
+    }
+    // A page that can't be read right now can't be judged from an old read: nothing is pressed.
+    if LAST.lock().is_some() && run_top(w, HEAD_JS).is_err() {
+        return Err(anyhow!("Izuki couldn't read the page right before pressing, so nothing was pressed. Read it again ([BROWSE: here])."));
+    }
     let Some(now) = now_read(w) else { return Ok(()) };
     if let Some(no) = quiz_refusal(&now, n, false) {
         return Err(anyhow!("{no}"));
@@ -790,7 +831,8 @@ fn filled(w: &WebviewWindow) -> Result<String> {
     let mut all = run_top(w, FILLED_JS)?;
     for id in FRAMES_SEEN.lock().clone() {
         all.push('\n');
-        all.push_str(&run_frame(w, id, FILLED_JS, Duration::from_secs(2)).unwrap_or_default());
+        // A frame that can't be read fails the read: "" before and after must not pass as unchanged.
+        all.push_str(&run_frame(w, id, FILLED_JS, Duration::from_secs(2))?);
     }
     Ok(all.chars().take(1500).collect())
 }
@@ -1258,15 +1300,15 @@ mod quiz_gate_tests {
         assert_eq!(needs_yes(&course, 1, "submit my essay", Mode::Auto).map(|(k, _)| k), Some(Kind::SchoolSubmit));
         let quiz = page("Quiz", "https://school.example/quiz/3", "Question 3 of 10\n2 points", &["1. [button] Submit quiz"]);
         assert_eq!(needs_yes(&quiz, 1, "submit it", Mode::Smart), None);
-        // A plain "Yes, I'm sure" under "Delete your account?" is a delete, not a plain click.
+        // A plain "Yes, I'm sure" under "Delete your account?" deletes the account: always asked, even when asked for.
         let sure = page("Settings", "https://app.example/settings", "Delete your account? This can't be undone.", &["1. [button] Cancel", "2. [button] Yes, I'm sure"]);
-        assert_eq!(needs_yes(&sure, 2, "check my settings", Mode::Smart), Some((Kind::Delete, "Yes, I'm sure".into())));
+        assert_eq!(needs_yes(&sure, 2, "check my settings", Mode::Smart), Some((Kind::Security, "Yes, I'm sure".into())));
+        assert!(needs_yes(&sure, 2, "delete my account", Mode::Auto).is_some());
         // The question is in a frame from another site: its "Yes" still means it.
         let mut framed = page("Files", "https://drive.example/", "Your files", &["1. [button] Upload", "1001. [button] Yes"]);
         framed.frames = "\n[Part of the page from https://tool.example/ (Cleanup), its things numbered from 1001:]\nDelete these files?\n".into();
         framed.frame_urls = vec!["https://tool.example/".into()];
         assert_eq!(needs_yes(&framed, 1001, "tidy my drive", Mode::Smart).map(|(k, _)| k), Some(Kind::Delete));
-        assert_eq!(needs_yes(&sure, 2, "delete my account", Mode::Smart), None, "asked for by the person");
         assert_eq!(needs_yes(&sure, 1, "check my settings", Mode::Smart), None, "Cancel is free");
     }
 }

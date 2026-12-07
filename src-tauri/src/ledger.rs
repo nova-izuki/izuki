@@ -29,6 +29,9 @@ struct Done {
     step: String,
     /// The run it happened in: one per request.
     run: u64,
+    /// A pinned task's step (a mission's): a bare "keep going" elsewhere never picks it up.
+    #[serde(default)]
+    pinned: bool,
     /// When (ms since epoch).
     at: i64,
     /// How it ended:
@@ -86,7 +89,15 @@ fn with<T>(f: impl FnOnce(&mut Vec<Done>) -> T) -> T {
         if cfg!(test) {
             return Vec::new();
         }
-        std::fs::read_to_string(file()).ok().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
+        match std::fs::read_to_string(file()) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            read => read.ok().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_else(|| {
+                // Unreadable is not empty: kept aside, so the next save can't erase what it held.
+                let kept = std::fs::copy(file(), file().with_extension("json.bad")).is_ok();
+                eprintln!("[ledger] couldn't read the step record (copy kept: {kept}); starting a new one");
+                Vec::new()
+            }),
+        }
     });
     f(list)
 }
@@ -121,18 +132,19 @@ fn only_resumes(asked: &str) -> bool {
 
 fn resumes(asked: &str) -> Option<String> {
     let said = asked.trim();
-    let low = said.to_lowercase();
-    for prefix in RESUME {
-        if low.starts_with(prefix) {
-            // The task may span lines; what was already done follows it (chatHistory.ts resumePrompt).
-            let rest = &said[prefix.len()..];
-            let named = format!("{}#", norm(rest.rsplit_once("\nAlready done before it closed:").map_or(rest, |(task, _)| task)));
-            return with(|l| l.iter().rev().find(|d| d.task.starts_with(&named)).map(|d| d.task.clone()));
-        }
+    // Resumed again and again, the prefixes pile up: the task is under all of them.
+    let mut rest = said;
+    while let Some(p) = RESUME.iter().find(|p| rest.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p))) {
+        rest = rest[p.len()..].trim_start();
+    }
+    if rest.len() != said.len() {
+        // The task may span lines; what was already done follows it (chatHistory.ts resumePrompt).
+        let named = format!("{}#", norm(rest.rsplit_once("\nAlready done before it closed:").map_or(rest, |(task, _)| task)));
+        return with(|l| l.iter().rev().find(|d| d.task.starts_with(&named)).map(|d| d.task.clone()));
     }
     if crate::brain::is_bare_keep_going(said) {
         let since = now_ms() - RECENT_MS;
-        return with(|l| l.iter().rev().find(|d| d.at >= since && d.run != 0).map(|d| d.task.clone()));
+        return with(|l| l.iter().rev().find(|d| d.at >= since && d.run != 0 && !d.pinned).map(|d| d.task.clone()));
     }
     None
 }
@@ -272,7 +284,8 @@ pub fn start(step: &str) -> Option<u64> {
     let id = rand::random::<u64>() | 1;
     with(|l| -> bool {
         l.retain(|d| at - d.at < KEEP_MS);
-        l.push(Done { task, step: step.to_string(), run, at, outcome: "started".into(), id, said: String::new() });
+        let pinned = PIN.with(|p| p.borrow().is_some());
+        l.push(Done { task, step: step.to_string(), run, pinned, at, outcome: "started".into(), id, said: String::new() });
         let n = l.len();
         l.drain(..n.saturating_sub(KEEP_MAX));
         // Not saved: not on the record either, or it would stand for an attempt that never ran.
@@ -350,22 +363,40 @@ pub fn repeat_asked(step: &str, asked: &str) -> bool {
 }
 
 /// How many times the request asks for ("add two boxes", "3 times",
-/// "twice"): Some(n) for two or more, None when it doesn't say. Addresses
-/// and their numbers are not counts.
+/// "twice"): Some(n) for two or more, None when it doesn't say. A number
+/// counts only for the action ("3 times") or the thing asked for ("two
+/// boxes"): addresses, names ("room 12", "order 3", "labelled 2") and sizes
+/// ("two nights", "2 people") are not counts, so they can't allow a repeat.
 pub fn times_asked(asked: &str) -> Option<usize> {
     const WORDS: [&str; 9] = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-    asked
+    const NAMES: [&str; 30] = [
+        "room", "rooms", "order", "option", "number", "no", "item", "step", "page", "floor", "seat", "table", "gate", "flight", "line", "row",
+        "ticket", "case", "id", "unit", "apartment", "apt", "suite", "level", "platform", "bus", "route", "labelled", "labeled", "named",
+    ];
+    const SIZES: [&str; 22] = [
+        "night", "nights", "day", "days", "hour", "hours", "minute", "minutes", "week", "weeks", "month", "months", "year", "years", "people",
+        "persons", "guests", "adults", "children", "kids", "pm", "am",
+    ];
+    let words: Vec<String> = asked
         .split_whitespace()
         .filter(|w| !w.contains("://") && !w.contains('/') && !w.contains(':'))
-        .flat_map(|w| w.split(|c: char| !c.is_alphanumeric()))
-        .find_map(|w| {
-            let w = w.to_lowercase();
-            match w.as_str() {
-                "twice" | "double" => Some(2),
-                "thrice" | "triple" => Some(3),
-                _ => WORDS.iter().position(|n| *n == w).map(|i| i + 2).or_else(|| w.parse::<usize>().ok().filter(|n| (2..=50).contains(n))),
-            }
-        })
+        .flat_map(|w| w.split(|c: char| !c.is_alphanumeric()).map(str::to_lowercase).collect::<Vec<_>>())
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.iter().enumerate().find_map(|(i, w)| {
+        let n = match w.as_str() {
+            "twice" | "double" => return Some(2),
+            "thrice" | "triple" => return Some(3),
+            _ => WORDS.iter().position(|n| n == w).map(|i| i + 2).or_else(|| w.parse::<usize>().ok().filter(|n| (2..=50).contains(n)))?,
+        };
+        let next = words.get(i + 1).map(String::as_str);
+        if matches!(next, Some("times" | "time" | "x")) {
+            return Some(n);
+        }
+        // A count comes before what it counts ("two boxes"), never after a name ("room 12").
+        let named = i > 0 && NAMES.contains(&words[i - 1].as_str());
+        (!named && next.is_some_and(|w| !SIZES.contains(&w) && !w.chars().all(|c| c.is_ascii_digit()))).then_some(n)
+    })
 }
 
 #[cfg(test)]
@@ -619,5 +650,48 @@ mod tests {
         assert_eq!(times_asked("Open http://127.0.0.1:5000/ and confirm the pickup"), None);
         assert_eq!(times_asked("at 10:30 book one van"), None);
         assert_eq!(times_asked("add a box"), None);
+        // Names and sizes are not counts: none of these allows a second booking.
+        for one in ["Book room 12", "book room 12 for two nights", "cancel order 3", "pick option 4", "book a table for 4 people", "press the button labelled 2"] {
+            assert_eq!(times_asked(one), None, "{one}");
+        }
+        assert_eq!(times_asked("book two rooms"), Some(2));
+    }
+
+    /// "Book room 12" done before a close: picking it up never books again.
+    #[test]
+    fn a_room_number_is_not_permission_to_book_again() {
+        let _one = fresh();
+        let book = "click | http://hotel.example | [button] Book";
+        begin("Open http://hotel.example and book room 12");
+        record(book);
+        begin("keep going");
+        assert!(check(book, "keep going").is_some());
+    }
+
+    /// Resumed twice, the task is still the one under both prefixes.
+    #[test]
+    fn a_resume_of_a_resume_is_the_same_task() {
+        let _one = fresh();
+        let pay = "click | http://shop.example | [button] Pay";
+        begin("Open http://shop.example and pay");
+        record(pay);
+        let again = "Continue with my last request: Resume the task Izuki was doing when it closed: Open http://shop.example and pay";
+        begin(again);
+        assert!(check(pay, again).is_some(), "paid once already");
+    }
+
+    /// A mission's steps (a pinned task) are never what a chat's "keep going" picks up.
+    #[test]
+    fn keep_going_never_picks_up_a_mission() {
+        let _one = fresh();
+        let send = "click | http://mail.example | [button] Send";
+        {
+            let _pin = pin("mission 7".into());
+            begin("send the report");
+            record(send);
+        }
+        begin("keep going");
+        assert_eq!(check(send, "keep going"), None, "a new task, not the mission's");
+        assert!(!NOW.with(|n| n.borrow().as_ref().is_some_and(|(_, t)| t == "mission 7")));
     }
 }

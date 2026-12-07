@@ -247,10 +247,19 @@ unsafe extern "system" fn mouse_hook(
     // to. Otherwise RIGHT_DOWN stays set and the next click looks like this
     // click's release. The same goes for a plain right-button press starting
     // while an older press is unaccounted for.
-    if msg == WM_RBUTTONUP && gesture != 1 && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+    // (The right-button hold, gesture 5, ends its own press below.) A press
+    // that already opened Quick Touch still gets its release, swallowed as it
+    // would have been, so a recording never stays open.
+    if msg == WM_RBUTTONUP && gesture != 1 && gesture != 5 && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
         RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
-        RIGHT_STARTED.store(false, Ordering::SeqCst);
+        let started = RIGHT_STARTED.swap(false, Ordering::SeqCst);
         *RIGHT_AT.lock() = None;
+        if started {
+            if let Some(app) = APP.get() {
+                activate(app, "ctrl_right", "release");
+            }
+            return LRESULT(1);
+        }
         return call_next();
     }
     if msg == WM_RBUTTONDOWN && !ctrl() && RIGHT_DOWN.swap(false, Ordering::SeqCst) {

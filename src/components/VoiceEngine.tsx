@@ -672,6 +672,8 @@ export function VoiceEngine() {
   /** The Quick Touch capsule is open: it owns the microphone, so the wake
    *  detector must not open a second one behind it. */
   const [quickTouchActive, setQuickTouchActive] = useState(false);
+  /** The Quick Touch capsule is open (it owns the microphone); read inside callbacks. */
+  const quickTouchOn = useRef(false);
   // A live capsule renews its claim once a minute. Counting those renewals
   // restarts the recovery timer below, so the pause lasts as long as the
   // capsule is really open and still allows a crashed one to be cleared.
@@ -1411,7 +1413,13 @@ ${result}`);
       if (!alreadyRemembered) remember("user", t);
       try {
         await useIzuki.getState().flushSettings();
-        const answer = await api.appsAsk(recentHistory());
+        // What Quick Touch captured (the selected email) goes with this one
+        // request, still marked as screen data; the kept history holds only
+        // the person's own words. Sending still waits for its yes card.
+        const history = recentHistory();
+        const last = history[history.length - 1];
+        if (screenPrompt !== t && last?.role === "user") history[history.length - 1] = { ...last, content: screenPrompt };
+        const answer = await api.appsAsk(history);
         if (requestSeq !== at) return;
         thinkingNow.current = false;
         // Not linked yet: open the sign-in page right away.
@@ -1704,12 +1712,13 @@ ${result}`);
   cancelListen.current = cancelDictation;
 
   listenAgain.current = () => {
-    if (!session.current.on || !session.current.voice || keyOnly.current) return;
+    // The Quick Touch capsule has the microphone: one listener at a time.
+    if (!session.current.on || !session.current.voice || keyOnly.current || quickTouchOn.current) return;
     startPushToTalk({ noSpeechMs: followUpMs() });
   };
   listenThrough.current = () => {
     const s = useIzuki.getState().settings;
-    if (!s.barge_in || !session.current.on || !session.current.voice || keyOnly.current) return false;
+    if (!s.barge_in || !session.current.on || !session.current.voice || keyOnly.current || quickTouchOn.current) return false;
     startPushToTalk({
       noSpeechMs: followUpMs(),
       cutIn: {
@@ -1796,6 +1805,10 @@ ${result}`);
   const [customWake, setCustomWake] = useState<string[]>([]);
   useEffect(() => {
     const off = on<boolean>(EV.quickTouchActive, (active) => {
+      quickTouchOn.current = !!active;
+      // The capsule takes the microphone: a follow-up listen here stops, so
+      // one utterance is never sent by both.
+      if (active && listeningNow.current && !holdDictate.current) cancelListen.current?.();
       setQuickTouchActive(!!active);
       if (active) setQuickTouchBeat((n) => n + 1);
     });
@@ -1806,7 +1819,10 @@ ${result}`);
   // wake detector off forever.
   useEffect(() => {
     if (!quickTouchActive) return;
-    const timer = window.setTimeout(() => setQuickTouchActive(false), 180_000);
+    const timer = window.setTimeout(() => {
+      quickTouchOn.current = false;
+      setQuickTouchActive(false);
+    }, 180_000);
     return () => window.clearTimeout(timer);
   }, [quickTouchActive, quickTouchBeat]);
 
@@ -1911,6 +1927,12 @@ ${result}`);
     });
     const off = on<{ mode?: string } | null>(EV.pushToTalk, (payload) => {
       const held = payload?.mode === "hold";
+      // The talk key takes over from an open Quick Touch capsule: it closes
+      // without sending what it heard, so one utterance is sent once.
+      if (quickTouchOn.current) {
+        quickTouchOn.current = false;
+        void emit(EV.quickTouch, { phase: "cancel", source: "talk_key", x: 0, y: 0 });
+      }
       // A press while listening in a conversation means "I'm done". But a
       // listen left running with no conversation open (stuck) used to turn
       // every press into "done" — nothing happened, no orb, no waveform.

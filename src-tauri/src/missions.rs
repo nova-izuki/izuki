@@ -274,17 +274,14 @@ fn result_state(reply: &crate::companion::Reply, stopped: bool) -> &'static str 
 /// one's record goes with it — you've seen how it ended). Never one that's
 /// running or still waiting.
 pub fn retry(id: &str) -> Vec<Mission> {
-    again(id, false)
+    again(id, false).unwrap_or_else(|all| all)
 }
 
 /// "Do it on my screen": a fresh copy that may take the screen now; Err when
 /// it can't be handed over (gone, running, or not saved).
 pub fn on_screen(id: &str) -> Result<Vec<Mission>, String> {
-    let all = again(id, true);
-    if all.iter().any(|m| m.id == id) {
-        return Err("That mission can't be handed the screen now (it's running, waiting, or its change wasn't saved).".into());
-    }
-    Ok(all)
+    // Gone, running, waiting or not saved: nothing was handed over, so nothing may start.
+    again(id, true).map_err(|_| "That mission can't be handed the screen now (it's gone, running, waiting, or its change wasn't saved).".to_string())
 }
 
 /// The step record's name for mission `m` (ledger.rs pins it while it runs).
@@ -292,16 +289,17 @@ fn record_of(m: &Mission) -> String {
     if m.record.is_empty() { format!("mission {}", m.id) } else { m.record.clone() }
 }
 
-/// A fresh copy of mission `id`, if it's still `only` (any finished state when None).
-fn again(id: &str, desktop_ok: bool) -> Vec<Mission> {
+/// A fresh copy of mission `id`, if it's still `only` (any finished state when None):
+/// Ok with the new list, or Err with the list unchanged (nothing was replaced).
+fn again(id: &str, desktop_ok: bool) -> Result<Vec<Mission>, Vec<Mission>> {
     again_if(id, desktop_ok, None)
 }
 
-fn again_if(id: &str, desktop_ok: bool, only: Option<&str>) -> Vec<Mission> {
+fn again_if(id: &str, desktop_ok: bool, only: Option<&str>) -> Result<Vec<Mission>, Vec<Mission>> {
     let _g = LOCK.lock();
     let mut all = read();
     let original = all.clone();
-    let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting" && only.is_none_or(|s| m.state == s)) else { return original };
+    let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting" && only.is_none_or(|s| m.state == s)) else { return Err(original) };
     let text = all[i].text.clone();
     let fresh = uuid::Uuid::new_v4().to_string();
     // Retrying a mission that didn't finish (interrupted, the AI failing or
@@ -311,10 +309,10 @@ fn again_if(id: &str, desktop_ok: bool, only: Option<&str>) -> Vec<Mission> {
     all[i] = Mission { id: fresh.clone(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
         contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone,
         record: if resumed { record_of(&all[i]) } else { String::new() } };
-    if !write(&all) { return original; }
+    if !write(&all) { return Err(original); }
     if crate::mission_journal::remove(&journal_root(), id).is_err() { eprintln!("[missions] could not remove a retried mission's evidence journal"); }
     for m in &mut all { load_evidence(m, &journal_root()); }
-    all
+    Ok(all)
 }
 
 /// A mission's result kept in Izuki Notes, with what was asked.
@@ -373,7 +371,8 @@ pub fn spawn_away_watch(app: AppHandle) {
                     .filter_map(|mut m| { load_evidence(&mut m, &journal_root()); only_looked(&m).then_some(m.id) })
                     .collect();
                 // Still waiting for the screen when it's picked up (not cancelled or retried meanwhile).
-                for id in &screen_waits { again_if(id, true, Some("needs_screen")); }
+                // Not a hand-over: it may use the screen only while you stay away.
+                for id in &screen_waits { let _ = again_if(id, false, Some("needs_screen")); }
                 let waiting = { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") };
                 if waiting && run_all(&app) {
                     eprintln!("[missions] you've been away {} min — starting your missions", idle / 60);
@@ -537,9 +536,10 @@ fn run_from(app: &AppHandle, started: u64) -> bool {
                 Err(reason) => { set(&m.id, "blocked", reason, TaskOutcome::Blocked, None); break; }
             };
             // The person is at the PC and didn't hand it over: the web, files and
-            // Izuki's browser only; a screen step waits (NEEDS_SCREEN).
-            if !m.desktop_ok && crate::buddy::idle_secs() < AWAY_FOR_SECS {
-                scope.keep_off_desktop();
+            // Izuki's browser only; a screen step waits (NEEDS_SCREEN). Away, it
+            // may use the screen until they come back.
+            if !m.desktop_ok {
+                if crate::buddy::idle_secs() < AWAY_FOR_SECS { scope.keep_off_desktop() } else { scope.desktop_while_away() }
             }
             if m.from_phone {
                 scope.keep_off_local_data();
@@ -575,7 +575,7 @@ fn run_from(app: &AppHandle, started: u64) -> bool {
                 let mut ended = { let _g = LOCK.lock(); read() }.into_iter().find(|x| x.id == m.id);
                 if let Some(e) = ended.as_mut() {
                     load_evidence(e, &journal_root());
-                    if only_looked(e) { again(&e.id, e.desktop_ok); }
+                    if only_looked(e) { let _ = again(&e.id, e.desktop_ok); }
                 }
                 report.push(AI_WAIT.into());
                 break;

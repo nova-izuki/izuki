@@ -87,8 +87,8 @@ export async function startCopy(exe, name) {
       const busy = await within(evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => true), true);
       if (!busy && i > 10 && (ready() || /COULDN'T FINISH|didn't answer|Try again/i.test(reply))) return reply.split(text).pop();
     }
-    log(`no finished reply in ${minutes} min`);
-    return reply.split(text).pop();
+    // Still going at the deadline: a timeout, never a partial reply passed off as the answer.
+    throw new Error(`no finished reply in ${minutes} min; the chat shows: ${reply.split(text).pop().slice(-300)}`);
   };
   return { evaluate, invoke, say, ask, ended: () => how, close: () => close(evaluate) };
 }

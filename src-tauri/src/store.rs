@@ -176,13 +176,14 @@ impl Store {
                 next.discord_user_id = current.discord_user_id.clone();
             }
         }
+        next.heal();
         // A test copy never turns on the microphone or autostart (instance.rs),
-        // saved from its settings screen or not.
+        // saved from its settings screen or not. After heal(), which would turn
+        // the wake word back on for Quick Touch's "hey".
         if !crate::instance::owns_desktop() {
             next.voice_wake_enabled = false;
             next.start_with_windows = false;
         }
-        next.heal();
         *guard = next.clone();
         drop(guard);
         let _ = write_json(&self.dir.join("settings.json"), &next);
@@ -405,6 +406,20 @@ mod tests {
         assert_eq!(store.restore_flows(&token).unwrap(), 0);
         assert!(store.restore_flows("../settings").is_err());
         assert_eq!(store.flows().len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    /// A test copy (every test build is one) never turns the microphone on,
+    /// not even through Quick Touch's "hey", which heal() turns into wake on.
+    #[test]
+    fn a_test_copy_saving_hey_keeps_the_microphone_off() {
+        use super::*;
+        assert!(!crate::instance::owns_desktop(), "tests run as a test copy");
+        let dir = std::env::temp_dir().join(format!("izuki-wake-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = Store { dir: dir.clone(), settings: RwLock::new(Settings::default()), flows: RwLock::new(vec![]), watchers: RwLock::new(vec![]) };
+        let saved = store.set_settings(Settings { quick_touch_activation: "hey".into(), voice_wake_enabled: true, ..Settings::default() });
+        assert!(!saved.voice_wake_enabled);
+        assert!(!store.settings().voice_wake_enabled);
         fs::remove_dir_all(dir).unwrap();
     }
     /// A brain this version doesn't know — even as the chosen one — must not

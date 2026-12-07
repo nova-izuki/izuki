@@ -103,6 +103,8 @@ export function QuickTouch({
   const startedAt = useRef(0);
   const closeTimer = useRef<number | undefined>(undefined);
   const followTimer = useRef<number | undefined>(undefined);
+  /** This session ends on its release (a held pointer or shortcut), not on a second press. */
+  const heldSession = useRef(false);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   /** We hold the shared hit-test lock, and the safety timer for a lost release. */
   const dragLocked = useRef(false);
@@ -139,6 +141,11 @@ export function QuickTouch({
   useEffect(() => {
     onOpenChange?.(open);
   }, [open, onOpenChange]);
+  // Unmounted while open (another shortcut switched the overlay): the parent
+  // must not keep thinking a capsule is up.
+  const openChangeRef = useRef(onOpenChange);
+  openChangeRef.current = onOpenChange;
+  useEffect(() => () => openChangeRef.current?.(false), []);
   phaseRef.current = phase;
   expandedRef.current = expanded;
   speakingRef.current = speaking;
@@ -201,8 +208,9 @@ export function QuickTouch({
     }
     // The instruction is sent; do not leave it in the box where a second
     // click could send it again.
-    setDraft("");
-    setPartial("");
+    // Only the words that were sent: anything typed meanwhile is the next request.
+    setDraft((d) => (d.trim() === t ? "" : d));
+    setPartial((d) => (d.trim() === t ? "" : d));
     setPhase(speakingRef.current ? "speaking" : "sent");
     if (recording === "continuous" && !ending.current) {
       // Continuous: after the answer has actually finished speaking, listen
@@ -320,6 +328,7 @@ export function QuickTouch({
 
   const begin = (p: TouchPoint, hold = recording === "hold") => {
     session.current += 1;
+    heldSession.current = hold;
     sending.current = false;
     window.clearTimeout(closeTimer.current);
     window.clearTimeout(followTimer.current);
@@ -448,7 +457,9 @@ export function QuickTouch({
       if (p.phase !== "press") return;
       const now = Date.now();
       if (openRef.current) {
-        if (recording === "hold") return;
+        // A held session ends on its release; one started by wake, Settings
+        // or the floating button (press only) is finished by the next press.
+        if (heldSession.current) return;
         if (now - startedAt.current < 300) return;
         finishRef.current();
         return;
@@ -458,7 +469,7 @@ export function QuickTouch({
       // they must use a click-to-finish session, or the recording would never
       // end.
       const held = recording === "hold"
-        && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2"].includes(p.source);
+        && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2", "shortcut"].includes(p.source);
       beginRef.current({ x: Number(p.x) || 0, y: Number(p.y) || 0 }, held);
     });
     void sub.then((stop) => {
@@ -484,7 +495,7 @@ export function QuickTouch({
     // over; never restart the session on a stale handoff.
     if (openRef.current) return;
     const held = recording === "hold"
-      && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2"].includes(pendingPress.source);
+      && ["ctrl_right", "middle_hold", "right_hold", "side1", "side2", "shortcut"].includes(pendingPress.source);
     if (pendingPress.released && held) return;
     beginRef.current({ x: pendingPress.x, y: pendingPress.y }, held);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -738,6 +749,8 @@ export function QuickTouch({
                     // a pending transcription, and never let a late final
                     // replace these words.
                     window.clearTimeout(closeTimer.current);
+                    window.clearTimeout(followTimer.current);
+                    followingUp.current = false;
                     if (dictation.listening || dictation.transcribing) {
                       typing.current = true;
                       dictation.cancel();
@@ -797,6 +810,7 @@ export function QuickTouch({
                     {busy ? (
                       <button
                         type="button"
+                        data-izk-task
                         onClick={stopAll}
                         title="Stop the answer and release the mouse and keyboard"
                         className="flex items-center gap-1 rounded-full bg-rose-400/15 px-3 py-1.5 text-[10.5px] font-semibold text-rose-200 transition-colors hover:bg-rose-400/25"
@@ -850,6 +864,7 @@ export function QuickTouch({
                 </button>
                 <button
                   type="button"
+                  data-izk-task={busy || undefined}
                   onClick={busy ? stopAll : finish}
                   className={`grid h-7 w-5 shrink-0 place-items-center transition-colors ${
                     busy ? "text-rose-300 hover:text-rose-200" : "text-izk-teal hover:text-white"

@@ -215,10 +215,21 @@ pub fn kind_in_context(label: &str, text: &str, place: Place) -> Option<(Kind, S
         // Every action a sentence names, strictest first: "pay $5 to send this?" is a payment.
         .flat_map(|s| {
             let w = words_of(s);
+            // The whole question counts too: "Delete your account?" names no
+            // single phrase ("delete account"), but deleting an account always asks.
+            let whole = account_closed(&w).then(|| (Kind::Security, s.chars().take(160).collect::<String>()));
             PHRASES.iter().filter(move |(p, _)| w.contains(&words_of(p)))
                 .filter_map(move |(p, _)| kind_of_control(p, place).map(|k| (k, s.chars().take(160).collect::<String>())))
+                .chain(whole)
         })
         .max_by_key(|(k, _)| rank(*k))
+}
+
+/// A sentence (from `words_of`) that deletes or closes an account, its words
+/// apart: "Delete your account?", "close my account permanently".
+fn account_closed(w: &str) -> bool {
+    let has = |list: &[&str]| list.iter().any(|x| w.contains(&format!(" {x} ")));
+    has(&["delete", "close", "deactivate", "terminate"]) && has(&["account", "accounts"])
 }
 
 /// Whether the person's own words ask for pressing `name`: a phrase naming the
@@ -1243,7 +1254,8 @@ mod tests {
     #[test]
     fn a_plain_yes_takes_its_meaning_from_the_question() {
         let dialog = "Delete your account? This can't be undone.";
-        assert_eq!(kind_in_context("Yes, I'm sure", dialog, Place::Ordinary).map(|(k, _)| k), Some(Kind::Delete));
+        assert_eq!(kind_in_context("Yes, I'm sure", dialog, Place::Ordinary).map(|(k, _)| k), Some(Kind::Security), "deleting an account always asks");
+        assert_eq!(kind_in_context("Yes", "Delete this draft?", Place::Ordinary).map(|(k, _)| k), Some(Kind::Delete), "an ordinary delete stays ordinary");
         assert_eq!(kind_in_context("OK", "You will be charged $40. Confirm payment?", Place::Ordinary).map(|(k, _)| k), Some(Kind::Purchase));
         assert_eq!(kind_in_context("Continue", "Welcome back! You can delete old drafts in Settings.", Place::Ordinary), None, "a mention isn't a question");
         assert_eq!(kind_in_context("Cancel", dialog, Place::Ordinary), None, "not a plain yes");

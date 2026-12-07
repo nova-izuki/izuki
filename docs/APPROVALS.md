@@ -80,7 +80,8 @@ the page again, and that read asks properly.
 **The yes covers what's filled in** (`browser.rs filled`). A Send's card
 records what the page has filled in: who it goes to, the message, the
 choices (each field's first 160 characters). If that changed while the card
-waited, or can't be read again, nothing is pressed.
+waited, or any part of it (a frame included) can't be read again, nothing
+is pressed.
 
 **Review / Edit.** The card's "Review all" shows the whole prepared content.
 To change it, the person says No and tells Izuki what to change; Izuki

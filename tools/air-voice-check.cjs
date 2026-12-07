@@ -24,6 +24,9 @@ const cases = [
   ["game mode off", { kind: "game", on: false }],
   ["game mode on", { kind: "game", on: true }],
   ["stop the air game mode", { kind: "game", on: false }],
+  // Its declared aliases count as talking about a gesture too.
+  ["make my pinky open the touch capsule", { kind: "bind", slot: "pinky", action: "quick_touch" }],
+  ["make my pinky open quick-touch", { kind: "bind", slot: "pinky", action: "quick_touch" }],
   ["open chrome", null],
   ["turn on air control", null],
   ["play some music", null],

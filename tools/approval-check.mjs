@@ -83,6 +83,7 @@ try {
   const before = JSON.stringify(clicks);
   const failedReply = await copy.ask('MADE-UP OUTAGE: what time is it?', () => true, 2);
   log(`after a failing brain: ${failedReply.trim().slice(-200)}`);
+  assert.match(failedReply, /outage|couldn.t|didn.t answer|try again|went wrong/i, 'the person was told the brain failed');
   assert.equal(JSON.stringify(clicks), before, 'something was pressed when the brain failed');
   assert(!copy.ended(), 'the copy ended when the brain failed');
   assert.equal(clicks.delete, 0);

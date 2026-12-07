@@ -112,11 +112,14 @@ pub fn public_failure(error: &str) -> &'static str {
 /// After a step ran, a failed final completion must not be dressed up as
 /// success. Say what happened, point at the real result card, and explain the
 /// outage in one line.
-pub fn after_tool_failure(step_ok: Option<bool>, error: Option<&str>) -> String {
-    let outcome = match step_ok {
+/// `step`: how the last step ended, in the step record's words (chat.rs `step_outcome`).
+pub fn after_tool_failure(step: Option<&str>, error: Option<&str>) -> String {
+    let outcome = match step {
         // Mid-task this read as "done" (restart run 12 stopped one Next short).
-        Some(true) => "The last step worked, but the AI stopped answering, so the task may not be finished. Say \u{201C}keep going\u{201D} and I'll check what's done, then carry on.",
-        Some(false) => "The step didn't finish, and the AI stopped answering. Say \u{201C}keep going\u{201D} and I'll check what's done, then carry on.",
+        Some("confirmed" | "done") => "The last step worked, but the AI stopped answering, so the task may not be finished. Say \u{201C}keep going\u{201D} and I'll check what's done, then carry on.",
+        Some("declined") => "The last step wasn't done: you said no to it. Then the AI stopped answering. Say \u{201C}keep going\u{201D} and I'll check where things stand.",
+        Some("unconfirmed") => "The last step ran, but I couldn't confirm it worked, and the AI stopped answering. Say \u{201C}keep going\u{201D} and I'll check the page before doing anything again.",
+        Some(_) => "The step didn't finish, and the AI stopped answering. Say \u{201C}keep going\u{201D} and I'll check what's done, then carry on.",
         None => "I couldn't get a final summary from any AI service.",
     };
     let detail = error.map(public_failure).unwrap_or("No AI service answered.");
@@ -208,15 +211,20 @@ mod tests {
     #[test]
     fn provider_dumps_become_a_short_honest_note() {
         let raw = "Groq (free, very fast): HTTP 429 Too Many Requests: {\"error\":{\"message\":\"rate limit\"}}; OpenRouter (any vision model): HTTP 429; NVIDIA NIM: HTTP 410 Gone; OpenAI compatible: no credits remaining";
-        let said = after_tool_failure(Some(true), Some(raw));
+        let said = after_tool_failure(Some("confirmed"), Some(raw));
         assert!(said.contains("finished"));
         assert!(said.contains("rate-limited") || said.contains("retired") || said.contains("credits"));
         assert!(!said.contains("Groq"));
         assert!(!said.contains("429"));
         assert!(!said.contains("HTTP"));
         assert!(!said.contains('{'));
-        assert!(after_tool_failure(Some(false), Some(raw)).contains("didn't finish"));
-        assert!(after_tool_failure(Some(true), None).contains("result card"));
+        assert!(after_tool_failure(Some("failed"), Some(raw)).contains("didn't finish"));
+        assert!(after_tool_failure(Some("confirmed"), None).contains("result card"));
+        // A no or an unchecked step never reads as one that worked.
+        for step in ["declined", "unconfirmed"] {
+            let said = after_tool_failure(Some(step), Some(raw));
+            assert!(!said.starts_with("The last step worked"), "{step}: {said}");
+        }
         // Digits inside other numbers aren't status codes.
         assert_eq!(public_failure("used 4290 tokens; try a shorter message"), "No AI service answered.");
         assert_eq!(public_failure("request id 74101 failed"), "No AI service answered.");

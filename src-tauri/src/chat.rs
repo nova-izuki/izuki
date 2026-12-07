@@ -277,6 +277,10 @@ pub fn proof(cmd: &str) -> Option<String> {
     let Ok(out) = crate::files::run(&check).map(|o| o.to_lowercase()) else {
         return Some(format!("\u{26A0} Checked: couldn't look whether {name} changed"));
     };
+    // Test-Path answers True or False; anything else (an error) proves nothing, never "gone".
+    if what == "path" && !out.lines().any(|l| matches!(l.trim(), "true" | "false")) {
+        return Some(format!("\u{26A0} Checked: couldn't look whether {name} changed"));
+    }
     let present = match what {
         "app" => !out.contains("no installed package") && out.contains(&name.to_lowercase().split_whitespace().next().unwrap_or("").to_string()),
         "path" | "running" => out.trim().contains("true") || (what == "running" && !out.trim().is_empty()),
@@ -771,7 +775,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
         let mut ran: Vec<(Tool, String)> = Vec::new();
         // The last real tool outcome. If the final model call fails, this is
         // the only truthful result we have — never a blanket "Done".
-        let mut last_step: Option<(bool, String)> = None;
+        let mut last_step: Option<(&'static str, String)> = None;
         // A wait for a busy AI asks again in the same round: it isn't a step (two at most).
         for turn in 0..=TOOL_ROUNDS + 2 {
             let round: usize = turn - busy_retries;
@@ -935,7 +939,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                                     }
                                     emit(
                                         crate::intent::after_tool_failure(
-                                            last_step.as_ref().map(|(ok, _)| *ok),
+                                            last_step.as_ref().map(|(outcome, _)| *outcome),
                                             failure.as_deref(),
                                         ),
                                         true,
@@ -1048,8 +1052,7 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
             if let Some(step) = ran.last_mut() {
                 step.1 = result.clone();
             }
-            let step_ok = !step_failed(&result);
-            last_step = Some((step_ok, result.clone()));
+            last_step = Some((step_outcome(&tool, &result), result.clone()));
             if files {
                 call(tool.as_call(&result, None));
             }
@@ -1381,6 +1384,23 @@ fn find_tool(reply: &str) -> Option<(String, Tool)> {
 }
 
 /// A step's result that says it didn't happen (run_tool's own wording).
+/// How a step ended, from what it returned, in the step record's words
+/// (ledger.rs `Done::outcome`): the record and the words after an AI outage
+/// say the same. A step declined or not confirmed never reads as done.
+fn step_outcome(tool: &Tool, said: &str) -> &'static str {
+    if step_failed(said) {
+        "failed"
+    } else if said.starts_with(&format!("{}nothing:", crate::browser::DID)) {
+        "declined"
+    } else if said.contains("(not confirmed") {
+        "unconfirmed"
+    } else if matches!(tool, Tool::Flow(..) | Tool::Izuki(_)) {
+        "done"
+    } else {
+        "confirmed"
+    }
+}
+
 fn step_failed(result: &str) -> bool {
     result.starts_with("That didn't work") || result.starts_with("It finished with an error") || result.contains("\nErrors:")
 }
@@ -1391,6 +1411,10 @@ const FILES_HERE_ONLY: &str = "That didn't work: files and the clipboard can onl
 /// so it isn't fetched twice. After a click, a save or any other step it runs
 /// again (it may see something new), and so does one that failed.
 fn repeated_look<'a>(tool: &Tool, ran: &'a [(Tool, String)]) -> Option<&'a str> {
+    // The clipboard can change any moment (the person copies something new): read it again.
+    if *tool == Tool::Clipboard {
+        return None;
+    }
     ran.iter().rev().take_while(|(t, _)| t.reads_only()).find(|(t, r)| t == tool && !step_failed(r)).map(|(_, r)| r.as_str())
 }
 
@@ -1595,7 +1619,16 @@ pub(crate) fn test_step(tag: &str) -> anyhow::Result<String> {
     Ok(run_tool(&tool, "", &|| true))
 }
 
+/// The person's own words in a request: a resumed task's record of what was
+/// already done (chatHistory.ts resumePrompt, "Already done before it closed:
+/// [Done for real: Click: Pay]") is what Izuki did, never the person asking
+/// for it again, so no permission is read from it.
+pub(crate) fn own_words(asked: &str) -> &str {
+    asked.split("\nAlready done before it closed:").next().unwrap_or(asked)
+}
+
 fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
+    let last_user = own_words(last_user);
     // A step this task already did before it was interrupted isn't done again
     // (ledger.rs): Izuki knows from its record, the AI needn't remember.
     let done = on_record(tool);
@@ -1618,21 +1651,13 @@ fn run_tool(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> String {
         // A page step is verified by the page changing (browser.rs says when it
         // didn't); a copy by reading the clipboard back. A workflow or an
         // ability only reports: done, not verified.
-        let outcome = if step_failed(&said) {
-            "failed"
-        } else if said.starts_with(&format!("{}nothing:", crate::browser::DID)) {
-            "declined"
-        } else if said.contains("(not confirmed") {
-            "unconfirmed"
-        } else if matches!(tool, Tool::Flow(..) | Tool::Izuki(_)) {
-            "done"
-        } else {
-            "confirmed"
-        };
+        let outcome = step_outcome(tool, &said);
         // What was typed stays off the record (on_record keeps only a mark).
         let kept = match tool {
             // browser.rs shows at most its first 60 characters.
-            Tool::Type(_, text, _) if !text.is_empty() => said.replace(&text.chars().take(60).collect::<String>(), "\u{2026}"),
+            // Only its first line (what was done, to which field): the page read
+            // after it can show the field holding the whole text.
+            Tool::Type(_, text, _) if !text.is_empty() => said.lines().next().unwrap_or_default().replace(&text.chars().take(60).collect::<String>(), "\u{2026}"),
             _ => said.clone(),
         };
         crate::ledger::finish(id, outcome, &kept);
@@ -1675,7 +1700,13 @@ fn on_record(tool: &Tool) -> Option<(String, bool)> {
             let sent = if *submit { " and press Enter" } else { "" };
             (format!("type text #{:04x} into {}{sent}", h.finish() & 0xffff, thing(n)?), *submit)
         }
-        Tool::Select(n, choice) => (format!("choose \u{201C}{choice}\u{201D} in {}", thing(n)?), false),
+        // The selected words are the page's, maybe private: a mark tells two apart, never the text.
+        Tool::Select(n, choice) => {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            choice.hash(&mut h);
+            (format!("select text #{:04x} in {}", h.finish() & 0xffff, thing(n)?), false)
+        }
         Tool::Flow(name, what) => (format!("workflow {name}: {}", crate::web::clip(what, 80)), true),
         Tool::Izuki(ask) => (format!("Izuki's own ability: {}", crate::web::clip(ask, 80)), false),
         Tool::Copy(text) => (format!("copy {} characters to the clipboard", text.chars().count()), false),
@@ -1712,6 +1743,11 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         Tool::Upload(n, file) => crate::browser::upload(*n, file, alive),
         Tool::Drag(n, to) => crate::browser::drag(*n, to),
         Tool::Select(n, text) => crate::browser::select(*n, text),
+        // Only when the person's own words ask about it: a page or a reply that
+        // asks for it doesn't get what they copied sent to the AI.
+        Tool::Clipboard if !asks_about_clipboard(last_user) => {
+            Ok("The clipboard wasn't read: the person didn't ask about it. If something they copied is needed, ask them to paste it.".into())
+        }
         Tool::Clipboard => crate::automation::read_clipboard().map(|t| clipboard_said(&t)),
         // Read back: copied is what the clipboard holds now, not what was asked.
         Tool::Copy(text) => crate::automation::write_clipboard(text).and_then(|_| match crate::automation::read_clipboard() {
@@ -1750,6 +1786,13 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) => Err(anyhow::anyhow!("that needs the user's OK in the Chat tab")),
     };
     r.unwrap_or_else(|e| format!("That didn't work: {e}"))
+}
+
+/// The person's own words ask about what they copied ("what I copied", "the
+/// text on my clipboard", "paste it").
+fn asks_about_clipboard(said: &str) -> bool {
+    let s = said.to_lowercase();
+    ["clipboard", "copied", "paste", "pasted"].iter().any(|w| s.contains(w))
 }
 
 /// The clipboard for the AI: a password, key or code is not read out (clip.rs).
@@ -2541,6 +2584,17 @@ fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
         room -= size(&cut);
         kept.push(cut);
     }
+    // The newest turn never goes: a photo too big for this AI is left out
+    // and said so, but the person's words are always sent.
+    if let (true, Some(newest)) = (kept.is_empty(), turns.last()) {
+        let words: String = match newest["content"].as_array() {
+            Some(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n") + "\n(A picture was attached, but it's too big for this AI, so it wasn't sent.)",
+            None => newest["content"].as_str().unwrap_or_default().to_string(),
+        };
+        let mut text_only = (*newest).clone();
+        text_only["content"] = json!(words);
+        kept.push(cut_turn(&text_only, room.max(200)));
+    }
     rules.into_iter().cloned().chain(kept.into_iter().rev()).collect()
 }
 
@@ -2789,7 +2843,14 @@ fn named_page(asked: &str) -> Option<String> {
         .filter(|w| w.starts_with("http://") || w.starts_with("https://"))
         .map(|w| w.trim_end_matches(|c: char| ".,;:!?)]}\"'\u{201D}".contains(c)));
     let url = urls.next()?;
-    urls.next().is_none().then(|| url.to_string())
+    if urls.next().is_some() {
+        return None;
+    }
+    // Opened only when the words right before it ask to go there or read it
+    // ("open …", "what's on …", "buy it on …"); a link in a message being
+    // written ("an email mentioning …", "send … to Sam") is text, not a page.
+    let before = low[..low.find(&url.to_lowercase())?].split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).last().unwrap_or("");
+    ["open", "visit", "browse", "read", "check", "to", "at", "on", "from", "of", "summarize", "summarise"].contains(&before).then(|| url.to_string())
 }
 
 /// The step a request plainly starts with, run before the AI is asked: the
@@ -3709,6 +3770,9 @@ mod fit_tests {
         assert_eq!(named_page("open https://x.example in Chrome"), None);
         assert_eq!(named_page("is https://prize-claim.example safe to open?"), None);
         assert_eq!(named_page("add two boxes"), None);
+        assert_eq!(named_page("write an email to Sam mentioning https://x.example"), None, "a link in a draft is text");
+        assert_eq!(named_page("send https://x.example to Sam"), None);
+        assert_eq!(named_page("go to https://x.example").as_deref(), Some("https://x.example"));
         assert_eq!(named_page("don't open https://x.example, just tell me what it is"), None);
         assert_eq!(named_page("if https://x.example is down, use the other one"), None);
 
@@ -3756,5 +3820,42 @@ mod fit_tests {
         let ask = format!("Please {} and press Pay.", "y".repeat(5000));
         short.push(json!({ "role": "user", "content": ask }));
         assert_eq!(fitted(&short, 16_000).last().unwrap()["content"].as_str(), Some(ask.as_str()));
+        // A photo too big for this AI: the words still go, and say it was left out.
+        let photo = json!({ "role": "user", "content": [
+            { "type": "text", "text": "what is in this picture?" },
+            { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{}", "A".repeat(40_000)) } },
+        ] });
+        let fit = fitted(&[messages[0].clone(), photo], 16_000);
+        let newest = fit.last().unwrap()["content"].as_str().unwrap_or_default().to_string();
+        assert!(fit.len() == 2 && newest.contains("what is in this picture?") && newest.contains("too big"), "{newest}");
+    }
+
+    /// The clipboard is read only when the person asks about it, and read again each time.
+    /// A resumed task's record ("Click: Pay") never counts as the person asking.
+    #[test]
+    fn what_was_done_is_not_the_person_asking() {
+        let resume = "Resume the task Izuki was doing when it closed: open the shop\nAlready done before it closed: [Done for real: Click: Pay]\nCheck the page first.";
+        assert_eq!(own_words(resume), "Resume the task Izuki was doing when it closed: open the shop");
+        assert!(!crate::approvals::asked_for("Pay", own_words(resume)));
+        assert_eq!(own_words("pay the bill"), "pay the bill");
+    }
+
+    #[test]
+    fn the_clipboard_is_read_only_when_asked() {
+        assert!(asks_about_clipboard("summarize what I copied") && asks_about_clipboard("what's on my clipboard?"));
+        assert!(!asks_about_clipboard("check the page"), "a page asking for it isn't the person");
+        assert!(run_tool_now(&Tool::Clipboard, "open the news page", &|| true).starts_with("The clipboard wasn't read"));
+        let ran = vec![(Tool::Clipboard, "The clipboard says:\nold".to_string())];
+        assert_eq!(repeated_look(&Tool::Clipboard, &ran), None);
+    }
+
+    /// One outcome for the record and for the words after an AI outage.
+    #[test]
+    fn a_declined_or_unchecked_step_is_never_done() {
+        let did = crate::browser::DID;
+        assert_eq!(step_outcome(&Tool::Click(3), &format!("{did}nothing: the person said no to pressing Send.")), "declined");
+        assert_eq!(step_outcome(&Tool::Click(3), &format!("{did}click the Send (not confirmed: nothing on the page changed)")), "unconfirmed");
+        assert_eq!(step_outcome(&Tool::Click(3), "That didn't work: gone"), "failed");
+        assert_eq!(step_outcome(&Tool::Click(3), &format!("{did}click the Send")), "confirmed");
     }
 }

@@ -45,7 +45,8 @@ try {
   log('allow:', await copy.invoke('approval_answer', { id: card.id, allow: true }));
   for (let i = 0; i < 120 && !got.length; i++) await pause(500);
   assert.deepEqual(got, ['receipt-test.txt'], 'the page got the file once');
-  const busy = () => copy.evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => false);
+  // A failed probe is not "idle": it counts as busy, so only a read that says idle ends the wait.
+  const busy = () => copy.evaluate(`!!document.querySelector('button[aria-label="Stop"]')`).catch(() => true);
   for (let i = 0; i < 240 && (await busy()); i++) await pause(500);
   assert(!(await busy()), 'the task finished within two minutes of the yes');
   const after = (await copy.invoke('approvals_list')).find((a) => a.id === card.id);

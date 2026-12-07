@@ -1187,7 +1187,7 @@ fn guard_steps(steps: &mut Vec<ActionStep>, prompt: &str, lesson: bool, front: &
 /// "send it" said earlier is never a yes for this request.
 fn latest_request(prompt: &str) -> &str {
     // What a surface observed (Quick Touch's block) is never the request.
-    let prompt = crate::attachments::without_observed(prompt);
+    let prompt = crate::chat::own_words(crate::attachments::without_observed(prompt));
     prompt.split("
 
 (").next().unwrap_or(prompt)
@@ -3875,6 +3875,12 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                     // the real pointer, so the animation leads rather than trails.
                     // (Instant skills happen nowhere on screen — no hand.)
                     let placeless = matches!(step.action, Intent::OpenApp | Intent::OpenUrl | Intent::Search | Intent::PlayYoutube | Intent::Do);
+                    // A background mission had the screen only while you were away:
+                    // you're back, so it stops here and waits for you (missions.rs).
+                    if person_touched(own.get()) && crate::execution::person_back() {
+                        *STEP_SNAG.lock() = Some(crate::missions::NEEDS_SCREEN.into());
+                        return false;
+                    }
                     // Switched to another app? Izuki keeps working in its own
                     // window behind yours (automation::execute_behind).
                     uia::follow_or_hold(person_touched(own.get()));
@@ -4421,7 +4427,9 @@ fn with_what_came_before(prompt: &str) -> String {
         return prompt.to_string();
     }
     let _ = at;
-    let said = said.chars().take(300).collect::<String>();
+    // Added after this request: an old envelope's markers must never read as its boundary.
+    let task = crate::vision::defuse(&task);
+    let said = crate::vision::defuse(&said).chars().take(300).collect::<String>();
     if is_keep_going(prompt) {
         format!(
             "{prompt}\n\n(This continues what the user asked just before: \"{task}\". You said: \"{said}\". \
@@ -6043,6 +6051,7 @@ fn run_task(
                 && !why.starts_with("paused:")
                 && *why != USER_WAIT_OVER
                 && *why != TAB_WAIT_OVER
+                && *why != crate::missions::NEEDS_SCREEN
         }) {
             snags_seen.push(why.to_string());
         }
@@ -6050,6 +6059,13 @@ fn run_task(
             set_unfinished((prompt.clone(), done_so_far.clone()));
             let mut plan = last_plan.take().unwrap_or_default();
             plan.summary = "You're still using the PC, so I've paused here. Say \"keep going\" when you're ready.".into();
+            plan.mood = Some("calm".into());
+            last_plan = Some(plan);
+            break;
+        }
+        if snag.as_deref() == Some(crate::missions::NEEDS_SCREEN) {
+            let mut plan = last_plan.take().unwrap_or_default();
+            plan.summary = crate::missions::NEEDS_SCREEN.into();
             plan.mood = Some("calm".into());
             last_plan = Some(plan);
             break;

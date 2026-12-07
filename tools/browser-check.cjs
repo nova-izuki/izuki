@@ -86,7 +86,7 @@ const move = '<!doctype html><body><style>.grab{cursor:grab;padding:6px}</style>
   + 'let pressed=0;hold.addEventListener("pointerdown",()=>{pressed=performance.now()});hold.addEventListener("pointerup",()=>{hold.textContent=performance.now()-pressed>500?"Recorded":"Held too briefly"});'
   + 'document.addEventListener("selectionchange",()=>{const t=String(getSelection()).trim();if(t)sel.textContent="Selected: "+t});</script>'
   + '<script src="/src-tauri/src/browser-page.js"></script>';
-const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;form.onsubmit=e=>{e.preventDefault();window.submits++}</script><script src="/src-tauri/src/browser-page.js"></script>';
+const fixture = '<!doctype html><body><button id="target">Continue</button><form id="form"><input id="name" aria-label="Name"><input type="password" value="private-test-value"><button>Submit</button></form><form id="shop"><input type="search" aria-label="Search the shop"><button>Search</button></form><video style="width:320px;height:180px"></video><script>window.submits=0;window.searches=0;form.onsubmit=e=>{e.preventDefault();window.submits++};shop.onsubmit=e=>{e.preventDefault();window.searches++}</script><script src="/src-tauri/src/browser-page.js"></script>';
 
 (async () => {
   assert(fs.existsSync(edge), 'Set IZUKI_TEST_BROWSER to an installed Chromium browser.');
@@ -159,8 +159,12 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert(snap.password);
   assert(await evaluate('!!document.getElementById("__izuki_nav")'), 'toolbar missing');
   const field = Number(snap.items.find((x) => x.includes('[field] Name')).split('.')[0]);
-  assert.equal(await evaluate(`window.__izukiPage.type(${field}, 'Solomon', true)`), 'ok');
-  assert.equal(await evaluate('window.submits'), 1, 'form submitted more than once');
+  // Typing never sends a form other than a search: its own button is pressed, and asked about.
+  assert.match(await evaluate(`window.__izukiPage.type(${field}, 'Solomon', true)`), /not sent.*Submit/);
+  assert.equal(await evaluate('window.submits'), 0, 'a form was sent by typing');
+  const search = Number(snap.items.find((x) => x.includes('Search the shop')).split('.')[0]);
+  assert.equal(await evaluate(`window.__izukiPage.type(${search}, 'kettle', true)`), 'ok');
+  assert.equal(await evaluate('window.searches'), 1, 'a search is sent once');
   await evaluate('window.__izukiPage.snapshot(); document.getElementById("target").textContent="Delete"');
   assert.match(await evaluate('window.__izukiPage.click(1)'), /page changed/i);
 
@@ -342,6 +346,11 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate('window.__izukiPage.release()'), 'ok');
   assert.equal(await evaluate('hold.textContent'), 'Recorded', 'a long press is held, then let go');
   assert.match(await evaluate('window.__izukiPage.release()'), /Nothing was held/);
+  // Stopped while held: let go without the click.
+  await evaluate('hold.textContent="Hold to record"');
+  assert.equal(await how(mv(/Hold to record/), 'hold'), 'hold');
+  assert.match(await evaluate('window.__izukiPage.release(true)'), /stopped while it was held/);
+  assert.equal(await evaluate('hold.textContent'), 'Hold to record', 'a stopped hold is never let go as a click');
   assert.match(await evaluate(`window.__izukiPage.drag(${mv(/Green stop/)}, ${mv(/Green stop/)})`), /two different things/);
   assert.equal(await evaluate('window.__izukiPage.select(0, "nd-4821")'), 'ok');
   assert.equal(await evaluate('window.__izukiPage.selected()'), 'ND-4821', 'text is selected anywhere on the page, whatever its case');
@@ -362,6 +371,17 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.match(await dragAll(`window.__izukiPage.drag(${spot(/Sketch pad/)}, "from 10 10 to 200 120")`), /^ok/);
   const stroke = await evaluate('cvLog.splice(0)');
   assert.deepEqual([stroke[0], stroke.at(-1)], ['down 10 10', 'up 200 120'], 'a stroke from one point to the other');
+  // Something covers the end of the stroke mid-way: it is let go, not finished on the cover.
+  r = await evaluate(`window.__izukiPage.drag(${spot(/Sketch pad/)}, "from 10 10 to 200 120")`);
+  await evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id=cover style="position:fixed;inset:0;background:#fff">Sale!</div>')`);
+  while (r === 'more') r = await evaluate('window.__izukiPage.dragOn()');
+  assert.match(r, /moved or is gone/, 'a covered drawing area refuses the end of the stroke: ' + r);
+  assert(!(await evaluate('cvLog.splice(0)')).some((l) => /^up /.test(l)), 'and nothing was let go on it');
+  await evaluate('cover.remove()');
+  // A drag that changes nothing reads as nothing, though Izuki's toolbar came back.
+  assert.match(await dragAll(`window.__izukiPage.drag(${spot(/Sketch pad/)}, "right 1")`), /^ok/);
+  await evaluate('cvLog.splice(0)');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'unchanged', 'putting the toolbar back is not the page changing');
   assert.match(await how(spot(/Sketch pad/), 'at 400 10'), /outside it: it is 300\u00D7150/, 'a point off the canvas is refused, not clamped');
   assert.equal(await how(spot(/Depot map/), 'at 160 70'), 'ok');
   assert.deepEqual(await evaluate('cvLog.splice(0)'), ['pin'], 'at a point, the part of it that is there gets the click');

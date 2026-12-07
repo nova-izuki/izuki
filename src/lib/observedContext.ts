@@ -41,10 +41,15 @@ export const USER_REQUEST_OPEN =
  *  including a fake `[USER REQUEST]`. A page that writes one into its own
  *  text must not be able to open a second request region. */
 export function defuseObserved(text: string): string {
-  return String(text).replace(
-    /\[\s*(?:(?:end\s+)?observed context|user request)[^\]]*\]/gi,
-    ""
-  );
+  // Removing one marker can join its neighbours into another
+  // ("[END OBSERVED [USER REQUEST]CONTEXT]"): repeat until nothing changes.
+  // Each pass that changes it removes text, so this ends.
+  let out = String(text);
+  for (;;) {
+    const next = out.replace(/\[\s*(?:(?:end\s+)?observed context|user request)[^\]]*\]/gi, "");
+    if (next === out) return out;
+    out = next;
+  }
 }
 
 function line(label: string, value?: string): string {
