@@ -283,8 +283,9 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
 // listens again on close or when a crashed capsule's claim expires.
 {
   const engine = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceEngine.tsx"), "utf8");
-  is("only the opening claim takes the microphone", engine.includes("if (active && !was && !holdDictate.current) {"), true);
-  is("the takeover cancels listening and transcription alike", /Quick Touch took the microphone"\);\s*cancelListen\.current\?\.\(\);/.test(engine), true);
+  is("only the opening claim takes the microphone", engine.includes("if (active && !was) {"), true);
+  is("the takeover cancels listening and transcription alike", /Quick Touch took the microphone"\);[\s\S]{0,160}?cancelListen\.current\?\.\(\);/.test(engine), true);
+  is("a held dictation already running stops when the capsule opens", /if \(holdDictate\.current\) \{\s*holdDictate\.current = false;\s*void emit\(EV\.talkWave, "off"\);\s*\}\s*cancelListen\.current\?\.\(\);/.test(engine), true);
   is("closing resumes a hands-free conversation", engine.includes("if (!active) resumeAfterQuickTouch.current();"), true);
   is("an expired claim resumes it too", /setQuickTouchActive\(false\);\s*resumeAfterQuickTouch\.current\(\);\s*\}, 180_000\)/.test(engine), true);
   is("resuming never reopens the mic after Stop or while the capsule is back", engine.includes("if (!session.current.on || !session.current.voice || quickTouchOn.current) return;\n      if ((isSpeaking()"), true);

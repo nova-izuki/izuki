@@ -1835,9 +1835,14 @@ ${result}`);
       // a follow-up listen or its pending transcription here stops (one
       // utterance is never sent by both). Only on opening: the open capsule
       // repeats "active" every minute, and that must not cut its own answer.
-      // Dictation into the current app is separate.
-      if (active && !was && !holdDictate.current) {
+      // A held dictation stops too (the dictate key is ignored while the
+      // capsule is open): one listener, whichever started first.
+      if (active && !was) {
         stopAllSpeech("Quick Touch took the microphone");
+        if (holdDictate.current) {
+          holdDictate.current = false;
+          void emit(EV.talkWave, "off");
+        }
         cancelListen.current?.();
       }
       if (!active) resumeAfterQuickTouch.current();
