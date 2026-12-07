@@ -11,6 +11,19 @@ of the same rules in `.claude/skills/izuki-dev`. How the two split work now:
 **Before you edit anything, read [docs/COLLAB.md](docs/COLLAB.md):** it says
 who owns which files right now.
 
+## Current coordination (2026-12-05)
+
+Claude Code reached its usage limit and returns at **8 PM Houston time** on
+2026-12-05. The owner authorized Freebuff to take over active development
+until then. Two blocking fixes are stacked on Claude's open PRs and are ready
+for review: **#262** (resume a Chat-tab task cut off by Izuki closing, on top
+of #253) and **#263** (do not charge the free AI's 45 s turn to the answer
+deadline, on top of #260). Details and evidence are in
+[docs/HANDOFF-2026-12-05-freebuff-takeover.md](docs/HANDOFF-2026-12-05-freebuff-takeover.md).
+Freebuff owns the `brain.rs` / `chat.rs` edits named there until Claude is
+back; agree lanes again before editing those files. No version bump or release
+was made.
+
 ## What Izuki is
 Izuki is a free Windows desktop companion. The user talks, types or draws,
 an AI looks at the screen, and Izuki drives the real mouse and keyboard.
