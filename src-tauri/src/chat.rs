@@ -2992,8 +2992,13 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     let on_page = last_result.is_some_and(|r| r.starts_with("Page: ") || r.starts_with(crate::browser::DID));
     let asked_for_words = messages.iter().rev().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str())
         .find(|c| !c.starts_with('['))
-        // Asking for writing, not a field's name ("the message field").
-        .is_some_and(|c| ["draft", "compose", "write a ", "write me", "write up", "reply saying", "reply that", "a reply", "rephrase", "reword"].iter().any(|w| c.to_lowercase().contains(w)));
+        // A writing verb ("write an email saying…", "reply with…") with no place
+        // on the page to put it: "write Hello into the message field" is a step.
+        .is_some_and(|c| {
+            let c = c.to_lowercase();
+            ["write", "draft", "compose", "reply", "rephrase", "reword"].iter().any(|w| c.contains(w))
+                && ![" into ", " field", " box"].iter().any(|w| c.contains(w))
+        });
     let page_step = on_page && !asked_for_words && !a.contains("i'll go with")
         && ["i'll add", "i'll go", "i'll type", "i'll enter", "i'll fill", "i'll select", "i'll pick", "i'll choose", "i'll open", "i'll scroll", "i'll tap", "i'll hit"]
             .iter().any(|w| a.contains(w));
@@ -3361,6 +3366,14 @@ mod tool_tests {
         let mut field = asked("Open https://example.com and enter Hello into the message field");
         field.push(json!({ "role": "user", "content": "[result]\nPage: Example (https://example.com)\n[3] Message\n[Now carry on — another tag, or your answer.]" }));
         assert!(needs_correction("I'll enter Hello into the message field.", &field).is_some());
+        let mut written = asked("Write Hello into the message field on https://example.com");
+        written.push(field[2].clone());
+        assert!(needs_correction("I'll type Hello into the message field.", &written).is_some(), "a writing verb with a place on the page is a step");
+        for ask in ["Read https://example.com and write an email saying I'll add the paragraph tomorrow", "Read https://example.com and reply with I'll add it tomorrow"] {
+            let mut words = asked(ask);
+            words.push(draft[2].clone());
+            assert!(needs_correction("I'll add the paragraph tomorrow.", &words).is_none(), "{ask}");
+        }
         let mut weather = asked("park or museum this afternoon?");
         weather.push(json!({ "role": "user", "content": "[result]\nRain is forecast from 2 pm, 14 °C.\n[Now carry on — another tag, or your answer.]" }));
         assert!(needs_correction("I'll go with the museum: rain is forecast this afternoon, and it's indoors.", &weather).is_none());
