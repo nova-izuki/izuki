@@ -2984,7 +2984,12 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     // "I'll try…", "I'm checking it again…" are only promises in the middle of a
     // task (a tool already ran). Run 13 ended on "I'm checking it again" and
     // asked for the page instead of looking ([BROWSE: here]).
-    let trying = proof && ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again"].iter().any(|w| a.contains(w));
+    // 1.0.234 acceptance: "keep going" ended on "I'll add one more, then press
+    // Next once." and "I'll add two boxes, then go Next." with nothing pressed.
+    let trying = proof
+        && ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again",
+            "i'll add", "i'll go", "i'll type", "i'll enter", "i'll fill", "i'll select", "i'll pick", "i'll choose", "i'll open", "i'll scroll", "i'll tap", "i'll hit"]
+            .iter().any(|w| a.contains(w));
     if !a.contains('?') && (trying || (answer.len() < 200 && PROMISE.iter().any(|w| a.contains(w)))) {
         return Some(
             "[You said you'd do it, but you didn't use a tool — so nothing happened. Do it now: reply with ONLY the tag \
@@ -3332,6 +3337,10 @@ mod tool_tests {
         // Live, run 13 (over 200 characters, and it asked to be sent the page).
         assert!(needs_correction("The page didn\u{2019}t visibly change after that click, so I\u{2019}m checking it again before deciding whether to retry.That update ended without a fresh page result, so I can\u{2019}t safely tell whether \u{201C}Add box\u{201D} worked. Send the current page result and I\u{2019}ll continue without blindly repeating the click.", &midway).is_some());
         assert!(needs_correction("I'll try to keep it short: a gigabyte is a thousand megabytes.", &asked("what is a gb")).is_none(), "\"I'll try\" in a plain chat is not a promise");
+        // 1.0.234 acceptance, after "keep going" and one page read: promised steps, nothing pressed.
+        assert!(needs_correction("The page shows one box already added, so I\u{2019}ll add one more, then press Next once. I won\u{2019}t repeat the first add.", &midway).is_some());
+        assert!(needs_correction("It shows Step 1 of 2, so the box choices haven\u{2019}t advanced yet. I\u{2019}ll add two boxes, then go Next.", &midway).is_some());
+        assert!(needs_correction("Sure, I'll add that to the list: milk, eggs, bread.", &asked("add milk to my shopping list")).is_none(), "no step ran: a plain reply");
         // Live: [SCREEN] for a page the Izuki browser opens.
         let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
         assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
