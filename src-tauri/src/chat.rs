@@ -2986,10 +2986,18 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     // asked for the page instead of looking ([BROWSE: here]).
     // 1.0.234 acceptance: "keep going" ended on "I'll add one more, then press
     // Next once." and "I'll add two boxes, then go Next." with nothing pressed.
-    let trying = proof
-        && ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again",
-            "i'll add", "i'll go", "i'll type", "i'll enter", "i'll fill", "i'll select", "i'll pick", "i'll choose", "i'll open", "i'll scroll", "i'll tap", "i'll hit"]
+    // Those count only right after a page read or click, and not when the
+    // person asked for words ("draft a reply saying I'll add…"), nor "I'll go
+    // with the museum" after a weather look-up.
+    let on_page = last_result.is_some_and(|r| r.starts_with("Page: ") || r.starts_with(crate::browser::DID));
+    let asked_for_words = messages.iter().rev().filter(|m| m["role"] == "user").filter_map(|m| m["content"].as_str())
+        .find(|c| !c.starts_with('['))
+        .is_some_and(|c| ["draft", "write", "reply", "compose", "message", "word"].iter().any(|w| c.to_lowercase().contains(w)));
+    let page_step = on_page && !asked_for_words && !a.contains("i'll go with")
+        && ["i'll add", "i'll go", "i'll type", "i'll enter", "i'll fill", "i'll select", "i'll pick", "i'll choose", "i'll open", "i'll scroll", "i'll tap", "i'll hit"]
             .iter().any(|w| a.contains(w));
+    let trying = proof
+        && (page_step || ["i'll try", "let me try", "i'll check", "let me check", "i'm checking", "checking it again"].iter().any(|w| a.contains(w)));
     if !a.contains('?') && (trying || (answer.len() < 200 && PROMISE.iter().any(|w| a.contains(w)))) {
         return Some(
             "[You said you'd do it, but you didn't use a tool — so nothing happened. Do it now: reply with ONLY the tag \
@@ -3341,6 +3349,16 @@ mod tool_tests {
         assert!(needs_correction("The page shows one box already added, so I\u{2019}ll add one more, then press Next once. I won\u{2019}t repeat the first add.", &midway).is_some());
         assert!(needs_correction("It shows Step 1 of 2, so the box choices haven\u{2019}t advanced yet. I\u{2019}ll add two boxes, then go Next.", &midway).is_some());
         assert!(needs_correction("Sure, I'll add that to the list: milk, eggs, bread.", &asked("add milk to my shopping list")).is_none(), "no step ran: a plain reply");
+        let mut read = resumed.clone();
+        read.push(json!({ "role": "user", "content": "[result]\nPage: Order (http://127.0.0.1:7387/)\nBoxes: 1 · Step 1 of 2\n[1] Add box\n[2] Next\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("The page shows one box already added, so I\u{2019}ll add one more, then press Next once.", &read).is_some(), "right after a page read too");
+        // Not a promise: words the person asked for, and a pick after a look-up.
+        let mut draft = asked("Read https://example.com and draft a reply saying I'll add the paragraph tomorrow");
+        draft.push(json!({ "role": "user", "content": "[result]\nPage: Example (https://example.com)\nHello.\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("Draft: I'll add the paragraph tomorrow.", &draft).is_none());
+        let mut weather = asked("park or museum this afternoon?");
+        weather.push(json!({ "role": "user", "content": "[result]\nRain is forecast from 2 pm, 14 °C.\n[Now carry on — another tag, or your answer.]" }));
+        assert!(needs_correction("I'll go with the museum: rain is forecast this afternoon, and it's indoors.", &weather).is_none());
         // Live: [SCREEN] for a page the Izuki browser opens.
         let web = asked("In the Izuki browser, open http://127.0.0.1:64452/ and add two boxes");
         assert!(needs_correction("[SCREEN]", &web).unwrap().contains("[BROWSE:"));
