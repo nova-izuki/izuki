@@ -287,8 +287,9 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
   is("the takeover cancels listening and transcription alike", /Quick Touch took the microphone"\);\s*cancelListen\.current\?\.\(\);/.test(engine), true);
   is("closing resumes a hands-free conversation", engine.includes("if (!active) resumeAfterQuickTouch.current();"), true);
   is("an expired claim resumes it too", /setQuickTouchActive\(false\);\s*resumeAfterQuickTouch\.current\(\);\s*\}, 180_000\)/.test(engine), true);
-  is("resuming never reopens the mic after Stop or while the capsule is back", engine.includes("if (session.current.on && session.current.voice && !quickTouchOn.current && idle) listenAgain.current();"), true);
-  is("resuming is decided when it fires, not 300 ms earlier", /resumeTimer\.current = window\.setTimeout\(\(\) => \{\s*const idle = !listeningNow\.current && !transcribingNow\.current && !thinkingNow\.current && !isSpeaking\(\);/.test(engine), true);
+  is("resuming never reopens the mic after Stop or while the capsule is back", engine.includes("if (!session.current.on || !session.current.voice || quickTouchOn.current) return;\n      if ((isSpeaking()"), true);
+  is("a reminder speaking or a held dictation is waited out", /if \(\(isSpeaking\(\) \|\| holdDictate\.current\) && left > 0\) \{\s*resumeTimer\.current = window\.setTimeout\(\(\) => tick\(left - 1\), 500\);/.test(engine), true);
+  is("resuming is decided when it fires, not 300 ms earlier", /const idle = !listeningNow\.current && !transcribingNow\.current && !thinkingNow\.current && !isSpeaking\(\);\s*if \(idle\) listenAgain\.current\(\);/.test(engine), true);
   is("a pending resume is cleared on unmount", /return \(\) => \{\s*window\.clearTimeout\(resumeTimer\.current\);/.test(engine), true);
 }
 

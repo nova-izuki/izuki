@@ -911,14 +911,22 @@ export function VoiceEngine() {
   // conversation listens again, since nothing else restarts a listener the
   // capsule stopped. Stop ends the session first, so this never reopens the
   // mic after Stop. Checked when it fires: a talk-key recording made in the
-  // meantime must not be replaced by this one.
+  // meantime must not be replaced by this one. A reminder speaking or a held
+  // dictation restarts no listener when it ends, so those are waited out
+  // (up to 2 minutes); a conversation turn resumes listening by itself.
   const resumeTimer = useRef(0);
   const resumeAfterQuickTouch = useRef(() => {
-    window.clearTimeout(resumeTimer.current);
-    resumeTimer.current = window.setTimeout(() => {
+    const tick = (left: number) => {
+      if (!session.current.on || !session.current.voice || quickTouchOn.current) return;
+      if ((isSpeaking() || holdDictate.current) && left > 0) {
+        resumeTimer.current = window.setTimeout(() => tick(left - 1), 500);
+        return;
+      }
       const idle = !listeningNow.current && !transcribingNow.current && !thinkingNow.current && !isSpeaking();
-      if (session.current.on && session.current.voice && !quickTouchOn.current && idle) listenAgain.current();
-    }, 300);
+      if (idle) listenAgain.current();
+    };
+    window.clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => tick(240), 300);
   });
 
   /**
