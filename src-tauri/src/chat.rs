@@ -2587,12 +2587,16 @@ fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
     // The newest turn never goes: a photo too big for this AI is left out
     // and said so, but the person's words are always sent.
     if let (true, Some(newest)) = (kept.is_empty(), turns.last()) {
-        let words: String = match newest["content"].as_array() {
-            Some(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n") + "\n(A picture was attached, but it's too big for this AI, so it wasn't sent.)",
-            None => newest["content"].as_str().unwrap_or_default().to_string(),
+        let (words, note) = match newest["content"].as_array() {
+            Some(parts) => (parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+                "\n(A picture was attached, but it's too big for this AI, so it wasn't sent.)"),
+            None => (newest["content"].as_str().unwrap_or_default().to_string(), ""),
         };
         let mut text_only = (*newest).clone();
         text_only["content"] = json!(words);
+        // The note has its own room, so cutting keeps both ends of the person's
+        // words (the question is often last), never the note in their place.
+        let room = room.saturating_sub(note.chars().count() + 2);
         // Cut until it fits as sent (escaping makes it longer than its words);
         // at 200 characters it goes anyway, and a limit still crossed is the AI's size error.
         let mut cap = room.max(200);
@@ -2601,6 +2605,8 @@ fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
             cap = cap.saturating_sub(size(&cut) - room + 100).max(200);
             cut = cut_turn(&text_only, cap);
         }
+        let said = format!("{}{note}", cut["content"].as_str().unwrap_or_default());
+        cut["content"] = json!(said);
         kept.push(cut);
     }
     rules.into_iter().cloned().chain(kept.into_iter().rev()).collect()
@@ -3838,10 +3844,12 @@ mod fit_tests {
         assert!(fit.len() == 2 && newest.contains("what is in this picture?") && newest.contains("too big"), "{newest}");
         // Long, quote-heavy words with that photo: cut to fit as sent, not just by their letter count.
         let quoted = json!({ "role": "user", "content": [
-            { "type": "text", "text": "\"".repeat(9000) },
+            { "type": "text", "text": "\"".repeat(9000) + " Reply with OK." },
             { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{}", "A".repeat(40_000)) } },
         ] });
-        assert!(size(&fitted(&[messages[0].clone(), quoted], 16_000)) <= 16_000);
+        let fit = fitted(&[messages[0].clone(), quoted], 16_000);
+        let newest = fit.last().unwrap()["content"].as_str().unwrap_or_default().to_string();
+        assert!(size(&fit) <= 16_000 && newest.contains("Reply with OK.") && newest.contains("too big"), "the question at the end survives: {newest}");
     }
 
     /// The clipboard is read only when the person asks about it, and read again each time.

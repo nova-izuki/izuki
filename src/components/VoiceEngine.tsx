@@ -870,10 +870,6 @@ export function VoiceEngine() {
     setTimeout(() => setWakeNap(false), 2000);
   };
 
-  // The latest endSession, for listeners subscribed once.
-  const endSessionNow = useRef(endSession);
-  endSessionNow.current = endSession;
-
   /** Close the session once Izuki has finished its last line — unless something new started meanwhile. */
   const endAfterSpeaking = (why: string) => {
     const at = requestSeq;
@@ -1810,11 +1806,20 @@ ${result}`);
   useEffect(() => {
     const off = on<boolean>(EV.quickTouchActive, (active) => {
       quickTouchOn.current = !!active;
-      // The capsule takes the microphone: the hands-free conversation ends
-      // here, so one utterance is never sent by both, and nothing is left
-      // waiting for a listener that won't come back (the wake word returns
-      // once the capsule closes). Dictation into the current app is separate.
-      if (active && session.current.on && session.current.voice && !holdDictate.current) endSessionNow.current("Quick Touch took the microphone");
+      // The capsule takes the microphone, as the talk key and the wake word
+      // do: Izuki stops talking (the capsule must never record its voice) and
+      // a follow-up listen here stops (one utterance is never sent by both).
+      // Dictation into the current app is separate.
+      if (active && !holdDictate.current) {
+        stopAllSpeech("Quick Touch took the microphone");
+        if (listeningNow.current) cancelListen.current?.();
+      }
+      // Closed: a hands-free conversation listens again, since nothing else
+      // restarts a listener the capsule stopped. Stop ends the session first,
+      // so this never reopens the mic after Stop.
+      if (!active && session.current.on && session.current.voice && !listeningNow.current && !thinkingNow.current) {
+        window.setTimeout(() => listenAgain.current(), 300);
+      }
       setQuickTouchActive(!!active);
       if (active) setQuickTouchBeat((n) => n + 1);
     });
