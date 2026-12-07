@@ -3892,6 +3892,11 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                     if !placeless && !behind {
                         match yield_to_user(app, own.get(), alive) {
                             Yielded::No => {}
+                            // A run while away: the person came back during the wait, so the screen is theirs.
+                            Yielded::WaitedSameWindow if crate::execution::person_back() => {
+                                *STEP_SNAG.lock() = Some(crate::missions::NEEDS_SCREEN.into());
+                                return false;
+                            }
                             Yielded::WaitedSameWindow if can_resume_after_input(step) => {}
                             Yielded::Busy => {
                                 *STEP_SNAG.lock() = Some(USER_WAIT_OVER.into());
@@ -6066,6 +6071,8 @@ fn run_task(
         if snag.as_deref() == Some(crate::missions::NEEDS_SCREEN) {
             let mut plan = last_plan.take().unwrap_or_default();
             plan.summary = crate::missions::NEEDS_SCREEN.into();
+            // Not finished: the summary must stay NEEDS_SCREEN for the mission to wait for the screen.
+            plan.done = false;
             plan.mood = Some("calm".into());
             last_plan = Some(plan);
             break;

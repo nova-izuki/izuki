@@ -75,6 +75,11 @@ node tools/acceptance.mjs src-tauri/target/debug/izuki.exe --real-ai
 frames (with and without AI), missions, restart and restart with "+"
 (scripted and real AI), reorder and routine, clipboard, download and upload.
 
+When the release changes Quick Touch, its hands-on runbook,
+[QUICK-TOUCH-ACCEPTANCE.md](QUICK-TOUCH-ACCEPTANCE.md), must also be
+complete, done by a person at the PC (real mouse, microphone and windows).
+No script stands in for it: don't merge until it has passed.
+
 `frame-check` without `--ai` needs no AI (CI can run it once its workflow step lands). The rest use the free
 starter AI (a few of its replies each). It allows one reply every 45 s and
 100 a day, so they run here, not on every push.

@@ -455,7 +455,9 @@ export function QuickTouch({
         return;
       }
       if (p.phase === "release") {
-        if (openRef.current && recording === "hold") finishRef.current();
+        // The session's own kind, not today's setting: a hold that began before
+        // Settings changed still ends on its release.
+        if (openRef.current && heldSession.current) finishRef.current();
         return;
       }
       if (p.phase !== "press") return;

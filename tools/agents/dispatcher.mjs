@@ -406,11 +406,14 @@ async function run(t) {
   // when their PID and start time are still the same. Never sweep by command
   // line or name: another agent's run, or the owner's own app, can mention
   // the same folder and is not ours to stop.
+  // What it left going after the last sample (or a run shorter than one):
+  // its orphaned children, found by its number while it was alive. If that
+  // lookup fails, what was already recorded is still stopped.
+  // shortcut: "while it was alive" ends when the exit was seen, a moment late; a PID reused in that moment would count.
   try {
-    // What it left going after the last sample (or a run shorter than one):
-    // its orphaned children, found by its number while it was alive.
-    // shortcut: "while it was alive" ends when the exit was seen, a moment late; a PID reused in that moment would count.
     for (const p of descendants(child.pid, { from: spawnedAt, to: new Date().toISOString() })) recorded.set(`${p.pid}@${p.start}`, p);
+  } catch (e) { say(`#${t.number}: couldn't list what it left going (${String(e.message).split('\n')[0]})`); }
+  try {
     const stopped = stopRecorded(recorded);
     if (stopped) say(`#${t.number}: stopped ${stopped} process(es) the run left going`);
   } catch (e) { say(`#${t.number}: couldn't stop its leftover processes (${String(e.message).split('\n')[0]})`); }

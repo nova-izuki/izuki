@@ -2593,7 +2593,15 @@ fn fitted(messages: &[Value], limit: usize) -> Vec<Value> {
         };
         let mut text_only = (*newest).clone();
         text_only["content"] = json!(words);
-        kept.push(cut_turn(&text_only, room.max(200)));
+        // Cut until it fits as sent (escaping makes it longer than its words);
+        // at 200 characters it goes anyway, and a limit still crossed is the AI's size error.
+        let mut cap = room.max(200);
+        let mut cut = cut_turn(&text_only, cap);
+        while size(&cut) > room && cap > 200 {
+            cap = cap.saturating_sub(size(&cut) - room + 100).max(200);
+            cut = cut_turn(&text_only, cap);
+        }
+        kept.push(cut);
     }
     rules.into_iter().cloned().chain(kept.into_iter().rev()).collect()
 }
@@ -3828,6 +3836,12 @@ mod fit_tests {
         let fit = fitted(&[messages[0].clone(), photo], 16_000);
         let newest = fit.last().unwrap()["content"].as_str().unwrap_or_default().to_string();
         assert!(fit.len() == 2 && newest.contains("what is in this picture?") && newest.contains("too big"), "{newest}");
+        // Long, quote-heavy words with that photo: cut to fit as sent, not just by their letter count.
+        let quoted = json!({ "role": "user", "content": [
+            { "type": "text", "text": "\"".repeat(9000) },
+            { "type": "image_url", "image_url": { "url": format!("data:image/png;base64,{}", "A".repeat(40_000)) } },
+        ] });
+        assert!(size(&fitted(&[messages[0].clone(), quoted], 16_000)) <= 16_000);
     }
 
     /// The clipboard is read only when the person asks about it, and read again each time.

@@ -584,14 +584,18 @@ pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
     let Ok(result) = run(&w, &format!("window.__izukiPage.type({n}, {value}, {submit})")) else {
         return Ok(lost(&format!("enter text in the {what}{}", if submit { " and submit" } else { "" })));
     };
-    if result != "ok" { return Err(anyhow!("{result}")); }
+    // The text went in, but the form was left for its own button: the edit is done, the sending isn't.
+    let withheld = result.starts_with("Text entered");
+    if result != "ok" && !withheld { return Err(anyhow!("{result}")); }
+    let submit = submit && !withheld;
     settle(&w);
     // A choice picked from a custom drop-down is checked like a click (a
     // field typed into has nothing pending: "ok").
     let outcome = checked(&w);
     let page = read_after(&w);
     let shown: String = text.chars().take(60).collect();
-    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), &outcome) + &change_line(&w);
+    let did = did_line(&format!("enter “{shown}” in the {what}{}", if submit { " and submit" } else { "" }), &outcome)
+        + &change_line(&w) + &if withheld { format!("\n{result}") } else { String::new() };
     Ok(if outcome == "unchanged" { format!("{did}\n{UNCHANGED}\n{page}") } else { format!("{did}\n{page}") })
 }
 
