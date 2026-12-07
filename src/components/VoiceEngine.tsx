@@ -1905,7 +1905,9 @@ ${result}`);
   // callback to type the words instead of asking Izuki about them.
   useEffect(() => {
     const offStart = on<void>(EV.dictate, () => {
-      if (holdDictate.current || listeningNow.current) return;
+      // The Quick Touch capsule has the microphone: one listener at a time,
+      // or one utterance is both typed here and sent from the capsule.
+      if (holdDictate.current || listeningNow.current || quickTouchOn.current) return;
       holdDictate.current = true;
       // The same little waveform the talk key shows, under the mouse — and
       // no orb, because this isn't a conversation.
