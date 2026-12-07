@@ -1788,11 +1788,11 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
     r.unwrap_or_else(|e| format!("That didn't work: {e}"))
 }
 
-/// The person's own words ask about what they copied ("what I copied", "the
-/// text on my clipboard", "paste it").
+/// The person's own words ask about what they copied ("what did I just copy?",
+/// "what I copied", "the text on my clipboard", "paste it").
 fn asks_about_clipboard(said: &str) -> bool {
     let s = said.to_lowercase();
-    ["clipboard", "copied", "paste", "pasted"].iter().any(|w| s.contains(w))
+    ["clipboard", "copy", "copied", "paste"].iter().any(|w| s.contains(w))
 }
 
 /// The clipboard for the AI: a password, key or code is not read out (clip.rs).
@@ -3843,6 +3843,7 @@ mod fit_tests {
     #[test]
     fn the_clipboard_is_read_only_when_asked() {
         assert!(asks_about_clipboard("summarize what I copied") && asks_about_clipboard("what's on my clipboard?"));
+        assert!(asks_about_clipboard("What did I just copy? Tell me in one short sentence."), "the live clipboard check's own words");
         assert!(!asks_about_clipboard("check the page"), "a page asking for it isn't the person");
         assert!(run_tool_now(&Tool::Clipboard, "open the news page", &|| true).starts_with("The clipboard wasn't read"));
         let ran = vec![(Tool::Clipboard, "The clipboard says:\nold".to_string())];
