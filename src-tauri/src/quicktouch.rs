@@ -37,6 +37,11 @@ static SIDE_DOWN: AtomicBool = AtomicBool::new(false);
 static RIGHT_GEN: AtomicU64 = AtomicU64::new(0);
 static MIDDLE_GEN: AtomicU64 = AtomicU64::new(0);
 static RIGHT_AT: parking_lot::Mutex<Option<(u64, Instant, (i32, i32))>> = parking_lot::Mutex::new(None);
+/// A hold timer's check, claim and press, and a button's release, one at a
+/// time: a release can't land between a timer's check and its press (which
+/// would open a recording that never gets its release). Held only while an
+/// event is queued (microseconds), so the mouse hook never waits long.
+static HOLD: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 fn gesture_code(value: &str) -> u8 {
@@ -251,6 +256,7 @@ unsafe extern "system" fn mouse_hook(
     // that already opened Quick Touch still gets its release, swallowed as it
     // would have been, so a recording never stays open.
     if msg == WM_RBUTTONUP && gesture != 1 && gesture != 5 && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+        let _held = HOLD.lock();
         RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
         let started = RIGHT_STARTED.swap(false, Ordering::SeqCst);
         *RIGHT_AT.lock() = None;
@@ -279,6 +285,7 @@ unsafe extern "system" fn mouse_hook(
             if recording == 1 {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(320));
+                    let _held = HOLD.lock();
                     // The same press must still be down, at the same place: a
                     // later press must not inherit this timer, and a drag is
                     // never a hold.
@@ -306,6 +313,7 @@ unsafe extern "system" fn mouse_hook(
             return call_next();
         }
         if msg == WM_RBUTTONUP && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+            let _held = HOLD.lock();
             RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
             let start = RIGHT_AT.lock().take();
             let deliberate = start.is_some_and(|(_, at, (sx, sy))| {
@@ -346,6 +354,7 @@ unsafe extern "system" fn mouse_hook(
             *RIGHT_AT.lock() = Some((generation, Instant::now(), (mouse.pt.x, mouse.pt.y)));
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(550));
+                let _held = HOLD.lock();
                 let still = RIGHT_GEN.load(Ordering::SeqCst) == generation
                     && RIGHT_AT.lock().as_ref().is_some_and(|(g, _, (x, y))| {
                         if *g != generation {
@@ -367,6 +376,7 @@ unsafe extern "system" fn mouse_hook(
             return call_next();
         }
         if msg == WM_RBUTTONUP && RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+            let _held = HOLD.lock();
             RIGHT_GEN.fetch_add(1, Ordering::SeqCst);
             *RIGHT_AT.lock() = None;
             if RIGHT_STARTED.swap(false, Ordering::SeqCst) {
@@ -388,6 +398,7 @@ unsafe extern "system" fn mouse_hook(
             MIDDLE_STARTED.store(false, Ordering::SeqCst);
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(320));
+                let _held = HOLD.lock();
                 if MIDDLE_GEN.load(Ordering::SeqCst) == generation
                     && MIDDLE_DOWN.load(Ordering::SeqCst)
                     && MANUAL.load(Ordering::SeqCst)
@@ -402,6 +413,7 @@ unsafe extern "system" fn mouse_hook(
             return call_next();
         }
         if msg == WM_MBUTTONUP && MIDDLE_DOWN.swap(false, Ordering::SeqCst) {
+            let _held = HOLD.lock();
             MIDDLE_GEN.fetch_add(1, Ordering::SeqCst);
             if MIDDLE_STARTED.swap(false, Ordering::SeqCst) {
                 if let Some(app) = APP.get() {

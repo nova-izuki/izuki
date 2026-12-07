@@ -187,9 +187,13 @@ export function QuickTouch({
     // to another app while recording, and that app is the relevant one. If
     // the focused window is our own overlay (the expanded box), keep the
     // context captured at activation instead of captioning Izuki itself.
+    // Typing in the capsule focuses it: the app read now is still the one
+    // behind it, but its selection is the capsule's, so the one captured at
+    // activation stands.
+    const typedHere = document.hasFocus();
     const atOpen = await within(contextReady.current ?? Promise.resolve(context), context);
     if (session.current !== id) return;
-    const fresh = await within(api.quickTouchContext(), atOpen);
+    const fresh = typedHere ? null : await within(api.quickTouchContext(), atOpen);
     if (session.current !== id) return;
     const next = fresh && fresh.app && !ownWindow(fresh.app) ? fresh : atOpen || context;
     if (next) setContext(next);
