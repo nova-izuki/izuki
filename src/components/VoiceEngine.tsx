@@ -906,14 +906,19 @@ export function VoiceEngine() {
   const listenAgain = useRef<() => void>(() => {});
   const listenThrough = useRef<() => boolean>(() => false);
   const listeningNow = useRef(false);
+  const transcribingNow = useRef(false);
   // Quick Touch closed (or its claim expired after a crash): a hands-free
   // conversation listens again, since nothing else restarts a listener the
   // capsule stopped. Stop ends the session first, so this never reopens the
-  // mic after Stop.
+  // mic after Stop. Checked when it fires: a talk-key recording made in the
+  // meantime must not be replaced by this one.
+  const resumeTimer = useRef(0);
   const resumeAfterQuickTouch = useRef(() => {
-    if (session.current.on && session.current.voice && !listeningNow.current && !thinkingNow.current) {
-      window.setTimeout(() => listenAgain.current(), 300);
-    }
+    window.clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => {
+      const idle = !listeningNow.current && !transcribingNow.current && !thinkingNow.current && !isSpeaking();
+      if (session.current.on && session.current.voice && !quickTouchOn.current && idle) listenAgain.current();
+    }, 300);
   });
 
   /**
@@ -1718,6 +1723,7 @@ ${result}`);
     }
   );
   listeningNow.current = ptTListening;
+  transcribingNow.current = transcribing;
   cancelListen.current = cancelDictation;
 
   listenAgain.current = () => {
@@ -1830,7 +1836,10 @@ ${result}`);
       setQuickTouchActive(!!active);
       if (active) setQuickTouchBeat((n) => n + 1);
     });
-    return () => void off.then((stop) => stop());
+    return () => {
+      window.clearTimeout(resumeTimer.current);
+      void off.then((stop) => stop());
+    };
   }, []);
 
   // A capsule that was hidden by Stop, a reload or a crash must not wedge the
