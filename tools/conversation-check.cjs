@@ -277,6 +277,19 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
   is("the 45 s screen budget is gone", /from_secs(45)/.test(brain), false);
 }
 
+// Quick Touch taking the microphone: only the opening claim stops Izuki (the
+// open capsule repeats "active" every minute and must not cut its own answer),
+// a pending transcription is cancelled too, and a hands-free conversation
+// listens again on close or when a crashed capsule's claim expires.
+{
+  const engine = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceEngine.tsx"), "utf8");
+  is("only the opening claim takes the microphone", engine.includes("if (active && !was && !holdDictate.current) {"), true);
+  is("the takeover cancels listening and transcription alike", /Quick Touch took the microphone"\);\s*cancelListen\.current\?\.\(\);/.test(engine), true);
+  is("closing resumes a hands-free conversation", engine.includes("if (!active) resumeAfterQuickTouch.current();"), true);
+  is("an expired claim resumes it too", /setQuickTouchActive\(false\);\s*resumeAfterQuickTouch\.current\(\);\s*\}, 180_000\)/.test(engine), true);
+  is("resuming never reopens the mic after Stop", /resumeAfterQuickTouch = useRef\(\(\) => \{\s*if \(session\.current\.on && session\.current\.voice/.test(engine), true);
+}
+
 console.log("");
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

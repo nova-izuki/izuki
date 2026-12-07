@@ -906,6 +906,15 @@ export function VoiceEngine() {
   const listenAgain = useRef<() => void>(() => {});
   const listenThrough = useRef<() => boolean>(() => false);
   const listeningNow = useRef(false);
+  // Quick Touch closed (or its claim expired after a crash): a hands-free
+  // conversation listens again, since nothing else restarts a listener the
+  // capsule stopped. Stop ends the session first, so this never reopens the
+  // mic after Stop.
+  const resumeAfterQuickTouch = useRef(() => {
+    if (session.current.on && session.current.voice && !listeningNow.current && !thinkingNow.current) {
+      window.setTimeout(() => listenAgain.current(), 300);
+    }
+  });
 
   /**
    * What happens after Izuki has answered. Voice sessions listen for your
@@ -1805,21 +1814,19 @@ ${result}`);
   const [customWake, setCustomWake] = useState<string[]>([]);
   useEffect(() => {
     const off = on<boolean>(EV.quickTouchActive, (active) => {
+      const was = quickTouchOn.current;
       quickTouchOn.current = !!active;
       // The capsule takes the microphone, as the talk key and the wake word
       // do: Izuki stops talking (the capsule must never record its voice) and
-      // a follow-up listen here stops (one utterance is never sent by both).
+      // a follow-up listen or its pending transcription here stops (one
+      // utterance is never sent by both). Only on opening: the open capsule
+      // repeats "active" every minute, and that must not cut its own answer.
       // Dictation into the current app is separate.
-      if (active && !holdDictate.current) {
+      if (active && !was && !holdDictate.current) {
         stopAllSpeech("Quick Touch took the microphone");
-        if (listeningNow.current) cancelListen.current?.();
+        cancelListen.current?.();
       }
-      // Closed: a hands-free conversation listens again, since nothing else
-      // restarts a listener the capsule stopped. Stop ends the session first,
-      // so this never reopens the mic after Stop.
-      if (!active && session.current.on && session.current.voice && !listeningNow.current && !thinkingNow.current) {
-        window.setTimeout(() => listenAgain.current(), 300);
-      }
+      if (!active) resumeAfterQuickTouch.current();
       setQuickTouchActive(!!active);
       if (active) setQuickTouchBeat((n) => n + 1);
     });
@@ -1833,6 +1840,7 @@ ${result}`);
     const timer = window.setTimeout(() => {
       quickTouchOn.current = false;
       setQuickTouchActive(false);
+      resumeAfterQuickTouch.current();
     }, 180_000);
     return () => window.clearTimeout(timer);
   }, [quickTouchActive, quickTouchBeat]);
