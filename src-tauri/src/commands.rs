@@ -3082,8 +3082,9 @@ pub async fn accounts_health(fresh: bool) -> R<crate::accounts::Health> {
 /// Deep research (research.rs): searches, pages read and the answer arrive
 /// as `izuki://research` events tagged `id`. Stopped with `chat_cancel`.
 #[tauri::command]
-pub fn research_start(app: AppHandle, id: u64, question: String, history: Vec<crate::chat::Turn>) {
-    crate::research::start(app, id, question, history);
+/// `page`: what Quick Touch captured (the selection), as reference data kept out of the question.
+pub fn research_start(app: AppHandle, id: u64, question: String, history: Vec<crate::chat::Turn>, page: Option<String>) {
+    crate::research::start(app, id, question, history, page.unwrap_or_default());
 }
 
 /// Coding mode (coding.rs): steps, the change and its checks arrive as
