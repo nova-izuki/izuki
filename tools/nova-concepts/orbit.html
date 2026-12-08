@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbit — IZUKI NOVA layout concept 01</title>
+<meta name="description" content="Orbit: a borderless IZUKI layout concept with the intelligence core as the navigation.">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./orbit.css">
+</head>
+<body data-concept="orbit" data-mode="talk">
+  <div class="o-bg" aria-hidden="true"></div>
+
+  <header class="o-top">
+    <a class="o-back" href="./index.html">← Three concepts</a>
+    <p class="o-brand">IZUKI <i>NOVA</i></p>
+    <p class="o-tag">CONCEPT 01 · ORBIT</p>
+    <button type="button" class="o-settings-button" data-open-settings>Control ring <span>⌘ ,</span></button>
+  </header>
+
+  <main class="o-main">
+    <section class="o-field" aria-label="Conversation">
+      <div class="o-field-head">
+        <p class="o-kicker" data-mode-kicker>Conversation</p>
+        <p class="o-index" data-mode-index aria-hidden="true">01</p>
+      </div>
+      <h1 class="o-headline" data-mode-line>Say it your way.</h1>
+      <p class="o-copy" data-mode-copy>Type, speak or point at the screen. The thread keeps what you asked and what IZUKI saw together.</p>
+
+      <ol class="o-thread msg-list" data-thread aria-live="polite">
+        <li class="msg msg-user"><p>Help me plan the launch video for Friday.</p><span class="msg-meta">You</span></li>
+        <li class="msg msg-izuki"><p>I would start with a twenty-second hook: the problem, one live task, then the result. Want me to draft three hooks?</p><span class="msg-meta">IZUKI</span></li>
+        <li class="msg msg-user"><p>Yes — keep them under fifteen words.</p><span class="msg-meta">You</span></li>
+        <li class="msg msg-izuki"><p>1. Your PC has been waiting for a colleague. 2. Say it once. Watch it happen. 3. The assistant that actually uses your computer.</p><span class="msg-meta">IZUKI · sample</span></li>
+      </ol>
+
+      <form class="o-composer" data-composer>
+        <label class="sr-only" for="o-input">Message IZUKI</label>
+        <textarea id="o-input" data-input rows="1" placeholder="Ask IZUKI anything…"></textarea>
+        <div class="o-composer-foot">
+          <span class="o-hint">Enter to send · Shift+Enter for a new line</span>
+          <button type="button" class="o-voice" aria-label="Voice input, concept only">Voice</button>
+          <button type="submit" class="o-send">Send <span aria-hidden="true">↵</span></button>
+        </div>
+      </form>
+      <p class="o-note">Interactive concept · sample replies are local; no model is connected.</p>
+    </section>
+
+    <section class="o-stage" aria-label="Intelligence core and modes">
+      <div class="o-core"><canvas data-core aria-hidden="true"></canvas></div>
+      <p class="o-core-caption"><span data-mode-label>Talk</span><i aria-hidden="true"></i>NOVA core</p>
+
+      <nav class="o-rail" aria-label="Modes">
+        <button type="button" data-mode="talk"><i>01</i><span>Talk</span></button>
+        <button type="button" data-mode="think"><i>02</i><span>Think</span></button>
+        <button type="button" data-mode="act"><i>03</i><span>Act</span></button>
+        <button type="button" data-mode="see"><i>04</i><span>See</span></button>
+        <button type="button" data-mode="you"><i>05</i><span>You</span></button>
+      </nav>
+      <p class="o-stage-note">The ring is the same in every state.</p>
+    </section>
+  </main>
+
+  <dialog class="o-dialog" data-settings aria-labelledby="o-settings-title">
+    <div class="o-panel">
+      <div class="o-dialog-head">
+        <p>CONTROL RING</p>
+        <button type="button" class="o-close" data-close-settings aria-label="Close settings">×</button>
+      </div>
+      <h2 id="o-settings-title">A few quiet choices.</h2>
+      <label class="o-switch">
+        <span><b>Motion</b><small>Particles move and rebuild on a state change.</small></span>
+        <input type="checkbox" data-toggle-motion checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <label class="o-switch">
+        <span><b>Glass</b><small>Keep the translucent surfaces where text stays readable.</small></span>
+        <input type="checkbox" data-toggle-glass checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <p class="o-dialog-note">This is a concept. The real Settings surface belongs to Claude's shared design system, not this prototype.</p>
+    </div>
+  </dialog>
+
+  <script type="module" src="./concept.js"></script>
+</body>
+</html>

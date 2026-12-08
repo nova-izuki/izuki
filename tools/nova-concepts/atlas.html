@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas — IZUKI NOVA layout concept 03</title>
+<meta name="description" content="Atlas: a spatial IZUKI layout concept. Every capability is a place on one map.">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./atlas.css">
+</head>
+<body data-concept="atlas" data-mode="atlas">
+  <div class="a-bg" aria-hidden="true"></div>
+
+  <header class="a-top">
+    <a class="a-back" href="./index.html">← Three concepts</a>
+    <p class="a-brand">IZUKI <i>ATLAS</i></p>
+    <p class="a-crumb"><span>ALL PLACES</span><i aria-hidden="true"></i><span data-mode-label>Atlas</span></p>
+    <button type="button" class="a-settings-button" data-open-settings>Control room</button>
+  </header>
+
+  <main class="a-map" aria-label="Map of IZUKI">
+    <div class="a-core">
+      <canvas data-core aria-hidden="true"></canvas>
+      <p class="a-core-label">NOVA CORE</p>
+    </div>
+
+    <nav class="a-places" aria-label="Places">
+      <button type="button" class="a-place" data-mode="talk" style="--x: 16%; --y: 34%; --d: 0.05s">
+        <i>01</i><span>Talk</span><small>Conversation</small>
+      </button>
+      <button type="button" class="a-place" data-mode="you" style="--x: 50%; --y: 15%; --d: 0.12s">
+        <i>05</i><span>You</span><small>Your IZUKI</small>
+      </button>
+      <button type="button" class="a-place" data-mode="think" style="--x: 72%; --y: 23%; --d: 0.19s">
+        <i>02</i><span>Think</span><small>Deep work</small>
+      </button>
+      <button type="button" class="a-place" data-mode="act" style="--x: 82%; --y: 64%; --d: 0.26s">
+        <i>03</i><span>Act</span><small>On your PC</small>
+      </button>
+      <button type="button" class="a-place" data-mode="see" style="--x: 23%; --y: 76%; --d: 0.33s">
+        <i>04</i><span>See</span><small>Screen and camera</small>
+      </button>
+    </nav>
+
+    <p class="a-hint">Choose a place · <kbd>1</kbd>–<kbd>5</kbd> · <kbd>A</kbd> or <kbd>Esc</kbd> for all places</p>
+  </main>
+
+  <section class="a-workspace" aria-label="Selected place">
+    <div class="a-ws-head">
+      <button type="button" class="a-ws-back" data-mode="atlas">← All places</button>
+      <p class="a-ws-kicker" data-mode-kicker>Conversation</p>
+      <h1 class="a-ws-title" data-mode-line>Say it your way.</h1>
+      <p class="a-ws-copy" data-mode-copy>Type, speak or point at the screen. The thread keeps what you asked and what IZUKI saw together.</p>
+    </div>
+
+    <div class="a-ws-body">
+      <ol class="a-thread msg-list" data-thread aria-live="polite">
+        <li class="msg msg-user"><p>Help me plan the launch video for Friday.</p><span class="msg-meta">You</span></li>
+        <li class="msg msg-izuki"><p>I would start with a twenty-second hook: the problem, one live task, then the result. Want me to draft three hooks?</p><span class="msg-meta">IZUKI</span></li>
+        <li class="msg msg-user"><p>Yes — keep them under fifteen words.</p><span class="msg-meta">You</span></li>
+        <li class="msg msg-izuki"><p>1. Your PC has been waiting for a colleague. 2. Say it once. Watch it happen. 3. The assistant that actually uses your computer.</p><span class="msg-meta">IZUKI · sample</span></li>
+      </ol>
+
+      <aside class="a-context" aria-label="Context">
+        <p class="a-context-label">IN THIS PLACE</p>
+        <dl>
+          <div><dt>Chapter</dt><dd data-mode-label>Talk</dd></div>
+          <div><dt>Core</dt><dd>Orb · real state</dd></div>
+          <div><dt>Microphone</dt><dd>Off until you ask</dd></div>
+          <div><dt>Approval</dt><dd>Smart · consequential steps ask</dd></div>
+        </dl>
+        <p class="a-context-note">This is one map, not five products. The thread follows you between places; permissions do not silently change.</p>
+      </aside>
+    </div>
+  </section>
+
+  <form class="a-command" data-composer>
+    <span class="a-command-mark" aria-hidden="true"></span>
+    <label class="sr-only" for="a-input">Ask IZUKI or jump to a place</label>
+    <input id="a-input" data-input type="text" placeholder="Ask IZUKI or jump to a place…" autocomplete="off">
+    <span class="a-command-hint" aria-hidden="true">↵</span>
+    <button type="submit" class="a-command-send" aria-label="Send">↵</button>
+  </form>
+
+  <dialog class="a-dialog" data-settings aria-labelledby="a-settings-title">
+    <div class="a-panel">
+      <div class="a-dialog-head">
+        <p>CONTROL ROOM · CONCEPT 03</p>
+        <button type="button" class="a-close" data-close-settings aria-label="Close settings">×</button>
+      </div>
+      <h2 id="a-settings-title">The room behind the map.</h2>
+      <p class="a-dialog-intro">Two choices that only affect this concept. The real control room is part of the shared IZUKI design system.</p>
+      <label class="a-switch">
+        <span><b>Motion</b><small>The core moves and rebuilds when a place opens.</small></span>
+        <input type="checkbox" data-toggle-motion checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <label class="a-switch">
+        <span><b>Glass</b><small>Keep the command bar translucent.</small></span>
+        <input type="checkbox" data-toggle-glass checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <p class="a-dialog-note">Press Esc (even while writing) or choose “All places” to return to the map. The command bar never leaves.</p>
+    </div>
+  </dialog>
+
+  <script type="module" src="./concept.js"></script>
+</body>
+</html>
