@@ -1931,6 +1931,12 @@ pub async fn inbox_digest(fresh: bool) -> R<crate::headsup::InboxDigest> {
     blocking(move || crate::headsup::inbox_digest(fresh).map_err(|e| e.to_string())).await?
 }
 
+/// The digest Izuki already made in the last hour, or none: no mail read, no AI asked.
+#[tauri::command]
+pub fn inbox_digest_cached() -> Option<crate::headsup::InboxDigest> {
+    crate::headsup::cached_digest()
+}
+
 /// What Izuki really sent or changed in your apps (this session).
 #[tauri::command]
 pub fn sent_history() -> Vec<crate::composio::Sent> {

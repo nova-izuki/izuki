@@ -18,7 +18,7 @@ import {
   Play,
   Square,
 } from "lucide-react";
-import { api, EV, on, type Mission } from "../lib/ipc";
+import { api, emit, EV, on, type InboxItem, type Mission } from "../lib/ipc";
 import { useIzuki, type TabId } from "../lib/store";
 import type { ApprovalRequest, StatusEvent } from "../lib/types";
 import { brainReady } from "../lib/setup";
@@ -380,19 +380,73 @@ export function NovaStage({
               ) : working(status) ? (
                 <Now status={status} shot={shot} />
               ) : (
-                <div className="nova-rest">
-                  <span className="nova-eyebrow">The stage</span>
-                  <p>
-                    When Izuki works on something, it happens here: the step it
-                    is on, what it already did, and anything it needs your yes
-                    for.
-                  </p>
-                </div>
+                <Ready />
               )}
             </div>
             <Missions missions={missions} />
           </aside>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Izuki, already awake (Freebuff's Dot idea, on real data only): the one email
+ * that matters most from the check Izuki already made, with one big button.
+ * It only drafts; sending still goes through the approval card. Nothing to
+ * show: what the stage is for.
+ */
+function Ready() {
+  const [item, setItem] = useState<InboxItem | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    const look = () =>
+      void api
+        .inboxDigestCached()
+        .then((d) => {
+          const items = (d?.items ?? []).filter((m) => m.urgent || m.kind === "reply");
+          setItem(items.find((m) => !skipped.includes(m.from + m.subject)) ?? null);
+        })
+        .catch(() => setItem(null));
+    look();
+    const t = window.setInterval(look, 60_000);
+    return () => window.clearInterval(t);
+  }, [skipped]);
+  if (note || !item) {
+    return (
+      <div className="nova-rest">
+        <span className="nova-eyebrow">{note ? "On it" : "The stage"}</span>
+        <p>
+          {note ||
+            "When Izuki works on something, it happens here: the step it is on, what it already did, and anything it needs your yes for."}
+        </p>
+      </div>
+    );
+  }
+  const draft = () => {
+    void emit(EV.runChat, {
+      id: Date.now(),
+      text: `Draft a reply to my email from ${item.from}${item.subject ? ` about “${item.subject}”` : ""}. Show me the draft first — don't send it.`,
+    });
+    setNote(`Drafting a reply to ${item.from}. You see the draft first. Nothing is sent until you say yes.`);
+  };
+  return (
+    <div className="nova-ready">
+      <span className="nova-eyebrow">Ready for you</span>
+      <p className="nova-ready-what">{item.action || `Reply to ${item.from}`}</p>
+      <p className="nova-ready-from">
+        {item.from}
+        {item.subject ? ` · ${item.subject}` : ""}
+      </p>
+      <div className="nova-ready-do">
+        <button type="button" className="izk-btn-primary" onClick={draft}>
+          Draft a reply
+        </button>
+        <button type="button" className="nova-ghost" onClick={() => setSkipped((s) => [...s, item.from + item.subject])}>
+          Not now
+        </button>
       </div>
     </div>
   );

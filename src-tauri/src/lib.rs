@@ -545,6 +545,7 @@ pub fn run() {
             commands::mission_save_note,
             commands::mission_make_daily,
             commands::inbox_digest,
+            commands::inbox_digest_cached,
             commands::sent_history,
             commands::follow_up,
             commands::air_hold,

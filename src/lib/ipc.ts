@@ -1117,6 +1117,18 @@ export const api = {
       found: 0,
       checked_at: 0,
     })),
+  /** The digest already made in the last hour, or null (never reads mail). The preview shows a made-up one. */
+  inboxDigestCached: () =>
+    call<InboxDigest | null>("inbox_digest_cached", undefined, () => ({
+      summary: "",
+      items: [{ from: "Sam (sample)", subject: "Friday's meeting", kind: "reply", action: "Confirm the time for Friday", urgent: true }],
+      looked_at: 1,
+      skipped: 0,
+      checked: [],
+      failed: [],
+      found: 1,
+      checked_at: 0,
+    })),
   sentHistory: () => call<SentItem[]>("sent_history", undefined, () => []),
   /** The Island's Vitals tab (vitals.rs): measured, never estimated. */
   islandVitals: () =>

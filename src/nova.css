@@ -380,6 +380,35 @@
   text-wrap: balance;
 }
 
+/* The one thing ready for you: big, plain, one button. */
+.nova-ready {
+  padding: 18px 22px;
+}
+.nova-ready-what {
+  margin: 10px 0 4px;
+  font: 600 19px/1.3 var(--nova-display);
+  color: var(--nova-ink);
+  text-wrap: balance;
+}
+.nova-ready-from {
+  margin: 0;
+  overflow: hidden;
+  font: 400 13px/1.4 var(--nova-text);
+  color: var(--nova-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nova-ready-do {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.nova-ready-do .izk-btn-primary {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
 /* The task that's running. */
 .nova-task-head {
   display: flex;
