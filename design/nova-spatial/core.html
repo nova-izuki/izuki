@@ -128,7 +128,8 @@
       };
       tick();
     } catch {
-      if (mine === session) quiet();
+      if (mine !== session) return; // a newer request owns the microphone and the caption
+      quiet();
       $("#caption").textContent = "Listening: the microphone is off, so the core stays still.";
     }
   }
