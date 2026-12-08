@@ -2433,10 +2433,11 @@
       turnMeta.model = model;
       turnMeta.search.offered = tools;
       if (!tools) {
+        // A retry without search keeps the reason the first try gave (refused, allowance used up, too slow).
         turnMeta.search.why = bare
-          ? "Web search: not offered for this answer."
+          ? turnMeta.search.why || "Web search: not offered for this answer."
           : Date.now() <= noToolsUntil
-            ? "Web search: off for now — Google refused it earlier."
+            ? "Web search: off for an hour — Google refused it, or today's search allowance ran out."
             : "Web search: not attempted — this question didn't need it.";
       }
     }
@@ -2471,7 +2472,7 @@
       } catch (e) {
         if (e.name === "AbortError") {
           // Not Stop and not the deadline: one fresh try on the quick model, without search.
-          if (!retried && !requestEnd) { note(`gemini: no first answer in ${Math.round(firstByte / 1000)} s, trying again`); guard.done(); if (turnMeta) turnMeta.fallback = true; return gemini(contents, onText, LITE, true, system, true); }
+          if (!retried && !requestEnd) { note(`gemini: no first answer in ${Math.round(firstByte / 1000)} s, trying again`); guard.done(); if (turnMeta) { turnMeta.fallback = true; if (tools) turnMeta.search.why = "Web search: skipped — Google was too slow to start, so this answer came without it."; } return gemini(contents, onText, LITE, true, system, true); }
           bug("gemini: no answer in time", { model });
           throw new Error(TOO_SLOW);
         }
