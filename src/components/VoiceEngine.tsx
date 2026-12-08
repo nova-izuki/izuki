@@ -1318,8 +1318,11 @@ export function VoiceEngine() {
     const researchQ = researchAsk(t, lastWasResearch);
     if (researchQ) {
       // What Quick Touch captured (the highlighted paragraph) goes as reference
-      // data beside the question, never into its web search terms.
-      await voiceResearch(researchQ, t, at, from, observedBlock(quickTouchContext));
+      // data beside the question, never into its web search terms. Only a real
+      // selection counts: the app name and title alone would replace the
+      // paragraph a "continue the research" should keep.
+      const picked = quickTouchContext?.selection?.trim() ? observedBlock(quickTouchContext) : "";
+      await voiceResearch(researchQ, t, at, from, picked);
       return;
     }
     lastWasResearch = false;
