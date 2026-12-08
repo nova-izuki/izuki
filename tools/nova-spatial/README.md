@@ -106,9 +106,10 @@ Measured on this PC (Windows, Chrome, software-independent WebGL):
   thinking formation measured 112 FPS (uncapped `requestAnimationFrame`).
 - 390×844 and 320×720: mobile breakpoint active, no horizontal overflow, core
   running, stage 335×422 and 265×360 respectively.
-- All five states; Complete bursts and returns to Idle; motion-off draws a
-  settled frame and a state change while off still shows the new formation;
-  Lightweight reports 6,000 points; no console errors.
+- All five state transitions; Complete returns to Idle after its burst
+  window (the burst frame itself was not caught in a still); motion-off
+  draws a settled frame and a state change while off still shows the new
+  formation; Lightweight reports 6,000 points; no console errors.
 
 Not measured: a physical phone GPU, the Tauri WebView, the microphone
 permission path (not exercised here), or a genuinely slow device's automatic

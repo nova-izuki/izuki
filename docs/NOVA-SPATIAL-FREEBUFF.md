@@ -76,7 +76,8 @@ Run on this PC, 2026-12-08, on commit `freebuff/nova-spatial`:
   thinking measured 112 FPS; no console errors.
 - 390×844 and 320×720: mobile breakpoint active, no horizontal overflow, the
   core runs in both; stages 335×422 and 265×360.
-- All five states; Complete bursts and returns to Idle; motion off renders a
+- All five state transitions; Complete returns to Idle after its burst
+  window (the burst frame was not captured in a still); motion off renders a
   settled still and a state change while off still shows the new formation;
   Lightweight reports 6,000 points.
 
