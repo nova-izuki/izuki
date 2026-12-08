@@ -16,7 +16,22 @@ export const CORE_QUALITY_EVENT = "izk-core-quality";
 const MEASURED_KEY = "izk-core-measured";
 export type CoreQualityChoice = CoreQuality | "auto";
 
+// The person's latest pick this session: it wins even when storage refused to save it.
+let picked: CoreQualityChoice | null = null;
+
+/** Apply a level the person picked: remember it (best effort) and rebuild the core. */
+export function pickCoreQuality(q: CoreQualityChoice) {
+  picked = q;
+  try {
+    localStorage.setItem(CORE_QUALITY_KEY, q);
+  } catch {
+    /* this PC won't remember it after a restart */
+  }
+  window.dispatchEvent(new Event(CORE_QUALITY_EVENT));
+}
+
 export function coreQualityChoice(): CoreQualityChoice {
+  if (picked) return picked;
   try {
     const v = localStorage.getItem(CORE_QUALITY_KEY);
     return v === "immersive" || v === "balanced" || v === "lightweight"
@@ -28,7 +43,8 @@ export function coreQualityChoice(): CoreQualityChoice {
 }
 
 /** The level to draw at: the person's choice, else what this PC measured, else Balanced. */
-function qualityNow(chosen: CoreQualityChoice = coreQualityChoice()): CoreQuality {
+function qualityNow(): CoreQuality {
+  const chosen = coreQualityChoice();
   if (chosen !== "auto") return chosen;
   try {
     const m = localStorage.getItem(MEASURED_KEY);
@@ -58,9 +74,7 @@ export function NovaCore({
   const [failed, setFailed] = useState(false);
   const [quality, setQuality] = useState(qualityNow);
   useEffect(() => {
-    // The picker sends its choice along, so it applies even if storage refused it.
-    const changed = (e: Event) =>
-      setQuality(qualityNow((e as CustomEvent<CoreQualityChoice | undefined>).detail));
+    const changed = () => setQuality(qualityNow());
     window.addEventListener(CORE_QUALITY_EVENT, changed);
     return () => window.removeEventListener(CORE_QUALITY_EVENT, changed);
   }, []);

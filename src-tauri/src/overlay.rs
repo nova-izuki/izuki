@@ -235,6 +235,9 @@ pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     let desktop = capture::virtual_bounds();
     // virtual_bounds() is in physical pixels; the builder below takes logical
     // ones, so convert first (a 2560 px screen at 150% is 1707 wide).
+    // shortcut: one scale for the whole desktop (the system DPI) and centred on
+    // all monitors together, as before; place on one monitor with its own scale
+    // if mixed-scaling setups report the panel landing badly.
     #[cfg(windows)]
     // SAFETY: plain query, no arguments or pointers.
     let scale = f64::from(unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() }.max(96)) / 96.0;

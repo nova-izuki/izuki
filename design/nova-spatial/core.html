@@ -115,11 +115,11 @@
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (mine !== session) { stream.getTracks().forEach((t) => t.stop()); return; }
-      const ctx = new AudioContext(), an = ctx.createAnalyser();
+      mic = { stream, ctx: null }; // owned from here, so quiet() can stop it even if setup fails
+      const ctx = (mic.ctx = new AudioContext()), an = ctx.createAnalyser();
       an.fftSize = 1024;
       ctx.createMediaStreamSource(stream).connect(an);
       const buf = new Float32Array(an.fftSize);
-      mic = { stream, ctx };
       const tick = () => {
         an.getFloatTimeDomainData(buf);
         let sum = 0; for (const v of buf) sum += v * v;
@@ -128,6 +128,7 @@
       };
       tick();
     } catch {
+      if (mine === session) quiet();
       $("#caption").textContent = "Listening: the microphone is off, so the core stays still.";
     }
   }
@@ -135,7 +136,7 @@
     session++;
     cancelAnimationFrame(raf);
     mic?.stream.getTracks().forEach((t) => t.stop());
-    mic?.ctx.close();
+    mic?.ctx?.close();
     mic = null;
   }
 

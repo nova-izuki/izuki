@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { useIzuki } from "../lib/store";
 import { THEMES, autoTheme } from "../lib/themes";
 import { Row, Section, Segmented } from "./ui";
-import { CORE_QUALITY_EVENT, CORE_QUALITY_KEY, coreQualityChoice, type CoreQualityChoice } from "./NovaCore";
+import { coreQualityChoice, pickCoreQuality, type CoreQualityChoice } from "./NovaCore";
 
 const css = ([r, g, b]: [number, number, number]) => `rgb(${r}, ${g}, ${b})`;
 
@@ -67,12 +67,7 @@ export function LayoutPicker() {
   const [quality, setQuality] = useState<CoreQualityChoice>(coreQualityChoice);
   const pickQuality = (q: CoreQualityChoice) => {
     setQuality(q);
-    try {
-      localStorage.setItem(CORE_QUALITY_KEY, q);
-    } catch {
-      /* this PC won't remember it */
-    }
-    window.dispatchEvent(new CustomEvent(CORE_QUALITY_EVENT, { detail: q }));
+    pickCoreQuality(q);
   };
   return (
     <Section id="settings-layout" title="Layout" hint="NOVA Stage: your conversation, with what Izuki is doing beside it and a dock for everything else. Classic: the row of tabs.">
