@@ -29,6 +29,7 @@ import { FeatureFinder } from "./FeatureFinder";
 import { WhatsNew, WhatsNewButton, useWhatsNew } from "./WhatsNew";
 import { applyTheme } from "../lib/themes";
 import { LiveField } from "./LiveField";
+import { NovaStage } from "./NovaStage";
 
 const TABS: Array<{ value: TabId; label: string; icon: React.ReactNode }> = [
   { value: "draw", label: "Draw", icon: <PenLine size={13} strokeWidth={2.4} /> },
@@ -70,6 +71,8 @@ export function GlassConfigPanel() {
   // The app's colours — and "auto" moves with the time of day.
   const appTheme = useIzuki((s) => s.settings.app_theme) ?? "nova";
   const appThemeColor = useIzuki((s) => s.settings.app_theme_color) ?? "";
+  // NOVA Stage unless the person chose the classic tab row (Style → Layout).
+  const stage = useIzuki((s) => s.settings.panel_layout) !== "classic";
   useEffect(() => {
     applyTheme(appTheme, appThemeColor);
     if (appTheme !== "auto") return;
@@ -184,8 +187,51 @@ export function GlassConfigPanel() {
     if (!onboardingSeen) patchSettings({ onboarding_seen: true });
   };
 
+  const controls = (
+    <div className="izk-no-drag flex items-center gap-1.5">
+      <WhatsNewButton onOpen={whatsNew.show} />
+      <WinButton onClick={() => void windowAction("minimize")} label="Minimise">
+        <Minus size={13} strokeWidth={2.6} />
+      </WinButton>
+      <WinButton
+        onClick={() => void windowAction("maximize").then((m) => setMaxed(!!m))}
+        label={maxed ? "Restore" : "Make it big"}
+      >
+        {maxed ? <Minimize2 size={12} strokeWidth={2.6} /> : <Maximize2 size={12} strokeWidth={2.6} />}
+      </WinButton>
+      <WinButton onClick={() => void windowAction("hide")} label="Close to tray" danger>
+        <X size={13} strokeWidth={2.6} />
+      </WinButton>
+    </div>
+  );
+
+  // The page itself: the same in both layouts.
+  const page = (
+    // No exit pass here: the old Draw page must not hold the selected
+    // tab hostage while an exit animation finishes.
+    <motion.div
+      key={tab}
+      initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.992 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={reducedMotion ? { duration: 0 } : { duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+      className="flex flex-col gap-3"
+    >
+      <Recover name={`tab:${tab}`} onReset={tab === "chat" ? resetChat : undefined}>
+        {tab === "draw" && <DrawTab />}
+        {tab === "chat" && <ChatTab />}
+        {tab === "apps" && <AppsTab />}
+        {tab === "notes" && <NotesTab />}
+        {tab === "files" && <FilesTab />}
+        {tab === "flows" && <FlowLibrary />}
+        {tab === "watchers" && <WatcherManager />}
+        {tab === "style" && <StyleTab />}
+        {tab === "settings" && <SettingsTab />}
+      </Recover>
+    </motion.div>
+  );
+
   return (
-    <div className="izk-window">
+    <div className="izk-window" data-layout={stage ? "stage" : "classic"}>
       {/* Always mounted, regardless of which tab is showing — this is the
           one and only "Hey Izuki" microphone session in the whole app. */}
       <Recover name="voice" silent>
@@ -208,97 +254,72 @@ export function GlassConfigPanel() {
         <div className="izk-pointer-light" aria-hidden="true" />
         {/* Real-time graphics: the live field, moving with Izuki's voice and
             with the work it is doing. Behind everything, and it never takes a
-            pointer event. */}
-        <div className="izk-live" aria-hidden="true">
-          <LiveField />
-        </div>
-
-        {/* ---------------- title bar ---------------- */}
-        {/* Tauri's own drag handling looks for `data-tauri-drag-region` on
-            the exact element under the cursor — plain `-webkit-app-region`
-            CSS (below) does nothing on Windows/WebView2. The icon+title
-            group is marked `pointer-events-none` so a press anywhere over
-            them still resolves to this header and starts the drag; the
-            button cluster is untouched and stays clickable. */}
-        <header
-          data-tauri-drag-region
-          className="izk-drag izk-titlebar relative flex items-center justify-between px-[18px] pt-[16px] pb-[12px]"
-        >
-          <div className="pointer-events-none flex items-center gap-[11px]">
-            <span className="izk-brand-mark">
-              <span className="izk-brand-halo" aria-hidden="true" />
-              <IzukiMark size={38} className="relative z-10 rounded-[11px] shadow-[0_6px_16px_rgba(76,84,220,0.35)]" />
-            </span>
-            <div className="leading-none">
-              <span className="block text-[17px] font-bold tracking-[0.14em] izk-accent-text">
-                IZUKI
-              </span>
-              <div className="mt-[5px] text-[10px] font-semibold tracking-[0.13em] text-izk-muted">
-                YO IZUKI, DO IT.
-              </div>
-            </div>
+            pointer event. NOVA Stage draws its own core instead: one moving
+            field at a time. */}
+        {!stage && (
+          <div className="izk-live" aria-hidden="true">
+            <LiveField />
           </div>
+        )}
 
-          <div className="izk-no-drag flex items-center gap-1.5">
-            <WhatsNewButton onOpen={whatsNew.show} />
-            <WinButton onClick={() => void windowAction("minimize")} label="Minimise">
-              <Minus size={13} strokeWidth={2.6} />
-            </WinButton>
-            <WinButton
-              onClick={() => void windowAction("maximize").then((m) => setMaxed(!!m))}
-              label={maxed ? "Restore" : "Make it big"}
+        {stage ? (
+          <NovaStage controls={controls} page={page} tab={tab} />
+        ) : (
+          <>
+            {/* ---------------- title bar ---------------- */}
+            {/* Tauri's own drag handling looks for `data-tauri-drag-region` on
+                the exact element under the cursor — plain `-webkit-app-region`
+                CSS (below) does nothing on Windows/WebView2. The icon+title
+                group is marked `pointer-events-none` so a press anywhere over
+                them still resolves to this header and starts the drag; the
+                button cluster is untouched and stays clickable. */}
+            <header
+              data-tauri-drag-region
+              className="izk-drag izk-titlebar relative flex items-center justify-between px-[18px] pt-[16px] pb-[12px]"
             >
-              {maxed ? <Minimize2 size={12} strokeWidth={2.6} /> : <Maximize2 size={12} strokeWidth={2.6} />}
-            </WinButton>
-            <WinButton onClick={() => void windowAction("hide")} label="Close to tray" danger>
-              <X size={13} strokeWidth={2.6} />
-            </WinButton>
-          </div>
-        </header>
+              <div className="pointer-events-none flex items-center gap-[11px]">
+                <span className="izk-brand-mark">
+                  <span className="izk-brand-halo" aria-hidden="true" />
+                  <IzukiMark size={38} className="relative z-10 rounded-[11px] shadow-[0_6px_16px_rgba(76,84,220,0.35)]" />
+                </span>
+                <div className="leading-none">
+                  <span className="block text-[17px] font-bold tracking-[0.14em] izk-accent-text">
+                    IZUKI
+                  </span>
+                  <div className="mt-[5px] text-[10px] font-semibold tracking-[0.13em] text-izk-muted">
+                    YO IZUKI, DO IT.
+                  </div>
+                </div>
+              </div>
 
-        {/* ---------------- tabs ---------------- */}
-        <div className="izk-no-drag relative px-[18px] pb-3"><FeatureFinder /></div>
-        {/* Scrolls sideways rather than cutting the last tab off in a
-            narrow window. */}
-        <div className="izk-no-drag izk-tab-rail overflow-x-auto px-[18px] pb-[12px] [scrollbar-width:none]">
-          <Segmented value={tab} options={TABS} onChange={setTab} size="sm" compact={narrow} />
-        </div>
+              {controls}
+            </header>
 
-        {/* The Draw page's command bar stays up here, always in reach. */}
-        {tab === "draw" && <div className="izk-no-drag px-[18px] pb-[10px]"><DrawCommandBar /></div>}
+            {/* ---------------- tabs ---------------- */}
+            <div className="izk-no-drag relative px-[18px] pb-3"><FeatureFinder /></div>
+            {/* Scrolls sideways rather than cutting the last tab off in a
+                narrow window. */}
+            <div className="izk-no-drag izk-tab-rail overflow-x-auto px-[18px] pb-[12px] [scrollbar-width:none]">
+              <Segmented value={tab} options={TABS} onChange={setTab} size="sm" compact={narrow} />
+            </div>
 
-        <Recover name="toast" silent>
-          <StatusToast />
-        </Recover>
+            {/* The Draw page's command bar stays up here, always in reach. */}
+            {tab === "draw" && <div className="izk-no-drag px-[18px] pb-[10px]"><DrawCommandBar /></div>}
 
-        <div className="izk-divider mx-[18px]" />
-
-        {/* ---------------- content ---------------- */}
-        <UpdateNotice />
-        <main className="izk-content relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[18px] py-[16px]">
-          {/* No exit pass here: the old Draw page must not hold the selected
-              tab hostage while an exit animation finishes. */}
-          <motion.div
-            key={tab}
-            initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.992 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={reducedMotion ? { duration: 0 } : { duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col gap-3"
-          >
-            <Recover name={`tab:${tab}`} onReset={tab === "chat" ? resetChat : undefined}>
-              {tab === "draw" && <DrawTab />}
-              {tab === "chat" && <ChatTab />}
-              {tab === "apps" && <AppsTab />}
-              {tab === "notes" && <NotesTab />}
-              {tab === "files" && <FilesTab />}
-              {tab === "flows" && <FlowLibrary />}
-              {tab === "watchers" && <WatcherManager />}
-              {tab === "style" && <StyleTab />}
-              {tab === "settings" && <SettingsTab />}
+            <Recover name="toast" silent>
+              <StatusToast />
             </Recover>
-          </motion.div>
-          <ScrollButtons tab={tab} />
-        </main>
+
+            <div className="izk-divider mx-[18px]" />
+
+            {/* ---------------- content ---------------- */}
+            <UpdateNotice />
+            <main className="izk-content relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[18px] py-[16px]">
+              {page}
+              <ScrollButtons tab={tab} />
+            </main>
+          </>
+        )}
 
         <Recover name="keys" silent>
           <KeyCatcher />

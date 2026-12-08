@@ -38,7 +38,8 @@ import { hasNaturalVoice, openVoiceSettings } from "../lib/speak";
  * switches and the window being hidden to the tray. This component only
  * flips settings and reads the engine's broadcast state back out of the store.
  */
-export function DrawCommandBar() {
+/** `starters`: one-tap beginnings (label, icon, the words put in the box, an optional line under it) — tap one, finish the sentence, Enter. */
+export function DrawCommandBar({ starters }: { starters?: Array<[string, React.ReactNode, string, string?]> } = {}) {
   const busy=useIzuki(s=>s.voice.busy);
   const [text,setText]=useState('');
   const input=useRef<HTMLInputElement>(null);
@@ -54,6 +55,9 @@ export function DrawCommandBar() {
       <input ref={input} id="draw-command-input" value={text} onChange={e=>{setText(e.target.value);api.prefetchWhileTyping();}} onKeyDown={e=>{if(e.key==='Enter'&&e.nativeEvent.isComposing)e.preventDefault();}} disabled={busy} placeholder="Tell Izuki what to do — “open Spotify”, “summarise this page”…" className="izk-command-input h-[38px] min-w-0 flex-1 bg-transparent px-2 text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted/55"/>
       <button type="submit" aria-label="Send command" disabled={busy||!text.trim()} className="izk-btn-primary flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40"><Send size={15}/></button>
     </form>
+    {starters&&!text&&<div className="izk-starters mt-2.5 flex flex-wrap gap-2" aria-label="Start with">
+      {starters.map(([label,icon,words,line])=><button key={label} type="button" className="izk-no-drag" onClick={()=>{setText(words);requestAnimationFrame(()=>{const el=input.current;if(el){el.focus();el.setSelectionRange(words.length,words.length);}});}}>{icon}{line?<span><b>{label}</b><small>{line}</small></span>:label}</button>)}
+    </div>}
     {found.length>0&&<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]" aria-label="Found in Izuki">
       <span className="text-izk-muted">In Izuki:</span>
       {found.map(f=><button key={f.label} type="button" title={f.hint} onClick={()=>{setText('');openFeature(f,setTab);}} className="izk-pill izk-no-drag px-2.5 py-1">{f.label} →</button>)}

@@ -87,6 +87,7 @@ export const FEATURES: Feature[] = [
   { label: "Money: bank statement, spending, subscriptions", hint: "How much did I spend, unusual spending, double charge, subscriptions, budget, CSV, bank, watchlist, stocks, Stripe, Shopify, sales, orders, low stock", tab: "apps", id: "apps-money" },
   { label: "Your writing style", hint: "Write like me, tone of my emails, casual, professional, no emojis, sign off", tab: "apps", id: "apps-style" },
   { label: "Quiet hours", hint: "Do not disturb at night, silence notifications, sleep, hold heads-ups", tab: "apps", id: "apps-headsups" },
+  { label: "Layout: NOVA Stage or Classic", hint: "Layout, tabs, dock, stage, new look, old look, classic, core, particles, detail, performance", tab: "settings", id: "settings-layout" },
   { label: "App colours", hint: "Theme, background colour, auto by time of day, your own colour", tab: "settings", id: "settings-theme" },
   { label: "New orbs", hint: "Stardust, ferrofluid, hologram face, pure water, music, orb style", tab: "settings", id: "settings-look" },
   { label: "3D faces", hint: "3D face, hologram woman, hologram man, avatar, my face, avaturn, glb, upload face, character, skin, glow", tab: "settings", id: "settings-look" },

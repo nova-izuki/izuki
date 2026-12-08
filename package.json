@@ -39,6 +39,7 @@
     "test:bubble": "node tools/bubble-check.cjs",
     "test:hotkeys": "node tools/hotkey-check.mjs",
     "test:quick-touch": "node tools/quick-touch-check.mjs",
+    "test:browser-bar": "node tools/browser-bar-check.mjs",
     "test:notes": "node tools/notes-rename-check.cjs",
     "test:prompts": "node tools/recent-prompts-check.cjs",
     "trim:cache": "node tools/trim-build-cache.mjs",

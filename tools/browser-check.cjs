@@ -4,6 +4,8 @@ const path = require('path');
 const os = require('os');
 const http = require('http');
 const { spawn } = require('child_process');
+// The Izuki browser's address box (its own check; CI runs it through this one).
+require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'browser-bar-check.mjs')], { stdio: 'inherit' });
 const { closeTestBrowser } = require('./browser-cleanup.cjs');
 const assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
@@ -157,7 +159,8 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   const snap = JSON.parse(await evaluate('window.__izukiPage.snapshot()'));
   assert(!JSON.stringify(snap).includes('private-test-value'), 'password leaked into snapshot');
   assert(snap.password);
-  assert(await evaluate('!!document.getElementById("__izuki_nav")'), 'toolbar missing');
+  // Izuki's bar is its own view above the page now: nothing of Izuki is put into the website.
+  assert(!(await evaluate('!!document.getElementById("__izuki_nav")')), 'the website must not get an Izuki toolbar');
   const field = Number(snap.items.find((x) => x.includes('[field] Name')).split('.')[0]);
   // Typing never sends a form other than a search: its own button is pressed, and asked about.
   assert.match(await evaluate(`window.__izukiPage.type(${field}, 'Solomon', true)`), /not sent.*Submit/);
@@ -378,10 +381,10 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.match(r, /moved or is gone/, 'a covered drawing area refuses the end of the stroke: ' + r);
   assert(!(await evaluate('cvLog.splice(0)')).some((l) => /^up /.test(l)), 'and nothing was let go on it');
   await evaluate('cover.remove()');
-  // A drag that changes nothing reads as nothing, though Izuki's toolbar came back.
+  // A drag that changes nothing reads as nothing.
   assert.match(await dragAll(`window.__izukiPage.drag(${spot(/Sketch pad/)}, "right 1")`), /^ok/);
   await evaluate('cvLog.splice(0)');
-  assert.equal(await evaluate('window.__izukiPage.verify()'), 'unchanged', 'putting the toolbar back is not the page changing');
+  assert.equal(await evaluate('window.__izukiPage.verify()'), 'unchanged', 'a drag of nothing is not the page changing');
   assert.match(await how(spot(/Sketch pad/), 'at 400 10'), /outside it: it is 300\u00D7150/, 'a point off the canvas is refused, not clamped');
   assert.equal(await how(spot(/Depot map/), 'at 160 70'), 'ok');
   assert.deepEqual(await evaluate('cvLog.splice(0)'), ['pin'], 'at a point, the part of it that is there gets the click');
@@ -418,7 +421,7 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert.equal(await evaluate('document.querySelector("video").volume'), .8, 'original volume not restored');
   await evaluate('window.__izukiPage.duckMedia(true); document.querySelector("video").volume=.4; window.__izukiPage.duckMedia(false)');
   assert.equal(await evaluate('document.querySelector("video").volume'), .4, 'user volume adjustment was overwritten');
-  console.log('Browser: private fields, stale targets, one submission, toolbar and video controls pass.');
+  console.log('Browser: private fields, stale targets, one submission, no toolbar in the page and video controls pass.');
   await evaluate(`(async () => {
     const { drawWaterOrb } = await import('/docs/app/water-orb.js');
     document.body.innerHTML = '<main style="display:flex;gap:24px;padding:30px;background:#333"><canvas width="320" height="320" style="background:#0c141d"></canvas><canvas width="320" height="320" style="background:#e9eef1"></canvas></main>';
