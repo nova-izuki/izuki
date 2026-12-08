@@ -11,6 +11,7 @@ import {
   PenLine,
   Settings2,
   Pause,
+  Play,
   Square,
 } from "lucide-react";
 import { api, EV, on, type Mission } from "../lib/ipc";
@@ -314,11 +315,9 @@ export function NovaStage({
               ))}
             </div>
           )}
-          {tab !== "chat" && (
-            <div className="izk-no-drag nova-finder">
-              <FeatureFinder />
-            </div>
-          )}
+          <div className="izk-no-drag nova-finder">
+            <FeatureFinder />
+          </div>
           {tab === "draw" && (
             <div className="izk-no-drag nova-finder">
               <DrawCommandBar />
@@ -461,6 +460,10 @@ function Now({ status, shot }: { status: StatusEvent | null; shot: string }) {
   }, [status]);
   if (!status) return null;
   const done = trail.slice(0, -1);
+  // "Step 1/3" arrives after step 1 finished; "before step 2" / "your turn" haven't.
+  const stepsDone = step ? (step.before || step.waiting ? step.current - 1 : step.current) : 0;
+  // Same test as the classic task card: a paused task needs Resume, not Pause.
+  const paused = /^paused\b/i.test(status.message.trim());
   return (
     <div className="nova-task">
       <div className="nova-task-head">
@@ -468,19 +471,33 @@ function Now({ status, shot }: { status: StatusEvent | null; shot: string }) {
           {step ? `Step ${step.current} of ${step.total}` : "Working"}
         </span>
         <span className="nova-task-actions izk-no-drag">
-          <button
-            type="button"
-            className="nova-ghost"
-            disabled={pausing}
-            title="Pause after this step"
-            onClick={() => {
-              setPausing(true);
-              void api.pauseTask().catch(() => setPausing(false));
-            }}
-          >
-            <Pause size={11} strokeWidth={2.4} />
-            {pausing ? "Pausing" : "Pause"}
-          </button>
+          {paused ? (
+            <button
+              type="button"
+              className="nova-ghost"
+              onClick={() => {
+                setPausing(false);
+                void api.resumeTask();
+              }}
+            >
+              <Play size={11} strokeWidth={2.4} />
+              Resume
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="nova-ghost"
+              disabled={pausing}
+              title="Pause after this step"
+              onClick={() => {
+                setPausing(true);
+                void api.pauseTask().catch(() => setPausing(false));
+              }}
+            >
+              <Pause size={11} strokeWidth={2.4} />
+              {pausing ? "Pausing" : "Pause"}
+            </button>
+          )}
           <button
             type="button"
             className="nova-stop"
@@ -503,9 +520,9 @@ function Now({ status, shot }: { status: StatusEvent | null; shot: string }) {
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={step.total}
-          aria-valuenow={step.current - 1}
+          aria-valuenow={stepsDone}
         >
-          <i style={{ width: `${((step.current - 1) / step.total) * 100}%` }} />
+          <i style={{ width: `${(stepsDone / step.total) * 100}%` }} />
         </div>
       )}
       {done.length > 0 && (
@@ -536,8 +553,8 @@ function Approve({
 }) {
   const r = requests[0];
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState("");
-  useEffect(() => setSaid(""), [r?.id]);
+  // The reply belongs to the request it answered, never to the next one.
+  const [said, setSaid] = useState<{ id: string; text: string } | null>(null);
   if (!r) return null;
   const where = [
     r.app,
@@ -548,10 +565,11 @@ function Approve({
   const decide = (yes: boolean) => {
     if (busy) return;
     setBusy(true);
+    const id = r.id;
     void api
-      .approvalAnswer(r.id, yes)
-      .then(setSaid)
-      .catch((e) => setSaid(String(e)))
+      .approvalAnswer(id, yes)
+      .then((text) => setSaid({ id, text }))
+      .catch((e) => setSaid({ id, text: String(e) }))
       .finally(() => setBusy(false));
   };
   return (
@@ -568,12 +586,10 @@ function Approve({
         {r.target || "This action"}
         {where && <small>{where}</small>}
       </p>
-      {r.draft && !compact && <pre className="nova-ask-draft">{r.draft}</pre>}
-      {r.consequence && !compact && (
-        <p className="nova-task-detail">{r.consequence}</p>
-      )}
-      {said ? (
-        <p className="nova-task-detail">{said}</p>
+      {r.draft && <pre className="nova-ask-draft">{r.draft}</pre>}
+      {r.consequence && <p className="nova-task-detail">{r.consequence}</p>}
+      {said?.id === r.id ? (
+        <p className="nova-task-detail">{said.text}</p>
       ) : (
         <div className="nova-ask-row izk-no-drag">
           <button

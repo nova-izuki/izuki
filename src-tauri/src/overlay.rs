@@ -233,12 +233,21 @@ pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     // `.center()`, which needs live monitor geometry from the windowing event
     // loop — not available this early, before `.run()` starts pumping it.
     let desktop = capture::virtual_bounds();
+    // virtual_bounds() is in physical pixels; the builder below takes logical
+    // ones, so convert first (a 2560 px screen at 150% is 1707 wide).
+    #[cfg(windows)]
+    // SAFETY: plain query, no arguments or pointers.
+    let scale = f64::from(unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() }.max(96)) / 96.0;
+    #[cfg(not(windows))]
+    let scale = 1.0_f64;
+    let (dx, dy) = (desktop.x as f64 / scale, desktop.y as f64 / scale);
+    let (dw, dh) = (desktop.w as f64 / scale, desktop.h as f64 / scale);
     // Wide enough for NOVA Stage's conversation and stage side by side
     // (the page switches at 980 px), where the screen has the room.
-    let w_px = if desktop.w >= 1366 { 1040.0_f64 } else { 560.0_f64 };
+    let w_px = if dw >= 1366.0 { 1040.0_f64 } else { 560.0_f64 };
     let h_px = 720.0_f64;
-    let x = desktop.x as f64 + (desktop.w as f64 - w_px) / 2.0;
-    let y = desktop.y as f64 + (desktop.h as f64 - h_px) / 2.0;
+    let x = dx + ((dw - w_px) / 2.0).max(0.0);
+    let y = dy + ((dh - h_px) / 2.0).max(0.0);
 
     let w = WebviewWindowBuilder::new(app, CONFIG_LABEL, WebviewUrl::App("index.html".into()))
         .additional_browser_args(BROWSER_ARGS)

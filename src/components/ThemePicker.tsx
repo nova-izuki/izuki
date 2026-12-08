@@ -72,7 +72,7 @@ export function LayoutPicker() {
     } catch {
       /* this PC won't remember it */
     }
-    window.dispatchEvent(new Event(CORE_QUALITY_EVENT));
+    window.dispatchEvent(new CustomEvent(CORE_QUALITY_EVENT, { detail: q }));
   };
   return (
     <Section id="settings-layout" title="Layout" hint="NOVA Stage: your conversation, with what Izuki is doing beside it and a dock for everything else. Classic: the row of tabs.">

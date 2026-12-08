@@ -28,8 +28,7 @@ export function coreQualityChoice(): CoreQualityChoice {
 }
 
 /** The level to draw at: the person's choice, else what this PC measured, else Balanced. */
-function qualityNow(): CoreQuality {
-  const chosen = coreQualityChoice();
+function qualityNow(chosen: CoreQualityChoice = coreQualityChoice()): CoreQuality {
   if (chosen !== "auto") return chosen;
   try {
     const m = localStorage.getItem(MEASURED_KEY);
@@ -59,7 +58,9 @@ export function NovaCore({
   const [failed, setFailed] = useState(false);
   const [quality, setQuality] = useState(qualityNow);
   useEffect(() => {
-    const changed = () => setQuality(qualityNow());
+    // The picker sends its choice along, so it applies even if storage refused it.
+    const changed = (e: Event) =>
+      setQuality(qualityNow((e as CustomEvent<CoreQualityChoice | undefined>).detail));
     window.addEventListener(CORE_QUALITY_EVENT, changed);
     return () => window.removeEventListener(CORE_QUALITY_EVENT, changed);
   }, []);
@@ -129,6 +130,8 @@ export function NovaCore({
                 core.bench(10);
                 // Budget: a 60 Hz frame is 16.7 ms and the core is a guest in it.
                 const ms = core.bench(40);
+                // Step the running core down now, unless the person picked a level meanwhile.
+                if (ms > 4 && coreQualityChoice() === "auto") setQuality("lightweight");
                 try {
                   localStorage.setItem(
                     MEASURED_KEY,

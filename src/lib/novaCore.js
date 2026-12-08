@@ -92,7 +92,7 @@ const fragment = /* glsl */ `
   varying float vSpark;
   void main() {
     vec2 c = gl_PointCoord - 0.5;
-    float a = smoothstep(0.5, 0.0, length(c));
+    float a = 1.0 - smoothstep(0.0, 0.5, length(c));
     vec3 col = mix(uMint, uAurora, vTone);
     col = mix(col, uPearl, vBright);
     col = mix(col, uWarnColor, uWarn);

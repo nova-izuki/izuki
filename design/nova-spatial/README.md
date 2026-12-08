@@ -19,7 +19,7 @@ Open http://localhost:5199/. The hub links the three layout concepts and the cor
 
 | File | What it is |
 |---|---|
-| `core.js` | The signature core: one GPU particle system (Three.js, custom GLSL). Every grain holds two forms, the core sphere and the NOVA mark. The signature move dissolves one in a left-to-right sweep and rebuilds the other. |
+| `../../src/lib/novaCore.js` | The signature core: one GPU particle system (Three.js, custom GLSL). Every grain holds two forms, the core sphere and the NOVA mark. The signature move dissolves one in a left-to-right sweep and rebuilds the other. |
 | `core.html` | The core on its own: every state, the three quality levels, light and dark. |
 | `stage.html`, `command.html`, `strata.html` | Concepts A, B and C. Each plays the same sample task. |
 | `nova.css` | NOVA Glass tokens: Obsidian `#090D15`, Glass `#202D40`, Nova mint `#78E8D5`, Aurora `#9D99F5`, Pearl `#F1F5FF`, plus a light theme. |

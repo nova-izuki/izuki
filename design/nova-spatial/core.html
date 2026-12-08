@@ -108,9 +108,13 @@
   }
 
   // The microphone level, measured on this device. Nothing is recorded or sent.
+  let session = 0; // one live microphone at most; a late answer from an old request is stopped
   async function listen() {
+    quiet();
+    const mine = session;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (mine !== session) { stream.getTracks().forEach((t) => t.stop()); return; }
       const ctx = new AudioContext(), an = ctx.createAnalyser();
       an.fftSize = 1024;
       ctx.createMediaStreamSource(stream).connect(an);
@@ -128,6 +132,7 @@
     }
   }
   function quiet() {
+    session++;
     cancelAnimationFrame(raf);
     mic?.stream.getTracks().forEach((t) => t.stop());
     mic?.ctx.close();
