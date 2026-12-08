@@ -414,65 +414,6 @@ body[data-concept="dot"] {
 
 .x-main { position: relative; z-index: 1; }
 
-.x-rail {
-  position: fixed;
-  left: 28px;
-  top: 120px;
-  z-index: 3;
-  width: 174px;
-  padding-left: 14px;
-  border-left: 1px solid var(--line);
-}
-.x-rail-k {
-  color: rgba(244, 247, 255, 0.24);
-  font-family: var(--mono);
-  font-size: 7.5px;
-  letter-spacing: 0.2em;
-}
-.x-rail-state {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 8px;
-  color: rgba(244, 247, 255, 0.78);
-  font-size: 12px;
-}
-.x-rail-state i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ice);
-  box-shadow: 0 0 10px rgba(158, 232, 255, 0.8);
-  animation: x-breathe 4s ease-in-out infinite;
-}
-.x-rail-note {
-  margin-top: 7px;
-  color: rgba(244, 247, 255, 0.36);
-  font-size: 10px;
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-.x-rail-actions {
-  display: flex;
-  gap: 5px;
-  margin-top: 12px;
-}
-.x-rail-actions button {
-  min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  color: rgba(244, 247, 255, 0.45);
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.06em;
-  transition: color 160ms var(--ease), border-color 160ms var(--ease);
-}
-.x-rail-actions button:hover {
-  color: var(--pearl);
-  border-color: var(--line-strong);
-}
-
 /* ---- the presence ------------------------------------------------------ */
 .x-presence {
   position: fixed;
@@ -570,15 +511,6 @@ body[data-state="listening"] .x-presence {
   font-weight: 650;
   letter-spacing: 0.2em;
 }
-.x-identity-state {
-  padding: 2px 6px;
-  border: 1px solid rgba(158, 232, 255, 0.22);
-  border-radius: 999px;
-  color: rgba(158, 232, 255, 0.68);
-  font-family: var(--mono);
-  font-size: 7px;
-  letter-spacing: 0.14em;
-}
 .x-head-actions {
   display: flex;
   align-items: center;
@@ -635,26 +567,12 @@ body[data-state="listening"] .x-presence {
 }
 
 .x-scene { margin-top: 10px; }
-.x-scene-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
 .x-kicker {
   color: rgba(158, 232, 255, 0.64);
   font-family: var(--mono);
   font-size: 7.5px;
   letter-spacing: 0.2em;
 }
-.x-scene-link {
-  color: rgba(244, 247, 255, 0.38);
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.05em;
-  transition: color 150ms var(--ease);
-}
-.x-scene-link:hover { color: var(--ice); }
 
 .x-action.is-dismissed { opacity: 0.52; }
 .x-action {
@@ -836,40 +754,13 @@ body[data-state="listening"] .x-presence {
   gap: 5px;
   margin-top: 5px;
 }
-.x-just {
-  margin-top: 8px;
-  color: rgba(244, 247, 255, 0.3);
-  font-family: var(--mono);
-  font-size: 8px;
-  letter-spacing: 0.01em;
-}
-.x-just button {
-  color: rgba(244, 247, 255, 0.5);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.x-just button:hover { color: var(--ice); }
 
-.x-web-title {
-  margin-top: 5px;
-  color: rgba(244, 247, 255, 0.9);
-  font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.1;
-}
 .x-web-answer {
   margin-top: 5px;
   color: rgba(244, 247, 255, 0.66);
   font-size: 12px;
   line-height: 1.6;
   text-wrap: pretty;
-}
-.x-timestamp {
-  color: rgba(244, 247, 255, 0.28);
-  font-family: var(--mono);
-  font-size: 7.5px;
-  letter-spacing: 0.05em;
 }
 .x-sources {
   display: flex;
@@ -949,52 +840,6 @@ body[data-state="listening"] .x-presence {
   line-height: 1.35;
 }
 
-.x-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 9px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.x-links::-webkit-scrollbar { display: none; }
-.x-link {
-  min-height: 25px;
-  padding: 0 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.02);
-  color: rgba(244, 247, 255, 0.5);
-  font-size: 9px;
-  white-space: nowrap;
-  transition: border-color 150ms var(--ease), color 150ms var(--ease);
-}
-.x-link .x-appmark {
-  width: 15px;
-  height: 15px;
-  border-radius: 4px;
-  font-size: 7.5px;
-}
-.x-link b {
-  color: rgba(244, 247, 255, 0.3);
-  font-family: var(--mono);
-  font-size: 6.8px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-}
-.x-link.is-on {
-  border-color: rgba(158, 232, 255, 0.19);
-  color: rgba(244, 247, 255, 0.72);
-}
-.x-link.is-on b { color: rgba(158, 232, 255, 0.65); }
-.x-link:hover { border-color: var(--line-strong); color: var(--pearl); }
-.x-link-more {
-  color: rgba(244, 247, 255, 0.38);
-  border-style: dashed;
-}
 
 .x-presence-foot {
   display: flex;
@@ -1142,15 +987,6 @@ body[data-state="listening"] .x-dot-hint {
 }
 body[data-state="asleep"] .x-dot {
   animation: x-dot-breathe 4.4s ease-in-out infinite;
-}
-body[data-state="asleep"] .x-rail-state i {
-  background: rgba(244, 247, 255, 0.35);
-  box-shadow: none;
-  animation: none;
-}
-body[data-state="listening"] .x-rail-state i {
-  background: var(--ember);
-  box-shadow: 0 0 10px rgba(255, 90, 60, 0.75);
 }
 body[data-state="asleep"] .x-dot-ring {
   border-color: rgba(158, 232, 255, 0.28);
@@ -1642,7 +1478,6 @@ body.no-glass *::after {
 @media (max-width: 1180px) {
   .x-note { display: none; }
   .x-mail { width: min(880px, 76vw); }
-  .x-rail { display: none; }
 }
 
 @media (max-width: 900px) {
@@ -1730,17 +1565,10 @@ body.no-glass *::after {
   .x-primary { flex: 1; min-width: 106px; }
   .x-ghost { flex: none; }
 
-  .x-links {
-    flex-wrap: nowrap;
-    margin-right: -14px;
-    padding-right: 14px;
-    padding-bottom: 2px;
-  }
   .x-presence-foot { flex-wrap: wrap; gap: 4px; }
   .x-presence-foot span:nth-of-type(2) { display: none; }
 
   .x-cap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .x-web-title { font-size: 18px; }
   .x-sources { flex-direction: column; }
   .x-source { padding: 7px 9px; }
 
@@ -1763,14 +1591,8 @@ body.no-glass *::after {
 }
 
 @media (max-width: 380px) {
-  .x-links {
-    flex-wrap: wrap;
-    margin-right: 0;
-    padding-right: 0;
-  }
   .x-head-button { padding: 0 4px; font-size: 7px; }
   .x-identity { gap: 6px; }
-  .x-identity-state { display: none; }
   .x-action-buttons .x-ghost { font-size: 9.5px; padding: 0 8px; }
   .x-presence-foot { font-size: 7.5px; }
   .x-presence-foot button { font-size: 7.5px; }
