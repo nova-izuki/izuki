@@ -315,14 +315,17 @@ export function NovaStage({
               ))}
             </div>
           )}
-          <div className="izk-no-drag nova-finder">
-            <FeatureFinder />
-          </div>
-          {tab === "draw" && (
-            <div className="izk-no-drag nova-finder">
+          {/* One box on every page: say what to do, and it also finds any
+              feature as you type. Ctrl+K still opens the full search. Talk
+              has its own message box, so it gets no second one. */}
+          {tab !== "chat" && (
+            <div className="izk-no-drag nova-ask">
               <DrawCommandBar />
             </div>
           )}
+          <div className="izk-no-drag nova-finder">
+            <FeatureFinder />
+          </div>
           {/* The status card (with Pause, Stop and the rest) — unless the
               stage beside it is already showing the task. */}
           {!(wide && working(status)) && (
@@ -355,10 +358,9 @@ export function NovaStage({
 
         {wide && (
           <aside className="nova-stage-col" aria-label="What Izuki is doing">
-            <div className="nova-sculpture">
-              <NovaCore state={state.core} rebuild={rebuild} />
-              <Callouts missions={missions} status={status} word={state.word} />
-            </div>
+            {/* Facts, not a glowing orb (the brief: no orb in the middle).
+                The small core by the name still shows listening and speaking. */}
+            <Callouts missions={missions} status={status} word={state.word} />
             <div className="nova-now">
               {waiting.length > 0 ? (
                 <Approve requests={waiting} />
@@ -383,7 +385,7 @@ export function NovaStage({
   );
 }
 
-/** Thin lines from the core to the facts it stands for: all live, none decorative. */
+/** What Izuki is doing and with what, in four live facts. */
 function Callouts({
   missions,
   status,
@@ -430,8 +432,8 @@ function Callouts({
   ];
   return (
     <ul className="nova-callouts">
-      {facts.map(([k, v], i) => (
-        <li key={k} data-side={i % 2 ? "right" : "left"}>
+      {facts.map(([k, v]) => (
+        <li key={k}>
           <span className="nova-eyebrow">{k}</span>
           <b title={v}>{v}</b>
         </li>
