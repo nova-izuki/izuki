@@ -1318,10 +1318,12 @@ export function VoiceEngine() {
     const researchQ = researchAsk(t, lastWasResearch);
     if (researchQ) {
       // What Quick Touch captured (the highlighted paragraph) goes as reference
-      // data beside the question, never into its web search terms. Only a real
-      // selection counts: the app name and title alone would replace the
-      // paragraph a "continue the research" should keep.
-      // Only the selection: a figure in the window title must not count as evidence.
+      // data beside the question, not pasted into it. The planner reads it to
+      // pick short searches (up to 10 words), like a page shared from the
+      // browser panel: "research this" can't be searched without it. Only the
+      // selection, and only a real one: the app and window title would replace
+      // the paragraph a "continue" should keep, and a figure in the title must
+      // not count as evidence.
       const picked = quickTouchContext?.selection?.trim() ? observedBlock({ selection: quickTouchContext.selection }) : "";
       await voiceResearch(researchQ, t, at, from, picked);
       return;
