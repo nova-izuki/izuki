@@ -73,7 +73,7 @@
     <button class="primary" id="rebuild">Done ✦</button>
   </nav>
 <script type="module">
-  import { createCore } from "./core.js";
+  import { createCore } from "../../src/lib/novaCore.js";
   const $ = (s) => document.querySelector(s);
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const params = new URLSearchParams(location.search);

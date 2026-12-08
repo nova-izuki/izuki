@@ -1,0 +1,641 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  Blocks,
+  Eye,
+  FolderOpen,
+  Layers,
+  MessageCircle,
+  NotebookPen,
+  Palette,
+  PenLine,
+  Settings2,
+  Pause,
+  Square,
+} from "lucide-react";
+import { api, EV, on, type Mission } from "../lib/ipc";
+import { useIzuki, type TabId } from "../lib/store";
+import type { ApprovalRequest, StatusEvent } from "../lib/types";
+import { brainReady } from "../lib/setup";
+import { ended, readStep } from "./TaskStage";
+import { NovaCore, type CoreState } from "./NovaCore";
+import { FeatureFinder } from "./FeatureFinder";
+import { DrawCommandBar } from "./TalkToIzuki";
+import { StatusToast } from "./StatusToast";
+import { UpdateNotice } from "./UpdateNotice";
+import { ScrollButtons } from "./ScrollButtons";
+import { Recover } from "./Recover";
+import { cx } from "./ui";
+
+/**
+ * NOVA Stage: the panel's layout (owner's pick, 2026-12-08).
+ *
+ * The conversation is the page; the stage beside it shows what Izuki is
+ * really doing — its state, the step it's on, the picture of its own window,
+ * the approval it is waiting for and the missions it holds. Nothing on the
+ * stage is invented: every word and bar comes from a live event or the app's
+ * own lists. A floating dock replaces the tab row; every tab is still one or
+ * two presses away.
+ */
+
+/** The dock: four places, each a group of the old tabs. */
+const PLACES: Array<{
+  id: string;
+  label: string;
+  icon: ReactNode;
+  tabs: Array<{ value: TabId; label: string; icon: ReactNode }>;
+}> = [
+  {
+    id: "talk",
+    label: "Talk",
+    icon: <MessageCircle size={18} strokeWidth={1.7} />,
+    tabs: [{ value: "chat", label: "Talk", icon: null }],
+  },
+  {
+    id: "draw",
+    label: "Draw",
+    icon: <PenLine size={18} strokeWidth={1.7} />,
+    tabs: [{ value: "draw", label: "Draw", icon: null }],
+  },
+  {
+    id: "library",
+    label: "Library",
+    icon: <Blocks size={18} strokeWidth={1.7} />,
+    tabs: [
+      {
+        value: "apps",
+        label: "Apps",
+        icon: <Blocks size={13} strokeWidth={2} />,
+      },
+      {
+        value: "notes",
+        label: "Notes",
+        icon: <NotebookPen size={13} strokeWidth={2} />,
+      },
+      {
+        value: "files",
+        label: "Files",
+        icon: <FolderOpen size={13} strokeWidth={2} />,
+      },
+      {
+        value: "flows",
+        label: "Flows",
+        icon: <Layers size={13} strokeWidth={2} />,
+      },
+      {
+        value: "watchers",
+        label: "Watchers",
+        icon: <Eye size={13} strokeWidth={2} />,
+      },
+    ],
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: <Settings2 size={18} strokeWidth={1.7} />,
+    tabs: [
+      {
+        value: "settings",
+        label: "Settings",
+        icon: <Settings2 size={13} strokeWidth={2} />,
+      },
+      {
+        value: "style",
+        label: "Style",
+        icon: <Palette size={13} strokeWidth={2} />,
+      },
+    ],
+  },
+];
+const placeOf = (tab: TabId) =>
+  PLACES.find((p) => p.tabs.some((t) => t.value === tab)) ?? PLACES[0];
+
+/** Wide enough for the conversation and the stage side by side. */
+const WIDE = 980;
+
+/** The approvals waiting for a yes (approvals.rs), oldest first. */
+function useWaitingApprovals(): ApprovalRequest[] {
+  const [all, setAll] = useState<ApprovalRequest[]>([]);
+  useEffect(() => {
+    let alive = true;
+    let heard = false;
+    let off: (() => void) | undefined;
+    void api
+      .approvalsList()
+      .then((l) => alive && !heard && setAll(l))
+      .catch(() => undefined);
+    void on<ApprovalRequest[]>(EV.approvals, (l) => {
+      heard = true;
+      if (alive) setAll(Array.isArray(l) ? l : []);
+    }).then((stop) => {
+      off = stop;
+      if (!alive) stop();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  return useMemo(
+    () => all.filter((a) => a.state === "waiting").sort((a, b) => a.at - b.at),
+    [all],
+  );
+}
+
+/** The missions list, kept fresh by the core's change event. */
+function useMissions(): Mission[] {
+  const [missions, setMissions] = useState<Mission[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      void api
+        .missionsList()
+        .then((r) => alive && setMissions(r.missions))
+        .catch(() => undefined);
+    load();
+    const off = on<void>(EV.missionsChanged, load);
+    return () => {
+      alive = false;
+      void off.then((f) => f());
+    };
+  }, []);
+  return missions;
+}
+
+/** The latest picture of Izuki's own window while a task works there ("" = none). */
+function useTaskShot(): string {
+  const [shot, setShot] = useState("");
+  useEffect(() => {
+    let alive = true;
+    let off: (() => void) | undefined;
+    void on<string>(
+      EV.taskShot,
+      (s) =>
+        alive &&
+        setShot(typeof s === "string" && s.startsWith("data:image/") ? s : ""),
+    ).then((stop) => {
+      off = stop;
+      if (!alive) stop();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  return shot;
+}
+
+/** Is a task running right now, by the status line alone. */
+function working(status: StatusEvent | null): boolean {
+  if (!status || ended(status)) return false;
+  return status.kind === "working" || !!readStep(status);
+}
+
+/** One state for the whole layout, from real signals only. */
+function useNovaState(waiting: number): {
+  core: CoreState;
+  word: string;
+  tone: "idle" | "on" | "wait" | "bad";
+} {
+  const status = useIzuki((s) => s.status);
+  const voice = useIzuki((s) => s.voice);
+  if (waiting) return { core: "waiting", word: "Needs you", tone: "wait" };
+  if (status?.kind === "error")
+    return { core: "error", word: "Something went wrong", tone: "bad" };
+  if (voice.busy) return { core: "thinking", word: "Thinking", tone: "on" };
+  if (working(status)) return { core: "working", word: "Working", tone: "on" };
+  if (voice.active)
+    return { core: "listening", word: "Listening for you", tone: "idle" };
+  return { core: "idle", word: "Ready", tone: "idle" };
+}
+
+export function NovaStage({
+  controls,
+  page,
+  tab,
+}: {
+  controls: ReactNode;
+  page: ReactNode;
+  tab: TabId;
+}) {
+  const setTab = useIzuki((s) => s.setTab);
+  const status = useIzuki((s) => s.status);
+  const waiting = useWaitingApprovals();
+  const missions = useMissions();
+  const shot = useTaskShot();
+  const state = useNovaState(waiting.length);
+  const [wide, setWide] = useState(() => window.innerWidth >= WIDE);
+  useEffect(() => {
+    const fit = () => setWide(window.innerWidth >= WIDE);
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
+
+  // A finished task: the core dissolves and rebuilds once (the signature move).
+  const [rebuild, setRebuild] = useState(0);
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    const now = working(status);
+    if (wasWorking.current && !now && status?.kind === "success")
+      setRebuild((n) => n + 1);
+    wasWorking.current = now;
+  }, [status]);
+
+  // Each place remembers the tab you last used in it.
+  const lastIn = useRef<Record<string, TabId>>({});
+  const here = placeOf(tab);
+  lastIn.current[here.id] = tab;
+  const go = (id: string) => {
+    const place = PLACES.find((p) => p.id === id) ?? PLACES[0];
+    setTab(lastIn.current[place.id] ?? place.tabs[0].value);
+  };
+
+  return (
+    <div className="nova-stage" data-wide={wide ? "true" : undefined}>
+      <header data-tauri-drag-region className="izk-drag nova-top">
+        <div className="pointer-events-none nova-brand">
+          {!wide && (
+            <span className="nova-presence">
+              <NovaCore state={state.core} rebuild={rebuild} small />
+            </span>
+          )}
+          <span className="nova-word">IZUKI</span>
+          <span className="nova-word-sub">NOVA</span>
+        </div>
+        <div className="izk-no-drag nova-top-right">
+          <span
+            className="nova-pill"
+            data-tone={state.tone}
+            role="status"
+            aria-live="polite"
+          >
+            <i aria-hidden="true" />
+            {state.word}
+          </span>
+          {controls}
+        </div>
+      </header>
+
+      <nav className="izk-no-drag nova-dock" aria-label="Izuki">
+        {PLACES.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="nova-dock-btn"
+            aria-current={p.id === here.id ? "page" : undefined}
+            onClick={() => go(p.id)}
+            title={p.label}
+          >
+            {p.icon}
+            <span>{p.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="nova-body">
+        <section className="nova-main">
+          {here.tabs.length > 1 && (
+            <div
+              className="izk-no-drag nova-subnav"
+              role="tablist"
+              aria-label={here.label}
+            >
+              {here.tabs.map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={t.value === tab}
+                  onClick={() => setTab(t.value)}
+                >
+                  {t.icon}
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {tab !== "chat" && (
+            <div className="izk-no-drag nova-finder">
+              <FeatureFinder />
+            </div>
+          )}
+          {tab === "draw" && (
+            <div className="izk-no-drag nova-finder">
+              <DrawCommandBar />
+            </div>
+          )}
+          {/* The status card (with Pause, Stop and the rest) — unless the
+              stage beside it is already showing the task. */}
+          {!(wide && working(status)) && (
+            <Recover name="toast" silent>
+              <StatusToast />
+            </Recover>
+          )}
+          {!wide && (
+            <AnimatePresence>
+              {waiting.length > 0 && (
+                <motion.div
+                  key="strip"
+                  className="nova-strip"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                >
+                  <Approve requests={waiting} compact />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          )}
+          <UpdateNotice />
+          <main className="izk-content nova-content">
+            {page}
+            <ScrollButtons tab={tab} />
+          </main>
+        </section>
+
+        {wide && (
+          <aside className="nova-stage-col" aria-label="What Izuki is doing">
+            <div className="nova-sculpture">
+              <NovaCore state={state.core} rebuild={rebuild} />
+              <Callouts missions={missions} status={status} word={state.word} />
+            </div>
+            <div className="nova-now">
+              {waiting.length > 0 ? (
+                <Approve requests={waiting} />
+              ) : working(status) ? (
+                <Now status={status} shot={shot} />
+              ) : (
+                <div className="nova-rest">
+                  <span className="nova-eyebrow">The stage</span>
+                  <p>
+                    When Izuki works on something, it happens here: the step it
+                    is on, what it already did, and anything it needs your yes
+                    for.
+                  </p>
+                </div>
+              )}
+            </div>
+            <Missions missions={missions} />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Thin lines from the core to the facts it stands for: all live, none decorative. */
+function Callouts({
+  missions,
+  status,
+  word,
+}: {
+  missions: Mission[];
+  status: StatusEvent | null;
+  word: string;
+}) {
+  const settings = useIzuki((s) => s.settings);
+  const voice = useIzuki((s) => s.voice);
+  const brain = settings.providers.find(
+    (p) => p.id === settings.active_provider,
+  );
+  const active = missions.filter(
+    (m) =>
+      m.state === "running" ||
+      m.state === "waiting" ||
+      m.state === "needs_you" ||
+      m.state === "needs_screen",
+  ).length;
+  const facts: Array<[string, string]> = [
+    ["Now", working(status) ? status!.message : word],
+    [
+      "Thinks with",
+      brainReady(settings) && brain ? brain.label : "No AI set up yet",
+    ],
+    [
+      "Voice",
+      voice.error === "no-wake-word"
+        ? "No wake word set"
+        : voice.active
+          ? "Listening for its name"
+          : "Off",
+    ],
+    [
+      "Missions",
+      active
+        ? `${active} going`
+        : missions.length
+          ? "All finished"
+          : "None yet",
+    ],
+  ];
+  return (
+    <ul className="nova-callouts">
+      {facts.map(([k, v], i) => (
+        <li key={k} data-side={i % 2 ? "right" : "left"}>
+          <span className="nova-eyebrow">{k}</span>
+          <b title={v}>{v}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The task that's running: its line, its real step count, Pause and Stop. */
+function Now({ status, shot }: { status: StatusEvent | null; shot: string }) {
+  const step = readStep(status);
+  const [trail, setTrail] = useState<string[]>([]);
+  const [stopping, setStopping] = useState(false);
+  const [pausing, setPausing] = useState(false);
+  // What it already did: the distinct lines of this task, newest last.
+  useEffect(() => {
+    if (!status || ended(status)) {
+      setTrail([]);
+      setStopping(false);
+      setPausing(false);
+      return;
+    }
+    setTrail((t) =>
+      t[t.length - 1] === status.message ? t : [...t, status.message].slice(-4),
+    );
+  }, [status]);
+  if (!status) return null;
+  const done = trail.slice(0, -1);
+  return (
+    <div className="nova-task">
+      <div className="nova-task-head">
+        <span className="nova-eyebrow">
+          {step ? `Step ${step.current} of ${step.total}` : "Working"}
+        </span>
+        <span className="nova-task-actions izk-no-drag">
+          <button
+            type="button"
+            className="nova-ghost"
+            disabled={pausing}
+            title="Pause after this step"
+            onClick={() => {
+              setPausing(true);
+              void api.pauseTask().catch(() => setPausing(false));
+            }}
+          >
+            <Pause size={11} strokeWidth={2.4} />
+            {pausing ? "Pausing" : "Pause"}
+          </button>
+          <button
+            type="button"
+            className="nova-stop"
+            disabled={stopping}
+            onClick={() => {
+              setStopping(true);
+              void api.cancelTask().catch(() => setStopping(false));
+            }}
+          >
+            <Square size={11} strokeWidth={2.4} />
+            {stopping ? "Stopping" : "Stop"}
+          </button>
+        </span>
+      </div>
+      <p className="nova-task-line">{status.message}</p>
+      {status.detail && <p className="nova-task-detail">{status.detail}</p>}
+      {step && (
+        <div
+          className="nova-bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={step.total}
+          aria-valuenow={step.current - 1}
+        >
+          <i style={{ width: `${((step.current - 1) / step.total) * 100}%` }} />
+        </div>
+      )}
+      {done.length > 0 && (
+        <ol className="nova-trail">
+          {done.map((d, i) => (
+            <li key={`${i}-${d}`}>{d}</li>
+          ))}
+        </ol>
+      )}
+      {shot && (
+        <img
+          className="nova-shot"
+          src={shot}
+          alt="What Izuki's window shows now"
+        />
+      )}
+    </div>
+  );
+}
+
+/** Izuki asks first: the same request the on-screen card shows, answered through the one approval engine. */
+function Approve({
+  requests,
+  compact,
+}: {
+  requests: ApprovalRequest[];
+  compact?: boolean;
+}) {
+  const r = requests[0];
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState("");
+  useEffect(() => setSaid(""), [r?.id]);
+  if (!r) return null;
+  const where = [
+    r.app,
+    r.site ? r.site.replace(/^https?:\/\/(www\.)?/, "").split("/")[0] : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const decide = (yes: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    void api
+      .approvalAnswer(r.id, yes)
+      .then(setSaid)
+      .catch((e) => setSaid(String(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div
+      className={cx("nova-ask", compact && "is-compact")}
+      role="alertdialog"
+      aria-labelledby={`nova-ask-${r.id}`}
+    >
+      <span className="nova-eyebrow">
+        Before I do this
+        {requests.length > 1 ? ` · 1 of ${requests.length}` : ""}
+      </span>
+      <p id={`nova-ask-${r.id}`} className="nova-ask-what">
+        {r.target || "This action"}
+        {where && <small>{where}</small>}
+      </p>
+      {r.draft && !compact && <pre className="nova-ask-draft">{r.draft}</pre>}
+      {r.consequence && !compact && (
+        <p className="nova-task-detail">{r.consequence}</p>
+      )}
+      {said ? (
+        <p className="nova-task-detail">{said}</p>
+      ) : (
+        <div className="nova-ask-row izk-no-drag">
+          <button
+            type="button"
+            className="nova-ghost"
+            disabled={busy}
+            onClick={() => decide(false)}
+          >
+            Not now
+          </button>
+          <button
+            type="button"
+            className="nova-primary"
+            disabled={busy}
+            onClick={() => decide(true)}
+          >
+            {r.yes || "Allow"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const MISSION_WORD: Partial<Record<Mission["state"], string>> = {
+  waiting: "Waiting its turn",
+  running: "Working",
+  paused: "Paused",
+  needs_you: "Needs you",
+  needs_screen: "Needs your screen",
+  done: "Done",
+  partial: "Partly done",
+  stopped: "Stopped",
+  blocked: "Blocked",
+  failed: "Didn't work",
+  unverified: "Done, not checked",
+};
+
+/** The missions rail: the newest few, a press away from the full list. */
+function Missions({ missions }: { missions: Mission[] }) {
+  const setTab = useIzuki((s) => s.setTab);
+  const shown = [...missions].sort((a, b) => b.at - a.at).slice(0, 3);
+  if (!shown.length) return null;
+  return (
+    <footer className="nova-missions" aria-label="Missions">
+      <span className="nova-eyebrow">Missions</span>
+      <div>
+        {shown.map((m) => (
+          // Missions live on the Draw page (MissionsCard).
+          <button
+            key={m.id}
+            type="button"
+            className="nova-mission izk-no-drag"
+            data-state={m.state}
+            onClick={() => setTab("draw")}
+            title={m.text}
+          >
+            <b>{m.text}</b>
+            <small>{MISSION_WORD[m.state] ?? m.state}</small>
+          </button>
+        ))}
+      </div>
+    </footer>
+  );
+}

@@ -282,7 +282,8 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
 // a pending transcription is cancelled too, and a hands-free conversation
 // listens again on close or when a crashed capsule's claim expires.
 {
-  const engine = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceEngine.tsx"), "utf8");
+  // Line endings normalised: a Windows checkout (autocrlf) has CRLF, and the last check spans two lines.
+  const engine = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceEngine.tsx"), "utf8").replace(/\r\n/g, "\n");
   is("only the opening claim takes the microphone", engine.includes("if (active && !was) {"), true);
   is("the takeover cancels listening and transcription alike", /Quick Touch took the microphone"\);[\s\S]{0,160}?cancelListen\.current\?\.\(\);/.test(engine), true);
   is("a held dictation already running stops when the capsule opens", /if \(holdDictate\.current\) \{\s*holdDictate\.current = false;\s*void emit\(EV\.talkWave, "off"\);\s*\}\s*cancelListen\.current\?\.\(\);/.test(engine), true);

@@ -237,6 +237,7 @@ export const MOCK_SETTINGS: Settings = {
   learn_city: false,
   app_theme: "nova",
   app_theme_color: "",
+  panel_layout: "stage",
   flows_keep_days: 1,
   wake_sensitivity: "normal",
   keep_reply: false,

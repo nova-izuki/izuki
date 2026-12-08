@@ -32,7 +32,7 @@ function totalFrom(status: StatusEvent | null): number {
 }
 
 /** Same quiet step grammar the status card uses ("Step 2 of 5"). */
-function readStep(status: StatusEvent | null): Step | null {
+export function readStep(status: StatusEvent | null): Step | null {
   if (!status) return null;
   // Accept both "Step 2 of 5" and the compact "Step 1/4" form.
   const hit = /step\s+(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(`${status.message} ${status.detail ?? ""}`);
@@ -49,7 +49,7 @@ function readStep(status: StatusEvent | null): Step | null {
 }
 
 /** A status that means there is no task left to show. */
-function ended(status: StatusEvent): boolean {
+export function ended(status: StatusEvent): boolean {
   return (
     status.kind === "success" ||
     status.kind === "error" ||

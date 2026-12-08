@@ -334,6 +334,8 @@ export interface Settings {
   app_theme: string;
   /** The colour for the "custom" theme (#rrggbb). */
   app_theme_color: string;
+  /** Panel layout: "stage" (NOVA: conversation, live task stage, floating dock) or "classic" (tab row). */
+  panel_layout: "stage" | "classic";
   /** The TV's address on the home Wi-Fi ("" = find it). */
   tv_host: string;
   tv_pair: string;

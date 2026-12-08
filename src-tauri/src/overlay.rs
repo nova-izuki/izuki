@@ -233,7 +233,10 @@ pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     // `.center()`, which needs live monitor geometry from the windowing event
     // loop — not available this early, before `.run()` starts pumping it.
     let desktop = capture::virtual_bounds();
-    let (w_px, h_px) = (560.0_f64, 720.0_f64);
+    // Wide enough for NOVA Stage's conversation and stage side by side
+    // (the page switches at 980 px), where the screen has the room.
+    let w_px = if desktop.w >= 1366 { 1040.0_f64 } else { 560.0_f64 };
+    let h_px = 720.0_f64;
     let x = desktop.x as f64 + (desktop.w as f64 - w_px) / 2.0;
     let y = desktop.y as f64 + (desktop.h as f64 - h_px) / 2.0;
 

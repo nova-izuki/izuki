@@ -188,6 +188,7 @@ export function createCore(canvas, { quality = "balanced", reducedMotion = false
 
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return; // not laid out yet (hidden or collapsed)
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -223,7 +224,9 @@ export function createCore(canvas, { quality = "balanced", reducedMotion = false
     renderer.render(scene, camera);
   }
 
-  const start = () => { if (!running) { running = true; last = performance.now(); renderer.setAnimationLoop(frame); } };
+  // awake: the host says someone is looking (the app rests it while its window isn't in use).
+  let awake = true;
+  const start = () => { if (!running && awake && !document.hidden) { running = true; last = performance.now(); renderer.setAnimationLoop(frame); } };
   const stop = () => { running = false; renderer.setAnimationLoop(null); };
   // A hidden page renders nothing.
   const onVisible = () => (document.hidden ? stop() : start());
@@ -243,6 +246,10 @@ export function createCore(canvas, { quality = "balanced", reducedMotion = false
       u.uAurora.value.set(light ? "#5A52D9" : PALETTE.aurora);
       u.uPearl.value.set(light ? "#1B2A44" : PALETTE.pearl);
     },
+    /** Match the canvas's current size (call when its box changes). */
+    resize,
+    /** Run or rest: false stops drawing entirely, true carries on. */
+    setAwake(on) { awake = !!on; if (awake) start(); else stop(); },
     /** Set the real state Izuki is in. */
     setState(next) {
       if (!STATES[next]) return;
@@ -271,6 +278,8 @@ export function createCore(canvas, { quality = "balanced", reducedMotion = false
       document.removeEventListener("visibilitychange", onVisible);
       removeEventListener("resize", resize);
       geo.dispose(); mat.dispose(); renderer.dispose();
+      // Give the GPU context back now: browsers cap live contexts, and a remount makes a new one.
+      renderer.forceContextLoss();
     },
   };
 }
