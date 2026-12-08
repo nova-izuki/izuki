@@ -2352,3 +2352,346 @@ body.no-glass *::after {
   .x-presence-foot button { font-size: 8.5px; }
   .x-listen-tries button { font-size: 9.5px; padding: 0 9px; }
 }
+/* ---------------------------------------------------------------------------
+   Same presence, better manners.
+
+   The glass, the cyan light and the coral yes stay. What changes: native
+   Segoe type instead of a web stack, sentence-case chrome instead of HUD
+   labels, real stroke icons instead of glyphs, a quieter rim and a panel that
+   keeps its footer visible at 720p.
+   ------------------------------------------------------------------------- */
+
+body[data-concept="dot"] {
+  --sans: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: "Cascadia Code", "SF Mono", ui-monospace, monospace;
+}
+body[data-concept="dot"] ::selection { background: rgba(158, 232, 255, 0.22); }
+
+.x-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.x-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* chrome: product labels, not demo labels */
+.x-top {
+  height: 62px;
+  padding: 0 28px;
+  background: linear-gradient(180deg, rgba(5, 7, 13, 0.8), rgba(5, 7, 13, 0));
+}
+.x-back {
+  color: rgba(244, 247, 255, 0.48);
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.x-brand { font-family: var(--sans); }
+.x-brand i {
+  color: var(--ice);
+  font-family: var(--sans);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  opacity: 0.8;
+}
+.x-tag {
+  color: rgba(244, 247, 255, 0.34);
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.x-demo {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: rgba(244, 247, 255, 0.4);
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.x-settings-button {
+  min-height: 32px;
+  border-radius: 999px;
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.x-head-button {
+  font-family: var(--sans);
+  font-size: 11.5px;
+  letter-spacing: 0;
+}
+
+/* the desktop keeps its photograph; the grid steps back */
+.x-wall::before { opacity: 0.08; }
+.x-wall::after { opacity: 0.35; }
+
+/* the presence: same glass, a quieter rim, room to breathe */
+.x-presence {
+  width: min(760px, calc(100vw - 40px));
+  bottom: 112px;
+  padding: 17px 20px 14px;
+  border-color: rgba(158, 232, 255, 0.2);
+  border-radius: 24px;
+  background:
+    radial-gradient(80% 60% at 15% 0%, rgba(158, 232, 255, 0.1), transparent 58%),
+    linear-gradient(180deg, rgba(17, 23, 37, 0.93), rgba(7, 11, 19, 0.96));
+  box-shadow:
+    0 34px 90px -38px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(26px) saturate(130%);
+  -webkit-backdrop-filter: blur(26px) saturate(130%);
+}
+.x-presence::before { opacity: 0.22; }
+.x-presence::after { opacity: 0.5; }
+
+.x-live { box-shadow: 0 0 8px rgba(158, 232, 255, 0.7); }
+.x-identity-name { font-family: var(--sans); font-size: 11px; letter-spacing: 0.18em; }
+.x-auto {
+  padding: 0;
+  border: 0;
+  color: rgba(244, 247, 255, 0.42);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  letter-spacing: 0;
+}
+.x-auto i { width: 5px; height: 5px; box-shadow: none; animation: none; background: var(--ice); }
+.x-context {
+  color: rgba(244, 247, 255, 0.46);
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+.x-heard { font-size: 12.5px; }
+.x-heard span { font-family: var(--sans); font-size: 9.5px; letter-spacing: 0.08em; }
+
+/* one idea per line, in the platform's own voice */
+.x-headline {
+  font-family: var(--sans);
+  font-size: clamp(30px, 3.1vw, 38px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+.x-sub {
+  max-width: 68ch;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.x-kicker {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+}
+
+.x-steps { gap: 14px; }
+.x-steps li { font-family: var(--sans); font-size: 11.5px; letter-spacing: 0; }
+.x-steps i { width: 16px; height: 16px; }
+
+/* the proposal: unchanged order, clearer surface */
+.x-action {
+  padding: 13px 14px 12px;
+  border-radius: 16px;
+}
+.x-action-who b { font-family: var(--sans); font-size: 13px; }
+.x-action-who small { font-family: var(--sans); font-size: 10.5px; }
+.x-badge {
+  padding: 0;
+  border: 0;
+  color: rgba(158, 232, 255, 0.66);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  letter-spacing: 0;
+}
+.x-draft { font-family: var(--sans); font-size: 13px; line-height: 1.55; }
+.x-action-buttons { gap: 7px; margin-top: 12px; }
+.x-primary {
+  min-height: 42px;
+  border-radius: 12px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 650;
+  box-shadow:
+    0 10px 26px -18px rgba(255, 90, 60, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.x-primary span { font-family: var(--sans); }
+.x-ghost {
+  min-height: 42px;
+  border-radius: 12px;
+  font-family: var(--sans);
+  font-size: 12px;
+}
+.x-fine { font-family: var(--sans); font-size: 10.5px; }
+.x-sent b { font-family: var(--sans); font-size: 13px; }
+.x-sent p { font-family: var(--sans); font-size: 11px; }
+
+/* the three other things, same tiles, proper icons */
+.x-quick { gap: 7px; margin-top: 10px; }
+.x-quick-btn { min-height: 50px; padding: 0 10px; border-radius: 12px; }
+.x-quick-btn > span { width: 26px; height: 26px; font-size: 0; }
+.x-quick-btn > span .x-icon { width: 15px; height: 15px; }
+.x-quick-btn b { font-family: var(--sans); font-size: 12px; }
+.x-quick-btn small { font-family: var(--sans); font-size: 9.5px; }
+
+.x-apps-ready { min-height: 52px; border-radius: 13px; }
+.x-apps-copy b { font-family: var(--sans); font-size: 11.5px; }
+.x-apps-copy small { font-family: var(--sans); font-size: 9.5px; }
+.x-chev { font-size: 18px; }
+
+.x-presence-foot { margin-top: 10px; font-family: var(--sans); font-size: 11px; }
+.x-presence-foot button { font-family: var(--sans); font-size: 11px; }
+
+.x-type input { font-family: var(--sans); font-size: 12.5px; border-radius: 10px; }
+
+/* capabilities: stroke icons at label size */
+.x-cap span .x-icon { width: 15px; height: 15px; }
+
+/* the dot: the same pearl, less bloom */
+.x-dot {
+  width: 60px;
+  height: 60px;
+  bottom: 50px;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 16px 34px -14px rgba(0, 0, 0, 0.8),
+    0 0 26px rgba(158, 232, 255, 0.15);
+}
+.x-dot::before { opacity: 0.5; }
+.x-dot-core { inset: 16px; filter: none; box-shadow: 0 0 15px rgba(158, 232, 255, 0.3); }
+.x-dot-ring { inset: -6px; border-color: rgba(158, 232, 255, 0.14); }
+.x-dot:hover {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 18px 38px -14px rgba(0, 0, 0, 0.85),
+    0 0 32px rgba(158, 232, 255, 0.22);
+}
+.x-dot-hint { font-family: var(--sans); font-size: 8.5px; letter-spacing: 0.06em; }
+
+/* listening: same halo, calmer copy furniture */
+.x-listen-state { font-family: var(--sans); font-size: 30px; }
+.x-listen-said { font-family: var(--sans); font-size: 16px; }
+.x-listen-tries button { font-family: var(--sans); font-size: 11.5px; }
+.x-listen-skip { font-family: var(--sans); font-size: 10px; letter-spacing: 0.02em; }
+.x-listen-hint { font-family: var(--sans); font-size: 9px; letter-spacing: 0.02em; }
+
+/* sheets: same glass, easier reading */
+.x-sheet { border-radius: 24px; }
+.x-sheet h2 { font-family: var(--sans); font-size: 27px; font-weight: 550; }
+.x-sheet-copy { font-family: var(--sans); font-size: 12px; }
+.x-close { font-size: 16px; }
+.x-app-list b { font-family: var(--sans); font-size: 12px; }
+.x-app-list small { font-family: var(--sans); font-size: 10px; }
+.x-app-state { font-family: var(--sans); font-size: 10px; letter-spacing: 0; }
+.x-app-act { font-size: 10.5px; }
+.x-connect-app p { font-family: var(--sans); font-size: 11.5px; }
+.x-scopes li { font-family: var(--sans); font-size: 11.5px; }
+.x-connect-status { font-family: var(--sans); font-size: 11px; }
+.x-switch b, .x-locked b { font-family: var(--sans); font-size: 11.5px; }
+.x-switch small, .x-locked small { font-family: var(--sans); font-size: 10px; }
+.x-ledger time { font-family: var(--sans); font-size: 9px; }
+.x-ledger p { font-family: var(--sans); font-size: 11px; }
+.x-badge-auto { color: rgba(158, 232, 255, 0.66); border: 0; }
+.x-toast { font-family: var(--sans); font-size: 10.5px; }
+.x-taskbar-search, .x-taskbar-time { font-family: var(--sans); }
+
+@media (max-width: 720px) {
+  .x-top { height: 56px; padding: 0 16px; gap: 10px; }
+  .x-tag, .x-demo { display: none; }
+  .x-presence {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    padding: 14px 14px 14px;
+    border-radius: 24px 24px 0 0;
+  }
+  body[data-state="asleep"] .x-presence,
+  body[data-state="listening"] .x-presence { transform: translateY(18px); }
+  .x-headline { font-size: 26px; }
+  .x-quick-btn { min-height: 44px; }
+  .x-quick-btn b { font-size: 11.5px; }
+  .x-primary { min-height: 46px; font-size: 14px; }
+  .x-ghost { min-height: 40px; font-size: 11.5px; }
+  .x-dot { width: 54px; height: 54px; }
+  .x-dot-core { inset: 14px; }
+}
+
+/* Listening is a sheet over the work, not a blackout. The desktop and the
+   panel stay visible behind it, and Back is always in reach. */
+.x-listen {
+  background: rgba(5, 8, 14, 0.58);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+}
+.x-listen-inner {
+  width: min(560px, calc(100vw - 32px));
+  max-width: 560px;
+  padding: 24px 28px 20px;
+  border: 1px solid rgba(214, 226, 255, 0.16);
+  border-radius: 26px;
+  background: linear-gradient(180deg, rgba(17, 23, 37, 0.95), rgba(9, 13, 21, 0.97));
+  box-shadow:
+    0 40px 100px -40px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.x-halo { width: min(112px, 30vw); margin: 14px 0 12px; }
+.x-listen-state { font-size: 28px; }
+.x-listen-said { margin-top: 10px; font-size: 15px; }
+.x-listen-try { margin-top: 16px; }
+.x-listen-tries { margin-top: 12px; }
+.x-listen-skip { margin-top: 14px; }
+.x-listen-hint { margin-top: 8px; }
+
+@media (min-width: 721px) {
+  body[data-state="awake"] .x-dot:hover ~ .x-dot-hint,
+  body[data-state="awake"] .x-dot:focus-visible ~ .x-dot-hint {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+@media (max-width: 720px) {
+  .x-listen-inner {
+    width: calc(100vw - 24px);
+    padding: 20px 18px 16px;
+    border-radius: 22px;
+  }
+  .x-halo { width: min(88px, 28vw); margin: 10px 0 8px; }
+  .x-listen-state { font-size: 24px; }
+  .x-listen-said { margin-top: 6px; font-size: 14px; }
+  .x-listen-tries { margin-top: 12px; }
+  .x-listen-skip { margin-top: 12px; }
+}
+
+/* At 320 the sheet must still show the footer. The three actions become one
+   row of compact buttons instead of three stacked rows. */
+@media (max-width: 380px) {
+  .x-presence { padding: 12px 12px 12px; }
+  .x-headline { font-size: 24px; }
+  .x-sub { font-size: 12.5px; line-height: 1.48; }
+  .x-action { padding: 11px 11px 10px; }
+  .x-draft { font-size: 12.5px; }
+  .x-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .x-quick-btn {
+    min-height: 60px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+  }
+  .x-quick-btn > span { width: 18px; height: 18px; }
+  .x-quick-btn > span .x-icon { width: 14px; height: 14px; }
+  .x-quick-btn b { font-size: 10.5px; white-space: normal; }
+  .x-apps-ready { min-height: 46px; }
+  .x-presence-foot { font-size: 10px; }
+}

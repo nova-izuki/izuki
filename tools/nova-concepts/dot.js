@@ -100,17 +100,17 @@ const SCENES = {
   mail: () =>
     mailSent
       ? {
-          context: "In Gmail · Sarah Chen · sent just now",
+          context: "Gmail · Sarah Chen · sent just now",
           headline: "Sent to Sarah.",
           sub: "Friday at 10. I’ll tell you when she replies — nothing else is moving.",
         }
       : {
-          context: "In Gmail · 1 new from Sarah",
+          context: "Gmail · 1 new from Sarah",
           headline: "I can reply to Sarah.",
           sub: "She asked if Friday at 10 works. I wrote this — you only need to say yes.",
         },
   day: {
-    context: "Today · 3 things · walkthrough at 10:00",
+    context: "Calendar · 3 things · walkthrough at 10:00",
     headline: "Your day, handled.",
     sub: "One walkthrough, one focus block and the deck. I can make room for all three.",
   },
@@ -120,7 +120,7 @@ const SCENES = {
     sub: "Timeline-v4.pdf is the revised one Sarah mentioned. I can attach it to your reply.",
   },
   web: {
-    context: "On the web · Houston weekend · 3 sources",
+    context: "Web · Houston weekend · 3 sources",
     headline: "Saturday is the good day.",
     sub: "Dry and warm, around 24°C. Sunday turns wet after 4pm — I checked three sources.",
   },
@@ -171,11 +171,11 @@ function setState(next) {
   if (hint) {
     hint.textContent =
       next === "awake"
-        ? "Talk · Space"
+        ? "Press Space to talk"
         : next === "asleep"
           ? phone
-            ? "Tap me to wake"
-            : "Tap me · or press Space"
+            ? "Tap to wake"
+            : "Tap to wake · or press Space"
           : "Listening…";
   }
 }
@@ -227,7 +227,7 @@ function wake() {
       setState("awake");
       showScene(pendingScene);
     },
-    reduced ? 900 : 4200
+    reduced ? 900 : 6000
   );
 }
 
@@ -322,7 +322,7 @@ function doConnect() {
     updateConnector(pendingApp, true);
     status.textContent = "Connected as demo@izuki.local · demo only.";
     button.textContent = "Connected";
-    logActivity(`Connected ${app.name}`, "DEMO", true);
+    logActivity(`Connected ${app.name}`, "Demo", true);
     toast(`${app.name} connected · local demo`);
 
     window.setTimeout(() => {
@@ -373,7 +373,7 @@ function sendDraft() {
   renderSteps(true);
   showScene("mail");
 
-  logActivity("Sent the reply to Sarah", "YOU SAID YES");
+  logActivity("Sent the reply to Sarah", "You said yes");
   toast("Sent to Sarah · local demo");
 }
 
@@ -386,7 +386,7 @@ function undoDraft() {
   renderSteps(false);
   showScene("mail");
 
-  logActivity("Restored the draft", "AUTO", true);
+  logActivity("Restored the draft", "Auto", true);
   toast("Draft restored · nothing was sent twice");
 }
 
@@ -426,7 +426,7 @@ function saveDraft() {
   $("[data-headline]").textContent = "Updated. Still yours to send.";
   $("[data-sub]").textContent = "Here’s the updated draft. Nothing sends until you tap.";
   renderSteps(false);
-  logActivity("Updated the draft", "AUTO", true);
+  logActivity("Updated the draft", "Auto", true);
   toast("Draft updated · nothing sent");
 }
 
@@ -608,7 +608,7 @@ $("[data-type]")?.addEventListener("submit", (event) => {
 
   input.value = "";
   typeInstead(false);
-  $("[data-context]").textContent = `You typed · “${text}”`;
+  $("[data-context]").textContent = `You typed “${text}”`;
   $("[data-headline]").textContent = "I’ve got it.";
   $("[data-sub]").textContent = "The real app would answer right here. This study has no model.";
   toast("Typed requests use the same brain in the real app. This study has no model.");
