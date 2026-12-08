@@ -24,7 +24,7 @@ measured performance contract, plus a prototype surface on which to judge it.
 | --- | --- |
 | `docs/app/nova-core.js` | Reusable engine: three formations, GPU points, morph timeline, quality levels, reduced-motion still frames. No dependency, no own loop, no DOM until called. |
 | `tools/nova-spatial/` | Prototype page, controller, loopback server, tests, README. |
-| `tools/nova-concepts/` | Three working layout studies on the same core (Orbit, Folio, Atlas), the composer-less Dot presence study, a spatial concept board, and the liquid-glass pass. Experimental; not product tokens. |
+| `tools/nova-concepts/` | Three working layout studies on the same core (Orbit, Folio, Atlas), the composer-less Dot presence study, an orb concept home, and the liquid-glass pass. Experimental; not product tokens. |
 | `docs/NOVA-SPATIAL-FREEBUFF.md` | This handoff. |
 | `docs/COLLAB.md` | Claim row. |
 
@@ -71,6 +71,11 @@ core.dispose();
   glass transport composer.
 - **Atlas** — a spatial map of places over the core; choosing a place opens a
   workspace with a glass command capsule and context pane.
+
+The index is now an orb home study from the owner's latest reference: one
+glass orb, “Your AI Companion.”, a single voice bar, Automatic and five
+one-tap starts. It is a concept for judging the front door, not a Stage
+proposal; Stage remains Claude's solid, quieter panel.
 
 The shared material is a study, not a token handoff: ice `#9EE8FF`, violet
 `#A99BFF`, orchid `#F0A6FF`, one ember `#FF5A3C` signal and pearl highlights.
