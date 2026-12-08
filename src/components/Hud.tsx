@@ -187,6 +187,24 @@ export function Hud({ preview = null }: { preview?: HudData | null } = {}) {
   // so it isn't limited to the fixes it worked out by itself.
   const [line, setLine] = useState("");
   const [micHeld, setMicHeld] = useState(false);
+  // VoiceEngine ignores the dictate key while the Quick Touch capsule holds
+  // the microphone, so the button says so instead of looking pressed.
+  const [quickTouchMic, setQuickTouchMic] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    const off = on<boolean>(EV.quickTouchActive, (active) => {
+      window.clearTimeout(timer);
+      setQuickTouchMic(!!active);
+      if (!active) return;
+      setMicHeld(false);
+      // Same 3-minute safety as VoiceEngine: a capsule that crashed never says it closed.
+      timer = window.setTimeout(() => setQuickTouchMic(false), 180_000);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      void off.then((stop) => stop());
+    };
+  }, []);
   const lineRef = useRef<HTMLInputElement>(null);
   const sendLine = (e: React.FormEvent) => {
     e.preventDefault();
@@ -299,10 +317,12 @@ export function Hud({ preview = null }: { preview?: HudData | null } = {}) {
                   />
                   <button
                     type="button"
-                    title="Speak it — hold while you talk"
+                    title={quickTouchMic ? "Quick Touch is using the microphone" : "Speak it — hold while you talk"}
                     aria-label="Speak to Autopilot"
                     aria-pressed={micHeld}
+                    disabled={quickTouchMic}
                     onPointerDown={() => {
+                      if (quickTouchMic) return;
                       lineRef.current?.focus();
                       setMicHeld(true);
                       void emit(EV.dictate);
@@ -316,7 +336,7 @@ export function Hud({ preview = null }: { preview?: HudData | null } = {}) {
                       setMicHeld(false);
                       void emit(EV.dictateRelease);
                     }}
-                    className={`pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded-full border transition ${micHeld ? "border-cyan-300/70 bg-cyan-300/25 text-cyan-50" : "border-cyan-300/30 bg-cyan-300/10 text-cyan-100/80 hover:bg-cyan-300/25"}`}
+                    className={`pointer-events-auto inline-flex h-6 w-6 items-center justify-center rounded-full border transition ${micHeld ? "border-cyan-300/70 bg-cyan-300/25 text-cyan-50" : "border-cyan-300/30 bg-cyan-300/10 text-cyan-100/80 hover:bg-cyan-300/25"} disabled:opacity-40`}
                   >
                     <Mic size={13} />
                   </button>
