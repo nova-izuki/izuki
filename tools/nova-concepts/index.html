@@ -3,145 +3,176 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IZUKI NOVA — three layouts + Dot</title>
-<meta name="description" content="Three working IZUKI layout concepts — Orbit, Folio and Atlas — plus Dot, the composer-less ambient presence study. Built by Freebuff for review with Claude Code.">
+<title>IZUKI NOVA — Dot, the ambient presence</title>
+<meta name="description" content="IZUKI NOVA concept board: Dot, a composer-less presence that reads the app in front, drafts the next action and asks before it writes. Orbit, Folio and Atlas layout studies included.">
 <meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="./base.css">
 <link rel="stylesheet" href="./index.css">
 </head>
 <body data-page="index">
-  <div class="i-bg" aria-hidden="true"></div>
+  <div class="n-bg" aria-hidden="true"></div>
 
-  <header class="i-top">
-    <p class="i-mark">IZUKI <i>NOVA</i></p>
-    <p class="i-meta">Concepts · December 2026</p>
-    <p class="i-credit">Freebuff × Claude Code</p>
+  <svg class="n-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M3 10h18"></path></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6z"></path><path d="M14 2v5h5"></path></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"></path></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 5 3 7 7 9 4-2 7-4 7-9V6z"></path><path d="m9 12 2 2 4-4"></path></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"></path></symbol>
+  </svg>
+
+  <header class="n-top">
+    <a class="n-mark" href="./index.html">IZUKI <i>NOVA</i></a>
+    <nav class="n-nav" aria-label="Studies">
+      <a href="./orbit.html">Orbit</a>
+      <a href="./folio.html">Folio</a>
+      <a href="./atlas.html">Atlas</a>
+      <a href="./dot.html" aria-current="page">Dot</a>
+    </nav>
+    <p class="n-tag">Design study · December 2026</p>
   </header>
 
-  <main class="i-main">
-    <section class="i-hero">
-      <p class="i-kicker">Interface studies</p>
-      <h1>Three ways<br>to be <em>IZUKI.</em></h1>
-      <div class="i-intro">
-        <p>Each layout changes where navigation lives, how the workspace is composed and how you move through IZUKI. The intelligence core, the particle system and the motion language are shared. The layout is not.</p>
-        <p>Open each one and use it. Type, switch modes, open settings, try a phone width. Then open <b>Dot</b>: the same core with no composer, a Gmail draft, connectors, web sources and an approval step. The replies are local samples; no model or account is connected.</p>
-      </div>
-    </section>
-
-    <section class="i-pivot" aria-labelledby="i-pivot-title">
-      <div class="i-pivot-copy">
-        <p class="i-kicker">The next direction</p>
-        <h2 id="i-pivot-title">Just <em>Dot.</em></h2>
-        <p>A chrome presence that wakes, reads the app in front, proposes the next action and stops for a yes before it sends. Gmail, Calendar, Drive, Slack and the web are connectors. Typing is the fallback, not the front door.</p>
-        <a class="i-pivot-link" href="./dot.html" target="_blank" rel="noopener">Open the presence study <i aria-hidden="true">↗</i></a>
-      </div>
-      <div class="i-pivot-figure" aria-hidden="true">
-        <div class="i-pivot-aurora"></div>
-        <div class="i-pivot-halo"></div>
-        <div class="i-pivot-core"></div>
-        <div class="i-pivot-card"><span>Draft ready</span><b>Reply to Sarah</b><i>Send it · asks first</i></div>
-        <div class="i-pivot-chip i-pivot-chip-web">WEB · 3 SOURCES</div>
-        <div class="i-pivot-chip i-pivot-chip-wake">HEY NOVA</div>
-      </div>
-    </section>
-
-    <section class="i-list" aria-label="The three layout concepts">
-      <a class="i-row" href="./orbit.html" target="_blank" rel="noopener">
-        <span class="i-num">01</span>
-        <div class="i-body">
-          <div class="i-title-row"><h2>Orbit</h2><span class="i-tag">Borderless field</span></div>
-          <p class="i-desc">The intelligence core is the navigation. A conversation field on the left, a living particle stage on the right, and a floating typographic rail at the edge. There is no sidebar to learn.</p>
-          <p class="i-best">Best for · the home moment, presence, a first ten seconds that explains itself.</p>
-          <span class="i-open">Open concept <i aria-hidden="true">↗</i></span>
+  <main class="n-main">
+    <section class="n-hero" aria-labelledby="n-title">
+      <div class="n-copy">
+        <p class="n-eyebrow">One presence. Everywhere.</p>
+        <h1 id="n-title">One intelligence.<br><em>Everywhere.</em></h1>
+        <p class="n-lede">A calm surface that reads the app in front, writes the next action and stops for your yes. No composer, no app to open first.</p>
+        <div class="n-actions">
+          <a class="n-primary" href="./dot.html">Open Dot <svg class="n-icon" aria-hidden="true"><use href="#i-arrow"></use></svg></a>
+          <a class="n-ghost" href="#layouts">The three layouts</a>
         </div>
-        <div class="i-figure i-figure-orbit" aria-hidden="true">
-          <div class="i-fig-field"><b></b><b></b><b></b><b></b><span></span></div>
-          <div class="i-fig-stage">
-            <div class="i-fig-core"></div>
-            <div class="i-fig-rail"><b></b><b></b><b></b><b></b><b></b></div>
+        <ul class="n-meta">
+          <li>No composer</li>
+          <li>Approval first</li>
+          <li>Local demo</li>
+        </ul>
+      </div>
+
+      <div class="n-stage">
+        <div class="n-window">
+          <div class="n-winbar">
+            <span class="n-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="n-url">mail.google.com</span>
+            <span class="n-winbtns" aria-hidden="true">— □ ×</span>
+          </div>
+          <div class="n-app">
+            <aside class="n-side" aria-hidden="true">
+              <div class="n-side-top"><span class="n-gmail">M</span><span class="n-search">Search mail</span></div>
+              <nav class="n-folders">
+                <span class="on">Inbox <b>3</b></span>
+                <span>Starred</span>
+                <span>Snoozed</span>
+                <span>Sent</span>
+                <span>Drafts <b>1</b></span>
+                <span>Projects</span>
+              </nav>
+            </aside>
+            <div class="n-list" aria-hidden="true">
+              <div class="n-msg on"><b>Sarah Chen</b><span>Re: Friday walkthrough</span><small>9:38</small></div>
+              <div class="n-msg"><b>Northwind Studio</b><span>Timeline v4 — comments</span><small>8:12</small></div>
+              <div class="n-msg"><b>GitHub</b><span>[izuki] Build passed</span><small>7:55</small></div>
+              <div class="n-msg"><b>Calendar</b><span>Friday · 10:00 — Walkthrough</span><small>Yesterday</small></div>
+            </div>
+            <article class="n-read">
+              <div class="n-read-head">
+                <span class="n-ava">SC</span>
+                <div><b>Sarah Chen</b><small>to me · 9:38</small></div>
+                <span class="n-star" aria-hidden="true">☆</span>
+              </div>
+              <p>Hey — Friday at 10 still good? I can bring the prototype and the revised timeline.</p>
+              <p>If we can keep it to 30 minutes, I can get the team notes out the same afternoon.</p>
+              <p class="n-sign">— Sarah</p>
+              <span class="n-chip">◷ Fri · 10:00 · Walkthrough</span>
+            </article>
+          </div>
+
+          <div class="n-dotcard">
+            <div class="n-dothead">
+              <span class="n-orb" aria-hidden="true"></span>
+              <b>IZUKI</b>
+              <span class="n-auto"><i aria-hidden="true"></i>Auto</span>
+            </div>
+            <h3>I can reply to Sarah.</h3>
+            <p>She asked if Friday at 10 works. I wrote this — you only need to say yes.</p>
+            <blockquote>Friday at 10 works. Bring the prototype and the timeline — I’ll set up the room. See you then.</blockquote>
+            <div class="n-dot-actions">
+              <button class="n-primary n-send" type="button">Send reply <span aria-hidden="true">→</span></button>
+              <button class="n-ghost" type="button">Change it</button>
+            </div>
+            <small>Nothing sends until you tap.</small>
           </div>
         </div>
-      </a>
 
-      <a class="i-row" href="./folio.html" target="_blank" rel="noopener">
-        <span class="i-num">02</span>
-        <div class="i-body">
-          <div class="i-title-row"><h2>Folio</h2><span class="i-tag">Editorial spread</span></div>
-          <p class="i-desc">A daily page, not a panel. A frosted editorial sheet, chapter navigation across the top, three asymmetrical columns and a chrome-rimmed particle aperture set into the page. Reading is the primary interaction.</p>
-          <p class="i-best">Best for · everyday work, long sessions, small screens, high zoom.</p>
-          <span class="i-open">Open concept <i aria-hidden="true">↗</i></span>
-        </div>
-        <div class="i-figure i-figure-folio" aria-hidden="true">
-          <div class="i-fig-chapters"><b></b><b></b><b></b><b></b><b></b></div>
-          <div class="i-fig-spread">
-            <div><i></i><i></i><i></i></div>
-            <div><b></b><b></b><b></b><b></b></div>
-            <div><span></span><span></span><span></span></div>
+        <aside class="n-mode">
+          <div class="n-mode-head">
+            <span class="n-mode-icon" aria-hidden="true">✦</span>
+            <div><b>Auto mode</b><small>IZUKI handles the details.</small></div>
+            <span class="n-switch" aria-hidden="true"><i></i></span>
           </div>
-          <div class="i-fig-aperture"></div>
-          <div class="i-fig-baseline"></div>
-        </div>
-      </a>
+          <ul>
+            <li>Reads the app in front</li>
+            <li>Drafts in your voice</li>
+            <li>Uses the right tools</li>
+            <li>Always asks before writes</li>
+          </ul>
+          <a class="n-mode-btn" href="./dot.html">Customize <span aria-hidden="true">›</span></a>
+        </aside>
 
-      <a class="i-row" href="./atlas.html" target="_blank" rel="noopener">
-        <span class="i-num">03</span>
-        <div class="i-body">
-          <div class="i-title-row"><h2>Atlas</h2><span class="i-tag">Spatial map</span></div>
-          <p class="i-desc">Every capability is a place. Five typographic destinations orbit the core, and choosing one zooms into a workspace. A persistent command bar holds the whole product together from anywhere.</p>
-          <p class="i-best">Best for · the website, discovery, power users who want the whole map.</p>
-          <span class="i-open">Open concept <i aria-hidden="true">↗</i></span>
+        <div class="n-float">
+          <span class="n-orb n-orb-sm" aria-hidden="true"></span>
+          <div><b>Floating assistant</b><small>Always there, never in the way.</small></div>
         </div>
-        <div class="i-figure i-figure-atlas" aria-hidden="true">
-          <div class="i-fig-map">
-            <div class="i-fig-map-core"></div>
-            <b class="p1"></b><b class="p2"></b><b class="p3"></b><b class="p4"></b><b class="p5"></b>
-          </div>
-          <div class="i-fig-command"><span></span><i></i></div>
-        </div>
-      </a>
-    </section>
 
-    <section class="i-recommend" aria-labelledby="i-recommend-title">
-      <p class="i-kicker">Recommendation</p>
-      <h2 id="i-recommend-title">Start with <em>Dot.</em><br>Keep Folio for the deep work.</h2>
-      <div class="i-recommend-body">
-        <p>Dot is the front door the last brief asked for: no composer, no app to open first. It wakes, reads the context in front, proposes one action and asks before a write. That is the ambient assistant, not a chat window with a smaller input box. It can be built on the existing brain, voice, Composio connectors and approval ledger; the missing piece is the surface and the willingness to make the dot primary.</p>
-        <p>Folio remains the strongest surface for reading and writing at length: editorial rather than app-like, cool light rather than glowing, typographic rather than card-based. Orbit is the best first impression and the best home for the core. Atlas is the most original map and the natural language of the website. Dot sits above them; it does not replace the page you open when the work needs room.</p>
-      </div>
-      <div class="i-roles">
-        <div><span>Front door</span><b>Dot</b><p>Wake, context, one proposed action, a yes before writes.</p></div>
-        <div><span>Every day</span><b>Folio</b><p>The working surface, the thread, the reading and writing.</p></div>
-        <div><span>Home moment</span><b>Orbit</b><p>Arrival, the first sentence and the living core.</p></div>
-        <div><span>The map</span><b>Atlas</b><p>The website, discovery and moving between capabilities.</p></div>
+        <p class="n-devices"><span>Desktop · full power</span><span>Phone · same presence</span></p>
       </div>
     </section>
 
-    <section class="i-compare" aria-labelledby="i-compare-title">
-      <div class="i-compare-head">
-        <p class="i-kicker">Comparison</p>
-        <h2 id="i-compare-title">Where each one wins — and what it costs.</h2>
+    <section class="n-capabilities" aria-labelledby="n-cap-title">
+      <div class="n-sec-head">
+        <p class="n-eyebrow">One surface</p>
+        <h2 id="n-cap-title">Every kind of work, in place.</h2>
       </div>
-      <div class="i-table-wrap">
-        <table>
-          <thead>
-            <tr><th scope="col">Criterion</th><th scope="col">Orbit</th><th scope="col">Folio</th><th scope="col">Atlas</th><th scope="col">Dot</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">First ten seconds</th><td>Immediate</td><td>Immediate</td><td>One choice first</td><td>Immediate</td></tr>
-            <tr><th scope="row">Daily work</th><td>Strong</td><td>Strongest</td><td>Good</td><td>Strong for action</td></tr>
-            <tr><th scope="row">Phone and zoom</th><td>Good</td><td>Strongest</td><td>Good</td><td>Strong</td></tr>
-            <tr><th scope="row">Distinctiveness</th><td>Strong</td><td>Strongest</td><td>Strongest</td><td>Strongest</td></tr>
-            <tr><th scope="row">Build risk</th><td>Low</td><td>Low</td><td>Highest</td><td>Medium</td></tr>
-          </tbody>
-        </table>
+      <div class="n-grid">
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-mail"></use></svg></span><b>Email</b><p>Read, draft and send — with your yes before it leaves.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-calendar"></use></svg></span><b>Calendar</b><p>See the day, plan around it; moving an event always asks.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-file"></use></svg></span><b>Files</b><p>Find the right file, open it, attach it to the reply.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-globe"></use></svg></span><b>Web</b><p>Search, read the sources and show the receipts.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-monitor"></use></svg></span><b>This PC</b><p>Screen, apps and windows — permission by permission.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-plus"></use></svg></span><b>More apps</b><p>Gmail, Drive, Slack, Notion and hundreds more.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-mic"></use></svg></span><b>Voice</b><p>Wake by name, or just press Space. Typing stays a fallback.</p></article>
+        <article class="n-card"><span class="n-ico"><svg class="n-icon"><use href="#i-shield"></use></svg></span><b>Safety</b><p>Sends, deletes, posts and purchases always wait for you.</p></article>
       </div>
-      <p class="i-compare-note">Judged on originality, attractiveness, usability, accessibility and performance. “Strongest” is a judgement from these working previews, not a benchmark. Dot is a direction study, not a fourth layout. Claude owns the design architecture; this is a direction to react to, not a decision.</p>
     </section>
 
-    <footer class="i-footer">
-      <p>Built by <b>Freebuff</b> in Claude's NOVA Stage language, handed over in draft PR #280. Nothing here is merged into a stable release. Design architecture, tokens and product integration remain with Claude Code.</p>
-      <p class="i-footer-meta">Sample replies are local · no model · no microphone · no screen capture · connectors simulated</p>
+    <section class="n-layouts" id="layouts" aria-labelledby="n-layouts-title">
+      <div class="n-sec-head">
+        <p class="n-eyebrow">The layouts</p>
+        <h2 id="n-layouts-title">Dot is the front door. The page stays for the work.</h2>
+      </div>
+      <div class="n-layout-row">
+        <a href="./orbit.html"><span>01</span><b>Orbit</b><small>Borderless field, the core as navigation.</small></a>
+        <a href="./folio.html"><span>02</span><b>Folio</b><small>Editorial spread for reading and writing.</small></a>
+        <a href="./atlas.html"><span>03</span><b>Atlas</b><small>The whole capability map, as places.</small></a>
+        <a class="is-dot" href="./dot.html"><span>04</span><b>Dot</b><small>Ambient presence, one proposed action.</small></a>
+      </div>
+    </section>
+
+    <footer class="n-footer">
+      <div class="n-spec">
+        <span class="n-spec-label">Design system</span>
+        <span>NOVA Spatial</span>
+        <span>Glass surfaces</span>
+        <span>Particle core</span>
+        <span>Adaptive type</span>
+        <span>Responsive</span>
+        <span>Approval-first</span>
+      </div>
+      <p class="n-note">Built by <b>Freebuff</b> in the NOVA Stage language · handed over in draft PR #280 · no model, microphone or account is connected in this study. Design architecture and tokens remain with Claude Code.</p>
     </footer>
   </main>
 </body>

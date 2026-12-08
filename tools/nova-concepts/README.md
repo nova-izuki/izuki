@@ -13,7 +13,8 @@ node tools/nova-spatial/serve.mjs
 ```
 
 The server honors `NOVA_PORT` (not `PORT`); the default is `5183`. Open
-`/tools/nova-concepts/` for the chooser. The chooser links each concept.
+`/tools/nova-concepts/` for the concept board. The board previews Dot and links
+each layout study.
 
 ## The three layouts
 

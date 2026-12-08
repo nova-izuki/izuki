@@ -24,7 +24,7 @@ measured performance contract, plus a prototype surface on which to judge it.
 | --- | --- |
 | `docs/app/nova-core.js` | Reusable engine: three formations, GPU points, morph timeline, quality levels, reduced-motion still frames. No dependency, no own loop, no DOM until called. |
 | `tools/nova-spatial/` | Prototype page, controller, loopback server, tests, README. |
-| `tools/nova-concepts/` | Three working layout studies on the same core (Orbit, Folio, Atlas), the composer-less Dot presence study, a chooser, and the liquid-glass pass. Experimental; not product tokens. |
+| `tools/nova-concepts/` | Three working layout studies on the same core (Orbit, Folio, Atlas), the composer-less Dot presence study, a spatial concept board, and the liquid-glass pass. Experimental; not product tokens. |
 | `docs/NOVA-SPATIAL-FREEBUFF.md` | This handoff. |
 | `docs/COLLAB.md` | Claim row. |
 
