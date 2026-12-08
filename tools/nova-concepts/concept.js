@@ -2,7 +2,7 @@
 // The layouts are deliberately different; the behaviour contract is one:
 // modes, a real composer, an honest local sample reply, working settings,
 // and the particle core following the selected mode.
-import { createNovaCore, recommendQuality } from "../../docs/app/nova-core.js";
+import { createNovaCore, recommendQuality } from "../../tools/nova-spatial/nova-core.js";
 
 const MODES = {
   talk: {

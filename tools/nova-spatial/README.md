@@ -32,7 +32,7 @@ RMS level; without it the level is zero, never a simulated wave.
 
 | File | What it is |
 | --- | --- |
-| `docs/app/nova-core.js` | The reusable engine: shapes, GLSL, quality, reduced-motion still frames. No dependencies, no own frame loop, no DOM until called. |
+| `tools/nova-spatial/nova-core.js` | The reusable engine: shapes, GLSL, quality, reduced-motion still frames. No dependencies, no own frame loop, no DOM until called. |
 | `tools/nova-spatial/index.html` | The prototype surface: typography, selective glass, controls, responsive layout, non-WebGL fallback. |
 | `tools/nova-spatial/demo.js` | Wiring only: buttons, pointer, real microphone RMS, measured FPS, one honest quality adaptation. |
 | `tools/nova-spatial/serve.mjs` | Loopback static server for review. |

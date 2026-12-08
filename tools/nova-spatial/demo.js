@@ -1,7 +1,7 @@
 // Controller for the NOVA Spatial prototype page.
-// The engine is in docs/app/nova-core.js; this file only wires real inputs
+// The engine is in tools/nova-spatial/nova-core.js; this file only wires real inputs
 // (buttons, pointer, optional microphone) to it and reports measured values.
-import { createNovaCore, recommendQuality, qualityPreset } from "../../docs/app/nova-core.js";
+import { createNovaCore, recommendQuality, qualityPreset } from "./nova-core.js";
 
 const canvas = document.getElementById("core");
 const stage = document.querySelector(".stage");
