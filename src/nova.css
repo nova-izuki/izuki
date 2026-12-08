@@ -269,6 +269,7 @@
 /* The one box: big, plain and first. No rainbow edge, no sparkle. */
 .nova-ask {
   padding-bottom: 14px;
+  container-type: inline-size;
 }
 .nova-ask .izk-command-dock,
 .nova-ask .izk-command-dock:focus-within {
@@ -298,9 +299,13 @@
 /* Home's task tiles: one even row of big, flat cards, a plain line under each. */
 .nova-ask .izk-starters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
   margin-top: 14px;
+}
+/* The box's own width decides, not the window's: the Ready card can sit beside it. */
+@container (max-width: 600px) {
+  .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .nova-ask .izk-starters button {
   display: flex;
