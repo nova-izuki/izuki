@@ -183,9 +183,15 @@ function clearTree(tree) {
 /**
  * The processes under `root` right now, with their start times (so a
  * process number reused later is never mistaken for one of them).
+ * `alive` ({ from, to }, ISO times): `root` has exited; its own children
+ * are the processes naming it as parent that started while it was alive
+ * (nothing else held that number then), so a build it left is still found.
  */
-function descendants(root) {
-  const out = execFileSync('powershell', ['-NoProfile', '-Command', `$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CreationDate; $byId = @{}; foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }; $parents = @(${root}); $found = @(); do { $next = @($all | Where-Object { $parents -contains $_.ParentProcessId -and $byId.ContainsKey([int]$_.ParentProcessId) -and $_.CreationDate -ge $byId[[int]$_.ParentProcessId].CreationDate }); $found += $next; $parents = @($next | ForEach-Object { $_.ProcessId }) } while ($parents.Count -gt 0); $found | Select-Object ProcessId, @{n='Start';e={$_.CreationDate.ToString('o')}} | ConvertTo-Json -Compress`], { encoding: 'utf8', windowsHide: true, timeout: 30000 }).trim();
+function descendants(root, alive) {
+  const first = alive
+    ? `$_.ParentProcessId -eq ${Number(root)} -and $_.CreationDate -ge [datetime]'${alive.from}' -and $_.CreationDate -le [datetime]'${alive.to}'`
+    : `$_.ParentProcessId -eq ${Number(root)} -and $byId.ContainsKey(${Number(root)}) -and $_.CreationDate -ge $byId[${Number(root)}].CreationDate`;
+  const out = execFileSync('powershell', ['-NoProfile', '-Command', `$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CreationDate; $byId = @{}; foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }; $found = @(); $next = @($all | Where-Object { ${first} }); while ($next.Count -gt 0) { $found += $next; $parents = @($next | ForEach-Object { $_.ProcessId }); $next = @($all | Where-Object { $parents -contains $_.ParentProcessId -and $byId.ContainsKey([int]$_.ParentProcessId) -and $_.CreationDate -ge $byId[[int]$_.ParentProcessId].CreationDate }) }; $found | Select-Object ProcessId, @{n='Start';e={$_.CreationDate.ToString('o')}} | ConvertTo-Json -Compress`], { encoding: 'utf8', windowsHide: true, timeout: 30000 }).trim();
   if (!out) return [];
   const list = JSON.parse(out);
   return (Array.isArray(list) ? list : [list]).map((p) => ({ pid: p.ProcessId, start: p.Start }));
@@ -289,6 +295,7 @@ async function run(t) {
   // Updates posted while the task waited go in with it; later ones arrive at checkpoints.
   const early = updates(t, t.state.assignedAt || t.createdAt || '');
   const task = `${t.title}\n\n${t.body.replace(/<!-- bridge [\s\S]*?-->/, '').trim()}${t.state.strategy ? `\n\nNote from the coordinator (an earlier attempt failed): ${t.state.strategy}` : ''}${early.map((u) => `\n\nUpdate from the coordinator: ${u.text}`).join('')}`;
+  const spawnedAt = new Date().toISOString();
   // Started directly, never through a shell: the tool lists hold spaces and
   // brackets that a shell would split or mangle (claude is a real .exe).
   const child = spawn(process.env.BRIDGE_CLAUDE || 'claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', ALLOWED.join(','), '--disallowedTools', DENIED.join(','), '--append-system-prompt', RULES(t.number, branch)], { cwd: tree, env: { ...process.env, CARGO_TARGET_DIR: path.join(ROOT, 'src-tauri', 'target') }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -394,16 +401,22 @@ async function run(t) {
   if (exit.error) { clearTree(tree); throw new SetupError(`Claude Code didn't start: ${exit.error.message}`); }
   const code = exit.code ?? (exit.signal ? `signal ${exit.signal}` : 'unknown');
   // Anything the run left going (a background build) is stopped before its
-  // folder goes, so nothing is orphaned or holds files open: the processes
-  // recorded under Claude while it ran, plus anything whose command line
-  // names the task's folder (started in the last minute, say).
+  // folder goes, so nothing is orphaned or holds files open. Only the
+  // descendants recorded under Claude while it ran are eligible, and only
+  // when their PID and start time are still the same. Never sweep by command
+  // line or name: another agent's run, or the owner's own app, can mention
+  // the same folder and is not ours to stop.
+  // What it left going after the last sample (or a run shorter than one):
+  // its orphaned children, found by its number while it was alive. If that
+  // lookup fails, what was already recorded is still stopped.
+  // shortcut: "while it was alive" ends when the exit was seen, a moment late; a PID reused in that moment would count.
+  try {
+    for (const p of descendants(child.pid, { from: spawnedAt, to: new Date().toISOString() })) recorded.set(`${p.pid}@${p.start}`, p);
+  } catch (e) { say(`#${t.number}: couldn't list what it left going (${String(e.message).split('\n')[0]})`); }
   try {
     const stopped = stopRecorded(recorded);
     if (stopped) say(`#${t.number}: stopped ${stopped} process(es) the run left going`);
   } catch (e) { say(`#${t.number}: couldn't stop its leftover processes (${String(e.message).split('\n')[0]})`); }
-  try {
-    execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${path.basename(WORK)}*${path.basename(tree)}*' -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { stdio: 'ignore', windowsHide: true, timeout: 30000 });
-  } catch (e) { say(`#${t.number}: couldn't search for processes in its folder (${String(e.message).split('\n')[0]})`); }
 
   const result = /RESULT:\s*(done|failed|paused)\b\s*(\S+)?[^\n]*/i.exec(lastResult.split('\n').filter(Boolean).pop() || '') || /RESULT:\s*(done|failed|paused)\b\s*(\S+)?[^\n]*/i.exec(lastResult);
   const summary = (result?.[0] || lastResult.slice(-300) || `the run exited with code ${code}`).trim();

@@ -181,6 +181,32 @@ pub struct Settings {
     /// type and Enter) — like the ChatGPT/Gemini/Claude desktop apps.
     #[serde(default = "default_hotkey_ask")]
     pub hotkey_ask: String,
+    /// Quick Touch: press once to open the compact capsule, then speak or
+    /// type. It is a separate chord from push-to-talk because the capsule is
+    /// a place you can stay in, not a single held recording.
+    #[serde(default = "default_hotkey_quick_touch")]
+    pub hotkey_quick_touch: String,
+    /// "manual_hey" (gestures, keys and Hey Nova), "manual" (no wake
+    /// listening) or "hey" (wake word only).
+    ///
+    /// Files written before Quick Touch existed have no such key; they read as
+    /// empty and heal() carries their existing Hey Nova choice over. Never give
+    /// a missing key the "manual" value directly — that would silently switch
+    /// a person's wake word off just because they updated.
+    #[serde(default = "legacy_quick_touch_activation")]
+    pub quick_touch_activation: String,
+    /// Which pointer gesture opens Quick Touch: ctrl_right, right_hold,
+    /// middle_hold, side1, side2 or off. Plain right-click is never touched.
+    #[serde(default = "default_quick_touch_gesture")]
+    pub quick_touch_gesture: String,
+    /// "click" records until you click finish, "hold" records while the
+    /// gesture is held, "continuous" keeps the conversation open.
+    #[serde(default = "default_quick_touch_recording")]
+    pub quick_touch_recording: String,
+    /// Keep a small Quick Touch button at the bottom-right of the desktop.
+    /// Off by default; it is an optional always-available route, not chrome.
+    #[serde(default)]
+    pub quick_touch_floating: bool,
     /// Tidy dictation before it's typed: fillers ("um", "you know"), false
     /// starts and repeated words taken out, grammar and punctuation fixed.
     /// Off: exactly the words heard.
@@ -957,6 +983,33 @@ fn default_hotkey_quickdraw() -> String {
     "Ctrl+D".into()
 }
 
+fn default_hotkey_quick_touch() -> String {
+    // Not Ctrl+Alt+Space (dictate), Ctrl+Shift+Space (draw) or Alt+Space
+    // (ask bar): one chord, one action.
+    "Ctrl+Alt+Q".into()
+}
+
+fn default_quick_touch_activation() -> String {
+    // Privacy first: no wake-word stream until the person chooses a mode
+    // that includes it.
+    "manual".into()
+}
+
+/// A settings file from before Quick Touch has no activation key. Leave it
+/// empty so heal() can tell "never chosen" apart from an explicit "manual"
+/// and preserve the wake-word choice the person already had.
+fn legacy_quick_touch_activation() -> String {
+    String::new()
+}
+
+fn default_quick_touch_gesture() -> String {
+    "ctrl_right".into()
+}
+
+fn default_quick_touch_recording() -> String {
+    "click".into()
+}
+
 impl Settings {
     pub fn provider(&self, id: ProviderId) -> Option<&ProviderConfig> {
         self.providers.iter().find(|p| p.id == id)
@@ -1080,6 +1133,32 @@ impl Settings {
         if self.move_duration_ms == 0 {
             self.move_duration_ms = 320;
         }
+        if !matches!(self.quick_touch_activation.as_str(), "manual_hey" | "manual" | "hey") {
+            // Absent (a settings file from before Quick Touch) or unreadable:
+            // derive the activation choice from the wake-word preference the
+            // person already had, so Hey Nova survives an update untouched.
+            self.quick_touch_activation = if self.voice_wake_enabled {
+                "manual_hey".into()
+            } else {
+                "manual".into()
+            };
+        }
+        if !matches!(
+            self.quick_touch_gesture.as_str(),
+            "ctrl_right" | "middle_hold" | "side1" | "side2" | "right_hold" | "off"
+        ) {
+            self.quick_touch_gesture = default_quick_touch_gesture();
+        }
+        if !matches!(self.quick_touch_recording.as_str(), "click" | "hold" | "continuous") {
+            self.quick_touch_recording = default_quick_touch_recording();
+        }
+        if self.quick_touch_activation == "manual" {
+            // Manual-only is a microphone privacy promise: no wake stream.
+            self.voice_wake_enabled = false;
+        }
+        if self.quick_touch_activation == "hey" {
+            self.voice_wake_enabled = true;
+        }
         if self.hotkey_draw.trim().is_empty() {
             self.hotkey_draw = defaults.hotkey_draw.clone();
         }
@@ -1103,7 +1182,7 @@ impl Settings {
     fn unclash_hotkeys(&mut self) {
         let defaults = Settings::default();
         // Most important first: whoever is earlier keeps the chord.
-        let mine: [(fn(&mut Settings) -> &mut String, fn(&Settings) -> &String); 7] = [
+        let mine: [(fn(&mut Settings) -> &mut String, fn(&Settings) -> &String); 8] = [
             (|s| &mut s.hotkey_draw, |d| &d.hotkey_draw),
             (|s| &mut s.hotkey_voice, |d| &d.hotkey_voice),
             (|s| &mut s.hotkey_panic, |d| &d.hotkey_panic),
@@ -1111,6 +1190,7 @@ impl Settings {
             (|s| &mut s.hotkey_dictate, |d| &d.hotkey_dictate),
             (|s| &mut s.hotkey_replay, |d| &d.hotkey_replay),
             (|s| &mut s.hotkey_ask, |d| &d.hotkey_ask),
+            (|s| &mut s.hotkey_quick_touch, |d| &d.hotkey_quick_touch),
         ];
         let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
         let mut taken: Vec<String> = Vec::new();
@@ -1263,6 +1343,11 @@ impl Default for Settings {
             hotkey_quickdraw: default_hotkey_quickdraw(),
             hotkey_dictate: default_hotkey_dictate(),
             hotkey_ask: default_hotkey_ask(),
+            hotkey_quick_touch: default_hotkey_quick_touch(),
+            quick_touch_activation: default_quick_touch_activation(),
+            quick_touch_gesture: default_quick_touch_gesture(),
+            quick_touch_recording: default_quick_touch_recording(),
+            quick_touch_floating: false,
             dictate_tidy: true,
             freeze_screen: true,
             magnetic_hand: true,
@@ -1486,6 +1571,7 @@ mod tests {
             ("quickdraw", &s.hotkey_quickdraw),
             ("dictate", &s.hotkey_dictate),
             ("ask", &s.hotkey_ask),
+            ("quick touch", &s.hotkey_quick_touch),
         ];
         for (i, (name, combo)) in all.iter().enumerate() {
             assert!(!combo.trim().is_empty(), "{name} has no default shortcut");
@@ -1497,6 +1583,69 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn hey_nova_survives_an_update_from_before_quick_touch() {
+        // A settings file written by an older Izuki: wake word on, no Quick
+        // Touch activation key at all. Start from a real settings object so
+        // every other required field is present, then remove the new key —
+        // exactly what an old settings.json looks like to serde.
+        let legacy = |wake: bool| {
+            let mut old = Settings::default();
+            old.voice_wake_enabled = wake;
+            let mut json = serde_json::to_value(&old).expect("settings serialize");
+            json.as_object_mut()
+                .expect("settings is an object")
+                .remove("quick_touch_activation");
+            serde_json::from_value::<Settings>(json).expect("legacy settings parse")
+        };
+
+        let mut old = legacy(true);
+        assert_eq!(old.quick_touch_activation, "", "an absent key is not a manual choice");
+        old.heal();
+        assert_eq!(old.quick_touch_activation, "manual_hey", "Hey Nova is carried over");
+        assert!(old.voice_wake_enabled, "updating must not mute a wake word that was on");
+
+        // The same file with wake off stays manual-only.
+        let mut quiet = legacy(false);
+        quiet.heal();
+        assert_eq!(quiet.quick_touch_activation, "manual");
+        assert!(!quiet.voice_wake_enabled);
+
+        // An explicit mode from a file that does have the key is respected.
+        let mut chosen = Settings::default();
+        chosen.voice_wake_enabled = true;
+        chosen.quick_touch_activation = "manual".into();
+        chosen.heal();
+        assert_eq!(chosen.quick_touch_activation, "manual");
+        assert!(!chosen.voice_wake_enabled, "manual-only still promises no wake stream");
+    }
+
+    #[test]
+    fn quick_touch_preferences_guard_the_microphone() {
+        let mut s = Settings::default();
+        assert_eq!(s.quick_touch_activation, "manual", "the default is manual-only");
+        s.quick_touch_activation = "manual".into();
+        s.voice_wake_enabled = true;
+        s.heal();
+        assert!(!s.voice_wake_enabled, "Manual only must never leave wake listening on");
+
+        s.quick_touch_activation = "hey".into();
+        s.voice_wake_enabled = false;
+        s.heal();
+        assert!(s.voice_wake_enabled, "Hey Nova only needs the wake stream");
+
+        // An unreadable mode is derived from the wake choice, so a damaged
+        // value never mutes a wake word that was on.
+        s.quick_touch_activation = "nonsense".into();
+        s.voice_wake_enabled = false;
+        s.heal();
+        assert_eq!(s.quick_touch_activation, "manual");
+        s.quick_touch_activation = "nonsense".into();
+        s.voice_wake_enabled = true;
+        s.heal();
+        assert_eq!(s.quick_touch_activation, "manual_hey");
     }
 
     #[test]

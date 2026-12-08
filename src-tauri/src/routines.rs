@@ -158,6 +158,16 @@ pub fn scheduled(said: &str) -> bool {
     matches!(parse(said), Some(Ask::New { .. })) && !matches!(crate::winlook::parse(said), Some(crate::winlook::Ask::DailyPhoto))
 }
 
+/// "Set up my work layout on weekdays": meant for later, with no time yet
+/// (so not a routine). Not done now; the AI asks when.
+pub fn later_without_time(said: &str) -> bool {
+    // Spaced the way parse() reads it.
+    let s = format!(" {} ", said.to_lowercase().replace([',', '!', '?'], " ").split_whitespace().collect::<Vec<_>>().join(" "));
+    ["weekdays", "workdays", "weekends", "mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays"].iter().any(|d| s.contains(&format!(" on {d}")))
+        && time_in(&s).is_none()
+        && !scheduled(said)
+}
+
 #[cfg(test)]
 mod scheduled_tests {
     #[test]
@@ -166,6 +176,10 @@ mod scheduled_tests {
         assert!(super::scheduled("every morning put my windows side by side"));
         assert!(!super::scheduled("put my windows side by side"));
         assert!(!super::scheduled("give me a new wallpaper every day"), "the daily photo is its own setting");
+        assert!(super::later_without_time("set up my Work layout on weekdays"), "meant for later: not done now");
+        assert!(super::later_without_time("set up my Work layout on workdays"), "workdays too");
+        assert!(!super::later_without_time("set up my Work layout"));
+        assert!(super::later_without_time("set up my Work layout on  weekdays"), "two spaces read the same");
     }
 }
 
@@ -205,20 +219,30 @@ pub fn parse(said: &str) -> Option<Ask> {
     if s.contains(" remind me") || s.contains(" reminder") || s.contains(" alarm") {
         return None;
     }
-    // A new routine needs a repeating time word.
+    // A question about something that repeats ("what time does the gym close
+    // each evening?") is asked, not set up.
+    if [" what ", " when ", " where ", " which ", " who ", " why ", " how ", " does ", " is ", " are "].iter().any(|q| s.starts_with(q)) {
+        return None;
+    }
+    // A new routine needs a repeating time word. "On weekdays" alone also
+    // describes things ("what time does it open on weekdays"), so that form
+    // needs a time too ("on weekdays at 8, check my email").
+    // "Every morning on weekdays": the daily word says it repeats, "on weekdays" which days.
+    let daily = [" every day", " every morning", " every evening", " every night", " daily", " each morning", " each day", " each evening", " each night", " every afternoon", " each afternoon"].iter().any(|w| s.contains(w));
+    let repeats = time_in(&s).is_some() || daily;
     let every = if s.contains(" every hour") || s.contains(" hourly") {
         "hourly"
-    } else if s.contains(" every weekday") || s.contains(" on weekdays") || s.contains(" every work day") {
+    } else if s.contains(" every weekday") || (repeats && (s.contains(" on weekdays") || s.contains(" on workdays"))) || s.contains(" every work day") || s.contains(" every workday") {
         "weekdays"
-    } else if s.contains(" every weekend") || s.contains(" on weekends") {
+    } else if s.contains(" every weekend") || (repeats && s.contains(" on weekends")) {
         "weekends"
     } else if let Some(d) = [("monday", "mon"), ("tuesday", "tue"), ("wednesday", "wed"), ("thursday", "thu"), ("friday", "fri"), ("saturday", "sat"), ("sunday", "sun")]
         .iter()
-        .find(|(w, _)| s.contains(&format!(" every {w}")) || s.contains(&format!(" on {w}s")))
+        .find(|(w, _)| s.contains(&format!(" every {w}")) || (repeats && s.contains(&format!(" on {w}s"))))
         .map(|(_, d)| *d)
     {
         d
-    } else if [" every day", " every morning", " every evening", " every night", " daily", " each morning", " each day", " every afternoon"].iter().any(|w| s.contains(w)) {
+    } else if daily {
         "daily"
     } else {
         return None;
@@ -583,6 +607,14 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert!(parse("what time is it").is_none());
+        assert!(parse("tell me what time the depot opens on weekdays").is_none(), "a question about weekdays isn't a schedule");
+        assert!(parse("is the gym open on sundays").is_none());
+        assert!(matches!(parse("on weekdays at 8 check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"));
+        assert!(matches!(parse("every morning on weekdays check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"), "never widened to every day");
+        assert!(matches!(parse("each evening on weekdays check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"));
+        assert!(matches!(parse("each evening on workdays check my email"), Some(Ask::New { ref every, .. }) if every == "weekdays"), "never widened to every day");
+        assert!(parse("What time does the gym close each evening?").is_none(), "a question, not a routine");
+        assert!(parse("how late is the shop open every night").is_none());
         assert!(parse("remind me at 5pm to call mum").is_none(), "a one-off reminder isn't a routine");
         assert!(parse("remind me every day at 8 to take my pills").is_none(), "a repeating reminder stays a reminder");
         assert_eq!(parse("pause the email routine"), Some(Ask::Pause("email".into())));

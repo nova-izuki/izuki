@@ -22,6 +22,64 @@ use crate::{automation, planner};
 
 type R<T> = Result<T, String>;
 
+/// The smallest useful picture of what the person is pointing at. Quick Touch
+/// shows the app and control as a quiet caption; the brain still receives
+/// the normal screen/selection context through the existing request path.
+#[derive(serde::Serialize)]
+pub struct QuickTouchContext {
+    x: i32,
+    y: i32,
+    app: String,
+    title: String,
+    control: String,
+    control_rect: Option<crate::model::Rect>,
+    selection: String,
+}
+
+#[tauri::command]
+pub fn quick_touch_show(app: AppHandle) {
+    crate::quicktouch::explicit(&app);
+}
+
+/// Hey-only activation: the wake detector already decided this was
+/// intentional, so it bypasses the manual-gesture switch.
+#[tauri::command]
+pub fn quick_touch_wake(app: AppHandle) {
+    crate::quicktouch::wake(&app);
+}
+
+/// A configured Air-control hand gesture opens Quick Touch. It is a manual
+/// route, so "Hey Nova only" keeps it quiet just like a pointer gesture.
+#[tauri::command]
+pub fn quick_touch_gesture(app: AppHandle) {
+    crate::quicktouch::activate(&app, "hand", "press");
+}
+
+#[tauri::command]
+pub async fn quick_touch_context() -> R<QuickTouchContext> {
+    blocking(|| {
+        let (x, y) = capture::cursor_pos();
+        let controls = uia::list_controls(180);
+        // A window/document often contains the whole screen; the smallest
+        // containing control is the button or text actually under the pointer.
+        let under = controls
+            .iter()
+            .filter(|c| x >= c.rect.x && x < c.rect.x + c.rect.w && y >= c.rect.y && y < c.rect.y + c.rect.h)
+            .min_by_key(|c| c.rect.w.max(0).saturating_mul(c.rect.h.max(0)))
+            .or_else(|| controls.iter().find(|c| c.focused));
+        QuickTouchContext {
+            x,
+            y,
+            app: uia::foreground_app(),
+            title: uia::foreground_title(),
+            control: under.map(|c| c.name.clone()).unwrap_or_default(),
+            control_rect: under.map(|c| c.rect),
+            selection: uia::selected_text(1600),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn read_chat_attachment(name: String, data: String) -> R<crate::attachments::DocumentText> {
     blocking(move || {
@@ -87,6 +145,7 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
         settings.air_enabled = false;
     }
     let saved = state::store().set_settings(settings);
+    crate::quicktouch::apply(&saved);
     crate::bugs::set_enabled(saved.send_bug_reports);
     // A changed key: what its old key was refused doesn't hold for the new one.
     for p in &saved.providers {
@@ -96,6 +155,15 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
     }
     if saved.mate_enabled != previous.mate_enabled {
         crate::mate::apply(&app);
+    }
+    // Turning the optional floating button on/off should take effect now,
+    // without a restart. Never hide an overlay that still has another job.
+    if saved.quick_touch_floating != previous.quick_touch_floating {
+        if saved.quick_touch_floating && saved.quick_touch_activation != "hey" {
+            let _ = crate::overlay::show_follow(&app);
+        } else if !crate::overlay::stays_up(&saved) {
+            let _ = crate::overlay::hide_overlay(&app);
+        }
     }
 
     if saved.backdrop != previous.backdrop {
@@ -111,6 +179,9 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
         // These two were missing: a new dictate (or ask) key did nothing until a restart.
         || saved.hotkey_dictate != previous.hotkey_dictate
         || saved.hotkey_ask != previous.hotkey_ask
+        // Quick Touch has its own chord; without this a reassignment did
+        // nothing until Izuki restarted.
+        || saved.hotkey_quick_touch != previous.hotkey_quick_touch
     {
         crate::hotkey::rebind(&app, &saved);
     }
@@ -1353,6 +1424,12 @@ pub async fn lesson_video(query: String) -> R<(String, String)> {
     blocking(move || crate::youtube::lesson_video(&query).map_err(err)).await?
 }
 
+/// A test copy's live checks only: one Izuki-browser step, as the chat runs it.
+#[tauri::command]
+pub async fn test_browser_step(tag: String) -> R<String> {
+    blocking(move || crate::chat::test_step(&tag).map_err(err)).await?
+}
+
 /// Show the Izuki browser (to sign in to a site once), optionally at `url`.
 #[tauri::command]
 pub async fn browser_show(url: Option<String>) -> R<()> {
@@ -1910,6 +1987,32 @@ pub fn mission_retry(app: AppHandle, id: String) -> Vec<crate::missions::Mission
     all
 }
 
+/// One mission: "pause", "resume", "cancel" or "first". Off the UI thread
+/// (the missions file); a change that wasn't saved comes back as an error.
+#[tauri::command]
+pub async fn mission_control(app: AppHandle, id: String, action: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = blocking(move || match action.as_str() {
+        "pause" => crate::missions::pause(&id),
+        "resume" => crate::missions::resume(&id),
+        "cancel" => crate::missions::cancel(&id),
+        "first" => crate::missions::first(&id),
+        _ => Err(format!("unknown mission action {action}")),
+    })
+    .await??;
+    let _ = app.emit(crate::missions::CHANGED, ());
+    Ok(all)
+}
+
+/// "Do it on my screen": the person hands a waiting mission the screen, and it starts now.
+#[tauri::command]
+pub async fn mission_on_screen(app: AppHandle, id: String) -> Result<Vec<crate::missions::Mission>, String> {
+    let all = blocking(move || crate::missions::on_screen(&id)).await??;
+    // Only a hand-off that happened starts the queue (never some other waiting mission).
+    crate::missions::run_all(&app);
+    let _ = app.emit(crate::missions::CHANGED, ());
+    Ok(all)
+}
+
 /// A mission's result into Izuki Notes.
 #[tauri::command]
 pub async fn mission_save_note(app: AppHandle, id: String) -> Result<String, String> {
@@ -2440,6 +2543,14 @@ pub fn sites_change(op: String, host: String) -> Result<serde_json::Value, Strin
 #[tauri::command]
 pub async fn eye_target(nx: f64, ny: f64) -> Option<crate::air::Seen> {
     blocking(move || crate::air::eye_target(nx, ny, 0.06)).await.ok().flatten()
+}
+
+/// Eye Control: every control a steady look may mean, nearest first, within
+/// `reach` of the screen's width (the overlay sets it from how accurate the
+/// look measured). Several close together become a choice, not a guess.
+#[tauri::command]
+pub async fn eye_targets(nx: f64, ny: f64, reach: f64) -> Vec<crate::air::Near> {
+    blocking(move || crate::air::eye_targets(nx, ny, reach)).await.unwrap_or_default()
 }
 
 /// Where the desktop mate's character is in its window, so only clicks on it are caught.

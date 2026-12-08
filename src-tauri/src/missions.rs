@@ -36,13 +36,49 @@ pub struct Mission {
     pub checkpoint: Option<Checkpoint>,
     #[serde(default)]
     pub attempts: u32,
+    /// The person handed it the screen ("Do it on my screen"): it may drive
+    /// the mouse even while they're at the PC.
+    #[serde(default)]
+    pub desktop_ok: bool,
+    /// Asked for from the phone: it gets what a phone request gets, so not
+    /// the PC's files or clipboard (execution::local_data_allowed).
+    #[serde(default)]
+    pub from_phone: bool,
+    /// Its task on the step record (ledger.rs), when it picks up an unfinished
+    /// one under a new id: saved with the mission, so a crash can't split them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub record: String,
 }
+
+/// What a mission says when it needs the real screen while the person is
+/// using the PC (companion::on_pc): it waits, it never takes their mouse.
+pub const NEEDS_SCREEN: &str = "This needs your screen, and you're using the PC, so it's waiting. It starts when you're away, or press “Do it on my screen”.";
 
 pub const CHANGED: &str = "izuki://missions-changed";
 static LOCK: Mutex<()> = Mutex::new(());
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Bumped by Esc / Stop: the run ends before the next mission.
 static STOPS: AtomicU64 = AtomicU64::new(0);
+/// The one mission cancelled while it runs (cancel()): its task stops, the others go on.
+static CANCEL: Mutex<Option<String>> = Mutex::new(None);
+/// When the free AI's replies come back (ms), after a mission found them used
+/// up for the day; 0 when not waiting. Missions wait for it instead of each
+/// failing in turn.
+static AI_BACK_AT: AtomicU64 = AtomicU64::new(0);
+const AI_WAIT: &str = "\u{23F3} The free AI's replies for today are used up: the rest wait for its reset.";
+
+/// When the free AI's replies come back, from its words ("resets at 00:00
+/// UTC"): the next such time, or an hour from now when it doesn't say.
+fn back_at(said: &str, now_ms: i64) -> i64 {
+    let hour = 3_600_000;
+    let at = said.find(" UTC").and_then(|i| said.get(i.saturating_sub(5)..i)).and_then(|hm| chrono::NaiveTime::parse_from_str(hm, "%H:%M").ok());
+    let (Some(at), Some(now)) = (at, chrono::DateTime::from_timestamp_millis(now_ms)) else { return now_ms + hour };
+    let mut next = now.date_naive().and_time(at).and_utc();
+    if next <= now {
+        next += chrono::Duration::days(1);
+    }
+    next.timestamp_millis()
+}
 
 fn file() -> std::path::PathBuf {
     crate::store::data_dir().join("missions.json")
@@ -99,13 +135,22 @@ pub fn list() -> Vec<Mission> {
 }
 
 pub fn add(text: &str) -> Vec<Mission> {
+    add_from(text, false)
+}
+
+/// A mission asked for from the phone (touch.rs): scoped like any phone request.
+pub fn add_from_phone(text: &str) -> Vec<Mission> {
+    add_from(text, true)
+}
+
+fn add_from(text: &str, from_phone: bool) -> Vec<Mission> {
     let text = text.trim();
     let _g = LOCK.lock();
     let mut all = read();
     // Never silently shorten the user's objective into a different mission.
     if !text.is_empty() && text.chars().count() <= 400 {
         all.push(Mission { id: uuid::Uuid::new_v4().to_string(), text: text.into(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0 });
+            contract: Some(TaskContract::new(text)), checkpoint: None, attempts: 0, desktop_ok: false, from_phone, record: String::new() });
         if !write(&all) { all.pop(); }
     }
     all
@@ -181,9 +226,13 @@ fn claim(id: &str) -> Result<Option<Mission>, &'static str> {
         return if write(&all) { Ok(None) } else { Err("I couldn't save the blocked mission's state.") };
     }
     let claimed = m.clone();
+    // Under the same lock as cancel(): an older request is cleared, one made once this runs is kept.
+    *CANCEL.lock() = None;
     if !write(&all) { return Err("I couldn't save the mission checkpoint, so I didn't start its actions."); }
     Ok(Some(claimed))
 }
+
+const INTERRUPTED: &str = "Interrupted before a verified result was saved. Check the current result before starting again.";
 
 /// An interrupted mission may already have sent or changed something. Keep
 /// its last result, and require inspection rather than automatically replaying.
@@ -193,7 +242,7 @@ fn recover_interrupted(all: &mut [Mission]) -> bool {
         let interrupted = m.state == "running";
         m.state = if interrupted { "needs_you" } else { "unverified" }.into();
         m.outcome = TaskOutcome::Unverified;
-        let reason = if interrupted { "Interrupted before a verified result was saved. Check the current result before starting again." }
+        let reason = if interrupted { INTERRUPTED }
             else { "This older mission was marked done without a saved verification verdict. Its result needs checking." };
         m.result = format!("{reason}{}", if m.result.is_empty() { String::new() } else { format!(" Previous result: {}", m.result) });
         m.at = now();
@@ -208,6 +257,7 @@ fn recover_interrupted(all: &mut [Mission]) -> bool {
 
 fn result_state(reply: &crate::companion::Reply, stopped: bool) -> &'static str {
     if stopped { return "stopped"; }
+    if reply.text.contains(NEEDS_SCREEN) { return "needs_screen"; }
     match reply.outcome {
         TaskOutcome::Verified => "done",
         TaskOutcome::NeedsUser => "needs_you",
@@ -224,17 +274,45 @@ fn result_state(reply: &crate::companion::Reply, stopped: bool) -> &'static str 
 /// one's record goes with it — you've seen how it ended). Never one that's
 /// running or still waiting.
 pub fn retry(id: &str) -> Vec<Mission> {
+    again(id, false).unwrap_or_else(|all| all)
+}
+
+/// "Do it on my screen": a fresh copy that may take the screen now; Err when
+/// it can't be handed over (gone, running, or not saved).
+pub fn on_screen(id: &str) -> Result<Vec<Mission>, String> {
+    // Gone, running, waiting or not saved: nothing was handed over, so nothing may start.
+    again(id, true).map_err(|_| "That mission can't be handed the screen now (it's gone, running, waiting, or its change wasn't saved).".to_string())
+}
+
+/// The step record's name for mission `m` (ledger.rs pins it while it runs).
+fn record_of(m: &Mission) -> String {
+    if m.record.is_empty() { format!("mission {}", m.id) } else { m.record.clone() }
+}
+
+/// A fresh copy of mission `id`, if it's still `only` (any finished state when None):
+/// Ok with the new list, or Err with the list unchanged (nothing was replaced).
+fn again(id: &str, desktop_ok: bool) -> Result<Vec<Mission>, Vec<Mission>> {
+    again_if(id, desktop_ok, None)
+}
+
+fn again_if(id: &str, desktop_ok: bool, only: Option<&str>) -> Result<Vec<Mission>, Vec<Mission>> {
     let _g = LOCK.lock();
     let mut all = read();
     let original = all.clone();
-    let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting") else { return original };
+    let Some(i) = all.iter().position(|m| m.id == id && m.state != "running" && m.state != "waiting" && only.is_none_or(|s| m.state == s)) else { return Err(original) };
     let text = all[i].text.clone();
-    all[i] = Mission { id: uuid::Uuid::new_v4().to_string(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
-        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0 };
-    if !write(&all) { return original; }
+    let fresh = uuid::Uuid::new_v4().to_string();
+    // Retrying a mission that didn't finish (interrupted, the AI failing or
+    // out for the day, stopped, needing you) picks it up: what it already did
+    // stays done (ledger.rs). Retrying one verified done is asking for it again.
+    let resumed = all[i].outcome != TaskOutcome::Verified;
+    all[i] = Mission { id: fresh.clone(), text: text.clone(), state: "waiting".into(), result: String::new(), at: now(), outcome: TaskOutcome::Unverified,
+        contract: Some(TaskContract::new(&text)), checkpoint: None, attempts: 0, desktop_ok, from_phone: all[i].from_phone,
+        record: if resumed { record_of(&all[i]) } else { String::new() } };
+    if !write(&all) { return Err(original); }
     if crate::mission_journal::remove(&journal_root(), id).is_err() { eprintln!("[missions] could not remove a retried mission's evidence journal"); }
     for m in &mut all { load_evidence(m, &journal_root()); }
-    all
+    Ok(all)
 }
 
 /// A mission's result kept in Izuki Notes, with what was asked.
@@ -273,6 +351,12 @@ pub fn spawn_away_watch(app: AppHandle) {
                     started_this_time = false;
                     continue;
                 }
+                // The free AI's replies are back: what waited for them goes now.
+                let back = AI_BACK_AT.load(Ordering::SeqCst) as i64;
+                if back != 0 && now() >= back {
+                    AI_BACK_AT.store(0, Ordering::SeqCst);
+                    started_this_time = false;
+                }
                 if started_this_time || running() || !crate::state::store().settings().missions_when_away {
                     continue;
                 }
@@ -280,6 +364,15 @@ pub fn spawn_away_watch(app: AppHandle) {
                 if crate::uia::screen_locked() {
                     continue;
                 }
+                // Away now: a mission that only waited for the screen goes again,
+                // with it, if all it did so far was look (nothing to repeat).
+                let screen_waits: Vec<String> = { let _g = LOCK.lock(); read() }.into_iter()
+                    .filter(|m| m.state == "needs_screen")
+                    .filter_map(|mut m| { load_evidence(&mut m, &journal_root()); only_looked(&m).then_some(m.id) })
+                    .collect();
+                // Still waiting for the screen when it's picked up (not cancelled or retried meanwhile).
+                // Not a hand-over: it may use the screen only while you stay away.
+                for id in &screen_waits { let _ = again_if(id, false, Some("needs_screen")); }
                 let waiting = { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") };
                 if waiting && run_all(&app) {
                     eprintln!("[missions] you've been away {} min — starting your missions", idle / 60);
@@ -288,6 +381,67 @@ pub fn spawn_away_watch(app: AppHandle) {
             }
         })
         .ok();
+}
+
+/// Hold a waiting mission ("paused"): the queue goes on without it.
+pub fn pause(id: &str) -> Result<Vec<Mission>, String> {
+    change(|all| switch(all, id, "waiting", "paused"))
+}
+
+/// Put a paused mission back in the queue.
+pub fn resume(id: &str) -> Result<Vec<Mission>, String> {
+    change(|all| switch(all, id, "paused", "waiting"))
+}
+
+/// "Do this one first": to the front of the waiting queue.
+pub fn first(id: &str) -> Result<Vec<Mission>, String> {
+    change(|all| put_first(all, id))
+}
+
+/// Cancel one mission: one not started yet is marked stopped; the running
+/// one stops at its next step (what it already did stays done). The rest go on.
+pub fn cancel(id: &str) -> Result<Vec<Mission>, String> {
+    change(|all| match all.iter_mut().find(|m| m.id == id) {
+        Some(m) if m.state == "running" => { *CANCEL.lock() = Some(id.to_string()); false }
+        Some(m) => cancel_queued(m),
+        None => false,
+    })
+}
+
+/// Change the saved list under the lock. A change that couldn't be saved is
+/// an error: the person must know the pause or cancel didn't hold.
+fn change(f: impl FnOnce(&mut Vec<Mission>) -> bool) -> Result<Vec<Mission>, String> {
+    let _g = LOCK.lock();
+    let mut all = read();
+    if f(&mut all) && !write(&all) {
+        return Err("Izuki couldn't save that change to your missions, so nothing changed.".into());
+    }
+    Ok(all)
+}
+
+fn switch(all: &mut [Mission], id: &str, from: &str, to: &str) -> bool {
+    let Some(m) = all.iter_mut().find(|m| m.id == id && m.state == from) else { return false };
+    m.state = to.into();
+    m.at = now();
+    true
+}
+
+fn cancel_queued(m: &mut Mission) -> bool {
+    if !matches!(m.state.as_str(), "waiting" | "paused" | "needs_screen") { return false; }
+    m.state = "stopped".into();
+    m.result = "Cancelled before it started.".into();
+    m.outcome = TaskOutcome::Cancelled;
+    m.at = now();
+    true
+}
+
+fn put_first(all: &mut Vec<Mission>, id: &str) -> bool {
+    let Some(i) = all.iter().position(|m| m.id == id && matches!(m.state.as_str(), "waiting" | "paused")) else { return false };
+    let mut m = all.remove(i);
+    m.state = "waiting".into();
+    let at = all.iter().position(|x| x.state == "waiting").unwrap_or(all.len());
+    all.insert(at, m);
+    true
 }
 
 /// Esc / Stop: the missions stop (the one running is cancelled with the task).
@@ -299,6 +453,15 @@ pub fn running() -> bool {
     RUNNING.load(Ordering::SeqCst)
 }
 
+/// Steps that only read (the journal's names, chat.rs `Tool::slug`): a
+/// mission that did nothing else can start again without repeating anything.
+const LOOKS: &[&str] = &["web_search", "read_page", "browse", "find_files", "list_folder", "read_file", "weather", "read_clipboard"];
+
+fn only_looked(m: &Mission) -> bool {
+    m.checkpoint.as_ref().is_some_and(|c| !c.journal_incomplete
+        && c.evidence.iter().all(|e| LOOKS.contains(&e.operation.as_str())))
+}
+
 /// A reply that's waiting on the user: a draft to approve, or a question.
 fn needs_you(reply: &str) -> bool {
     let r = reply.trim().to_lowercase();
@@ -308,12 +471,17 @@ fn needs_you(reply: &str) -> bool {
 /// Do every waiting mission, one after the other, then report. Returns at
 /// once; the work happens on its own thread.
 pub fn run_all(app: &AppHandle) -> bool {
+    // Counted before the work starts, so a Stop right away still counts.
+    run_from(app, STOPS.load(Ordering::SeqCst))
+}
+
+/// `run_all`, with the Stop count it started from: a runner that restarts
+/// itself passes its own, so a Stop pressed while it was ending still holds.
+fn run_from(app: &AppHandle, started: u64) -> bool {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return false;
     }
     let app = app.clone();
-    // Counted before the work starts, so a Stop right away still counts.
-    let started = STOPS.load(Ordering::SeqCst);
     std::thread::spawn(move || {
         // "Running" always ends with the thread, however it ends.
         struct Running;
@@ -335,12 +503,18 @@ pub fn run_all(app: &AppHandle) -> bool {
         }
         let mut report: Vec<String> = Vec::new();
         eprintln!("[missions] starting");
+        // The queue ran out (not a Stop, an error or the free AI's wait).
+        let mut idle = false;
         loop {
             if STOPS.load(Ordering::SeqCst) != started {
                 break;
             }
+            if now() < AI_BACK_AT.load(Ordering::SeqCst) as i64 && crate::brain::chat_chain().iter().all(crate::brain::is_starter) {
+                report.push(AI_WAIT.into());
+                break;
+            }
             let next = { let _g = LOCK.lock(); read().into_iter().find(|m| m.state == "waiting") };
-            let Some(m) = next else { break };
+            let Some(m) = next else { idle = true; break };
             // Do not execute unless the running checkpoint is durable.
             let m = match claim(&m.id) {
                 Ok(Some(m)) => m,
@@ -355,18 +529,35 @@ pub fn run_all(app: &AppHandle) -> bool {
                 Ok(journal) => std::sync::Arc::new(journal),
                 Err(_) => { set(&m.id, "blocked", "I couldn't create the execution journal, so this mission's executor was not started. Check the saved state before retrying.", TaskOutcome::Blocked, None); break; }
             };
-            let scope = match Scope::enter_recorded(m.contract.as_ref().expect("claim saves a validated contract"), move || STOPS.load(Ordering::SeqCst) != started, journal) {
+            let id = m.id.clone();
+            let cancelled = move || STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().as_deref() == Some(id.as_str());
+            let scope = match Scope::enter_recorded(m.contract.as_ref().expect("claim saves a validated contract"), cancelled, journal) {
                 Ok(scope) => scope,
                 Err(reason) => { set(&m.id, "blocked", reason, TaskOutcome::Blocked, None); break; }
             };
+            // The person is at the PC and didn't hand it over: the web, files and
+            // Izuki's browser only; a screen step waits (NEEDS_SCREEN). Away, it
+            // may use the screen until they come back.
+            if !m.desktop_ok {
+                if crate::buddy::idle_secs() < AWAY_FOR_SECS { scope.keep_off_desktop() } else { scope.desktop_while_away() }
+            }
+            if m.from_phone {
+                scope.keep_off_local_data();
+            }
             let _ = app.emit(CHANGED, ());
             eprintln!("[missions] doing: {}", m.text.chars().take(80).collect::<String>());
+            // Picked up after a restart, a mission is the same task: what it already did isn't done twice (ledger.rs).
+            let pinned = crate::ledger::pin(record_of(&m));
+            // Its own conversation: not the person's phone chat, in or out.
+            let talk = crate::companion::own_talk(format!("mission {}", m.id));
             let mut reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::companion::respond(&app, &m.text, false, &|_| {})))
                 .unwrap_or_else(|_| crate::companion::Reply { text: "The executor failed. Some actions may already have happened; inspect the current result before retrying.".into(), outcome: TaskOutcome::Failed, ..Default::default() });
+            drop((talk, pinned));
             let usage = scope.finish(&mut reply);
             drop(scope);
-            let stopped = STOPS.load(Ordering::SeqCst) != started;
+            let stopped = STOPS.load(Ordering::SeqCst) != started || CANCEL.lock().take().is_some_and(|c| c == m.id);
             let state = result_state(&reply, stopped);
+            let out_of_ai = !stopped && reply.text.starts_with(crate::brain::FREE_DAY_USED);
             let outcome = if stopped { TaskOutcome::Cancelled } else { reply.outcome };
             if !set(&m.id, state, if state == "stopped" { "Stopped. Some actions may already have completed; inspect the current result before retrying." } else { &reply.text }, outcome, Some(usage)) {
                 crate::headsup::deliver(&app, "Mission result needs checking", "The actions returned, but I couldn't save their result. Check what happened before retrying.");
@@ -378,8 +569,23 @@ pub fn run_all(app: &AppHandle) -> bool {
                 match state { "done" => "✅", "needs_you" => "✋", "stopped" => "⏹", _ => "⚠️" },
                 m.text.chars().take(60).collect::<String>()
             ));
+            if out_of_ai {
+                AI_BACK_AT.store(back_at(&reply.text, now()) as u64, Ordering::SeqCst);
+                // It only looked so far: back in the queue for after the reset, nothing repeated.
+                let mut ended = { let _g = LOCK.lock(); read() }.into_iter().find(|x| x.id == m.id);
+                if let Some(e) = ended.as_mut() {
+                    load_evidence(e, &journal_root());
+                    if only_looked(e) { let _ = again(&e.id, e.desktop_ok); }
+                }
+                report.push(AI_WAIT.into());
+                break;
+            }
         }
         drop(_running);
+        // One queued while this runner was ending ("Do it on my screen") starts now.
+        if idle && { let _g = LOCK.lock(); read().iter().any(|m| m.state == "waiting") } {
+            run_from(&app, started);
+        }
         let _ = app.emit(CHANGED, ());
         eprintln!("[missions] finished ({} looked at)", report.len());
         if !report.is_empty() && crate::state::store().settings().heads_up_missions {
@@ -405,6 +611,50 @@ pub fn glance() -> Option<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missions_wait_for_the_free_ai_to_reset() {
+        let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
+        let said = "The free AI has used its free replies for today \u{2014} it resets at 00:00 UTC, in 2 hours.";
+        assert_eq!(back_at(said, at("2026-12-04T22:00:00Z")), at("2026-12-05T00:00:00Z"), "the next midnight, not this one");
+        assert_eq!(back_at("resets at 06:30 UTC", at("2026-12-05T01:00:00Z")), at("2026-12-05T06:30:00Z"));
+        assert_eq!(back_at("The free AI has used its free replies for today.", at("2026-12-04T22:00:00Z")), at("2026-12-04T23:00:00Z"), "an hour when it doesn't say");
+    }
+
+    #[test]
+    fn missions_are_paused_resumed_cancelled_and_put_first_one_at_a_time() {
+        // In memory only: a test never touches the person's saved missions.
+        let one = |id: &str, state: &str| -> Mission { serde_json::from_str(&format!(r#"{{"id":"{id}","text":"t","state":"{state}","result":"","at":1}}"#)).unwrap() };
+        let mut all = vec![one("a", "waiting"), one("b", "waiting"), one("c", "waiting"), one("d", "running")];
+        assert!(!all[0].from_phone, "older saved missions load as the PC's own");
+        let next = |all: &[Mission]| all.iter().find(|m| m.state == "waiting").map(|m| m.id.clone()).unwrap();
+        assert!(switch(&mut all, "a", "waiting", "paused"));
+        assert_eq!(next(&all), "b", "the queue goes on without a paused one");
+        assert!(put_first(&mut all, "c"));
+        assert_eq!(next(&all), "c", "first in line");
+        assert!(switch(&mut all, "a", "paused", "waiting"));
+        assert!(cancel_queued(all.iter_mut().find(|m| m.id == "b").unwrap()));
+        assert!(!switch(&mut all, "b", "paused", "waiting"), "a cancelled mission isn't resumed");
+        assert!(!cancel_queued(all.iter_mut().find(|m| m.id == "d").unwrap()), "the running one stops through its task, not here");
+        assert!(!put_first(&mut all, "d"), "nor jumps the queue");
+    }
+
+    #[test]
+    fn a_mission_waiting_for_the_screen_goes_again_only_if_it_just_looked() {
+        let waiting = crate::companion::Reply { text: NEEDS_SCREEN.into(), outcome: TaskOutcome::NeedsUser, ..Default::default() };
+        assert_eq!(result_state(&waiting, false), "needs_screen");
+        assert_eq!(result_state(&waiting, true), "stopped");
+        let step = |operation: &str, outcome| crate::mission_journal::Evidence { sequence: 1, kind: crate::mission_journal::EvidenceKind::ChatTool, operation: operation.into(), account: None, started_at: 1, finished_at: Some(2), outcome };
+        let mut m: Mission = serde_json::from_str(r#"{"id":"one","text":"Book the room","state":"needs_screen","result":"","at":1}"#).unwrap();
+        assert!(!m.desktop_ok, "older saved missions load without the screen");
+        assert!(!only_looked(&m), "no record of what it did: not again by itself");
+        m.checkpoint = Some(Checkpoint { started_at: 1, updated_at: 2, phase: "returned".into(), usage: Usage::default(), journal_version: Some(1), evidence: vec![step("web_search", crate::mission_journal::EvidenceOutcome::Returned), step("click", crate::mission_journal::EvidenceOutcome::Failed)], journal_incomplete: false });
+        assert!(!only_looked(&m), "a click that failed may still have happened: the person decides");
+        m.checkpoint.as_mut().unwrap().evidence.pop();
+        assert!(only_looked(&m), "a search only: nothing to repeat");
+        m.checkpoint.as_mut().unwrap().evidence.push(step("click", crate::mission_journal::EvidenceOutcome::Returned));
+        assert!(!only_looked(&m), "a click that worked would be repeated");
+    }
 
     #[test]
     fn knows_when_a_mission_needs_you() {

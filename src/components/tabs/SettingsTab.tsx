@@ -38,6 +38,7 @@ import { PermissionsCard } from "../PermissionsCard";
 import { DeveloperMode } from "../DeveloperMode";
 import { Badge, CollapsibleSections, Row, Section, SectionControls, Segmented, SettingsSearch, Slider, Toggle, cx } from "../ui";
 import { AutonomousCard } from "../AutonomousCard";
+import { QuickTouchCard } from "../QuickTouchCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
@@ -99,6 +100,7 @@ export function SettingsTab() {
     voice: settings.hotkey_voice,
     dictate: settings.hotkey_dictate,
     ask: settings.hotkey_ask ?? "Alt+Space",
+    quick_touch: settings.hotkey_quick_touch ?? "Ctrl+Alt+Q",
     replay: settings.hotkey_replay,
     panic: settings.hotkey_panic,
   };
@@ -539,6 +541,13 @@ export function SettingsTab() {
         </Row>
         <div className="izk-divider" />
         <HotkeyRow
+          label="Quick Touch capsule"
+          value={settings.hotkey_quick_touch ?? "Ctrl+Alt+Q"}
+          taken={otherHotkeys(hotkeys, "quick_touch")}
+          onChange={(v) => patch({ hotkey_quick_touch: v })}
+        />
+        <div className="izk-divider" />
+        <HotkeyRow
           label="Replay last flow"
           value={settings.hotkey_replay}
           taken={otherHotkeys(hotkeys, "replay")}
@@ -552,6 +561,8 @@ export function SettingsTab() {
           onChange={(v) => patch({ hotkey_panic: v })}
         />
       </Section>
+
+      <QuickTouchCard />
 
       {/* ------------------------------------------------ execution */}
       <PermissionsCard />
@@ -811,7 +822,7 @@ function LabelledField({
 /** Every global shortcut but this one, so the Shortcuts list can refuse a
  *  chord that already has a job. One chord, one action. */
 function otherHotkeys(
-  keys: Record<"draw" | "quickdraw" | "voice" | "dictate" | "replay" | "panic" | "ask", string>,
+  keys: Record<"draw" | "quickdraw" | "voice" | "dictate" | "replay" | "panic" | "ask" | "quick_touch", string>,
   mine: keyof typeof keys
 ): Array<[string, string]> {
   const named: Array<[keyof typeof keys, string]> = [
@@ -822,6 +833,7 @@ function otherHotkeys(
     ["replay", "Replay last flow"],
     ["panic", "Emergency stop"],
     ["ask", "Ask bar"],
+    ["quick_touch", "Quick Touch"],
   ];
   return named
     .filter(([key]) => key !== mine && keys[key].trim())

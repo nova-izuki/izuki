@@ -17,7 +17,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
   const STATE = {
-    waiting: ["⏳", "Waiting"], running: ["⚙️", "Working on it…"], done: ["✅", "Verified"], needs_you: ["✋", "Needs you"],
+    waiting: ["⏳", "Waiting"], paused: ["⏸", "Paused"], needs_screen: ["🖥️", "Needs the PC's screen"], running: ["⚙️", "Working on it…"], done: ["✅", "Verified"], needs_you: ["✋", "Needs you"],
     stopped: ["⏹", "Stopped"], partial: ["⚠️", "Partly done"], blocked: ["🔒", "Blocked"], failed: ["⚠️", "Failed"], unverified: ["❔", "Not verified"],
   };
   const APPROVAL = { waiting: "Waiting for you", sending: "Sending…", sent: "✅ Sent", rejected: "Rejected", failed: "⚠️ Didn't go through", expired: "Expired" };
@@ -197,12 +197,18 @@
       const el = document.createElement("div");
       el.className = "m";
       el.innerHTML = `<span>${icon}</span><div class="t"><div>${esc(m.text)}</div><div class="muted">${esc(label)}${m.result ? " — " + esc(m.result.slice(0, 160)) + (m.result.length > 160 ? "…" : "") : ""}</div></div>`;
-      if (m.state === "waiting") {
+      const small = (label, aria, op, done) => {
         const x = document.createElement("button");
-        x.type = "button"; x.className = "x"; x.textContent = "Remove"; x.setAttribute("aria-label", "Remove this mission");
-        x.onclick = () => act({ op: "remove", id: m.id }, "");
+        x.type = "button"; x.className = "x"; x.textContent = label; x.setAttribute("aria-label", aria);
+        x.onclick = () => act({ op, id: m.id }, done);
         el.append(x);
-      } else if (m.state !== "running") {
+      };
+      if (m.state === "running") small("Cancel", "Cancel this mission", "cancel", "It stops at its next step.");
+      else if (m.state === "waiting" || m.state === "paused") {
+        if (m.state === "waiting") { small("First", "Do this one first", "first", ""); small("Pause", "Pause this mission", "pause", ""); }
+        else small("Resume", "Resume this mission", "resume", "");
+        small("Remove", "Remove this mission", "remove", "");
+      } else {
         // The same as the PC's Missions card: again, keep the result, every morning.
         const row = document.createElement("div");
         row.className = "row";

@@ -6,6 +6,7 @@ import { useDictation } from "../hooks/useDictation";
 import { isNoteStudyPrompt } from "../lib/notes";
 import { AIR_SLOTS, actionLabel, airBindings, parseAirVoice, slotLabel } from "../lib/airActions";
 import { autoFacts, matchLocalCommand, type LocalCommand } from "../lib/voiceCommands";
+import { withObservedContext, type ObservedContext } from "../lib/observedContext";
 import { answerOnScreenPrompt, answersInBackground, cancelChat, chatLane, directionsTask, forcedDoIt, looksLikeDirections, MISSION_ADD, needsApps, needsScreen, recentHistory, remember, TUTOR_START, wantsBackground, wantsDirectAnswer, wantsToWatch, type LaneResult } from "../lib/conversation";
 import { speakable } from "../lib/speakable";
 import { parseInstant, type Instant } from "../lib/instant";
@@ -668,6 +669,15 @@ export function VoiceEngine() {
   const [sessionOn, setSessionOn] = useState(false);
   /** The wake word rests a moment after a session, so it can't re-trigger on the goodbye. */
   const [wakeNap, setWakeNap] = useState(false);
+  /** The Quick Touch capsule is open: it owns the microphone, so the wake
+   *  detector must not open a second one behind it. */
+  const [quickTouchActive, setQuickTouchActive] = useState(false);
+  /** The Quick Touch capsule is open (it owns the microphone); read inside callbacks. */
+  const quickTouchOn = useRef(false);
+  // A live capsule renews its claim once a minute. Counting those renewals
+  // restarts the recovery timer below, so the pause lasts as long as the
+  // capsule is really open and still allows a crashed one to be cleared.
+  const [quickTouchBeat, setQuickTouchBeat] = useState(0);
   /** Words caught with the wake word while you were still talking. */
   const pendingPrefix = useRef("");
   /** Working on a request (thinking, looking, clicking) — the orb says "Thinking…". */
@@ -896,6 +906,28 @@ export function VoiceEngine() {
   const listenAgain = useRef<() => void>(() => {});
   const listenThrough = useRef<() => boolean>(() => false);
   const listeningNow = useRef(false);
+  const transcribingNow = useRef(false);
+  // Quick Touch closed (or its claim expired after a crash): a hands-free
+  // conversation listens again, since nothing else restarts a listener the
+  // capsule stopped. Stop ends the session first, so this never reopens the
+  // mic after Stop. Checked when it fires: a talk-key recording made in the
+  // meantime must not be replaced by this one. A reminder speaking or a held
+  // dictation restarts no listener when it ends, so those are waited out
+  // (up to 2 minutes); a conversation turn resumes listening by itself.
+  const resumeTimer = useRef(0);
+  const resumeAfterQuickTouch = useRef(() => {
+    const tick = (left: number) => {
+      if (!session.current.on || !session.current.voice || quickTouchOn.current) return;
+      if ((isSpeaking() || holdDictate.current) && left > 0) {
+        resumeTimer.current = window.setTimeout(() => tick(left - 1), 500);
+        return;
+      }
+      const idle = !listeningNow.current && !transcribingNow.current && !thinkingNow.current && !isSpeaking();
+      if (idle) listenAgain.current();
+    };
+    window.clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => tick(240), 300);
+  });
 
   /**
    * What happens after Izuki has answered. Voice sessions listen for your
@@ -942,7 +974,7 @@ export function VoiceEngine() {
    */
   /** Teacher mode: on while set; `first` until the first question is explained. */
   const tutor = useRef<{ first: boolean; at: number; save: boolean } | null>(null);
-  const handleRequest = async (text: string, from: "voice" | "typed") => {
+  const handleRequest = async (text: string, from: "voice" | "typed", quickTouchContext?: ObservedContext) => {
     // Teacher mode lapses after a long break, like a lesson ending.
     if (tutor.current && Date.now() - tutor.current.at > TUTOR_FOR_MS) tutor.current = null;
     // Chat shorthand ("wats the ans", "pls open yt") read as plain words —
@@ -962,6 +994,10 @@ export function VoiceEngine() {
     // type the whole instruction into their document.
     const t = dictating || isNoteStudyPrompt(own) || MISSION_ADD.test(own) ? own : answerOnScreen(own);
     if (!t) return;
+    // Captured screen data travels through the shared observed-context
+    // envelope: it is never concatenated into the person's words, and an
+    // ordinary request without it is passed through untouched.
+    const screenPrompt = withObservedContext(t, quickTouchContext);
     // "What are you doing?" — the real answer, from the task actually
     // running (never made up). Asked mid-task, it doesn't stop the task.
     if (/^(?:hey\s+(?:nova|izuki)[,\s]*)?(?:what\s+are\s+you\s+(?:doing|up\s+to|working\s+on)|what(?:'s|\s+is)\s+going\s+on|what\s+you\s+doing|status\s+update)[?.!]*$/i.test(t)) {
@@ -995,7 +1031,9 @@ export function VoiceEngine() {
     // Classroom requests deliberately keep the pen overlay open until the
     // spoken explanation has finished. That also makes the caller wait, so
     // TeachingCard cannot resume a paused video halfway through a lesson.
-    const teaching = t.startsWith("Explain this video frame on my screen.");
+    // The instruction now travels inside the observed-context envelope, so it
+    // is no longer at the very start of the string.
+    const teaching = t.includes("Explain this video frame on my screen.");
     // Anything new cuts Izuki off — like talking over someone.
     stopAllSpeech("a new request", useIzuki.getState().settings.speak_responses);
     const at = ++requestSeq;
@@ -1397,7 +1435,13 @@ ${result}`);
       if (!alreadyRemembered) remember("user", t);
       try {
         await useIzuki.getState().flushSettings();
-        const answer = await api.appsAsk(recentHistory());
+        // What Quick Touch captured (the selected email) goes with this one
+        // request, still marked as screen data; the kept history holds only
+        // the person's own words. Sending still waits for its yes card.
+        const history = recentHistory();
+        const last = history[history.length - 1];
+        if (screenPrompt !== t && last?.role === "user") history[history.length - 1] = { ...last, content: screenPrompt };
+        const answer = await api.appsAsk(history);
         if (requestSeq !== at) return;
         thinkingNow.current = false;
         // Not linked yet: open the sign-in page right away.
@@ -1430,9 +1474,14 @@ ${result}`);
         // Asked to keep it in the background: say so to the AI, so it checks
         // with its quiet tools instead of handing the job to the screen.
         const quietly = wantsBackground(t) || answersInBackground(t);
-        let lane = await talkFast(t);
+        let lane = await talkFast(screenPrompt);
         if (lane === "screen" && quietly && requestSeq === at) {
-          lane = await talkFast(`${t}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`);
+          lane = await talkFast(
+            withObservedContext(
+              `${t}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`,
+              quickTouchContext
+            )
+          );
         }
         if (requestSeq !== at) return;
         if (lane === "end") {
@@ -1452,7 +1501,10 @@ ${result}`);
         // "screen" / "failed": the full screen path below.
       }
 
-      remember("user", t);
+      // The composed request (observed block, then the person's words) goes
+      // into history, so a follow-up like "the one before" can still refer to
+      // it. Ordinary requests are stored exactly as before.
+      remember("user", screenPrompt);
       // The orb already shows that work is under way. Keep the voice free for
       // the actual answer instead of adding a canned interruption.
       try {
@@ -1461,7 +1513,8 @@ ${result}`);
         if (useIzuki.getState().settings.speak_responses) void holdMicForVoice();
         // Pasted directions ("1. Open Settings 2. Click…"): follow them on screen.
         // With the conversation so far: "find that one" means the one just talked about.
-        const plan = await api.submitVoiceCommand(tutoring ? tutorPrompt(t, tutoring.first) : looksLikeDirections(t) ? directionsTask(t) : t, recentHistory());
+        const task = tutoring ? tutorPrompt(t, tutoring.first) : looksLikeDirections(t) ? directionsTask(t) : t;
+        const plan = await api.submitVoiceCommand(withObservedContext(task, quickTouchContext), recentHistory());
         if (tutoring) {
           tutoring.first = false;
           // Kept in today's lesson notes only when asked (or the Study log is on).
@@ -1678,15 +1731,17 @@ ${result}`);
     }
   );
   listeningNow.current = ptTListening;
+  transcribingNow.current = transcribing;
   cancelListen.current = cancelDictation;
 
   listenAgain.current = () => {
-    if (!session.current.on || !session.current.voice || keyOnly.current) return;
+    // The Quick Touch capsule has the microphone: one listener at a time.
+    if (!session.current.on || !session.current.voice || keyOnly.current || quickTouchOn.current) return;
     startPushToTalk({ noSpeechMs: followUpMs() });
   };
   listenThrough.current = () => {
     const s = useIzuki.getState().settings;
-    if (!s.barge_in || !session.current.on || !session.current.voice || keyOnly.current) return false;
+    if (!s.barge_in || !session.current.on || !session.current.voice || keyOnly.current || quickTouchOn.current) return false;
     startPushToTalk({
       noSpeechMs: followUpMs(),
       cutIn: {
@@ -1739,6 +1794,13 @@ ${result}`);
       return;
     }
     stopAllSpeech("you said the wake word");
+    // Both modes that include Hey Nova open the compact capsule: one phrase,
+    // one microphone, and no second full-orb session behind it.
+    const activation = useIzuki.getState().settings.quick_touch_activation;
+    if (activation === "hey" || activation === "manual_hey") {
+      void api.quickTouchWake().catch(() => undefined);
+      return;
+    }
     void api.prefetchScreen();
     startSession(true, "listening");
     const at = interruptions;
@@ -1762,8 +1824,49 @@ ${result}`);
     return () => clearInterval(t);
   }, [sessionOn]);
 
-  const wakeActive = enabled && !sessionOn && !wakeNap && !ptTListening && !transcribing;
+  const wakeActive = enabled && !sessionOn && !wakeNap && !ptTListening && !transcribing && !quickTouchActive;
   const [customWake, setCustomWake] = useState<string[]>([]);
+  useEffect(() => {
+    const off = on<boolean>(EV.quickTouchActive, (active) => {
+      const was = quickTouchOn.current;
+      quickTouchOn.current = !!active;
+      // The capsule takes the microphone, as the talk key and the wake word
+      // do: Izuki stops talking (the capsule must never record its voice) and
+      // a follow-up listen or its pending transcription here stops (one
+      // utterance is never sent by both). Only on opening: the open capsule
+      // repeats "active" every minute, and that must not cut its own answer.
+      // A held dictation stops too (the dictate key is ignored while the
+      // capsule is open): one listener, whichever started first.
+      if (active && !was) {
+        stopAllSpeech("Quick Touch took the microphone");
+        if (holdDictate.current) {
+          holdDictate.current = false;
+          void emit(EV.talkWave, "off");
+        }
+        cancelListen.current?.();
+      }
+      if (!active) resumeAfterQuickTouch.current();
+      setQuickTouchActive(!!active);
+      if (active) setQuickTouchBeat((n) => n + 1);
+    });
+    return () => {
+      window.clearTimeout(resumeTimer.current);
+      void off.then((stop) => stop());
+    };
+  }, []);
+
+  // A capsule that was hidden by Stop, a reload or a crash must not wedge the
+  // wake detector off forever.
+  useEffect(() => {
+    if (!quickTouchActive) return;
+    const timer = window.setTimeout(() => {
+      quickTouchOn.current = false;
+      setQuickTouchActive(false);
+      resumeAfterQuickTouch.current();
+    }, 180_000);
+    return () => window.clearTimeout(timer);
+  }, [quickTouchActive, quickTouchBeat]);
+
   useEffect(() => {
     const load = () => void api.listWakewords().then(setCustomWake).catch(() => undefined);
     load();
@@ -1807,7 +1910,9 @@ ${result}`);
   // callback to type the words instead of asking Izuki about them.
   useEffect(() => {
     const offStart = on<void>(EV.dictate, () => {
-      if (holdDictate.current || listeningNow.current) return;
+      // The Quick Touch capsule has the microphone: one listener at a time,
+      // or one utterance is both typed here and sent from the capsule.
+      if (holdDictate.current || listeningNow.current || quickTouchOn.current) return;
       holdDictate.current = true;
       // The same little waveform the talk key shows, under the mouse — and
       // no orb, because this isn't a conversation.
@@ -1865,6 +1970,12 @@ ${result}`);
     });
     const off = on<{ mode?: string } | null>(EV.pushToTalk, (payload) => {
       const held = payload?.mode === "hold";
+      // The talk key takes over from an open Quick Touch capsule: it closes
+      // without sending what it heard, so one utterance is sent once.
+      if (quickTouchOn.current) {
+        quickTouchOn.current = false;
+        void emit(EV.quickTouch, { phase: "cancel", source: "talk_key", x: 0, y: 0 });
+      }
       // A press while listening in a conversation means "I'm done". But a
       // listen left running with no conversation open (stuck) used to turn
       // every press into "done" — nothing happened, no orb, no waveform.
@@ -1935,8 +2046,8 @@ ${result}`);
         tryNow();
       }),
       // Typed in the overlay's chat.
-      on<{ id: number; text: string }>(EV.runChat, (m) => {
-        void handleRequest(m.text, "typed").finally(() => emit(EV.chatDone, { id: m.id }));
+      on<{ id: number; text: string; context?: ObservedContext }>(EV.runChat, (m) => {
+        void handleRequest(m.text, "typed", m.context).finally(() => emit(EV.chatDone, { id: m.id }));
       }),
       // Ctrl+D / the draw overlay.
       on<DrawSession>(EV.runDraw, (payload) => void handleDraw(payload)),
@@ -2248,7 +2359,7 @@ async function handleInstant(local: LocalCommand) {
 }
 
 /** Set by the mounted `VoiceEngine` — the one pipeline for every request. */
-let runRequest: (text: string, from: "voice" | "typed") => Promise<void> = async () => {};
+let runRequest: (text: string, from: "voice" | "typed", context?: ObservedContext) => Promise<void> = async () => {};
 
 /**
  * Send a typed chat line through the exact same pipeline a spoken one uses.
@@ -2257,7 +2368,7 @@ let runRequest: (text: string, from: "voice" | "typed") => Promise<void> = async
  * the line to the config panel and nothing ever answered — the chat must show
  * that and let the message be sent again, rather than spin forever.
  */
-export async function sendChatCommand(text: string): Promise<boolean> {
+export async function sendChatCommand(text: string, context?: ObservedContext): Promise<boolean> {
   const t = text.trim();
   if (!t) return false;
   // Typed in the overlay's floating chat: the voice, the mic and the real
@@ -2278,10 +2389,10 @@ export async function sendChatCommand(text: string): Promise<boolean> {
         void off.then((f) => f());
         resolve();
       }
-      void off.then(() => emit(EV.runChat, { id, text: t }));
+      void off.then(() => emit(EV.runChat, { id, text: t, context }));
     });
     return handled;
   }
-  await runRequest(t, "typed");
+  await runRequest(t, "typed", context);
   return true;
 }

@@ -1,6 +1,6 @@
 [package]
 name = "izuki"
-version = "1.0.233"
+version = "1.0.234"
 description = "IZUKI — draw on your screen, Izuki does it."
 authors = ["Izuki"]
 edition = "2021"
@@ -64,6 +64,11 @@ uiautomation = "0.25"
 # Same version wry uses, so its WebView2 types line up with Tauri's.
 [target.'cfg(windows)'.dependencies.webview2-com]
 version = "0.38"
+
+# webview2-com's own windows-core (already built for it): its COM types cast with this one's Interface.
+[target.'cfg(windows)'.dependencies.wv2-core]
+package = "windows-core"
+version = "0.61"
 
 [target.'cfg(windows)'.dependencies.windows-future]
 version = "0.3"

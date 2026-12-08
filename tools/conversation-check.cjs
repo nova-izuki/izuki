@@ -277,6 +277,24 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
   is("the 45 s screen budget is gone", /from_secs(45)/.test(brain), false);
 }
 
+// Quick Touch taking the microphone: only the opening claim stops Izuki (the
+// open capsule repeats "active" every minute and must not cut its own answer),
+// a pending transcription is cancelled too, and a hands-free conversation
+// listens again on close or when a crashed capsule's claim expires.
+{
+  const engine = fs.readFileSync(path.join(__dirname, "..", "src", "components", "VoiceEngine.tsx"), "utf8");
+  is("only the opening claim takes the microphone", engine.includes("if (active && !was) {"), true);
+  is("the takeover cancels listening and transcription alike", /Quick Touch took the microphone"\);[\s\S]{0,160}?cancelListen\.current\?\.\(\);/.test(engine), true);
+  is("a held dictation already running stops when the capsule opens", /if \(holdDictate\.current\) \{\s*holdDictate\.current = false;\s*void emit\(EV\.talkWave, "off"\);\s*\}\s*cancelListen\.current\?\.\(\);/.test(engine), true);
+  is("closing resumes a hands-free conversation", engine.includes("if (!active) resumeAfterQuickTouch.current();"), true);
+  is("an expired claim resumes it too", /setQuickTouchActive\(false\);\s*resumeAfterQuickTouch\.current\(\);\s*\}, 180_000\)/.test(engine), true);
+  is("resuming never reopens the mic after Stop or while the capsule is back", engine.includes("if (!session.current.on || !session.current.voice || quickTouchOn.current) return;\n      if ((isSpeaking()"), true);
+  is("a reminder speaking or a held dictation is waited out", /if \(\(isSpeaking\(\) \|\| holdDictate\.current\) && left > 0\) \{\s*resumeTimer\.current = window\.setTimeout\(\(\) => tick\(left - 1\), 500\);/.test(engine), true);
+  is("resuming is decided when it fires, not 300 ms earlier", /const idle = !listeningNow\.current && !transcribingNow\.current && !thinkingNow\.current && !isSpeaking\(\);\s*if \(idle\) listenAgain\.current\(\);/.test(engine), true);
+  is("held dictation never records while the capsule has the microphone", engine.includes("if (holdDictate.current || listeningNow.current || quickTouchOn.current) return;"), true);
+  is("a pending resume is cleared on unmount", /return \(\) => \{\s*window\.clearTimeout\(resumeTimer\.current\);/.test(engine), true);
+}
+
 console.log("");
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -326,8 +326,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
         // The conversation so far, so a reopened call picks up where it was
         // (words only — pictures stay on the PC).
         (tiny_http::Method::Get, Some("/history")) => {
-            let history: Vec<_> = crate::companion::HISTORY
-                .lock()
+            let history: Vec<_> = crate::companion::talk()
                 .iter()
                 .filter(|t| t.role == "user" || t.role == "assistant")
                 .map(|t| json!({ "role": t.role, "content": t.content }))

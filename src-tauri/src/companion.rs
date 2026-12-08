@@ -12,7 +12,36 @@ use tauri::AppHandle;
 use crate::chat::{Style, Turn};
 
 /// The away-from-the-PC conversation (oldest first).
-pub(crate) static HISTORY: Mutex<Vec<Turn>> = Mutex::new(Vec::new());
+/// Conversations by who is talking: the person's ("": the phone, calls,
+/// Telegram) and each running mission's own (`own_talk`), so a mission
+/// neither reads the person's chat nor writes into it, and two talks never
+/// interleave.
+static HISTORIES: Mutex<std::collections::BTreeMap<String, Vec<Turn>>> = Mutex::new(std::collections::BTreeMap::new());
+
+thread_local! {
+    /// Whose conversation this thread is in ("" is the person's).
+    static TALK: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// This thread's conversation.
+pub(crate) fn talk() -> parking_lot::MappedMutexGuard<'static, Vec<Turn>> {
+    let key = TALK.with(|t| t.borrow().clone());
+    parking_lot::MutexGuard::map(HISTORIES.lock(), |all| all.entry(key).or_default())
+}
+
+/// While the guard lives, this thread talks in conversation `key` (a
+/// mission's), which is dropped with it.
+pub(crate) fn own_talk(key: String) -> OwnTalk {
+    TALK.with(|t| *t.borrow_mut() = key.clone());
+    OwnTalk(key)
+}
+pub(crate) struct OwnTalk(String);
+impl Drop for OwnTalk {
+    fn drop(&mut self) {
+        TALK.with(|t| t.borrow_mut().clear());
+        HISTORIES.lock().remove(&self.0);
+    }
+}
 const KEEP: usize = 16;
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -52,7 +81,7 @@ fn push(role: &str, content: &str) {
 }
 
 fn push_with(role: &str, content: &str, images: Vec<String>) {
-    let mut h = HISTORY.lock();
+    let mut h = talk();
     h.push(Turn { role: role.into(), content: content.to_string(), images });
     let excess = h.len().saturating_sub(KEEP);
     h.drain(..excess);
@@ -60,7 +89,7 @@ fn push_with(role: &str, content: &str, images: Vec<String>) {
 
 /// Pictures are big: only the last two turns that had any keep them.
 fn forget_old_pictures() {
-    let mut h = HISTORY.lock();
+    let mut h = talk();
     let mut seen = 0;
     for t in h.iter_mut().rev() {
         if !t.images.is_empty() {
@@ -74,7 +103,7 @@ fn forget_old_pictures() {
 }
 
 pub fn forget() {
-    HISTORY.lock().clear();
+    talk().clear();
 }
 
 /// Is the model handing over with `[TAG]`?
@@ -438,11 +467,11 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     if !images.is_empty() {
         push_with("user", said, images);
         forget_old_pictures();
-        let history = HISTORY.lock().clone();
+        let history = talk().clone();
         let reply = match crate::chat::reply(&history, Style::Phone) {
             Ok(r) => crate::reminders::take_tags(&r),
             Err(e) => {
-                HISTORY.lock().pop();
+                talk().pop();
                 return Reply::text(format!("I couldn't look at that just now ({e}). Try again in a moment?"));
             }
         };
@@ -627,7 +656,7 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     if needs_apps(said) {
         push("user", said);
         status("Checking your connected apps…");
-        let history = HISTORY.lock().clone();
+        let history = talk().clone();
         let answer = match crate::composio::ask(&history) {
             Ok(a) => Reply { text: crate::reminders::take_tags(&a.text), links: a.links, ..Default::default() },
             Err(e) => Reply::text(format!("I couldn't reach your apps ({e}).")).with_outcome(crate::model::TaskOutcome::Failed),
@@ -635,28 +664,32 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &answer.text);
         return answer;
     }
+    // A mission runs on this PC, so it never asks which device, and it tries
+    // Izuki's own tools first (pages, files): the screen only if the chat hands over.
+    let mission = crate::execution::recorded();
+    let pc = mission || pc_asked(said);
     // Plainly a PC job? Do it — don't gamble on the chat model tagging it.
-    if needs_screen(said) && !pc_asked(said) { return Reply::text(CHOOSE_DEVICE); }
-    if needs_screen(said) {
+    if needs_screen(said) && !pc { return Reply::text(CHOOSE_DEVICE); }
+    if needs_screen(said) && !mission {
         push("user", said);
         let out = on_pc(app, said, status);
         push("assistant", &out.text);
         return out;
     }
     push("user", said);
-    let history = HISTORY.lock().clone();
+    let history = talk().clone();
     let style = if spoken { Style::Voice { expressive: false } } else { Style::Phone };
     let reply = match crate::chat::reply(&history, style) {
         Ok(r) => crate::reminders::take_tags(&r),
         Err(e) => {
-            HISTORY.lock().pop();
+            talk().pop();
             return Reply::text(crate::brain::plain_error(&e.to_string())).with_outcome(crate::model::TaskOutcome::Failed);
         }
     };
 
     if hands_over(&reply, "SCREEN") {
-        if !pc_asked(said) { push("assistant", CHOOSE_DEVICE); return Reply::text(CHOOSE_DEVICE); }
-        HISTORY.lock().pop();
+        if !pc { push("assistant", CHOOSE_DEVICE); return Reply::text(CHOOSE_DEVICE); }
+        talk().pop();
         let out = on_pc(app, said, status);
         push("user", said);
         push("assistant", &out.text);
@@ -754,7 +787,7 @@ pub fn notify_everywhere(text: &str) {
 /// PC" on), and the list of what Izuki did (only reads).
 fn style_on_pc(said: &str) -> Option<String> {
     // "Every weekday at 9, set up my Work layout" is a routine, made below.
-    if crate::routines::scheduled(said) {
+    if crate::routines::scheduled(said) || crate::routines::later_without_time(said) {
         return None;
     }
     let on_pc = |run: &dyn Fn() -> String| pc_allowed().unwrap_or_else(run);
@@ -777,6 +810,10 @@ fn pc_allowed() -> Option<String> {
     if crate::uia::screen_locked() {
         return Some("Your PC is locked, so I can't do that right now — unlock it and ask again.".into());
     }
+    // A background mission while the person uses the PC: their windows stay as they are.
+    if !crate::execution::desktop_allowed() {
+        return Some(crate::missions::NEEDS_SCREEN.into());
+    }
     None
 }
 
@@ -788,9 +825,13 @@ fn on_pc(app: &AppHandle, said: &str, status: &dyn Fn(&str)) -> Reply {
     if crate::uia::screen_locked() {
         return Reply::text("Your PC is locked, so I can't do that right now — unlock it and ask again.").with_outcome(crate::model::TaskOutcome::Blocked);
     }
+    // A background mission while the person uses the PC: wait, never take their mouse.
+    if !crate::execution::desktop_allowed() {
+        return Reply::text(crate::missions::NEEDS_SCREEN).with_outcome(crate::model::TaskOutcome::NeedsUser);
+    }
     status("On it — doing that on your PC…");
     // What was said on the phone just before, so "that one" means something.
-    let recent: Vec<Turn> = HISTORY.lock().iter().rev().take(8).rev().cloned().collect();
+    let recent: Vec<Turn> = talk().iter().rev().take(8).rev().cloned().collect();
     let plan = crate::brain::submit_voice_command_in(app, &store, said.to_string(), &recent);
     Reply::from_plan(&plan)
 }
@@ -806,6 +847,23 @@ pub fn asks_to_learn(said: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A mission talks in its own conversation: the person's chat isn't in
+    /// its request, and nothing of it is left in the person's chat after.
+    #[test]
+    fn a_mission_has_its_own_conversation() {
+        super::push("user", "phone: what's the weather");
+        {
+            let _talk = super::own_talk("mission test-1".into());
+            assert!(super::talk().is_empty(), "the mission doesn't see the phone chat");
+            super::push("user", "mission: book the van");
+            assert_eq!(super::talk().len(), 1);
+        }
+        let person = super::talk().clone();
+        assert!(person.iter().any(|t| t.content.starts_with("phone:")));
+        assert!(!person.iter().any(|t| t.content.starts_with("mission:")), "nothing of the mission is left in it");
+        assert!(!super::HISTORIES.lock().contains_key("mission test-1"), "a finished mission's talk is dropped");
+    }
+
     #[test]
     fn asking_for_something_to_be_done_is_recognised() {
         // The words people actually use. Each of these used to count as a

@@ -466,7 +466,7 @@ export interface TaskCheckpoint {
 
 export interface ExecutionEvidence {
   sequence: number;
-  kind: "desktop_action" | "connected_tool";
+  kind: "desktop_action" | "connected_tool" | "chat_tool";
   operation: string;
   account: string | null;
   started_at: number;
@@ -477,11 +477,15 @@ export interface ExecutionEvidence {
 export interface Mission {
   id: string;
   text: string;
-  state: "waiting" | "running" | "done" | "needs_you" | "stopped" | "partial" | "blocked" | "failed" | "unverified";
+  state: "waiting" | "paused" | "running" | "done" | "needs_you" | "needs_screen" | "stopped" | "partial" | "blocked" | "failed" | "unverified";
   outcome?: "unverified" | "verified" | "partial" | "needs_user" | "blocked" | "failed" | "cancelled";
   contract?: TaskContract | null;
   checkpoint?: TaskCheckpoint | null;
   attempts?: number;
+  /** The person handed it the screen ("Do it on my screen"). */
+  desktop_ok?: boolean;
+  /** Asked for from the phone: no PC files or clipboard. */
+  from_phone?: boolean;
   result: string;
   at: number;
 }
@@ -1094,6 +1098,8 @@ export const api = {
   sitesChange: (op: "allow" | "block" | "forget", host: string) =>
     call<{ allowed: string[]; blocked: string[]; note: string }>("sites_change", { op, host }, () => ({ allowed: [], blocked: [], note: "" })),
   eyeTarget: (nx: number, ny: number) => call<{ nx: number; ny: number; nw: number; nh: number; kind: string; field: boolean } | null>("eye_target", { nx, ny }, () => null),
+  /** Every control a steady look may mean, nearest first (eyePick.ts decides). */
+  eyeTargets: (nx: number, ny: number, reach: number) => call<import("./eyePick").Near[]>("eye_targets", { nx, ny, reach }, () => []),
   /** 24/7 PC fast, live: when it last looked and what it last did by itself. */
   /** Dictated text with its grammar and punctuation fixed (unchanged if no brain answers). */
   /** Hold a key down / let it go (Air control's game controls). */
@@ -1130,6 +1136,8 @@ export const api = {
   missionsClearDone: () => call<Mission[]>("missions_clear_done", undefined, () => []),
   missionsRun: () => call<boolean>("missions_run", undefined, () => false),
   missionRetry: (id: string) => call<Mission[]>("mission_retry", { id }, () => []),
+  missionOnScreen: (id: string) => call<Mission[]>("mission_on_screen", { id }, () => []),
+  missionControl: (id: string, action: "pause" | "resume" | "cancel" | "first") => call<Mission[]>("mission_control", { id, action }, () => []),
   missionSaveNote: (id: string) => call<string>("mission_save_note", { id }, () => "Saved to Izuki Notes ✓"),
   missionMakeDaily: (id: string, at: string) => call<string>("mission_make_daily", { id, at }, () => "On ✓"),
   /** End the phone remote from this PC (switches it off). */
@@ -1411,6 +1419,35 @@ export const api = {
 
   cursorPos: () => call<[number, number]>("cursor_pos", undefined, () => [0, 0]),
 
+  /** Open the compact capsule now (the Settings "Try it" button). */
+  quickTouchShow: () => call<void>("quick_touch_show", undefined, () => undefined),
+
+  /** Hey-only activation, after the wake detector has already fired. */
+  quickTouchWake: () => call<void>("quick_touch_wake", undefined, () => undefined),
+
+  /** An Air-control hand gesture opens the capsule (manual modes only). */
+  quickTouchGesture: () => call<void>("quick_touch_gesture", undefined, () => undefined),
+
+  /** The app, control and selection under the pointer when Quick Touch opens. */
+  quickTouchContext: () =>
+    call<{
+      x: number;
+      y: number;
+      app: string;
+      title: string;
+      control: string;
+      control_rect?: { x: number; y: number; w: number; h: number } | null;
+      selection: string;
+    }>("quick_touch_context", undefined, () => ({
+      x: 0,
+      y: 0,
+      app: "",
+      title: "",
+      control: "",
+      control_rect: null,
+      selection: "",
+    })),
+
   clipRegion: (region: { x: number; y: number; w: number; h: number }) =>
     call<string>("clip_region", { region }, () => ""),
 
@@ -1473,6 +1510,10 @@ export const EV = {
   cursor: "izuki://cursor",
   pushToTalk: "izuki://push-to-talk",
   pushToTalkRelease: "izuki://push-to-talk-release",
+  /** Rust opens the overlay and asks for the compact Quick Touch capsule. */
+  quickTouch: "izuki://quick-touch",
+  /** Frontend-only, overlay → config panel: pause wake while the capsule is open. */
+  quickTouchActive: "izuki://quick-touch-active",
   dictate: "izuki://dictate",
   /** Rust → overlay: a live picture of Izuki's own window while a task works there ("" clears it). */
   taskShot: "izuki://task-shot",
@@ -1547,6 +1588,8 @@ export const EV = {
   airEyeRetry: "izuki://air-eye-retry",
   /** Frontend-only, overlay → Settings: live eye-control status. */
   airEyeStatus: "izuki://air-eye-status",
+  /** Rust-emitted (airsafe::voice): Eye Control was told "click" or a choice's number. */
+  airEyeSay: "izuki://air-eye-say",
   /** Rust-emitted: Air/Eye control's safety state changed (stopped, paused, resumed). */
   airSafety: "izuki://air-safety",
   /** Frontend-only: another camera was picked for Air control — reopen it. */

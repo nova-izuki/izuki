@@ -17,9 +17,12 @@ export const AIR_SLOTS: Array<{ id: AirSlot; label: string; words: RegExp }> = [
   { id: "flick_right", label: "Flick right", words: /\b(flick|swipe)\w*\s+(to\s+the\s+)?right\b|\bright\s+(flick|swipe)\b/ },
 ];
 
-/** An action: "click:right", "keys:<combo>" (a combo the PC's key sender knows), or "none". */
+/** An action: "click:right", "keys:<combo>", "quick_touch", or "none". */
 export const AIR_ACTIONS: Array<{ id: string; label: string; words: RegExp }> = [
   { id: "click:right", label: "Right-click", words: /\bright[\s-]?click/ },
+  // A first-class hand route to the same capsule, not a pressed chord: it
+  // still obeys Manual-only / Hey-only exactly like a pointer gesture.
+  { id: "quick_touch", label: "Quick Touch", words: /\bquick[\s-]*touch\b|\btouch\s+capsule\b/ },
   { id: "keys:ctrl+c", label: "Copy", words: /\bcopy\b/ },
   { id: "keys:ctrl+v", label: "Paste", words: /\bpaste\b/ },
   { id: "keys:ctrl+x", label: "Cut", words: /\bcut\b/ },
@@ -86,7 +89,7 @@ export function parseAirVoice(said: string): AirVoice | null {
     const word = game[2] || game[9] || game[10] || "";
     return { kind: "game", on: word === "on" || word === "start" };
   }
-  const aboutAir = /\b(air|hand|gesture|gestures|pinch|flick|swipe|finger)\b/.test(t);
+  const aboutAir = /\b(air|hand|gesture|gestures|pinch|flick|swipe|finger|quick[\s-]*touch|touch\s+capsule)\b/.test(t);
   if (!aboutAir) return null;
   if (/\b(reset|restore|put back|go back to)\b.*\b(air|gesture|gestures)\b|\b(air|gesture|gestures)\b.*\b(back to normal|to default|defaults)\b/.test(t)) return { kind: "reset" };
   if (/\bwhat\b.*\b(my|the)\s+(air\s+)?gestures?\b.*\bdo\b|\b(list|show)\b.*\b(air\s+)?gestures\b/.test(t)) return { kind: "list" };

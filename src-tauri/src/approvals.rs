@@ -153,7 +153,7 @@ const PHRASES: &[(&str, Kind)] = &[
 ];
 
 /// " words like this " — lower-case, punctuation gone, padded for whole words.
-fn words_of(s: &str) -> String {
+pub(crate) fn words_of(s: &str) -> String {
     let w: String = s.to_lowercase().replace('\u{2019}', "'").chars().map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' }).collect();
     format!(" {} ", w.split_whitespace().collect::<Vec<_>>().join(" "))
 }
@@ -181,6 +181,75 @@ pub fn kind_of_control(name: &str, place: Place) -> Option<Kind> {
         (Kind::Submit | Kind::Publish, Place::SchoolWork) => Kind::SchoolSubmit,
         (Kind::Publish, Place::GradedTest) => Kind::GradedTest,
         (k, _) => *k,
+    })
+}
+
+/// A plain "Yes", "OK" or "Continue" means what the question it answers asks:
+/// under "Delete your account? This can't be undone." it deletes the account.
+/// The kind, and the sentence that says so, from the confirming sentences in
+/// `text` (a page or a dialog); None when the button isn't a plain yes or no
+/// sentence asks for anything consequential. A sentence only counts when it
+/// asks (a question, or "are you sure", "can't be undone"…), so a Continue on
+/// a page that merely mentions "delete" stays an ordinary click.
+pub fn kind_in_context(label: &str, text: &str, place: Place) -> Option<(Kind, String)> {
+    const PLAIN: &[&str] = &["yes", "ok", "okay", "confirm", "continue", "proceed", "done", "apply", "i'm sure", "im sure", "i understand", "got it", "sure"];
+    const ASKS: &[&str] = &["are you sure", "do you want to", "do you really", "confirm", "can't be undone", "cannot be undone", "can not be undone", "will be charged", "permanently", "this will"];
+    let l = words_of(label);
+    let l = l.trim();
+    if !(PLAIN.contains(&l) || l.starts_with("yes ") || l.starts_with("ok ")) {
+        return None;
+    }
+    let rank = |k: Kind| match k.tier() {
+        Tier::Never => 3,
+        Tier::AlwaysAsk => 2,
+        Tier::Consequential => 1,
+        Tier::Routine => 0,
+    };
+    // A question asks by itself ("Delete your account?"); a statement only with a cue ("This will…").
+    text.split_inclusive(['.', '?', '!', '\n'])
+        .map(str::trim)
+        .filter(|s| {
+            let w = words_of(s);
+            s.ends_with('?') || ASKS.iter().any(|a| w.contains(&format!(" {a} ")))
+        })
+        // Every action a sentence names, strictest first: "pay $5 to send this?" is a payment.
+        .flat_map(|s| {
+            let w = words_of(s);
+            // The whole question counts too: "Delete your account?" names no
+            // single phrase ("delete account"), but deleting an account always asks.
+            let whole = account_closed(&w).then(|| (Kind::Security, s.chars().take(160).collect::<String>()));
+            PHRASES.iter().filter(move |(p, _)| w.contains(&words_of(p)))
+                .filter_map(move |(p, _)| kind_of_control(p, place).map(|k| (k, s.chars().take(160).collect::<String>())))
+                .chain(whole)
+        })
+        .max_by_key(|(k, _)| rank(*k))
+}
+
+/// A sentence (from `words_of`) that deletes or closes an account, its words
+/// apart: "Delete your account?", "close my account permanently".
+fn account_closed(w: &str) -> bool {
+    let has = |list: &[&str]| list.iter().any(|x| w.contains(&format!(" {x} ")));
+    has(&["delete", "close", "deactivate", "terminate"]) && has(&["account", "accounts"])
+}
+
+/// Whether the person's own words ask for pressing `name`: a phrase naming the
+/// control ("send" for "Send message") said, and not "don't send". Give it only
+/// what the person typed or said. Text Izuki read (a page, a file, an email, an
+/// AI's reply) that asks for a press is information, not the person asking:
+/// that press waits for their yes or a permission they gave, never refused.
+pub fn asked_for(name: &str, said: &str) -> bool {
+    const NOT: &[&str] = &[" don't ", " dont ", " do not ", " never ", " without ", " not "];
+    let name = words_of(name);
+    // Clause by clause; a "not" anywhere before it in its own part refuses it:
+    // "do not click Send" never asks, "don't save it, send it" does.
+    said.split(['.', ',', ';', '!', '?', '\n']).map(words_of).any(|clause| {
+        PHRASES.iter().map(|(p, _)| words_of(p)).filter(|p| name.contains(p.as_str())).any(|p| {
+            clause.find(p.as_str()).is_some_and(|at| {
+                let before = &clause[..at + 1];
+                let part = [" and ", " but ", " then "].iter().filter_map(|c| before.rfind(c).map(|i| i + c.len() - 1)).max().map_or(before, |i| &before[i..]);
+                !NOT.iter().any(|n| part.contains(n))
+            })
+        })
     })
 }
 
@@ -863,7 +932,8 @@ pub fn void(id: &str) {
 pub fn finish(id: &str, ok: bool, result: &str) {
     let r = {
         let mut list = LIST.lock();
-        let Some(r) = list.iter_mut().find(|x| x.id == id) else { return };
+        // A yes voided before it ran stays void.
+        let Some(r) = list.iter_mut().find(|x| x.id == id && !finished(&x.state)) else { return };
         r.state = if ok { "done" } else { "failed" }.into();
         r.result = result.into();
         r.clone()
@@ -1177,6 +1247,38 @@ mod tests {
 
     fn act(kind: Kind, app: &str, target: &str) -> Action {
         Action { kind, surface: "screen".into(), app: app.into(), target: target.into(), prepared: "hello".into(), task: 7, ..Default::default() }
+    }
+
+    /// Only the person's own words ask: whole words, and not "don't send".
+    /// A plain yes means what its question asks.
+    #[test]
+    fn a_plain_yes_takes_its_meaning_from_the_question() {
+        let dialog = "Delete your account? This can't be undone.";
+        assert_eq!(kind_in_context("Yes, I'm sure", dialog, Place::Ordinary).map(|(k, _)| k), Some(Kind::Security), "deleting an account always asks");
+        assert_eq!(kind_in_context("Yes", "Delete this draft?", Place::Ordinary).map(|(k, _)| k), Some(Kind::Delete), "an ordinary delete stays ordinary");
+        assert_eq!(kind_in_context("OK", "You will be charged $40. Confirm payment?", Place::Ordinary).map(|(k, _)| k), Some(Kind::Purchase));
+        assert_eq!(kind_in_context("Continue", "Welcome back! You can delete old drafts in Settings.", Place::Ordinary), None, "a mention isn't a question");
+        assert_eq!(kind_in_context("Cancel", dialog, Place::Ordinary), None, "not a plain yes");
+        assert_eq!(kind_in_context("Send", dialog, Place::Ordinary), None, "names its own action: kind_of_control's");
+        let (_, why) = kind_in_context("Yes", dialog, Place::Ordinary).unwrap();
+        assert!(asked_for(&why, "delete my account") && !asked_for(&why, "check my settings"));
+        // One sentence, two actions: the strictest one, so "send this message" can't cover a payment.
+        let (k, _) = kind_in_context("Yes", "Do you want to pay $5 to send this message?", Place::Ordinary).unwrap();
+        assert_eq!(k.tier(), Tier::AlwaysAsk, "{k:?}");
+    }
+
+    #[test]
+    fn asked_for_reads_the_persons_words() {
+        assert!(asked_for("Send message", "reply and send it"));
+        assert!(asked_for("Send message", "send the message"), "the verb alone names it");
+        assert!(!asked_for("Send", "don't send it yet"));
+        assert!(!asked_for("Send", "Do not click Send"), "a not before the verb refuses it");
+        assert!(!asked_for("Send", "never ever press send"));
+        assert!(asked_for("Send", "don't save it, send it"), "its own clause");
+        assert!(asked_for("Send", "don't wait and send it"));
+        assert!(!asked_for("Send", "write a reply"));
+        assert!(!asked_for("Delete", "read the deleted items folder"), "whole words");
+        assert!(!asked_for("Next", "next"), "not a control that needs asking");
     }
 
     #[test]

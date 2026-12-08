@@ -41,6 +41,7 @@ pub mod follow;
 pub mod headsup;
 pub mod ghost;
 pub mod hotkey;
+pub mod quicktouch;
 pub mod instance;
 pub mod instant;
 pub mod intent;
@@ -133,6 +134,7 @@ pub mod rokudev;
 pub mod roomrec;
 pub mod planner;
 pub mod recipes;
+pub mod ledger;
 pub mod reminders;
 pub mod settings;
 pub mod siteaccess;
@@ -348,6 +350,10 @@ pub fn run() {
             devmode::dev_stop_all,
             commands::get_settings,
             commands::save_settings,
+            commands::quick_touch_context,
+            commands::quick_touch_show,
+            commands::quick_touch_wake,
+            commands::quick_touch_gesture,
             commands::list_flows,
             commands::run_flow,
             commands::delete_flow,
@@ -443,6 +449,7 @@ pub fn run() {
             commands::apps_connect,
             commands::headsup_test,
             commands::browser_show,
+            commands::test_browser_step,
             commands::browser_video,
             commands::chat_action,
             commands::phone_unpair,
@@ -512,6 +519,7 @@ pub fn run() {
             commands::air_keys,
             commands::air_target,
             commands::eye_target,
+            commands::eye_targets,
             commands::sites_change,
             commands::practical_say,
             commands::practical_turn,
@@ -529,6 +537,8 @@ pub fn run() {
             commands::missions_clear_done,
             commands::missions_run,
             commands::mission_retry,
+            commands::mission_on_screen,
+            commands::mission_control,
             commands::ext_info,
             commands::extension_browsers,
             commands::prepare_browser_extension,
@@ -711,6 +721,7 @@ pub fn run() {
             if desktop {
                 tray::build(&handle)?;
                 hotkey::rebind(&handle, &settings);
+                quicktouch::install(&handle, &settings);
                 hotkey::install_escape_watch(&handle);
                 // Air and Eye control's emergency stop and watchdog (airsafe.rs).
                 airsafe::install(&handle, &settings.eye_stop_hotkey, settings.air_control_mode == "eye");

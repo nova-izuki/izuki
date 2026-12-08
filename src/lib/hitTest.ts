@@ -95,7 +95,12 @@ export function lockHit(task = false) {
 
 export function unlockHit() {
   locks = Math.max(0, locks - 1);
-  if (locks === 0) lockTask = false;
+  if (locks > 0) return;
+  lockTask = false;
+  // The drag held the whole window clickable. Release it now rather than at
+  // the next cursor frame: a click made while the pointer is still would
+  // otherwise land on the transparent overlay instead of the app underneath.
+  reassertHit();
 }
 
 /** Rust just reset the window's click-through state itself (a mode change). */

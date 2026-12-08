@@ -9,7 +9,7 @@ const MAX_BYTES: u64 = 1_048_576;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum EvidenceKind { DesktopAction, ConnectedTool }
+pub enum EvidenceKind { DesktopAction, ConnectedTool, ChatTool }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

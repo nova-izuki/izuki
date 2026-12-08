@@ -55,7 +55,36 @@ npm run test:versions                                                # the rule 
 node tools/check-versions.mjs --release --after <latest published>   # notes exist, number is newer
 ```
 
-All three must pass. Then merge and let `auto-release.yml` tag it and start the
+All three must pass.
+
+## Live checks before a release
+
+Each starts its own test copy (its own data, ports and storage; never the
+installed app) and closes it. Build once, then run the whole acceptance on the
+release commit. `set -e` stops at the first failure, so a failed build never
+leaves the checks testing an old exe:
+
+```
+set -e
+npm run -s build
+(cd src-tauri && cargo build --features tauri/custom-protocol)
+node tools/acceptance.mjs src-tauri/target/debug/izuki.exe --real-ai
+```
+
+`acceptance.mjs --real-ai` runs every live check one at a time: approvals,
+frames (with and without AI), missions, restart and restart with "+"
+(scripted and real AI), reorder and routine, clipboard, download and upload.
+
+When the release changes Quick Touch, its hands-on runbook,
+[QUICK-TOUCH-ACCEPTANCE.md](QUICK-TOUCH-ACCEPTANCE.md), must also be
+complete, done by a person at the PC (real mouse, microphone and windows).
+No script stands in for it: don't merge until it has passed.
+
+`frame-check` without `--ai` needs no AI (CI can run it once its workflow step lands). The rest use the free
+starter AI (a few of its replies each). It allows one reply every 45 s and
+100 a day, so they run here, not on every push.
+
+Then merge and let `auto-release.yml` tag it and start the
 Windows and phone builds; `release.yml` keeps the release a draft until the APK
 and IPA clear their size floors and `tools/verify-updater.mjs` accepts the
 signed installers.

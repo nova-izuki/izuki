@@ -14,6 +14,10 @@ pub const WATCHERS_CHANGED: &str = "izuki://watchers-changed";
 pub const NAVIGATE: &str = "izuki://navigate";
 pub const CURSOR: &str = "izuki://cursor";
 pub const PUSH_TO_TALK: &str = "izuki://push-to-talk";
+/// Quick Touch opened, released or was cancelled: `{ phase: "press" |
+/// "release" | "cancel", source, x, y }`. The capsule lives in the overlay,
+/// so Rust opens it before the first press reaches the frontend.
+pub const QUICK_TOUCH: &str = "izuki://quick-touch";
 /// The push-to-talk key came back up — ends a held-down recording.
 pub const PUSH_TO_TALK_RELEASE: &str = "izuki://push-to-talk-release";
 /// Hold-to-dictate: talk and it's typed into whatever box you're already in.
@@ -34,3 +38,5 @@ pub const HELP_DONE: &str = "izuki://help-done";
 pub const ISLAND_MAIL: &str = "izuki://island-mail";
 /// Air/Eye control's safety state changed (airsafe.rs): stopped, paused, ready.
 pub const AIR_SAFETY: &str = "izuki://air-safety";
+/// Eye Control was told "click" or a choice's number (airsafe::voice).
+pub const AIR_EYE_SAY: &str = "izuki://air-eye-say";

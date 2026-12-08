@@ -8,6 +8,7 @@ import { AirMirror, HAND_BONES } from "./AirMirror";
 import { actionLabel, airBindings, type AirSlot } from "../lib/airActions";
 import { newScroll, scrollStep, type ScrollState } from "../lib/airScroll";
 import { newPinch, pinchLetGo, pinchStep } from "../lib/airPinch";
+import { aimHold, aimStep, newAim } from "../lib/airAim";
 import { normalizeEyeSensitivity, type EyeSensitivity } from "../lib/eyeControl";
 import type { Settings } from "../lib/types";
 
@@ -63,9 +64,10 @@ function ownAt(nx: number, ny: number): HTMLElement | null {
  * opens it up. region: how much of the camera's view spans the whole screen.
  */
 export const AIR_MODES = {
-  fast: { minCut: 2.2, beta: 9, region: 0.5 },
-  balanced: { minCut: 1.2, beta: 4, region: 0.6 },
-  precision: { minCut: 0.6, beta: 1.2, region: 0.8 },
+  // fine: the ring's share of the hand's movement once it slows on a target (airAim.ts; 1: off).
+  fast: { minCut: 2.2, beta: 9, region: 0.5, fine: 1 },
+  balanced: { minCut: 1.2, beta: 4, region: 0.6, fine: 0.4 },
+  precision: { minCut: 0.6, beta: 1.2, region: 0.8, fine: 0.3 },
 } as const;
 export type AirMode = keyof typeof AIR_MODES;
 
@@ -303,6 +305,7 @@ export function AirControl({
     let lastHand = performance.now();
     const sx = new Smooth();
     const sy = new Smooth();
+    const aim = newAim();
     // Gesture state.
     let pinchDown = false;
     let pinchAt = 0;
@@ -482,6 +485,7 @@ export function AirControl({
     const quick = (action: string) => {
       if (!action || action === "none") return;
       if (action === "click:right") void api.airButton(true, true).then(() => api.airButton(true, false)).catch(() => undefined);
+      else if (action === "quick_touch") void api.quickTouchGesture().catch(() => undefined);
       else if (action.startsWith("keys:")) void api.airKeys(action.slice(5)).catch(() => undefined);
       flash(actionLabel(action));
     };
@@ -490,6 +494,7 @@ export function AirControl({
       const [kind, ...rest] = action.split(":");
       const value = rest.join(":");
       if (kind === "keys") void api.airKeys(value).catch(() => undefined);
+      else if (kind === "quick_touch") void api.quickTouchGesture().catch(() => undefined);
       else if (kind === "type") void api.typeHere(value).catch(() => undefined);
       else if (kind === "say") void emit(EV.runChat, { id: Date.now(), text: value });
     };
@@ -948,9 +953,9 @@ export function AirControl({
       if (!settling) {
         // On a small button the ring goes half speed (like aim assist), so a
         // little wobble doesn't slip off it before the pinch.
-        let tx = nx;
-        let ty = ny;
-        const small = box && !paused && box.nw * window.innerWidth < 140 && box.nh * window.innerHeight < 90;
+        // A hand slowing on a target gets fine aim: its shake and nudges shrink.
+        let { x: tx, y: ty } = aimStep(aim, { x: nx, y: ny }, pointer, now, tune.fine);
+        const small = !aim.fine && box && !paused && box.nw * window.innerWidth < 140 && box.nh * window.innerHeight < 90;
         if (small && box && pointer.x >= box.nx && pointer.x <= box.nx + box.nw && pointer.y >= box.ny && pointer.y <= box.ny + box.nh) {
           tx = pointer.x + (nx - pointer.x) * 0.45;
           ty = pointer.y + (ny - pointer.y) * 0.45;
@@ -959,12 +964,15 @@ export function AirControl({
         pointer = { x: tx, y: ty };
         void api.airPointer(pointer.x, pointer.y).catch(() => undefined);
         if (grabbing) fake("pointermove", pointer);
-      } else if (now - aliveAt > 500) {
+      } else {
+        aimHold(aim, { x: nx, y: ny }, now);
         // A held pinch that holds still sends no pointer moves. Say it's
         // alive, or the native watchdog lets go of the button after 3 s and
         // a later drag moves with nothing pressed (airsafe.rs).
-        aliveAt = now;
-        void api.airAlive().catch(() => undefined);
+        if (now - aliveAt > 500) {
+          aliveAt = now;
+          void api.airAlive().catch(() => undefined);
+        }
       }
 
       // Over Izuki's own panel: the box is that control, exactly.
