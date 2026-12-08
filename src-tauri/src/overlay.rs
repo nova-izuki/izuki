@@ -13,48 +13,16 @@ use crate::settings::BackdropMode;
 pub const CONFIG_LABEL: &str = "main";
 pub const OVERLAY_LABEL: &str = "overlay";
 
-/// Hand a window's click-through state to its WebView2 child tree as well.
+/// Make the window click-through (or not).
 ///
-/// `set_ignore_cursor_events` only styles the Tauri window. The mouse is
-/// actually taken by WebView2's own `Chrome_RenderWidgetHostHWND`, which is
-/// created with `WS_EX_TRANSPARENT` already set — so a widget that looks
-/// clickable still lets every click fall through to the app behind it. Keep
-/// that bit on the whole child tree in step with the window's state.
+/// 1.0.234 also flipped `WS_EX_TRANSPARENT` on WebView2's child windows here.
+/// That blanked the whole overlay while the pointer was on a widget (the
+/// character and its caption vanished under the mouse), and a real click on
+/// a widget lands without it (checked in a test copy, 2026-12-08). Don't add
+/// it back.
 pub fn ignore_cursor(w: &WebviewWindow, ignore: bool) -> Result<()> {
     w.set_ignore_cursor_events(ignore)?;
-    #[cfg(windows)]
-    if let Ok(hwnd) = w.hwnd() {
-        apply_click_through(hwnd.0 as isize, ignore);
-    }
     Ok(())
-}
-
-#[cfg(windows)]
-fn apply_click_through(root: isize, ignore: bool) {
-    use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows_core::BOOL;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TRANSPARENT,
-    };
-
-    unsafe extern "system" fn child(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let ignore = lparam.0 != 0;
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let bit = WS_EX_TRANSPARENT.0 as isize;
-        let next = if ignore { ex | bit } else { ex & !bit };
-        if next != ex {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
-        }
-        BOOL(1)
-    }
-
-    unsafe {
-        let _ = EnumChildWindows(
-            Some(HWND(root as *mut core::ffi::c_void)),
-            Some(child),
-            LPARAM(ignore as isize),
-        );
-    }
 }
 
 /// Whether the overlay window is currently up, in any mode. The follow
