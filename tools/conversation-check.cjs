@@ -294,7 +294,7 @@ is("do not explain is not a refusal of the answer", mem.wantsDirectAnswer("Answe
   is("held dictation never records while the capsule has the microphone", engine.includes("if (holdDictate.current || listeningNow.current || quickTouchOn.current) return;"), true);
   is("a pending resume is cleared on unmount", /return \(\) => \{\s*window\.clearTimeout\(resumeTimer\.current\);/.test(engine), true);
   is("research gets Quick Touch's capture as reference data, not in the question", engine.includes("await voiceResearch(researchQ, t, at, from, picked);") && engine.includes("api.researchStart(id, question, recentHistory(), page)"), true);
-  is("only a real selection is passed: app and title alone keep the saved reference", engine.includes('const picked = quickTouchContext?.selection?.trim() ? observedBlock(quickTouchContext) : "";'), true);
+  is("only the selection is passed: app and title neither replace the saved reference nor count as evidence", engine.includes('const picked = quickTouchContext?.selection?.trim() ? observedBlock({ selection: quickTouchContext.selection }) : "";'), true);
   // The dictate key is ignored while the capsule is open: the Autopilot mic says so instead of looking pressed.
   const hud = fs.readFileSync(path.join(__dirname, "..", "src", "components", "Hud.tsx"), "utf8");
   is("the Autopilot mic is disabled while the capsule has the microphone", /disabled=\{quickTouchMic\}\s*onPointerDown=\{\(\) => \{\s*if \(quickTouchMic\) return;/.test(hud), true);

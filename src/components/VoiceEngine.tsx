@@ -1321,7 +1321,8 @@ export function VoiceEngine() {
       // data beside the question, never into its web search terms. Only a real
       // selection counts: the app name and title alone would replace the
       // paragraph a "continue the research" should keep.
-      const picked = quickTouchContext?.selection?.trim() ? observedBlock(quickTouchContext) : "";
+      // Only the selection: a figure in the window title must not count as evidence.
+      const picked = quickTouchContext?.selection?.trim() ? observedBlock({ selection: quickTouchContext.selection }) : "";
       await voiceResearch(researchQ, t, at, from, picked);
       return;
     }
