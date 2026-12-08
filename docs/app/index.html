@@ -2433,9 +2433,8 @@
       turnMeta.model = model;
       turnMeta.search.offered = tools;
       if (!tools) {
-        // A retry without search keeps the reason the first try gave (refused, allowance used up, too slow).
         turnMeta.search.why = bare
-          ? turnMeta.search.why || "Web search: not offered for this answer."
+          ? "Web search: not offered for this answer."
           : Date.now() <= noToolsUntil
             ? "Web search: off for an hour — Google refused it, or today's search allowance ran out."
             : "Web search: not attempted — this question didn't need it.";
@@ -2447,6 +2446,13 @@
     // 8 s of silence is already a stale connection for plain chatter; a
     // search-attached answer gets 12 s because Google's search can genuinely
     // take that long to start.
+    // Retry without search, then say why: the retry's own call above writes a
+    // generic reason, so the real one is set after it (and only for this attempt).
+    const without = async (why, ...args) => {
+      const out = await gemini(contents, onText, ...args);
+      if (turnMeta) { turnMeta.search.offered = false; turnMeta.search.why = why; }
+      return out;
+    };
     const firstByte = tools ? 12000 : 8000;
     const guard = stallGuard(firstByte);
     // A search-attached answer takes longer to start: say what it's doing
@@ -2472,7 +2478,7 @@
       } catch (e) {
         if (e.name === "AbortError") {
           // Not Stop and not the deadline: one fresh try on the quick model, without search.
-          if (!retried && !requestEnd) { note(`gemini: no first answer in ${Math.round(firstByte / 1000)} s, trying again`); guard.done(); if (turnMeta) { turnMeta.fallback = true; if (tools) turnMeta.search.why = "Web search: skipped — Google was too slow to start, so this answer came without it."; } return gemini(contents, onText, LITE, true, system, true); }
+          if (!retried && !requestEnd) { note(`gemini: no first answer in ${Math.round(firstByte / 1000)} s, trying again`); guard.done(); if (turnMeta) turnMeta.fallback = true; return tools ? without("Web search: skipped — Google was too slow to start, so this answer came without it.", LITE, true, system, true) : gemini(contents, onText, LITE, true, system, true); }
           bug("gemini: no answer in time", { model });
           throw new Error(TOO_SLOW);
         }
@@ -2497,9 +2503,8 @@
           // again soon, and a full day of silent, unsearched answers is worse.
           noToolsUntil = Date.now() + 3600000;
           store.set("noToolsUntil", noToolsUntil);
-          if (turnMeta) { turnMeta.search.offered = false; turnMeta.search.why = "Web search: Google refused it for this answer."; }
           fact("search", "Gemini refused the tools (400)");
-          return gemini(contents, onText, model, true, system);
+          return without("Web search: Google refused it for this answer.", model, true, system);
         }
       }
       // Search inside Gemini has its own, smaller daily allowance: when that's
@@ -2507,9 +2512,8 @@
       if (tools && res.status === 429) {
         noToolsUntil = Date.now() + 3600000;
         store.set("noToolsUntil", noToolsUntil);
-        if (turnMeta) { turnMeta.search.offered = false; turnMeta.search.why = "Web search: today's search allowance is used up."; }
         fact("search", "search allowance used up (429)");
-        return gemini(contents, onText, model, true, system);
+        return without("Web search: today's search allowance is used up.", model, true, system);
       }
       if ((res.status === 429 || res.status === 503) && model === MODEL) {
         // The main model's free allowance is used up or busy: its lighter

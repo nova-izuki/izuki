@@ -50,9 +50,9 @@ function page(first) {
      const groundingSources = (c, have) => have;
      var turnMeta = { search: { offered: false, queries: [], found: 0, used: false, why: '', sources: [], snips: {} } };
      ${html.slice(from, end)}
-     globalThis.ask = async (q) => {
-       turnMeta = { search: { offered: false, queries: [], found: 0, used: false, why: '', sources: [], snips: {} } };
-       const said = await gemini([{ role: 'user', parts: [{ text: q }] }], null);
+     globalThis.ask = async (q, before = '', bare = undefined) => {
+       turnMeta = { search: { offered: false, queries: [], found: 0, used: false, why: before, sources: [], snips: {} } };
+       const said = await gemini([{ role: 'user', parts: [{ text: q }] }], null, undefined, bare);
        return { said, search: turnMeta.search };
      };`,
     ctx,
@@ -89,7 +89,13 @@ function page(first) {
   assert.deepEqual(p.calls, [false]);
   assert.equal(r.search.why, "Web search: not attempted — this question didn't need it.");
 
-  console.log('search why: 10 checks passed');
+  // Another brain's reason never sticks to Gemini's answer (Groq 429 on a screen
+  // question falls back to a Gemini call without search): CodeRabbit on #276.
+  p = page(null);
+  r = await p.ask("what's the news today?", "Web search: Groq can't search from Izuki — only Gemini can.", true);
+  assert.equal(r.search.why, 'Web search: not offered for this answer.');
+
+  console.log('search why: 11 checks passed');
 })().catch((e) => {
   console.error(e);
   process.exit(1);
