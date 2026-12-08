@@ -32,6 +32,7 @@ function page(first) {
       const withTools = JSON.parse(init.body).tools != null;
       calls.push(withTools);
       if (withTools) {
+        if (typeof first === 'function') return first();
         if (first === 'slow') {
           const e = new Error('aborted');
           e.name = 'AbortError';
@@ -51,9 +52,9 @@ function page(first) {
      var turnMeta = { search: { offered: false, queries: [], found: 0, used: false, why: '', sources: [], snips: {} } };
      ${html.slice(from, end)}
      globalThis.ask = async (q, before = '', bare = undefined) => {
-       turnMeta = { search: { offered: false, queries: [], found: 0, used: false, why: before, sources: [], snips: {} } };
+       const mine = (turnMeta = { search: { offered: false, queries: [], found: 0, used: false, why: before, sources: [], snips: {} } });
        const said = await gemini([{ role: 'user', parts: [{ text: q }] }], null, undefined, bare);
-       return { said, search: turnMeta.search };
+       return { said, search: mine.search };
      };`,
     ctx,
   );
@@ -95,7 +96,26 @@ function page(first) {
   r = await p.ask("what's the news today?", "Web search: Groq can't search from Izuki — only Gemini can.", true);
   assert.equal(r.search.why, 'Web search: not offered for this answer.');
 
-  console.log('search why: 11 checks passed');
+  // Two searches overlap (CodeRabbit on #276): the first one's retry without
+  // search must not mark the second, still-running search as "not offered".
+  let openA, openB;
+  const gateA = new Promise((r) => (openA = r)), gateB = new Promise((r) => (openB = r));
+  let n = 0;
+  p = page(() => (++n === 1 ? gateA : gateB));
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const a = p.ask("what's the news today?");
+  await tick();
+  const b = p.ask('any sports news today?');
+  await tick();
+  openA(fail(429, 'Resource has been exhausted'));
+  const ra = await a;
+  openB(sse('Fresh results.'));
+  const rb = await b;
+  assert.equal(ra.search.why, "Web search: today's search allowance is used up.");
+  assert.equal(rb.said, 'Fresh results.');
+  assert.equal(rb.search.offered, true);
+
+  console.log('search why: 14 checks passed');
 })().catch((e) => {
   console.error(e);
   process.exit(1);

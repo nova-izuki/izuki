@@ -2424,17 +2424,17 @@
   /** Stream a reply; onText gets the text so far. Returns the whole reply.
    *  `system` overrides the usual chat instructions (the apps lane brings its
    *  own protocol, and must not also be told it is just a chatty companion). */
-  async function gemini(contents, onText, model, bare, system, retried = false) {
+  async function gemini(contents, onText, model, bare, system, retried = false, meta = turnMeta) {
+    // `meta` is this reply's own record: a newer turn may replace turnMeta while this one awaits.
     model = model || (Date.now() < liteUntil ? LITE : MODEL);
     const tools = !bare && Date.now() > noToolsUntil && needsWeb(contents);
-    const replyMeta = turnMeta; // a newer turn may replace turnMeta while this one awaits
     // What really ran, for the little status line under the reply.
-    if (turnMeta) {
-      turnMeta.provider = "Google Gemini";
-      turnMeta.model = model;
-      turnMeta.search.offered = tools;
+    if (meta) {
+      meta.provider = "Google Gemini";
+      meta.model = model;
+      meta.search.offered = tools;
       if (!tools) {
-        turnMeta.search.why = bare
+        meta.search.why = bare
           ? "Web search: not offered for this answer."
           : Date.now() <= noToolsUntil
             ? "Web search: off for an hour — Google refused it, or today's search allowance ran out."
@@ -2449,9 +2449,9 @@
     // take that long to start.
     // Retry without search, then say why: the retry's own call above writes a
     // generic reason, so the real one is set after it (and only for this attempt).
-    const without = async (why, ...args) => {
-      const out = await gemini(contents, onText, ...args);
-      if (replyMeta) { replyMeta.search.offered = false; replyMeta.search.why = why; }
+    const without = async (why, m, b, sys, r = false) => {
+      const out = await gemini(contents, onText, m, b, sys, r, meta);
+      if (meta) { meta.search.offered = false; meta.search.why = why; }
       return out;
     };
     const firstByte = tools ? 12000 : 8000;
@@ -2479,7 +2479,7 @@
       } catch (e) {
         if (e.name === "AbortError") {
           // Not Stop and not the deadline: one fresh try on the quick model, without search.
-          if (!retried && !requestEnd) { note(`gemini: no first answer in ${Math.round(firstByte / 1000)} s, trying again`); guard.done(); if (turnMeta) turnMeta.fallback = true; return tools ? without("Web search: skipped — Google was too slow to start, so this answer came without it.", LITE, true, system, true) : gemini(contents, onText, LITE, true, system, true); }
+          if (!retried && !requestEnd) { note(`gemini: no first answer in ${Math.round(firstByte / 1000)} s, trying again`); guard.done(); if (meta) meta.fallback = true; return tools ? without("Web search: skipped — Google was too slow to start, so this answer came without it.", LITE, true, system, true) : gemini(contents, onText, LITE, true, system, true, meta); }
           bug("gemini: no answer in time", { model });
           throw new Error(TOO_SLOW);
         }
@@ -2493,7 +2493,7 @@
         if (!/API key|tool|search|url|ground/i.test(why)) {
           thinkKnob[model] = knob === "budget" ? "level" : "none";
           store.set("thinkKnob", thinkKnob);
-          return gemini(contents, onText, model, bare, system, retried);
+          return gemini(contents, onText, model, bare, system, retried, meta);
         }
       }
       if (tools && res.status === 400) {
@@ -2521,8 +2521,8 @@
         // sibling has its own, and is quicker anyway.
         liteUntil = Date.now() + (res.status === 429 ? 3600000 : 60000);
         store.set("liteUntil", liteUntil);
-        if (turnMeta) turnMeta.fallback = true;
-        return gemini(contents, onText, LITE, bare, system);
+        if (meta) meta.fallback = true;
+        return gemini(contents, onText, LITE, bare, system, false, meta);
       }
       if (!res.ok) {
         let why = "";
@@ -2555,8 +2555,8 @@
             // Grounding is Google's own record of the search: the queries it
             // ran, the pages it read and whether the words lean on them.
             const g = v.candidates?.[0]?.groundingMetadata;
-            if (g && turnMeta) {
-              const s = turnMeta.search;
+            if (g && meta) {
+              const s = meta.search;
               s.offered = true;
               if (Array.isArray(g.webSearchQueries)) s.queries = g.webSearchQueries.filter(Boolean).slice(0, 3);
               if (Array.isArray(g.groundingChunks)) {
