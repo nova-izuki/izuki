@@ -155,7 +155,7 @@ const seeded = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296
 /** Critically damped ease toward a target: no overshoot, frame-rate independent. */
 const approach = (v, to, dt, speed) => to + (v - to) * Math.exp(-speed * dt);
 
-export function createCore(canvas, { quality = "balanced", reducedMotion = false } = {}) {
+export function createCore(canvas, { quality = "balanced", reducedMotion = false, scale = 1 } = {}) {
   const q = QUALITY[quality];
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr));
@@ -173,7 +173,7 @@ export function createCore(canvas, { quality = "balanced", reducedMotion = false
   const u = {
     uTime: { value: 0 }, uSpin: { value: 0 }, uShape: { value: 0 }, uScatter: { value: reducedMotion ? 0 : 1 }, uLevel: { value: 0 },
     uSwirl: { value: 0 }, uFlow: { value: 0 }, uGlow: { value: 0.55 }, uWarn: { value: 0 }, uLight: { value: 0 },
-    uSize: { value: q.size }, uPixel: { value: renderer.getPixelRatio() },
+    uSize: { value: q.size * scale }, uPixel: { value: renderer.getPixelRatio() },
     uMint: { value: new Color(PALETTE.mint) }, uAurora: { value: new Color(PALETTE.aurora) },
     uPearl: { value: new Color(PALETTE.pearl) }, uWarnColor: { value: new Color("#FF8A7A") },
   };
