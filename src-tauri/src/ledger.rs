@@ -267,7 +267,9 @@ pub fn check(step: &str, asked: &str, page: bool) -> Option<String> {
              It isn't done again. {}",
             if before + here > 1 { format!(", {} times", before + here) } else { String::new() },
             if page {
-                "Read the page ([BROWSE: here]) to see where things stand, and do only what is left — or tell the person it's already done."
+                // Live 2026-12-08: with "or tell the person" on offer, the AI handed the task's next step (Next) back to the person.
+                "Read the page ([BROWSE: here]) to see where things stand, then do the rest of the task yourself: the steps after this one. \
+                 Only when nothing is left, tell the person it's done."
             } else {
                 "Tell the person it's already done; they can ask for it again if they want it twice."
             }
