@@ -449,6 +449,7 @@ pub fn run() {
             commands::apps_connect,
             commands::headsup_test,
             commands::browser_show,
+            commands::browser_bar,
             commands::test_browser_step,
             commands::browser_video,
             commands::chat_action,

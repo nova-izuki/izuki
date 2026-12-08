@@ -1436,6 +1436,12 @@ pub async fn browser_show(url: Option<String>) -> R<()> {
     blocking(move || crate::browser::show(url.as_deref()).map_err(err)).await?
 }
 
+/// The Izuki browser's own bar: back, forward, reload, go to an address, hide.
+#[tauri::command]
+pub async fn browser_bar(action: String, url: Option<String>) -> R<String> {
+    blocking(move || crate::browser::bar(&action, url.as_deref()).map_err(err)).await?
+}
+
 /// Send a sample heads-up to wherever they're set to go.
 #[tauri::command]
 pub async fn headsup_test(app: AppHandle) {

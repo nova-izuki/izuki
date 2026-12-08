@@ -151,13 +151,11 @@
     return { x: r.left + x, y: r.top + y };
   };
   const AT = /\bat\s*(\d+)\s*[, x]\s*(\d+)/, ALONG = /^\s*from\s*(\d+)\s*[, x]\s*(\d+)\s*to\s*(\d+)\s*[, x]\s*(\d+)\s*$/i;
-  // Izuki's own toolbar (hidden while dragging, then put back) is not the page changing.
-  const ours = (n) => !!(n.nodeType === 1 ? n : n.parentElement)?.closest?.('#__izuki_nav');
   const watch = (el) => {
     changed = '';
     let changes = 0;
     const roots = new Set([el.ownerDocument, document, el.getRootNode()]);
-    const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.filter((m) => !ours(m.target)).length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
+    const observers = [...roots].map((r) => { const o = new MutationObserver((l) => { changes += l.length; }); o.observe(r, { subtree: true, childList: true, attributes: true, characterData: true }); return o; });
     return { el, kind: kindOf(el), before: stateKey(el), url: location.href, text: new Set(lines()), changes: () => changes, stop: () => observers.forEach((o) => o.disconnect()), pressed: false };
   };
   // A custom slider: arrow keys, one step at a time, until it reads the target.
@@ -331,18 +329,13 @@
     // hold before dragging, a move per frame) sees a hand, not a jump.
     drag(n, onto) {
       if (dragging) dragging.end();
-      // Izuki's own toolbar floats over the page: out of the way while dragging,
-      // or the page sees the pointer over it instead of the list.
-      const nav = document.getElementById('__izuki_nav'), shown = nav?.style.visibility ?? '';
-      if (nav) nav.style.visibility = 'hidden';
-      const restore = () => { if (nav) nav.style.visibility = shown; };
       try {
         const from = resolve(n), route = typeof onto === 'string' ? ALONG.exec(onto) : null;
         const by = route || typeof onto === 'number' ? null : offsetOf(onto);
         const to = by || route ? null : typeof onto === 'number' ? resolve(onto) : placeNamed(onto, from);
-        if (from === to) { restore(); return 'Pick two different things: what to drag, and where to drop it.'; }
-        if (to && to.ownerDocument !== from.ownerDocument) { restore(); return 'Those two are in different parts of the page (one is inside a frame). Pick two in the same part.'; }
-        if (by && !by.x && !by.y) { restore(); return 'Say how far to drag it, e.g. right 120.'; }
+        if (from === to) { return 'Pick two different things: what to drag, and where to drop it.'; }
+        if (to && to.ownerDocument !== from.ownerDocument) { return 'Those two are in different parts of the page (one is inside a frame). Pick two in the same part.'; }
+        if (by && !by.x && !by.y) { return 'Say how far to drag it, e.g. right 120.'; }
         from.scrollIntoView({ block: 'center' });
         const doc = from.ownerDocument;
         if (to) { const box = to.getBoundingClientRect(); if (box.bottom < 0 || box.top > doc.defaultView.innerHeight) to.scrollIntoView({ block: 'nearest' }); }
@@ -382,11 +375,11 @@
           steps.push(() => { if (!stillThere()) { fire(from, 'pointercancel', a); throw Error(MOVED); } const end = hit(b); fire(end, 'pointerup', b); fire(end, 'mouseup', b); });
           cancel = () => fire(from, 'pointercancel', a);
         }
-        dragging = { steps, i: 0, from, start, cancel, end: () => { dragging = null; restore(); } };
+        dragging = { steps, i: 0, from, start, cancel, end: () => { dragging = null; } };
         return this.dragOn();
-      } catch (e) { restore(); return String(e.message); }
+      } catch (e) { return String(e.message); }
     },
-    // A drag that can't go on (Izuki lost the page mid-way): let go, put the toolbar back.
+    // A drag that can't go on (Izuki lost the page mid-way): let go.
     dragCancel() { const d = dragging; if (!d) return 'ok'; try { d.cancel(); } finally { d.end(); } return 'ok'; },
     // The next step of the drag: 'more', or when it's dropped, how far the
     // dragged thing moved and grew ("ok dx dy dw dh", in pixels).
@@ -559,30 +552,4 @@
     }
   };
 
-  const toolbar = () => {
-    if (!document.body || document.getElementById('__izuki_nav')) return;
-    const host = document.createElement('div'); host.id = '__izuki_nav';
-    host.style.cssText = 'position:fixed;top:8px;left:3%;width:94%;z-index:2147483647;';
-    const root = host.attachShadow({ mode: 'closed' });
-    const style = document.createElement('style');
-    style.textContent = '.bar{display:flex;gap:6px;align-items:center;padding:8px;border:1px solid #ffffff30;border-radius:16px;background:#151326ee;color:white;box-shadow:0 8px 25px #0004;font:13px system-ui}button,input{font:inherit;color:inherit;border:1px solid #ffffff20;background:#ffffff0c;border-radius:9px;padding:6px 9px}button{cursor:pointer}button:hover{background:#7c5cff55}input{min-width:60px;flex:1}span{font-weight:600;color:#70dfd5}';
-    const bar = document.createElement('form'); bar.className = 'bar';
-    const brand = document.createElement('span'); brand.textContent = 'Izuki'; bar.append(brand);
-    const button = (text, title, action) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.title = title; b.setAttribute('aria-label', title); b.onclick = action; bar.append(b); };
-    button('←', 'Back', () => history.back()); button('→', 'Forward', () => history.forward()); button('↻', 'Reload', () => location.reload());
-    const address = document.createElement('input'); address.type = 'text'; address.setAttribute('aria-label', 'Search or enter a web address'); address.value = location.href === 'about:blank' ? '' : location.href; address.placeholder = 'Search or enter a web address'; bar.append(address);
-    const go = () => {
-      const text = address.value.trim(); if (!text) return;
-      let url;
-      try { url = new URL(/^https?:\/\//i.test(text) ? text : !/\s/.test(text) && text.includes('.') ? 'https://' + text : 'https://duckduckgo.com/?q=' + encodeURIComponent(text)); } catch { return; }
-      if (['http:', 'https:'].includes(url.protocol)) location.href = url.href;
-    };
-    button('Go', 'Go', go); bar.onsubmit = (e) => { e.preventDefault(); go(); };
-    button('−', 'Collapse toolbar', () => { const collapsed = address.hidden; for (const el of bar.children) if (el !== brand && el !== bar.lastChild) el.hidden = !collapsed; });
-    root.append(style, bar); document.body.append(host);
-  };
-  // This runs in every frame (browser.rs reaches a frame from another site
-  // through it); the toolbar belongs to the page itself.
-  if (window !== window.top) return;
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', toolbar, { once: true }); else toolbar();
 })();
