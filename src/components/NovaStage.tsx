@@ -118,13 +118,14 @@ const placeOf = (tab: TabId) =>
 /** Wide enough for the conversation and the stage side by side. */
 const WIDE = 980;
 
-/** One tap starts the sentence; the person only finishes it. */
-const STARTERS: Array<[string, ReactNode, string]> = [
-  ["Use my PC", <Monitor key="pc" size={15} />, "Open "],
-  ["Create", <PenLine key="create" size={15} />, "Write "],
-  ["Research", <Search key="research" size={15} />, "Research "],
-  ["Build", <Code2 key="build" size={15} />, "Build "],
-  ["Learn", <BookOpen key="learn" size={15} />, "Teach me about "],
+/** One tap starts the sentence; the person only finishes it. The line under
+ * each says what it does, plainly (Freebuff's one-tap paths, #280). */
+const STARTERS: Array<[string, ReactNode, string, string]> = [
+  ["Use my PC", <Monitor key="pc" size={18} />, "Open ", "Opens, clicks, types"],
+  ["Create", <PenLine key="create" size={18} />, "Write ", "Write anything"],
+  ["Research", <Search key="research" size={18} />, "Research ", "Searches, sums it up"],
+  ["Build", <Code2 key="build" size={18} />, "Build ", "Apps, sites, code"],
+  ["Learn", <BookOpen key="learn" size={18} />, "Teach me about ", "Explained simply"],
 ];
 
 /** The approvals waiting for a yes (approvals.rs), oldest first. */
@@ -331,9 +332,20 @@ export function NovaStage({
           {/* One box on every page: say what to do, and it also finds any
               feature as you type. Ctrl+K still opens the full search. Talk
               has its own message box, so it gets no second one. */}
+          {/* Home opens with a greeting and one promise (the owner's mockups;
+              no orb, no glow). Every other page goes straight to the box. */}
+          {tab === "draw" && (
+            <div className="nova-hello">
+              <h1>Hello. What do you want done?</h1>
+              <p>
+                Just tell Izuki. It reads, drafts and does the steps.
+                Anything that sends, pays or deletes asks you first.
+              </p>
+            </div>
+          )}
           {tab !== "chat" && (
             <div className="izk-no-drag nova-ask">
-              <DrawCommandBar starters={STARTERS} />
+              <DrawCommandBar starters={tab === "draw" ? STARTERS : undefined} />
             </div>
           )}
           <div className="izk-no-drag nova-finder">

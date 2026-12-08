@@ -48,6 +48,8 @@
   z-index: 1;
   display: grid;
   flex: 1;
+  /* One column no wider than the window: the top line can't push the page off screen. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   color: var(--nova-ink);
@@ -293,29 +295,74 @@
   height: 48px;
   border-radius: 14px;
 }
+/* Home's task tiles: one even row of big, flat cards, a plain line under each. */
+.nova-ask .izk-starters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
 .nova-ask .izk-starters button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 96px;
+  padding: 16px;
+  border-radius: 16px;
   border: 1px solid var(--nova-hair);
   background: rgba(241, 245, 255, 0.04);
+  text-align: left;
   font: 500 13.5px/1 var(--nova-text);
   color: var(--nova-ink);
-  transition: background var(--nova-quick), border-color var(--nova-quick);
+  transition: background var(--nova-quick), border-color var(--nova-quick), transform var(--nova-quick);
 }
 .nova-ask .izk-starters button:hover {
   border-color: var(--izk-accent);
-  background: rgba(138, 108, 255, 0.12);
+  background: rgba(138, 108, 255, 0.1);
+}
+.nova-ask .izk-starters button:active {
+  transform: scale(0.98);
 }
 .nova-ask .izk-starters button:focus-visible {
   outline: 2px solid var(--izk-accent);
   outline-offset: 2px;
 }
 .nova-ask .izk-starters svg {
+  flex: none;
   color: var(--izk-accent);
+}
+.nova-ask .izk-starters span {
+  display: grid;
+  gap: 5px;
+}
+.nova-ask .izk-starters b {
+  font: 650 15px/1.2 var(--nova-display);
+}
+.nova-ask .izk-starters small {
+  font: 400 12.5px/1.35 var(--nova-text);
+  color: var(--nova-ink-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-ask .izk-starters button:active { transform: none; }
+}
+
+/* Home's greeting: big and bold, one promise under it. */
+.nova-hello {
+  padding: 18px 2px 18px;
+}
+.nova-hello h1 {
+  margin: 0;
+  font: 700 clamp(28px, 3.6vw, 44px)/1.08 var(--nova-display);
+  letter-spacing: -0.02em;
+  color: var(--nova-ink);
+  text-wrap: balance;
+}
+.nova-hello p {
+  max-width: 60ch;
+  margin: 10px 0 0;
+  font: 400 15px/1.5 var(--nova-text);
+  color: var(--nova-ink-2);
 }
 /* Search stays (Ctrl+K opens it); the box above already finds features as
    you type, so a second bar on screen would only be one more thing to read. */
@@ -692,4 +739,9 @@
   .nova-stage *::after {
     transition-duration: 1ms !important;
   }
+}
+
+/* A narrow window: the word mark alone, so it never runs into the Ready pill. */
+@media (max-width: 520px) {
+  .nova-word-sub { display: none; }
 }
