@@ -89,17 +89,24 @@ before a write. It is a local interactive study, not production.
 
 What it demonstrates:
 
-- A chrome dot at the edge of the desktop. Click it or press `Space`; a
-  listening halo and a sample utterance resolve into the presence panel.
-- The app in front is Gmail: “In Gmail · Sarah Chen · Re: Friday walkthrough”.
-  A reply is already drafted; **Send it / Edit / Not now** are the only choices.
-  Sending always asks, and the settings sheet locks sends, posts, deletes and
-  purchases to “always ask”.
-- A connector sheet for Gmail, Google Calendar, Drive, Slack, Notion, the web
-  and this PC, with a simulated provider sign-in and per-app scopes.
+- A chrome dot over a photoreal dark-studio desktop, a sample Gmail window and
+  a quiet taskbar. Click the dot, press `Space` or choose **Talk**; a listening
+  halo with three tappable suggestions resolves into the presence panel. Sleep
+  leaves the breathing dot and a readable “Tap me” pill over the desktop.
+- The app in front is Gmail: “In Gmail · 1 new from Sarah”. The panel opens with
+  one plain promise — **“I can reply to Sarah.”** — a read → drafted → waiting
+  line and one large **Send reply**. **Change it** and **Not now** stay
+  secondary. Sending always asks; the settings sheet locks sends, posts,
+  deletes and purchases to “always ask”. Sent → Undo is in place.
+- Three large shortcuts — **Plan my day**, **Find a file**, **Search the web** —
+  open day, Drive and web scenes. The Everything grid adds This PC and More
+  apps. A single apps-ready row replaces the old connector chips; it opens the
+  Gmail, Google Calendar, Drive, Slack, Notion, web and This PC sheet with a
+  simulated provider sign-in and per-app scopes.
 - A web answer with three sources and an **Add to calendar** write that asks
-  first; an activity ledger; a “Type instead” fallback that is deliberately
-  hidden until needed.
+  first; an activity ledger; and a “Type instead” fallback that is deliberately
+  hidden until needed. The panel uses plain language, a visible AUTO signal and
+  no technical connector noise in the main view.
 
 ### What is already real in IZUKI
 
@@ -180,15 +187,21 @@ Run on this PC, 2026-12-08, on commit `freebuff/nova-spatial`:
   dialogs fit at 320.
 - Atlas `Escape` returns to the map from the workspace body as well as from the
   command input.
-- Dot, 1280×720: panel 700×307 at x=290; no document overflow; dot wakes through
-  the listening overlay; Send → Sent → Undo; connector sheet; Drive connect →
-  “5 connected”; web scene and sources; settings sheet; no console errors.
-- Dot, 390×844: panel 390×327 at the bottom; no document overflow; all connector
-  chips reachable; dot hidden while awake and shown asleep; listening overlay
-  fits.
-- Dot, 320×720: panel 320×374, bottom 720; connector row wraps to 56px with no
-  hidden app; listening overlay 173px halo and all text fit; no horizontal
-  overflow. At 1280, the fallback “Type instead” opens, accepts text and closes.
+- Dot, 1280×720: panel 780×471 at x=250, bottom 602; no document overflow;
+  dot wakes through the listening overlay; all three wake suggestions resolve;
+  Send → Sent → Undo; Change it → Save draft; day, files, web and Everything
+  scenes; apps-ready row opens the connector sheet; Drive connect → “5 apps
+  ready”; settings sheet; no console errors.
+- Dot, 390×844: panel 390×613 at the bottom; no horizontal overflow; all three
+  quick actions, apps row and footer reachable; dot hidden while awake and shown
+  asleep with “Tap me to wake”; listening overlay 472px tall, fully visible.
+- Dot, 320×720: panel 320×602, bottom 720; no horizontal overflow; the apps row
+  and all scenes fit without a hidden control; sleep dot and hint pill stay
+  inside the viewport; listening overlay 460px tall and fits. At 1280, the
+  fallback “Type instead” opens, accepts text and closes.
+- The desktop sleep check caught one real defect: the old hint was white text
+  over the white mail window. It is now a dark, blurred pill with a readable
+  label.
 - `node tools/encoding-check.cjs` — 769 source files clean (the three new Dot
   files included).
 - The material pass touched only `tools/nova-concepts/` and this handoff; no

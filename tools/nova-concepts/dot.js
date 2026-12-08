@@ -10,6 +10,7 @@ const listen = $("[data-listen]");
 const dot = $("[data-dot]");
 const toastEl = $("[data-toast]");
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const phone = window.matchMedia("(max-width: 720px)").matches;
 
 let state = "awake";
 let heardOnce = false;
@@ -21,6 +22,16 @@ let pendingApp = "";
 let mailSent = false;
 
 const connected = new Set(["gmail", "calendar", "web", "pc"]);
+
+const APP_NAMES = {
+  gmail: "Gmail",
+  calendar: "Calendar",
+  drive: "Drive",
+  slack: "Slack",
+  notion: "Notion",
+  web: "Web",
+  pc: "This PC",
+};
 
 const APPS = {
   gmail: {
@@ -85,28 +96,47 @@ const APPS = {
   },
 };
 
-const CONTEXT = {
+const SCENES = {
   mail: () =>
     mailSent
-      ? "In Gmail · Sarah Chen · sent just now"
-      : "In Gmail · Sarah Chen · “Re: Friday walkthrough”",
-  web: () => "On the web · Houston weekend · 3 sources",
-  all: () => `${connected.size} connected · this PC · the rest through Composio`,
-};
-
-const RAIL = {
-  mail: () =>
-    mailSent
-      ? "The reply is sent. Nothing else is moving."
-      : "Gmail is in front. I can read the subject, not your screen.",
-  web: () => "Three sources checked. I can show the receipts.",
-  all: () => "Email, apps, files, screen, voice and the web — one presence.",
+      ? {
+          context: "In Gmail · Sarah Chen · sent just now",
+          headline: "Sent to Sarah.",
+          sub: "Friday at 10. I’ll tell you when she replies — nothing else is moving.",
+        }
+      : {
+          context: "In Gmail · 1 new from Sarah",
+          headline: "I can reply to Sarah.",
+          sub: "She asked if Friday at 10 works. I wrote this — you only need to say yes.",
+        },
+  day: {
+    context: "Today · 3 things · walkthrough at 10:00",
+    headline: "Your day, handled.",
+    sub: "One walkthrough, one focus block and the deck. I can make room for all three.",
+  },
+  files: {
+    context: "Files · Google Drive · 1 match",
+    headline: "Found the timeline.",
+    sub: "Timeline-v4.pdf is the revised one Sarah mentioned. I can attach it to your reply.",
+  },
+  web: {
+    context: "On the web · Houston weekend · 3 sources",
+    headline: "Saturday is the good day.",
+    sub: "Dry and warm, around 24°C. Sunday turns wet after 4pm — I checked three sources.",
+  },
+  all: () => ({
+    context: `Everything · ${connected.size} apps ready`,
+    headline: "What should we do next?",
+    sub: "Pick one. I’ll take it from there — and ask before anything leaves your account.",
+  }),
 };
 
 const WAKE_SAMPLE = {
-  mail: { said: "“Reply to Sarah that Friday works.”", scene: "mail" },
-  web: { said: "“What’s the weather in Houston this weekend?”", scene: "web" },
-  all: { said: "“What else can you do?”", scene: "all" },
+  mail: "“Reply to Sarah that Friday works.”",
+  day: "“Plan my day around the walkthrough.”",
+  files: "“Find the revised timeline.”",
+  web: "“What’s the weather in Houston this weekend?”",
+  all: "“What else can you do?”",
 };
 
 function timeNow() {
@@ -114,6 +144,7 @@ function timeNow() {
 }
 
 function toast(text) {
+  if (!toastEl) return;
   toastEl.textContent = text;
   toastEl.hidden = false;
   clearTimeout(toastTimer);
@@ -126,33 +157,56 @@ function setState(next) {
   state = next;
   body.dataset.state = next;
 
-  const label = next === "awake" ? "HERE" : next === "listening" ? "LISTENING" : "ASLEEP";
-  $("[data-state-label]").textContent = label;
-  $("[data-rail-state]").textContent = next === "awake" ? "Here" : next === "listening" ? "Listening" : "Asleep";
-  $("[data-heard]").hidden = !(next === "awake" && heardOnce);
-  $("[data-listen]").hidden = next !== "listening";
+  if (listen) listen.hidden = next !== "listening";
+  const heard = $("[data-heard]");
+  if (heard) heard.hidden = !(next === "awake" && heardOnce);
 
   dot.setAttribute("aria-expanded", String(next === "awake"));
-  dot.setAttribute("aria-label", next === "awake" ? "Talk to IZUKI" : next === "asleep" ? "Wake IZUKI" : "Listening");
+  dot.setAttribute(
+    "aria-label",
+    next === "awake" ? "Talk to IZUKI" : next === "asleep" ? "Wake IZUKI" : "Listening"
+  );
 
   const hint = $("[data-dot-hint]");
-  hint.textContent = next === "awake" ? "Talk · Space" : next === "asleep" ? "Click to wake · Space" : "Listening…";
-
-  if (next === "asleep") {
-    $("[data-rail-note]").textContent = "Resting. Click the dot or press Space.";
+  if (hint) {
+    hint.textContent =
+      next === "awake"
+        ? "Talk · Space"
+        : next === "asleep"
+          ? phone
+            ? "Tap me to wake"
+            : "Tap me · or press Space"
+          : "Listening…";
   }
 }
 
+function updateAppsRow() {
+  const names = [...connected].map((key) => APP_NAMES[key]).filter(Boolean);
+  const namesEl = $("[data-apps-names]");
+  if (namesEl) {
+    const shown = names.slice(0, 3).join(", ");
+    namesEl.textContent = names.length > 3 ? `${shown} +${names.length - 3}` : shown;
+  }
+
+  const count = $("[data-apps-count]");
+  if (count) count.textContent = `${connected.size} apps ready`;
+
+  const allCount = $("[data-connected-count]");
+  if (allCount) allCount.textContent = `${connected.size} connected`;
+}
+
 function showScene(name) {
+  if (!SCENES[name]) return;
   scene = name;
   $$("[data-scene-panel]").forEach((panel) => {
     panel.hidden = panel.dataset.scenePanel !== name;
   });
-  $("[data-context]").textContent = CONTEXT[name]();
-  $("[data-rail-note]").textContent = RAIL[name]();
 
-  const count = $("[data-connected-count]");
-  if (count) count.textContent = `${connected.size} connected`;
+  const copy = typeof SCENES[name] === "function" ? SCENES[name]() : SCENES[name];
+  $("[data-context]").textContent = copy.context;
+  $("[data-headline]").textContent = copy.headline;
+  $("[data-sub]").textContent = copy.sub;
+  updateAppsRow();
 }
 
 function wake() {
@@ -160,10 +214,11 @@ function wake() {
   clearTimeout(wakeTimer);
   heardOnce = false;
 
-  const sample = WAKE_SAMPLE[scene] || WAKE_SAMPLE.mail;
-  pendingScene = sample.scene;
-  $("[data-said]").textContent = sample.said;
-  $("[data-heard]").hidden = true;
+  pendingScene = SCENES[scene] ? scene : "mail";
+  const said = $("[data-said]");
+  if (said) said.textContent = WAKE_SAMPLE[pendingScene] || WAKE_SAMPLE.mail;
+  const heard = $("[data-heard]");
+  if (heard) heard.hidden = true;
   setState("listening");
 
   wakeTimer = window.setTimeout(
@@ -172,7 +227,7 @@ function wake() {
       setState("awake");
       showScene(pendingScene);
     },
-    reduced ? 700 : 2600
+    reduced ? 900 : 4200
   );
 }
 
@@ -206,13 +261,6 @@ function openConnectors() {
 }
 
 function updateConnector(name, on) {
-  const chip = $(`[data-connector="${name}"]`);
-  if (chip) {
-    chip.classList.toggle("is-on", on);
-    const stateLabel = $("b", chip);
-    if (stateLabel) stateLabel.textContent = on ? "on" : "connect";
-  }
-
   const row = $(`[data-app-state="${name}"]`);
   if (row) {
     row.textContent = on ? "Connected" : "Not connected";
@@ -222,8 +270,7 @@ function updateConnector(name, on) {
   const action = $(`[data-connect-app="${name}"]`);
   if (action) action.hidden = on;
 
-  const count = $("[data-connected-count]");
-  if (count) count.textContent = `${connected.size} connected`;
+  updateAppsRow();
 }
 
 function openConnect(name) {
@@ -273,7 +320,7 @@ function doConnect() {
   window.setTimeout(() => {
     connected.add(pendingApp);
     updateConnector(pendingApp, true);
-    status.textContent = `Connected as demo@izuki.local · demo only.`;
+    status.textContent = "Connected as demo@izuki.local · demo only.";
     button.textContent = "Connected";
     logActivity(`Connected ${app.name}`, "DEMO", true);
     toast(`${app.name} connected · local demo`);
@@ -308,6 +355,14 @@ function logActivity(text, badge, auto = false) {
   while (ledger.children.length > 8) ledger.lastElementChild.remove();
 }
 
+function renderSteps(sent) {
+  const steps = $("[data-steps]");
+  if (!steps) return;
+  steps.innerHTML = sent
+    ? '<li class="is-done"><i aria-hidden="true">✓</i>Read the email</li><li class="is-done"><i aria-hidden="true">✓</i>Wrote a reply</li><li class="is-done"><i aria-hidden="true">✓</i>Sent</li>'
+    : '<li class="is-done"><i aria-hidden="true">✓</i>Read the email</li><li class="is-done"><i aria-hidden="true">✓</i>Wrote a reply</li><li class="is-now"><i aria-hidden="true"></i>Waiting for you</li>';
+}
+
 function sendDraft() {
   if (mailSent) return;
 
@@ -315,9 +370,8 @@ function sendDraft() {
   $("[data-action-card]").hidden = true;
   $("[data-sent]").hidden = false;
   $("[data-edit]").hidden = true;
-  $("[data-context]").textContent = CONTEXT.mail();
-  $("[data-rail-note]").textContent = RAIL.mail();
-  $("[data-just]").innerHTML = 'Just did: read 3 emails · sent 1 reply. <button type="button" data-action="activity">See all</button>';
+  renderSteps(true);
+  showScene("mail");
 
   logActivity("Sent the reply to Sarah", "YOU SAID YES");
   toast("Sent to Sarah · local demo");
@@ -328,9 +382,9 @@ function undoDraft() {
   $("[data-action-card]").hidden = false;
   $("[data-sent]").hidden = true;
   $("[data-action-card]").classList.remove("is-dismissed");
-  $("[data-context]").textContent = CONTEXT.mail();
-  $("[data-rail-note]").textContent = RAIL.mail();
-  $("[data-just]").innerHTML = 'Just did: read 3 emails · drafted 1 reply. <button type="button" data-action="activity">See all</button>';
+  $("[data-edit]").hidden = true;
+  renderSteps(false);
+  showScene("mail");
 
   logActivity("Restored the draft", "AUTO", true);
   toast("Draft restored · nothing was sent twice");
@@ -347,6 +401,9 @@ function editDraft() {
   editor.hidden = false;
   input.value = $("[data-draft]").textContent.trim();
   input.focus();
+
+  $("[data-headline]").textContent = "Make it sound like you.";
+  $("[data-sub]").textContent = "Change anything. Nothing sends until you tap.";
 }
 
 function saveDraft() {
@@ -365,6 +422,10 @@ function saveDraft() {
   $("[data-edit]").hidden = true;
   $("[data-action-card]").hidden = false;
   $("[data-action-card]").classList.remove("is-dismissed");
+  showScene("mail");
+  $("[data-headline]").textContent = "Updated. Still yours to send.";
+  $("[data-sub]").textContent = "Here’s the updated draft. Nothing sends until you tap.";
+  renderSteps(false);
   logActivity("Updated the draft", "AUTO", true);
   toast("Draft updated · nothing sent");
 }
@@ -372,23 +433,26 @@ function saveDraft() {
 function cancelEdit() {
   $("[data-edit]").hidden = true;
   $("[data-action-card]").hidden = false;
+  showScene("mail");
 }
 
 function dismissDraft() {
   const card = $("[data-action-card]");
   if (!card) return;
   card.classList.add("is-dismissed");
+  $("[data-headline]").textContent = "Okay — later.";
+  $("[data-sub]").textContent = "The draft is saved in Gmail. Nothing was sent.";
   toast("Not now. The draft stays in Gmail.");
 }
 
 function checkAgain() {
-  const stamp = $("[data-web-time]");
-  if (!stamp) return;
-  stamp.textContent = "checking 3 sources…";
+  const button = $("[data-action='web-again']");
+  if (!button) return;
+  button.textContent = "Checked just now";
+  toast("Checked 3 sources · local sample");
   window.setTimeout(() => {
-    stamp.textContent = "checked just now";
-    toast("Checked 3 sources · local sample");
-  }, 700);
+    button.textContent = "Check again";
+  }, 1600);
 }
 
 function typeInstead(force) {
@@ -417,24 +481,28 @@ document.addEventListener("click", (event) => {
     return;
   }
 
-  const chip = event.target.closest("[data-connector]");
-  if (chip) {
-    const name = chip.dataset.connector;
-    if (connected.has(name)) openConnectors();
-    else openConnect(name);
+  const tryButton = event.target.closest("[data-try]");
+  if (tryButton) {
+    pendingScene = tryButton.dataset.try;
+    if (state === "listening") skipWake();
+    else showScene(pendingScene);
+    return;
+  }
+
+  const goto = event.target.closest("[data-goto]");
+  if (goto) {
+    const target = goto.dataset.goto;
+    if (target === "connectors") openConnectors();
+    else if (target === "pc") {
+      showScene("all");
+      toast("This PC: I can see the screen and the apps in front. Permission by permission.");
+    } else showScene(target);
     return;
   }
 
   const connectButton = event.target.closest("[data-connect-app]");
   if (connectButton) {
     openConnect(connectButton.dataset.connectApp);
-    return;
-  }
-
-  const cap = event.target.closest("[data-cap]");
-  if (cap) {
-    const detail = $("small", cap)?.textContent ?? "";
-    toast(`${cap.dataset.cap} · ${detail}. The real app uses the connected service or IZUKI’s own automation.`);
     return;
   }
 
@@ -482,6 +550,12 @@ document.addEventListener("click", (event) => {
     case "mail":
       showScene("mail");
       break;
+    case "day":
+      showScene("day");
+      break;
+    case "files":
+      showScene("files");
+      break;
     case "web":
       showScene("web");
       break;
@@ -493,6 +567,15 @@ document.addEventListener("click", (event) => {
       break;
     case "web-calendar":
       toast("Calendar is a write. The real app would show the event and ask first.");
+      break;
+    case "day-block":
+      toast("Calendar is a write. The real app would show the block and ask first.");
+      break;
+    case "file-attach":
+      toast("Attaching changes the email. The real app would show it and ask first.");
+      break;
+    case "file-open":
+      toast("Opening Timeline-v4.pdf in Drive · local sample.");
       break;
     case "source":
       toast("Sources open in the real app; this study stays local.");
@@ -508,7 +591,8 @@ dot.addEventListener("click", () => {
   else wake();
 });
 
-listen.addEventListener("click", () => {
+listen.addEventListener("click", (event) => {
+  if (event.target.closest("[data-try]")) return;
   if (state === "listening") skipWake();
 });
 
@@ -525,6 +609,8 @@ $("[data-type]")?.addEventListener("submit", (event) => {
   input.value = "";
   typeInstead(false);
   $("[data-context]").textContent = `You typed · “${text}”`;
+  $("[data-headline]").textContent = "I’ve got it.";
+  $("[data-sub]").textContent = "The real app would answer right here. This study has no model.";
   toast("Typed requests use the same brain in the real app. This study has no model.");
 });
 
@@ -575,7 +661,8 @@ window.addEventListener("keydown", (event) => {
   const target = event.target;
   const typing =
     target instanceof HTMLElement &&
-    (target.matches("input, textarea, select, button, a, [contenteditable='true']") || target.isContentEditable);
+    (target.matches("input, textarea, select, button, a, [contenteditable='true']") ||
+      target.isContentEditable);
   if (typing || $("dialog[open]")) return;
 
   event.preventDefault();
@@ -586,3 +673,5 @@ window.addEventListener("keydown", (event) => {
 // No surprises on load: the concept opens awake so the panel can be read.
 setState("awake");
 showScene("mail");
+updateAppsRow();
+renderSteps(false);

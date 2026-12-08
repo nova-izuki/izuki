@@ -23,7 +23,11 @@
       <div class="x-mail-top">
         <span class="x-mail-brand">M</span>
         <span class="x-search">Search mail</span>
-        <span class="x-avatar">S</span>
+        <span class="x-avatar">SC</span>
+      </div>
+      <div class="x-mail-tools">
+        <span>☐</span><span>↻</span><span>⋮</span>
+        <span class="x-mail-count">1 of 24</span>
       </div>
       <div class="x-mail-grid">
         <div class="x-folders">
@@ -37,18 +41,25 @@
           <span>Receipts</span>
         </div>
         <div class="x-msglist">
-          <div class="x-msg is-on"><b>Sarah Chen</b><span>Re: Friday walkthrough</span><small>9:38</small></div>
+          <div class="x-msg is-on"><b><i class="x-unread" aria-hidden="true"></i>Sarah Chen</b><span>Re: Friday walkthrough</span><small>9:38</small></div>
           <div class="x-msg"><b>Northwind Studio</b><span>Timeline v4 — comments</span><small>8:12</small></div>
           <div class="x-msg"><b>GitHub</b><span>[izuki] Build passed</span><small>7:55</small></div>
           <div class="x-msg"><b>Calendar</b><span>Friday · 10:00 — Walkthrough</span><small>Yesterday</small></div>
         </div>
         <article class="x-read">
           <p class="x-read-sub">Re: Friday walkthrough</p>
-          <h2>Sarah Chen <span>&lt;sarah@northwind.studio&gt;</span></h2>
-          <p class="x-read-to">to me · 9:38</p>
+          <div class="x-read-from">
+            <span class="x-avatar x-avatar-lg">SC</span>
+            <div>
+              <h2>Sarah Chen <span>&lt;sarah@northwind.studio&gt;</span></h2>
+              <p class="x-read-to">to me · 9:38</p>
+            </div>
+            <span class="x-read-star" aria-hidden="true">☆</span>
+          </div>
           <p>Hey — Friday at 10 still good? I can bring the prototype and the revised timeline.</p>
           <p>If we can keep it to 30 minutes, I can get the team notes out the same afternoon.</p>
           <p>— Sarah</p>
+          <div class="x-read-chip">◷ Fri · 10:00 · Walkthrough</div>
           <div class="x-read-reply">Reply <span>↩</span></div>
         </article>
       </div>
@@ -81,85 +92,106 @@
   </header>
 
   <main class="x-main">
-    <aside class="x-rail" aria-label="Presence status">
-      <p class="x-rail-k">PRESENCE</p>
-      <p class="x-rail-state"><i aria-hidden="true"></i><span data-rail-state>Here</span></p>
-      <p class="x-rail-note" data-rail-note>Gmail is in front. I can read the subject, not your screen.</p>
-      <div class="x-rail-actions">
-        <button type="button" data-action="activity">Activity</button>
-        <button type="button" data-action="all">Everything</button>
-      </div>
-    </aside>
-
     <section class="x-presence" data-presence aria-label="IZUKI presence">
       <div class="x-presence-head">
         <div class="x-identity">
           <span class="x-live" aria-hidden="true"></span>
           <span class="x-identity-name">IZUKI</span>
-          <span class="x-identity-state" data-state-label>HERE</span>
+          <span class="x-auto" title="I read and draft automatically. Sending always asks."><i aria-hidden="true"></i> AUTO</span>
         </div>
         <div class="x-head-actions">
           <button type="button" class="x-head-button" data-action="wake">Talk</button>
-          <button type="button" class="x-head-button" data-action="activity">Activity</button>
           <button type="button" class="x-head-button x-sleep" data-action="sleep" aria-label="Put IZUKI to sleep">Sleep</button>
         </div>
       </div>
 
-      <p class="x-context" data-context>In Gmail · Sarah Chen · “Re: Friday walkthrough”</p>
+      <p class="x-context" data-context>In Gmail · 1 new from Sarah</p>
       <p class="x-heard" data-heard hidden><span>HEARD</span> “Reply to Sarah that Friday works.”</p>
 
+      <div class="x-lead">
+        <h2 class="x-headline" data-headline>I can reply to Sarah.</h2>
+        <p class="x-sub" data-sub>She asked if Friday at 10 works. I wrote this — you only need to say yes.</p>
+      </div>
+
       <section class="x-scene" data-scene-panel="mail">
-        <div class="x-scene-head">
-          <p class="x-kicker">A DRAFT, READY</p>
-          <button type="button" class="x-scene-link" data-action="connectors">Connections</button>
-        </div>
+        <ol class="x-steps" data-steps aria-label="What I did">
+          <li class="is-done"><i aria-hidden="true">✓</i>Read the email</li>
+          <li class="is-done"><i aria-hidden="true">✓</i>Wrote a reply</li>
+          <li class="is-now"><i aria-hidden="true"></i>Waiting for you</li>
+        </ol>
 
         <article class="x-action" data-action-card>
           <div class="x-action-head">
-            <span class="x-appmark x-appmark-mail" aria-hidden="true">M</span>
+            <span class="x-avatar x-avatar-sm" aria-hidden="true">SC</span>
             <div class="x-action-who">
-              <b>Reply to Sarah</b>
-              <small>sarah@northwind.studio · Re: Friday walkthrough</small>
+              <b>To Sarah Chen</b>
+              <small>Friday walkthrough · reply</small>
             </div>
-            <span class="x-badge">DRAFT</span>
+            <span class="x-badge">READY</span>
           </div>
-          <blockquote class="x-draft" data-draft>Hi Sarah — Friday at 10 works. Bring the prototype and the revised timeline; I’ll have the room set up. See you then.</blockquote>
+          <blockquote class="x-draft" data-draft>Friday at 10 works. Bring the prototype and the timeline — I’ll set up the room. See you then.</blockquote>
           <div class="x-action-buttons">
-            <button type="button" class="x-primary" data-action="send">Send it <span aria-hidden="true">↵</span></button>
-            <button type="button" class="x-ghost" data-action="edit">Edit</button>
+            <button type="button" class="x-primary" data-action="send">Send reply <span aria-hidden="true">→</span></button>
+            <button type="button" class="x-ghost" data-action="edit">Change it</button>
             <button type="button" class="x-ghost" data-action="dismiss">Not now</button>
           </div>
-          <p class="x-fine">Sending always asks. This is the ask.</p>
+          <p class="x-fine">Nothing sends until you tap. I’ll always ask.</p>
         </article>
 
         <div class="x-sent" data-sent hidden>
           <span class="x-check" aria-hidden="true">✓</span>
           <div>
             <b>Sent to Sarah.</b>
-            <p>Friday at 10. You can still undo for a moment.</p>
+            <p>Friday at 10. I’ll tell you when she replies.</p>
           </div>
           <button type="button" class="x-ghost" data-action="undo">Undo</button>
         </div>
 
         <div class="x-edit" data-edit hidden>
           <label class="sr-only" for="x-edit-draft">Edit the draft</label>
-          <textarea id="x-edit-draft" data-edit-input rows="3">Hi Sarah — Friday at 10 works. Bring the prototype and the revised timeline; I’ll have the room set up. See you then.</textarea>
+          <textarea id="x-edit-draft" data-edit-input rows="3">Friday at 10 works. Bring the prototype and the timeline — I’ll set up the room. See you then.</textarea>
           <div class="x-edit-actions">
             <button type="button" class="x-primary" data-action="save-edit">Save draft</button>
             <button type="button" class="x-ghost" data-action="cancel-edit">Cancel</button>
           </div>
         </div>
 
-        <p class="x-just" data-just>Just did: read 3 emails · drafted 1 reply. <button type="button" data-action="activity">See all</button></p>
+        <div class="x-quick" aria-label="Other things I can do">
+          <button type="button" class="x-quick-btn" data-action="day"><span aria-hidden="true">◷</span><b>Plan my day</b><small>3 things</small></button>
+          <button type="button" class="x-quick-btn" data-action="files"><span aria-hidden="true">▤</span><b>Find a file</b><small>1 match</small></button>
+          <button type="button" class="x-quick-btn" data-action="web"><span aria-hidden="true">◎</span><b>Search the web</b><small>3 sources</small></button>
+        </div>
+      </section>
+
+      <section class="x-scene" data-scene-panel="day" hidden>
+        <div class="x-day-list">
+          <div class="x-day-row"><time>10:00</time><span class="x-day-dot is-live" aria-hidden="true"></span><div><b>Walkthrough with Sarah</b><small>30 min · Studio B</small></div></div>
+          <div class="x-day-row"><time>13:30</time><span class="x-day-dot" aria-hidden="true"></span><div><b>Focus block</b><small>90 min · revised deck</small></div></div>
+          <div class="x-day-row"><time>17:00</time><span class="x-day-dot" aria-hidden="true"></span><div><b>Send the deck</b><small>Northwind Studio</small></div></div>
+        </div>
+        <div class="x-action-buttons">
+          <button type="button" class="x-primary" data-action="day-block">Block 90 minutes</button>
+          <button type="button" class="x-ghost" data-action="mail">Back to email</button>
+        </div>
+        <p class="x-fine">I can move things around. Calendar changes always ask.</p>
+      </section>
+
+      <section class="x-scene" data-scene-panel="files" hidden>
+        <div class="x-file">
+          <span class="x-file-icon" aria-hidden="true">PDF</span>
+          <div><b>Timeline-v4.pdf</b><small>Google Drive · edited Tuesday · 2.4 MB</small></div>
+        </div>
+        <p class="x-file-note">This is the revised timeline Sarah mentioned. I can attach it to the reply.</p>
+        <div class="x-action-buttons">
+          <button type="button" class="x-primary" data-action="file-attach">Attach to reply</button>
+          <button type="button" class="x-ghost" data-action="file-open">Open it</button>
+          <button type="button" class="x-ghost" data-action="mail">Back to email</button>
+        </div>
+        <p class="x-fine">Attaching changes the email, so I’ll show it and ask first.</p>
       </section>
 
       <section class="x-scene" data-scene-panel="web" hidden>
-        <div class="x-scene-head">
-          <p class="x-kicker">FROM THE WEB · 3 SOURCES</p>
-          <span class="x-timestamp" data-web-time>checked just now</span>
-        </div>
-        <h2 class="x-web-title">Houston this weekend</h2>
-        <p class="x-web-answer">Saturday stays dry and warm, around 24°C. Sunday turns wet after 4pm, with a line of storms crossing the city into the evening.</p>
+        <p class="x-web-answer">Best window: Saturday, 11am–4pm. Sunday’s line of storms reaches the city after 4pm and clears overnight.</p>
         <div class="x-sources">
           <button type="button" class="x-source" data-action="source"><b>NWS Houston</b><small>forecast.weather.gov</small></button>
           <button type="button" class="x-source" data-action="source"><b>Weather.com</b><small>weather.com</small></button>
@@ -167,45 +199,43 @@
         </div>
         <div class="x-action-buttons">
           <button type="button" class="x-primary" data-action="web-calendar">Add to calendar</button>
-          <button type="button" class="x-ghost" data-action="mail">Back to Gmail</button>
           <button type="button" class="x-ghost" data-action="web-again">Check again</button>
+          <button type="button" class="x-ghost" data-action="mail">Back to email</button>
         </div>
-        <p class="x-fine">Sample sources. The real app uses Gemini grounding and its in-app browser; web can be switched off.</p>
+        <p class="x-fine">Sample sources. The real app checks the web and shows the receipts.</p>
       </section>
 
       <section class="x-scene" data-scene-panel="all" hidden>
-        <div class="x-scene-head">
-          <p class="x-kicker">EVERY SINGLE THING</p>
-          <button type="button" class="x-scene-link" data-action="connectors"><span data-connected-count>4 connected</span></button>
+        <div class="x-cap-grid x-cap-grid-big">
+          <button type="button" class="x-cap" data-goto="mail"><span aria-hidden="true">✉</span><b>Email</b><small>Read, reply, send</small></button>
+          <button type="button" class="x-cap" data-goto="day"><span aria-hidden="true">◷</span><b>Calendar</b><small>Today, plan, move</small></button>
+          <button type="button" class="x-cap" data-goto="files"><span aria-hidden="true">▤</span><b>Files</b><small>Find, open, attach</small></button>
+          <button type="button" class="x-cap" data-goto="web"><span aria-hidden="true">◎</span><b>Web</b><small>Search, read, cite</small></button>
+          <button type="button" class="x-cap" data-goto="pc"><span aria-hidden="true">▣</span><b>This PC</b><small>Screen, apps, windows</small></button>
+          <button type="button" class="x-cap" data-goto="connectors"><span aria-hidden="true">＋</span><b>More apps</b><small>Slack, Notion, more</small></button>
         </div>
-        <h2 class="x-web-title">One presence. The whole desktop.</h2>
-        <div class="x-cap-grid">
-          <button type="button" class="x-cap" data-cap="Email"><span aria-hidden="true">✉</span><b>Email</b><small>read · draft · send</small></button>
-          <button type="button" class="x-cap" data-cap="Calendar"><span aria-hidden="true">◷</span><b>Calendar</b><small>read · add · move</small></button>
-          <button type="button" class="x-cap" data-cap="Files"><span aria-hidden="true">▤</span><b>Files</b><small>find · rename · sort</small></button>
-          <button type="button" class="x-cap" data-cap="Apps"><span aria-hidden="true">◈</span><b>Apps</b><small>Slack · Notion · more</small></button>
-          <button type="button" class="x-cap" data-cap="Web"><span aria-hidden="true">◎</span><b>Web</b><small>search · read · cite</small></button>
-          <button type="button" class="x-cap" data-cap="Screen"><span aria-hidden="true">▣</span><b>Screen</b><small>see · click · type</small></button>
-          <button type="button" class="x-cap" data-cap="Voice"><span aria-hidden="true">◉</span><b>Voice</b><small>wake · talk · listen</small></button>
-          <button type="button" class="x-cap" data-cap="Reminders"><span aria-hidden="true">⌁</span><b>Reminders</b><small>alarms · follow-ups</small></button>
-        </div>
-        <p class="x-fine">Connected apps run through Composio; the desktop runs through IZUKI’s own automation. Sending, deleting and buying always ask.</p>
+        <p class="x-fine">I can use your apps, files, screen and the web. Sending, deleting and buying always ask.</p>
       </section>
 
-      <div class="x-links" aria-label="Connections">
-        <button type="button" class="x-link is-on" data-connector="gmail"><i class="x-appmark x-appmark-mail" aria-hidden="true">M</i><span>Gmail</span><b>on</b></button>
-        <button type="button" class="x-link is-on" data-connector="calendar"><i class="x-appmark x-appmark-cal" aria-hidden="true">31</i><span>Calendar</span><b>on</b></button>
-        <button type="button" class="x-link" data-connector="drive"><i class="x-appmark x-appmark-drive" aria-hidden="true">D</i><span>Drive</span><b>connect</b></button>
-        <button type="button" class="x-link is-on" data-connector="web"><i class="x-appmark x-appmark-web" aria-hidden="true">◎</i><span>Web</span><b>on</b></button>
-        <button type="button" class="x-link x-link-more" data-action="connectors">+ apps</button>
-      </div>
+      <button type="button" class="x-apps-ready" data-action="connectors">
+        <span class="x-app-stack" aria-hidden="true">
+          <i class="x-appmark x-appmark-mail">M</i>
+          <i class="x-appmark x-appmark-cal">31</i>
+          <i class="x-appmark x-appmark-web">◎</i>
+        </span>
+        <span class="x-apps-copy">
+          <b data-apps-names>Gmail, Calendar, Web</b>
+          <small><span data-apps-count>4 apps ready</span> · tap to manage</small>
+        </span>
+        <span class="x-chev" aria-hidden="true">›</span>
+      </button>
 
       <div class="x-presence-foot">
         <button type="button" data-action="type">Type instead</button>
         <span aria-hidden="true">·</span>
-        <button type="button" data-action="web">Use the web</button>
+        <button type="button" data-action="activity">What I did</button>
         <span aria-hidden="true">·</span>
-        <button type="button" data-action="all">What I can do</button>
+        <button type="button" data-action="all">Everything I can do</button>
       </div>
 
       <form class="x-type" data-type hidden>
@@ -219,18 +249,36 @@
       <span class="x-dot-core" aria-hidden="true"></span>
       <span class="x-dot-ring" aria-hidden="true"></span>
     </button>
-    <p class="x-dot-hint" data-dot-hint>Talk · Space</p>
+    <p class="x-dot-hint" data-dot-hint>Tap me · or press Space</p>
   </main>
+
+  <div class="x-taskbar" aria-hidden="true">
+    <div class="x-taskbar-start"><i></i><i></i><i></i><i></i></div>
+    <div class="x-taskbar-search">Search</div>
+    <div class="x-taskbar-apps">
+      <span class="is-active">M</span><span>31</span><span>▤</span><span>◎</span>
+    </div>
+    <div class="x-taskbar-tray">
+      <span>▮▮</span><span>⌁</span><span>◔</span>
+      <span class="x-taskbar-time">9:41 AM<small>Fri, Dec 8</small></span>
+    </div>
+  </div>
 
   <div class="x-listen" data-listen hidden>
     <div class="x-listen-inner">
       <p class="x-kicker">HEY NOVA · LOCAL DEMO</p>
       <div class="x-halo" aria-hidden="true"><span class="x-halo-core"></span></div>
-      <p class="x-listen-state">Listening…</p>
+      <p class="x-listen-state">I’m listening.</p>
       <div class="x-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <p class="x-listen-try">Try saying</p>
       <p class="x-listen-said" data-said>“Reply to Sarah that Friday works.”</p>
+      <div class="x-listen-tries">
+        <button type="button" data-try="mail">Reply to Sarah</button>
+        <button type="button" data-try="day">Plan my day</button>
+        <button type="button" data-try="web">Search the web</button>
+      </div>
       <button type="button" class="x-listen-skip" data-action="skip">Skip</button>
-      <p class="x-listen-hint">Click anywhere to skip · Esc to sleep</p>
+      <p class="x-listen-hint">Tap a suggestion, or tap anywhere to skip · Esc to sleep</p>
     </div>
   </div>
 
@@ -241,7 +289,7 @@
         <button type="button" class="x-close" data-close aria-label="Close connections">×</button>
       </div>
       <h2 id="x-conn-title">Bring your apps.</h2>
-      <p class="x-sheet-copy">IZUKI connects through Composio. One tap opens the app’s own sign-in; your password never touches IZUKI.</p>
+      <p class="x-sheet-copy">One tap opens the app’s own sign-in. IZUKI never sees your password.</p>
       <ul class="x-app-list">
         <li data-app-row="gmail">
           <i class="x-appmark x-appmark-mail" aria-hidden="true">M</i>
@@ -322,14 +370,14 @@
         <p class="x-kicker">PRESENCE SETTINGS</p>
         <button type="button" class="x-close" data-close aria-label="Close settings">×</button>
       </div>
-      <h2 id="x-settings-title">How much should I do?</h2>
+      <h2 id="x-settings-title">Let me make it easy.</h2>
       <label class="x-switch">
         <span><b>Wake word</b><small>“Hey Nova” when a wake model is installed. Click and Space always work.</small></span>
         <input type="checkbox" data-toggle-wake checked>
         <i aria-hidden="true"></i>
       </label>
       <label class="x-switch">
-        <span><b>Prepare without asking</b><small>Read, sort, draft and check the web. Nothing leaves your account.</small></span>
+        <span><b>Get things ready</b><small>I can read, sort, draft and check the web before you ask. Nothing leaves your account.</small></span>
         <input type="checkbox" data-toggle-auto checked>
         <i aria-hidden="true"></i>
       </label>

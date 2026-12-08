@@ -27,13 +27,22 @@ The server honors `NOVA_PORT` (not `PORT`); the default is `5183`. Open
 
 ## Dot — the ambient direction
 
-Dot is the composer-less study: a floating chrome presence over a sample Gmail
-window. Click it or press Space to wake; it shows a listening halo and then
-one proposed reply. Send / Edit / Not now, a connector sheet (Gmail, Calendar,
-Drive, Slack, Notion, web, this PC), web sources with an add-to-calendar write,
-an activity ledger, and a settings sheet where consequential writes are locked
-to “always ask”. “Type instead” is the fallback, not a composer. Connectors and
-OAuth are simulated; no account, model or network is touched.
+Dot is the composer-less study: a floating chrome presence over a photoreal
+desktop, a sample Gmail window and a quiet taskbar. It opens awake with one
+plain promise — “I can reply to Sarah.” — a read → drafted → waiting line, and
+one large **Send reply**; **Change it** and **Not now** stay secondary. A row
+of three large shortcuts covers **Plan my day**, **Find a file** and **Search
+the web**; the Everything grid adds This PC and More apps. The single apps-ready
+row replaces the old connector chips and opens the connector sheet (Gmail,
+Calendar, Drive, Slack, Notion, web, this PC).
+
+The dot wakes on click or Space, or through **Talk**, into a listening overlay
+with three tappable suggestions for a phone or a beginner. Sleep leaves the dot
+and a readable “Tap me” pill over the desktop. Web sources, an add-to-calendar
+write, an activity ledger and a settings sheet complete the study; sends,
+posts, deletes and purchases stay locked to “always ask”. “Type instead” is the
+fallback, not a composer. Connectors and OAuth are simulated; no account, model
+or network is touched. The dark-studio wallpaper is a generated local asset.
 
 ## Shared material
 
@@ -49,8 +58,10 @@ OAuth are simulated; no account, model or network is touched.
 
 - `1`–`5` switch modes; `/` focuses the composer; `A` returns Atlas to all
   places; `Escape` closes a dialog and returns Atlas from a place.
-- Dot: click the dot or press Space to wake; `Escape` sleeps; the connector
-  sheet and Gmail send are local demos; “Type instead” opens the fallback.
+- Dot: click the dot, press Space or use **Talk** to wake; the listening overlay
+  offers Reply to Sarah / Plan my day / Search the web; `Escape` sleeps; the
+  connector sheet and Gmail send are local demos; “Type instead” opens the
+  fallback.
 - Settings dialogs: Control ring (Orbit), Colophon (Folio), Control room
   (Atlas), Presence (Dot).
 - Replies are local samples. No model, microphone or screen capture is wired.
@@ -69,8 +80,9 @@ node --test tools/nova-spatial/nova-core.test.mjs
 
 Manual acceptance: 1280×720, 1024×768, 768×1024, 390×844 and 320×720; no
 horizontal overflow; the settings dialogs fit at 320; Atlas Escape returns
-from the workspace body; Dot’s panel, connector row and listening overlay fit
-at 320, and the connector row wraps instead of hiding apps.
+from the workspace body; Dot’s panel, apps-ready row, day/files/web/everything
+scenes and listening overlay fit at 320; the sleep dot and its hint pill stay
+inside the viewport; the sheet still fits at 320.
 
 Not verified: a physical phone GPU, the Tauri WebView, a real microphone, a
 wake model, real OAuth or Gmail delivery, or a low-end automatic quality
