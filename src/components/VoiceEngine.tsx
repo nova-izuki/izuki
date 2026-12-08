@@ -6,7 +6,7 @@ import { useDictation } from "../hooks/useDictation";
 import { isNoteStudyPrompt } from "../lib/notes";
 import { AIR_SLOTS, actionLabel, airBindings, parseAirVoice, slotLabel } from "../lib/airActions";
 import { autoFacts, matchLocalCommand, type LocalCommand } from "../lib/voiceCommands";
-import { withObservedContext, type ObservedContext } from "../lib/observedContext";
+import { observedBlock, withObservedContext, type ObservedContext } from "../lib/observedContext";
 import { answerOnScreenPrompt, answersInBackground, cancelChat, chatLane, directionsTask, forcedDoIt, looksLikeDirections, MISSION_ADD, needsApps, needsScreen, recentHistory, remember, TUTOR_START, wantsBackground, wantsDirectAnswer, wantsToWatch, type LaneResult } from "../lib/conversation";
 import { speakable } from "../lib/speakable";
 import { parseInstant, type Instant } from "../lib/instant";
@@ -734,7 +734,7 @@ export function VoiceEngine() {
    * and the whole answer — with its sources — stays in the answer bubble to
    * scroll through. Something new said (or Esc) stops it.
    */
-  const voiceResearch = async (question: string, said: string, at: number, from: "voice" | "typed") => {
+  const voiceResearch = async (question: string, said: string, at: number, from: "voice" | "typed", page = "") => {
     startSession(from === "voice", "thinking");
     thinkingNow.current = true;
     void emit(EV.trace, `Researching: ${question}`.slice(0, 90));
@@ -788,7 +788,7 @@ export function VoiceEngine() {
       wait();
       // Listening first, so the first steps aren't missed.
       void off
-        .then(() => api.researchStart(id, question, recentHistory()))
+        .then(() => api.researchStart(id, question, recentHistory(), page))
         .catch((e) => {
           failed = String(e);
           done();
@@ -1317,7 +1317,9 @@ export function VoiceEngine() {
     // too, not only in the Chat tab.
     const researchQ = researchAsk(t, lastWasResearch);
     if (researchQ) {
-      await voiceResearch(researchQ, t, at, from);
+      // What Quick Touch captured (the highlighted paragraph) goes as reference
+      // data beside the question, never into its web search terms.
+      await voiceResearch(researchQ, t, at, from, observedBlock(quickTouchContext));
       return;
     }
     lastWasResearch = false;

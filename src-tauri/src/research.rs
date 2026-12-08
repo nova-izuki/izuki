@@ -262,23 +262,20 @@ fn why_not(err: &str) -> String {
     }
 }
 
-pub fn start(app: AppHandle, id: u64, question: String, history: Vec<crate::chat::Turn>) {
+pub fn start(app: AppHandle, id: u64, question: String, history: Vec<crate::chat::Turn>, page: String) {
     std::thread::spawn(move || {
         let send = |u: Update| {
             let _ = app.emit(EVENT, Update { id, ..u });
         };
-        if let Err(e) = run(id, &question, &history, &send) {
+        if let Err(e) = run_about(id, &question, &history, &page, &send) {
             send(Update { kind: "error", text: e.to_string(), ..Default::default() });
         }
     });
 }
 
-pub(crate) fn run(id: u64, question: &str, history: &[crate::chat::Turn], send: &dyn Fn(Update)) -> anyhow::Result<()> {
-    run_about(id, question, history, "", send)
-}
-
-/// Research with a page the user shared (the browser panel): its text guides
-/// the searches and is part of the write-up, as reference material only.
+/// Research, optionally with a page the user shared (the browser panel) or
+/// what Quick Touch captured: its text guides the searches and is part of
+/// the write-up, as reference material only. `page` is "" for none.
 pub(crate) fn run_about(id: u64, question: &str, history: &[crate::chat::Turn], page: &str, send: &dyn Fn(Update)) -> anyhow::Result<()> {
     let stop = || -> anyhow::Result<()> {
         if cancelled(id) {
@@ -691,7 +688,7 @@ mod tests {
         crate::state::init();
         let started = std::time::Instant::now();
         let text = Mutex::new(String::new());
-        let r = run(7, &q, &[], &|u: Update| {
+        let r = run_about(7, &q, &[], "", &|u: Update| {
             if u.kind == "text" {
                 text.lock().unwrap().push_str(&u.text);
             } else {
