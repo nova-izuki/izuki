@@ -31,14 +31,17 @@ each layout study.
 Dot is the composer-less study: a floating chrome presence over a photoreal
 desktop, a sample Gmail window and a quiet taskbar. It opens awake with one
 plain promise — “I can reply to Sarah.” — a read → drafted → waiting line, and
-one large **Send reply**; **Change it** and **Not now** stay secondary. A row
+one large **Send reply**; **Change it** and **Not now** stay secondary.
+Autopilot reads the app in front and prepares the next step; the tap is the
+only thing left, and nothing leaves without it. A row
 of three large shortcuts covers **Plan my day**, **Find a file** and **Search
 the web**; the Everything grid adds This PC and More apps. The single apps-ready
 row replaces the old connector chips and opens the connector sheet (Gmail,
 Calendar, Drive, Slack, Notion, web, this PC).
 
-The dot wakes on click or Space, or through **Talk**, into a listening overlay
-with three tappable suggestions for a phone or a beginner. Sleep leaves the dot
+The dot wakes on click or Space, or through **Talk**, into a listening card
+over the desktop — three tappable suggestions for a phone or a beginner, with
+**Back** instead of a dead end. Sleep leaves the dot
 and a readable “Tap me” pill over the desktop. Web sources, an add-to-calendar
 write, an activity ledger and a settings sheet complete the study; sends,
 posts, deletes and purchases stay locked to “always ask”. “Type instead” is the

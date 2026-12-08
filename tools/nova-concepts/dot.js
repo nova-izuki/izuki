@@ -107,7 +107,7 @@ const SCENES = {
       : {
           context: "Gmail · 1 new from Sarah",
           headline: "I can reply to Sarah.",
-          sub: "She asked if Friday at 10 works. I wrote this — you only need to say yes.",
+          sub: "She asked if Friday at 10 works. I wrote this — one tap sends it.",
         },
   day: {
     context: "Calendar · 3 things · walkthrough at 10:00",

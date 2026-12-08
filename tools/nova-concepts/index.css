@@ -190,6 +190,18 @@ body[data-page="index"] :focus-visible { outline: 2px solid var(--mint); outline
   transition: border-color 160ms var(--ease), color 160ms var(--ease);
 }
 .n-ghost:hover { border-color: var(--line-strong); color: var(--pearl); }
+.n-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  color: var(--ink-3);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  transition: color 160ms var(--ease);
+}
+.n-more:hover { color: var(--pearl); }
+.n-more span { color: var(--ink-3); }
 
 .n-meta {
   display: flex;
@@ -514,25 +526,24 @@ body[data-page="index"] :focus-visible { outline: 2px solid var(--mint); outline
 .n-float b { display: block; font-family: var(--sans); font-size: 11px; font-weight: 600; }
 .n-float small { display: block; color: var(--ink-3); font-size: 9.5px; }
 
-.n-devices {
+.n-quick {
   grid-column: 1;
   display: flex;
-  gap: 18px;
-  color: var(--ink-3);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.n-quick span { margin-right: 2px; color: var(--ink-3); font-family: var(--sans); font-size: 10.5px; }
+.n-quick a {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
   font-family: var(--sans);
-  font-size: 10.5px;
+  font-size: 11px;
+  transition: border-color 160ms var(--ease), color 160ms var(--ease), background 160ms var(--ease);
 }
-.n-devices span { position: relative; padding-left: 11px; }
-.n-devices span::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--ink-3);
-}
+.n-quick a:hover { border-color: rgba(158, 232, 255, 0.35); background: rgba(158, 232, 255, 0.05); color: var(--pearl); }
 
 /* ---- capabilities ------------------------------------------------------- */
 .n-capabilities { padding: 46px 0 10px; border-top: 1px solid var(--line); }
@@ -671,7 +682,7 @@ body[data-page="index"] :focus-visible { outline: 2px solid var(--mint); outline
   .n-dot-actions .n-ghost { flex: 1 1 auto; }
   .n-winbar { height: 32px; }
   .n-url { font-size: 8px; }
-  .n-devices { display: none; }
+  .n-quick { order: -1; margin-top: 2px; }
   .n-grid { grid-template-columns: 1fr; }
   .n-card { min-height: 0; }
   .n-layout-row { grid-template-columns: 1fr; }
