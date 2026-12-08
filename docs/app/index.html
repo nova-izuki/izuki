@@ -2427,6 +2427,7 @@
   async function gemini(contents, onText, model, bare, system, retried = false) {
     model = model || (Date.now() < liteUntil ? LITE : MODEL);
     const tools = !bare && Date.now() > noToolsUntil && needsWeb(contents);
+    const replyMeta = turnMeta; // a newer turn may replace turnMeta while this one awaits
     // What really ran, for the little status line under the reply.
     if (turnMeta) {
       turnMeta.provider = "Google Gemini";
@@ -2450,7 +2451,7 @@
     // generic reason, so the real one is set after it (and only for this attempt).
     const without = async (why, ...args) => {
       const out = await gemini(contents, onText, ...args);
-      if (turnMeta) { turnMeta.search.offered = false; turnMeta.search.why = why; }
+      if (replyMeta) { replyMeta.search.offered = false; replyMeta.search.why = why; }
       return out;
     };
     const firstByte = tools ? 12000 : 8000;
