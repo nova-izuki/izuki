@@ -3681,7 +3681,8 @@
     box.className = "ai-status";
     const s = m.search || {};
     const screenTag = m.screen?.device === "phone" ? " · this screen" : m.screen?.device === "pc" ? (m.screen.captured ? " · PC screen captured" : " · PC screen not verified") : "";
-    const tag = m.local ? "this phone" : (m.model || m.provider) + (s.queries?.length ? " · searched" : s.offered ? "" : " · no search") + screenTag;
+    // No "· no search" here: most replies don't need a search, and the label read as an error. Why is in the details.
+    const tag = m.local ? "this phone" : (m.model || m.provider) + (s.queries?.length ? " · searched" : "") + screenTag;
     const sum = document.createElement("summary");
     sum.textContent = tag;
     box.appendChild(sum);
