@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Blocks,
+  BookOpen,
+  Code2,
   Eye,
+  Monitor,
+  Search,
   FolderOpen,
   Layers,
   MessageCircle,
@@ -113,6 +117,15 @@ const placeOf = (tab: TabId) =>
 
 /** Wide enough for the conversation and the stage side by side. */
 const WIDE = 980;
+
+/** One tap starts the sentence; the person only finishes it. */
+const STARTERS: Array<[string, ReactNode, string]> = [
+  ["Use my PC", <Monitor key="pc" size={15} />, "Open "],
+  ["Create", <PenLine key="create" size={15} />, "Write "],
+  ["Research", <Search key="research" size={15} />, "Research "],
+  ["Build", <Code2 key="build" size={15} />, "Build "],
+  ["Learn", <BookOpen key="learn" size={15} />, "Teach me about "],
+];
 
 /** The approvals waiting for a yes (approvals.rs), oldest first. */
 function useWaitingApprovals(): ApprovalRequest[] {
@@ -320,7 +333,7 @@ export function NovaStage({
               has its own message box, so it gets no second one. */}
           {tab !== "chat" && (
             <div className="izk-no-drag nova-ask">
-              <DrawCommandBar />
+              <DrawCommandBar starters={STARTERS} />
             </div>
           )}
           <div className="izk-no-drag nova-finder">

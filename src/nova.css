@@ -293,6 +293,30 @@
   height: 48px;
   border-radius: 14px;
 }
+.nova-ask .izk-starters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--nova-hair);
+  background: rgba(241, 245, 255, 0.04);
+  font: 500 13.5px/1 var(--nova-text);
+  color: var(--nova-ink);
+  transition: background var(--nova-quick), border-color var(--nova-quick);
+}
+.nova-ask .izk-starters button:hover {
+  border-color: var(--izk-accent);
+  background: rgba(138, 108, 255, 0.12);
+}
+.nova-ask .izk-starters button:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: 2px;
+}
+.nova-ask .izk-starters svg {
+  color: var(--izk-accent);
+}
 /* Search stays (Ctrl+K opens it); the box above already finds features as
    you type, so a second bar on screen would only be one more thing to read. */
 .nova-finder {
