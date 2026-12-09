@@ -18,9 +18,13 @@ const show = (url: string) => {
 };
 const bar = (action: string, url?: string) =>
   invoke<string>("browser_bar", { action, url }).then(show, () => {
-    doing.classList.remove("on");
-    doing.querySelector("span")!.textContent = "Couldn't open that";
+    // The error is shown for a moment; a read Izuki is doing keeps its "on" state and gets its label back.
+    const label = doing.querySelector("span")!;
+    const was = label.textContent;
+    label.textContent = FAILED;
+    if (doing.classList.contains("on")) setTimeout(() => label.textContent === FAILED && (label.textContent = was), 2500);
   });
+const FAILED = "Couldn't open that";
 
 for (const id of ["back", "forward", "reload", "hide"]) $(id).addEventListener("click", () => void bar(id));
 $<HTMLFormElement>("go").addEventListener("submit", (e) => {

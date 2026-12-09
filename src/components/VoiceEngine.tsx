@@ -34,6 +34,7 @@ import { voiceFor } from "../lib/personas";
 import { holdMicForVoice, micIsHeadset, onMicAdvice, pickMicAhead, preloadSpeechInput, releaseMicForVoice, setKeepMicWhileTalking } from "../lib/speechInput";
 import { api, EV, emit, IS_TAURI, on, type ResearchSource, type ResearchUpdate } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
+import { draftAnswer } from "../lib/draftAnswer";
 import type { CaptionPayload, DrawSession, OrbState, SayPayload, Settings, TranscriptPayload } from "../lib/types";
 
 // A visible thinking state is enough. Speaking a stock acknowledgement while
@@ -56,9 +57,10 @@ async function hideConfigWindow() {
  * box paces its words to the voice when the voice is on, and manages its
  * own lifetime from there.
  */
-async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean) {
+async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean, aside = false) {
   const state = useIzuki.getState();
-  if (text.trim() && !stale?.()) useIzuki.setState({ lastSaid: { text, at: Date.now() } });
+  // An aside (a notification, a progress line, a greeting) is never taken as a request's answer.
+  if (text.trim() && !stale?.() && !aside) useIzuki.setState({ lastSaid: { text, at: Date.now(), seq: requestSeq } });
   // What Izuki says shows on the Izuki TV channel too (if it's open there) —
   // and when the TV says it out loud, this PC only shows the words.
   if (state.settingsLoaded && text.trim() && (state.settings.tv_host || state.settings.lan_link)) {
@@ -1813,7 +1815,7 @@ ${result}`);
     void api.prefetchScreen();
     startSession(true, "listening");
     const at = interruptions;
-    const said = respond(pick(GREETINGS), "cheerful", false, true).then(() => untilQuiet());
+    const said = respond(pick(GREETINGS), "cheerful", false, true, undefined, true).then(() => untilQuiet());
     // Listen right after "Mhm?" — but never wait on it: if the voice is slow,
     // listening starts anyway.
     void Promise.race([said, new Promise<boolean>((r) => setTimeout(() => r(true), 2500))]).then((ok) => {
@@ -2029,7 +2031,7 @@ ${result}`);
         const line = typeof p === "string" ? { text: p } : p;
         const mine = ++sayLines;
         const stale = line.quick ? () => mine !== sayLines : undefined;
-        void respond(line.text, line.mood, line.reply, line.quick, stale);
+        void respond(line.text, line.mood, line.reply, line.quick, stale, true);
       }),
       on<Partial<Settings>>(EV.patchSettings, (patch) => useIzuki.getState().patchSettings(patch)),
       on<string>("izuki://wake-elsewhere", () => {
@@ -2050,13 +2052,20 @@ ${result}`);
           chime();
           startSession(true, "speaking");
           remember("assistant", b.text);
-          void respond(b.text, b.urgent ? "serious" : "calm", true).then(() => afterReply(at, false));
+          void respond(b.text, b.urgent ? "serious" : "calm", true, false, undefined, true).then(() => afterReply(at, false));
         };
         tryNow();
       }),
       // Typed in the overlay's chat.
       on<{ id: number; text: string; context?: ObservedContext }>(EV.runChat, (m) => {
-        void handleRequest(m.text, "typed", m.context).finally(() => emit(EV.chatDone, { id: m.id }));
+        const from = Date.now();
+        const before = requestSeq;
+        void handleRequest(m.text, "typed", m.context).finally(() => {
+          // Only the Stage's draft keeps its answer, until Done.
+          if (useIzuki.getState().draftAsk?.id === m.id)
+            useIzuki.setState({ chatAnswer: { id: m.id, text: draftAnswer(useIzuki.getState().lastSaid, from, before, requestSeq) } });
+          void emit(EV.chatDone, { id: m.id });
+        });
       }),
       // Ctrl+D / the draw overlay.
       on<DrawSession>(EV.runDraw, (payload) => void handleDraw(payload)),
@@ -2066,7 +2075,7 @@ ${result}`);
       on<string>(EV.helpAsk, (question) => {
         helpPending = true;
         if (!session.current.on) startSession(false, "speaking");
-        respond(question, "curious", true, true);
+        respond(question, "curious", true, true, undefined, true);
       }),
       on<void>(EV.helpDone, () => {
         helpPending = false;
