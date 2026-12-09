@@ -56,9 +56,10 @@ async function hideConfigWindow() {
  * box paces its words to the voice when the voice is on, and manages its
  * own lifetime from there.
  */
-async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean) {
+async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean, aside = false) {
   const state = useIzuki.getState();
-  if (text.trim() && !stale?.()) useIzuki.setState({ lastSaid: { text, at: Date.now() } });
+  // An aside (a notification, a progress line, a greeting) is never taken as a request's answer.
+  if (text.trim() && !stale?.() && !aside) useIzuki.setState({ lastSaid: { text, at: Date.now() } });
   // What Izuki says shows on the Izuki TV channel too (if it's open there) —
   // and when the TV says it out loud, this PC only shows the words.
   if (state.settingsLoaded && text.trim() && (state.settings.tv_host || state.settings.lan_link)) {
@@ -1813,7 +1814,7 @@ ${result}`);
     void api.prefetchScreen();
     startSession(true, "listening");
     const at = interruptions;
-    const said = respond(pick(GREETINGS), "cheerful", false, true).then(() => untilQuiet());
+    const said = respond(pick(GREETINGS), "cheerful", false, true, undefined, true).then(() => untilQuiet());
     // Listen right after "Mhm?" — but never wait on it: if the voice is slow,
     // listening starts anyway.
     void Promise.race([said, new Promise<boolean>((r) => setTimeout(() => r(true), 2500))]).then((ok) => {
@@ -2029,7 +2030,7 @@ ${result}`);
         const line = typeof p === "string" ? { text: p } : p;
         const mine = ++sayLines;
         const stale = line.quick ? () => mine !== sayLines : undefined;
-        void respond(line.text, line.mood, line.reply, line.quick, stale);
+        void respond(line.text, line.mood, line.reply, line.quick, stale, true);
       }),
       on<Partial<Settings>>(EV.patchSettings, (patch) => useIzuki.getState().patchSettings(patch)),
       on<string>("izuki://wake-elsewhere", () => {
@@ -2050,7 +2051,7 @@ ${result}`);
           chime();
           startSession(true, "speaking");
           remember("assistant", b.text);
-          void respond(b.text, b.urgent ? "serious" : "calm", true).then(() => afterReply(at, false));
+          void respond(b.text, b.urgent ? "serious" : "calm", true, false, undefined, true).then(() => afterReply(at, false));
         };
         tryNow();
       }),
@@ -2058,9 +2059,10 @@ ${result}`);
       on<{ id: number; text: string; context?: ObservedContext }>(EV.runChat, (m) => {
         const from = Date.now();
         void handleRequest(m.text, "typed", m.context).finally(() => {
-          // shortcut: the last line said while this request ran; a notification spoken in that same moment could win.
+          // Only the Stage's draft keeps its answer, until Done. shortcut: the last non-aside line said while it ran,
+          // so a second request typed at the same moment could win; tag lines with their request if that shows up.
           const s = useIzuki.getState().lastSaid;
-          if (s && s.at >= from) useIzuki.setState({ chatAnswer: { id: m.id, text: s.text } });
+          if (useIzuki.getState().draftAsk?.id === m.id && s && s.at >= from) useIzuki.setState({ chatAnswer: { id: m.id, text: s.text } });
           void emit(EV.chatDone, { id: m.id });
         });
       }),
@@ -2072,7 +2074,7 @@ ${result}`);
       on<string>(EV.helpAsk, (question) => {
         helpPending = true;
         if (!session.current.on) startSession(false, "speaking");
-        respond(question, "curious", true, true);
+        respond(question, "curious", true, true, undefined, true);
       }),
       on<void>(EV.helpDone, () => {
         helpPending = false;
