@@ -684,7 +684,9 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         }
                         Err(e) if unconfirmed(&e) => {
                             crate::approvals::unconfirmed_in_chat(N8N_TOOL, &args, None, &format!("{e:#}"));
-                            format!("I couldn't confirm the \"{name}\" workflow ran ({e:#}). Check n8n before trying again: it may have run.")
+                            // Said to the person as it is: the model must not reword it into "it failed".
+                            let text = format!("I couldn't confirm the \"{name}\" workflow ran ({e:#}). Check n8n before trying again: it may have run.");
+                            return Ok(Answer { text, links });
                         }
                         Err(e) => {
                             release(key);

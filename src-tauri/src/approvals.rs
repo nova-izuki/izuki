@@ -1070,7 +1070,11 @@ pub fn newest_waiting() -> Option<Approval> {
 /// The same draft again replaces the old entry (never two of one thing).
 pub fn hold(tool: &str, args: &Value, account: Option<&str>, app: &str, draft: &str) -> String {
     expire_now();
-    let draft = draft.replace("Want me to go ahead? Say “yes, send it” — or tell me what to change.", "").trim().to_string();
+    // Only the chat's closing question goes (the card has buttons): the same
+    // words inside the draft itself (a body, a workflow's input) are shown.
+    const ASK: &str = "Want me to go ahead? Say “yes, send it” — or tell me what to change.";
+    let draft = draft.trim_end();
+    let draft = draft.strip_suffix(ASK).unwrap_or(draft).trim().to_string();
     {
         let mut list = LIST.lock();
         list.retain(|a| !(a.state == "waiting" && same_tool_action(a, tool, args, account)));
@@ -1516,6 +1520,22 @@ mod tests {
         let (got, id) = worker.join().unwrap();
         assert!(matches!(got, Answer::Gone(_)));
         assert_eq!(list().iter().find(|x| Some(&x.id) == id.as_ref()).unwrap().state, "cancelled");
+    }
+
+    #[test]
+    fn only_the_closing_question_leaves_the_card() {
+        let _turn = TURN.lock();
+        clear();
+        let ask = "Want me to go ahead? Say “yes, send it” — or tell me what to change.";
+        let args = json!({ "name": "Quote", "data": { "text": ask } });
+        hold("N8N_RUN_WORKFLOW", &args, None, "n8n", &format!("Here's what I'd do: start it with:
+{ask}
+
+{ask}"));
+        let draft = list()[0].draft.clone();
+        assert_eq!(draft.matches(ask).count(), 1, "the input's own copy stays, the closing one goes: {draft}");
+        assert!(draft.ends_with(ask) && draft.starts_with("Here's what I'd do"), "{draft}");
+        clear();
     }
 
     #[test]
