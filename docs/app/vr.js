@@ -1688,7 +1688,7 @@
       row.type = "button";
       const icon = mk("i"); icon.innerHTML = ICON;
       const words = mk("span", "feature-words");
-      words.append(mk("b", "", "Izuki in VR"), mk("small", "", support.ar ? "The orb in your room. Talk, show it things, see your PC" : support.vr ? "The orb beside you. Talk, ask, see your PC big" : "A 3D preview here; the real thing in a headset"));
+      words.append(mk("b", "", "Izuki in VR"), mk("small", "", support.ar ? "Your AI in your room. Talk, show it things, see your PC" : support.vr ? "Talk, ask, see your PC big" : "A 3D preview here; the real thing in a headset"));
       const side = mk("span", "feature-side");
       side.append(mk("span", "feature-pill on", support.ar || support.vr ? "Go in" : "Preview"));
       row.append(icon, words, side);
@@ -1715,25 +1715,19 @@
   // hid the home card, so the app opened as a flat chat and never went in.
   const LAUNCH_CSS = `
 .vr-launch{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
-  padding:24px;text-align:center;color:#eef3f8;background:radial-gradient(120% 90% at 50% 38%,#10283a 0%,#070b12 55%,#030509 100%);font-family:inherit}
-.vr-launch-orb{width:min(34vmin,220px);aspect-ratio:1;border-radius:50%;margin-bottom:8px;
-  background:radial-gradient(circle at 34% 30%,#ffffff 0%,#bfefff 12%,#59c8f0 38%,#2563c9 70%,#0b1f4a 100%);
-  box-shadow:0 0 60px 10px rgba(89,200,240,.35),0 0 140px 40px rgba(37,99,201,.18);animation:vrl-breathe 4.5s ease-in-out infinite}
-@keyframes vrl-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
-@media (prefers-reduced-motion:reduce){.vr-launch-orb{animation:none}}
+  padding:24px;text-align:center;color:#f1f5ff;background:#070a12;font-family:inherit}
 .vr-launch h2{margin:0;font-size:clamp(30px,5vw,46px);letter-spacing:.12em;font-weight:650}
-.vr-launch p{margin:0;max-width:30em;font-size:clamp(17px,2.4vw,21px);color:#b5c2cf;line-height:1.45}
-.vr-launch-go{margin-top:10px;min-width:min(80vw,360px);min-height:72px;padding:0 40px;border:0;border-radius:999px;cursor:pointer;
-  font:inherit;font-size:clamp(20px,3vw,25px);font-weight:650;color:#04121c;background:linear-gradient(135deg,#7ee8ff,#3fb6ff);
-  box-shadow:0 10px 40px rgba(63,182,255,.35)}
+.vr-launch p{margin:0;max-width:30em;font-size:clamp(17px,2.4vw,21px);color:#9aa6bd;line-height:1.45}
+.vr-launch-go{margin-top:10px;min-width:min(80vw,360px);min-height:72px;padding:0 40px;border:1px solid #78e8d5;border-radius:12px;cursor:pointer;
+  font:inherit;font-size:clamp(20px,3vw,25px);font-weight:650;color:#062a25;background:#78e8d5;box-shadow:none}
 .vr-launch-go:disabled{opacity:.6;cursor:default}
 .vr-launch-go:focus-visible,.vr-launch-chat:focus-visible{outline:3px solid #fff;outline-offset:4px}
-.vr-launch-chat{min-height:52px;padding:0 24px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:transparent;color:#d7e2ec;font:inherit;font-size:18px;cursor:pointer}
-.vr-launch-float{min-width:min(80vw,360px);min-height:64px;padding:0 32px;border:1px solid rgba(126,232,255,.55);border-radius:999px;background:rgba(126,232,255,.08);color:#dff7ff;font:inherit;font-size:clamp(19px,2.6vw,22px);font-weight:600;cursor:pointer}
+.vr-launch-chat{min-height:52px;padding:0 24px;border:1px solid rgba(241,245,255,.16);border-radius:12px;background:transparent;color:#f1f5ff;font:inherit;font-size:18px;cursor:pointer}
+.vr-launch-float{min-width:min(80vw,360px);min-height:64px;padding:0 32px;border:1px solid rgba(120,232,213,.4);border-radius:12px;background:transparent;color:#78e8d5;font:inherit;font-size:clamp(19px,2.6vw,22px);font-weight:600;cursor:pointer}
 .vr-launch-float:focus-visible{outline:3px solid #fff;outline-offset:4px}
-.vr-launch-tip{font-size:15px !important;color:#8fa1b2 !important;max-width:26em !important;margin-top:-8px !important}
+.vr-launch-tip{font-size:15px !important;color:#6f7b91 !important;max-width:26em !important;margin-top:-8px !important}
 .vr-launch-note:empty{display:none}
-.vr-launch-note{color:#ffd28a !important}`;
+.vr-launch-note{color:#f5d78a !important}`;
   function launcher() {
     const doc = g.document;
     if (!wanted || vr.active || !doc?.body || doc.getElementById("vr-launch")) return;
@@ -1776,7 +1770,7 @@
       go.disabled = false;
       if (vr.active) close();
     };
-    box.append(mk("div", "vr-launch-orb"), mk("h2", "", "IZUKI NOVA"),
+    box.append(mk("h2", "", "IZUKI NOVA"),
       mk("p", "", support.ar ? "Your AI, floating in your room. Talk to it, show it things, learn in 3D." : can ? "Your AI, beside you. Talk to it, learn in 3D, see your PC big." : "A 3D preview of the room. The real thing is on a headset."),
       go, roomTip, note);
     if (support.headset) box.append(float, floatTip);
@@ -1937,7 +1931,7 @@
   // A little styling of our own (everything else is the app's).
   try {
     const css = document.createElement("style");
-    css.textContent = ".vr-checks{list-style:none;margin:14px 0 4px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.05);display:grid;gap:6px;font-size:14px;line-height:1.4;color:#c9d2ea}.vr-checks .ok{color:#8ff0e2}";
+    css.textContent = ".vr-checks{list-style:none;margin:14px 0 4px;padding:12px 14px;border-radius:16px;background:#111826;border:1px solid rgba(241,245,255,.09);display:grid;gap:6px;font-size:14px;line-height:1.4;color:#c9d2ea}.vr-checks .ok{color:#8ff0e2}";
     document.head.appendChild(css);
   } catch {}
 })();
