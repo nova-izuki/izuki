@@ -1141,16 +1141,31 @@ pub fn waiting() -> usize {
 
 /// The same draft was approved in the chat: mark it sent here too.
 pub fn settled_in_chat(tool: &str, args: &Value, account: Option<&str>, ok: bool) {
+    if ok {
+        settle_in_chat(tool, args, account, "sent", "Approved in the chat — done.".into(), "approved in chat");
+    } else {
+        settle_in_chat(tool, args, account, "failed", "Approved in the chat, but the app reported a failure.".into(), "failed");
+    }
+}
+
+/// Approved in the chat, but no answer says whether it went through: the
+/// card says so, the same warning as an approval from the card itself.
+pub fn unconfirmed_in_chat(tool: &str, args: &Value, account: Option<&str>, why: &str) {
+    let result = format!("Approved in the chat, but I couldn't confirm it went through ({why}). Check before trying again: it may have run.");
+    settle_in_chat(tool, args, account, "failed", result, "unconfirmed");
+}
+
+fn settle_in_chat(tool: &str, args: &Value, account: Option<&str>, state: &str, result: String, label: &str) {
     let settled = {
         let mut list = LIST.lock();
         list.iter_mut().find(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)).map(|a| {
-            a.state = if ok { "sent" } else { "failed" }.into();
-            a.result = if ok { "Approved in the chat — done.".into() } else { "Approved in the chat, but the app reported a failure.".into() };
+            a.state = state.into();
+            a.result = result;
             a.clone()
         })
     };
     if let Some(a) = settled {
-        history(&Entry::of(&a, if ok { "approved in chat" } else { "failed" }, "chat"));
+        history(&Entry::of(&a, label, "chat"));
         changed();
     }
 }

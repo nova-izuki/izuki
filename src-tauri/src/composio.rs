@@ -255,30 +255,24 @@ fn tool_error(v: &Value) -> Option<String> {
     if v["data"].is_null() { Some("The app returned no result.".into()) } else { None }
 }
 
-/// An n8n workflow as an approval: its tool name, and `{name, data}` as its arguments.
+/// An n8n workflow as an approval: its tool name, and `{name, data, hook}` as its arguments.
 pub(crate) const N8N_TOOL: &str = "N8N_RUN_WORKFLOW";
 
-/// What starting a workflow would do, shown before the yes like any other change.
+/// What starting a workflow would do, shown in full before the yes like any other change.
 fn n8n_draft(name: &str, data: &Value) -> String {
     let with = if data.is_null() || data.as_object().is_some_and(|o| o.is_empty()) {
         String::new()
     } else {
-        format!(" with:
-{}", clip(&serde_json::to_string_pretty(data).unwrap_or_default(), 1200))
+        format!(" with:\n{}", serde_json::to_string_pretty(data).unwrap_or_default())
     };
-    format!("Here's what I'd do: start your n8n workflow \"{name}\"{with}
-
-Want me to go ahead? Say “yes, send it” — or tell me what to change.")
+    format!("Here's what I'd do: start your n8n workflow \"{name}\"{with}\n\nWant me to go ahead? Say “yes, send it” — or tell me what to change.")
 }
 
-/// Only a clear "no" from n8n means it didn't run; a dropped connection may have started it.
-fn n8n_clearly_failed(e: &anyhow::Error) -> bool {
-    let e = e.to_string();
-    e.starts_with("there's no n8n workflow") || e.starts_with("n8n answered 4")
-}
-
-/// Start one of the user's n8n workflows by name, with `data` as its input.
-pub fn run_n8n(name: &str, data: &Value) -> Result<String> {
+/// The user's webhook for a workflow, as configured now, and a fingerprint of
+/// its address: an approval is for that address, so editing it asks again.
+/// (Only the fingerprint is kept in the approval, never the address.)
+fn n8n_hook(name: &str) -> Result<(String, String)> {
+    use std::hash::{Hash, Hasher};
     let hooks = crate::state::store().settings().n8n_hooks;
     let want = name.trim().to_lowercase();
     let hook = hooks
@@ -286,11 +280,41 @@ pub fn run_n8n(name: &str, data: &Value) -> Result<String> {
         .find(|h| h.name.trim().to_lowercase() == want)
         .or_else(|| hooks.iter().find(|h| h.name.to_lowercase().contains(&want) || want.contains(&h.name.to_lowercase())))
         .ok_or_else(|| anyhow!("there's no n8n workflow called \"{name}\" in Izuki → Apps"))?;
-    let res = client()?.post(hook.url.trim()).json(data).send()?;
+    let url = hook.url.trim().to_string();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut h);
+    Ok((url, format!("{:016x}", h.finish())))
+}
+
+/// Hold a workflow for the person's yes on the approval card (approvals.rs):
+/// the exact input, for the address configured now. Returns what to say.
+pub fn hold_n8n(name: &str, data: &Value) -> Result<(Value, String)> {
+    let (_, hook) = n8n_hook(name)?;
+    let args = json!({ "name": name, "data": data, "hook": hook });
+    let draft = n8n_draft(name, data);
+    crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
+    Ok((args, draft))
+}
+
+/// Start an approved workflow, only if its address is still the one approved.
+/// The request reaching n8n may have started it whatever the answer, since a
+/// workflow sets its own status code (even after acting); only a connection
+/// that never opened means it surely didn't run.
+fn start_n8n(args: &Value) -> Result<String> {
+    let name = args["name"].as_str().unwrap_or_default();
+    let (url, hook) = n8n_hook(name)?;
+    if Some(hook.as_str()) != args["hook"].as_str() {
+        return Err(anyhow!("the \"{name}\" workflow's address changed since you were asked, so I didn't start it. Ask me again"));
+    }
+    let res = match client()?.post(&url).json(&args["data"]).send() {
+        Ok(r) => r,
+        Err(e) if e.is_connect() => return Err(anyhow!("couldn't reach n8n: {e}")),
+        Err(e) => return Err(anyhow!("n8n didn't answer: {e}").context(Unconfirmed)),
+    };
     let status = res.status();
     let text = res.text().unwrap_or_default();
     if !status.is_success() {
-        return Err(anyhow!("n8n answered {status}: {}", clip(&text, 200)));
+        return Err(anyhow!("n8n answered {status}: {}", clip(&text, 200)).context(Unconfirmed));
     }
     Ok(if text.trim().is_empty() { "started".into() } else { clip(&text, RESULT_CHARS) })
 }
@@ -635,30 +659,39 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             let name = step["n8n"]["name"].as_str().unwrap_or_default();
             // A workflow can send, post or delete anything, so it waits for the
             // same yes as any change (approvals.rs), never just the prompt's rule.
-            let args = json!({ "name": name, "data": step["n8n"]["data"].clone() });
-            let key = action_key(N8N_TOOL, &args, None);
-            if !(approved(history) && proposed_is(key)) {
-                eprintln!("[apps] n8n \"{name}\" held for the user's yes");
-                *PROPOSED.lock() = Some((key, std::time::Instant::now()));
-                let draft = n8n_draft(name, &step["n8n"]["data"]);
-                crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
-                return Ok(Answer { text: draft, links });
-            }
-            if !reserve(key) {
-                return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
-            }
-            PROPOSED.lock().take();
-            // The chat's yes settles its card too, so it can't be tapped again later.
-            match run_n8n(name, &step["n8n"]["data"]) {
-                Ok(r) => {
-                    executed = true;
-                    crate::approvals::settled_in_chat(N8N_TOOL, &args, None, true);
-                    format!("n8n \"{name}\" result: {r}")
-                }
-                Err(e) => {
-                    if n8n_clearly_failed(&e) { release(key); }
-                    crate::approvals::settled_in_chat(N8N_TOOL, &args, None, false);
-                    format!("n8n failed: {e}")
+            match n8n_hook(name) {
+                Err(e) => format!("n8n failed: {e}"),
+                Ok((_, hook)) => {
+                    let args = json!({ "name": name, "data": step["n8n"]["data"].clone(), "hook": hook });
+                    let key = action_key(N8N_TOOL, &args, None);
+                    if !(approved(history) && proposed_is(key)) {
+                        eprintln!("[apps] n8n \"{name}\" held for the user's yes");
+                        *PROPOSED.lock() = Some((key, std::time::Instant::now()));
+                        let draft = n8n_draft(name, &args["data"]);
+                        crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
+                        return Ok(Answer { text: draft, links });
+                    }
+                    if !reserve(key) {
+                        return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
+                    }
+                    PROPOSED.lock().take();
+                    // The chat's yes settles its card too, so it can't be tapped again later.
+                    match start_n8n(&args) {
+                        Ok(r) => {
+                            executed = true;
+                            crate::approvals::settled_in_chat(N8N_TOOL, &args, None, true);
+                            format!("n8n \"{name}\" result: {r}")
+                        }
+                        Err(e) if unconfirmed(&e) => {
+                            crate::approvals::unconfirmed_in_chat(N8N_TOOL, &args, None, &format!("{e:#}"));
+                            format!("I couldn't confirm the \"{name}\" workflow ran ({e:#}). Check n8n before trying again: it may have run.")
+                        }
+                        Err(e) => {
+                            release(key);
+                            crate::approvals::settled_in_chat(N8N_TOOL, &args, None, false);
+                            format!("n8n failed: {e}")
+                        }
+                    }
                 }
             }
         } else if step["run"].is_object() {
@@ -955,7 +988,9 @@ pub(crate) fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     tool.to_ascii_uppercase().hash(&mut h);
-    tidy(args).to_string().hash(&mut h);
+    // A workflow gets its input exactly as written, so its spacing is part of the action.
+    let args = if tool.eq_ignore_ascii_case(N8N_TOOL) { args.clone() } else { tidy(args) };
+    args.to_string().hash(&mut h);
     account.unwrap_or("").hash(&mut h);
     h.finish()
 }
@@ -1040,13 +1075,13 @@ pub fn run_approved(tool: &str, args: &Value, account: Option<&str>) -> Result<(
         if !reserve(action) {
             return Err(anyhow!("that exact one already went through a moment ago — not started twice"));
         }
-        return match run_n8n(args["name"].as_str().unwrap_or_default(), &args["data"]) {
+        return match start_n8n(args) {
             Ok(_) => Ok(()),
-            Err(e) if n8n_clearly_failed(&e) => {
+            Err(e) if unconfirmed(&e) => Err(e),
+            Err(e) => {
                 release(action);
                 Err(e)
             }
-            Err(e) => Err(e.context(Unconfirmed)),
         };
     }
     if !changes(tool) {
@@ -1300,19 +1335,29 @@ mod tests {
 
     #[test]
     fn an_n8n_workflow_is_shown_and_asked_before_it_runs() {
-        let d = n8n_draft("Weekly report", &json!({ "to": "team" }));
+        let long = "x".repeat(3000);
+        let d = n8n_draft("Weekly report", &json!({ "to": "team", "notes": long }));
         assert!(d.contains("\"Weekly report\"") && d.contains("\"to\": \"team\""), "{d}");
+        assert!(d.contains(&"x".repeat(3000)), "the whole input is shown before the yes");
         assert!(d.ends_with("tell me what to change."), "it asks, like every held change: {d}");
         assert!(!n8n_draft("Ping", &json!({})).contains("with:"));
-        // A yes approves only what was shown: other input is another action.
-        let a = action_key(N8N_TOOL, &json!({ "name": "Ping", "data": { "a": 1 } }), None);
-        let b = action_key(N8N_TOOL, &json!({ "name": "Ping", "data": { "a": 2 } }), None);
-        assert_ne!(a, b);
-        // Only a clear "no" frees it to run again; a dropped connection may have started it.
-        assert!(n8n_clearly_failed(&anyhow!("n8n answered 404 Not Found: gone")));
-        assert!(n8n_clearly_failed(&anyhow!("there's no n8n workflow called \"x\" in Izuki → Apps")));
-        assert!(!n8n_clearly_failed(&anyhow!("error sending request")));
-        assert!(!n8n_clearly_failed(&anyhow!("n8n answered 502 Bad Gateway: ")));
+        // A yes approves only what was shown: other input is another action,
+        // and for a workflow, so is other spacing (it gets the text as written).
+        let key = |data: Value| action_key(N8N_TOOL, &json!({ "name": "Ping", "data": data, "hook": "1" }), None);
+        assert_ne!(key(json!({ "a": 1 })), key(json!({ "a": 2 })));
+        assert_ne!(key(json!({ "t": "Report  2026" })), key(json!({ "t": "Report 2026" })));
+        // …and another address (a different fingerprint) is another action too.
+        assert_ne!(
+            action_key(N8N_TOOL, &json!({ "name": "Ping", "data": {}, "hook": "1" }), None),
+            action_key(N8N_TOOL, &json!({ "name": "Ping", "data": {}, "hook": "2" }), None)
+        );
+        // An app's own action still ignores re-spacing (its retry is the same send).
+        assert_eq!(
+            action_key("GMAIL_SEND_EMAIL", &json!({ "body": "Hi  there" }), None),
+            action_key("GMAIL_SEND_EMAIL", &json!({ "body": "Hi there" }), None)
+        );
+        // An answer from n8n, whatever its code, may mean it ran: never "didn't go through".
+        assert!(unconfirmed(&anyhow!("n8n answered 400 Bad Request: x").context(Unconfirmed)));
     }
 
     #[test]
