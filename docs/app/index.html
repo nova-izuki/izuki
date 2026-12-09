@@ -508,6 +508,37 @@
     color: #062a25;
   }
   .fh-command-go svg { width: 18px; height: 18px; stroke-width: 2; }
+  /* No key yet: one visible way to get the free one, between the talk box and
+     the starts. It is a real link to Google's key page; the paste box sits
+     below the tiles, so the home itself is still what you see first. */
+  .fh-key {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(120, 232, 213, 0.28);
+    border-radius: 14px;
+    background: #111826;
+    color: var(--os-ink);
+    text-decoration: none;
+  }
+  .fh-key:active { border-color: rgba(120, 232, 213, 0.6); }
+  .fh-key-ico {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(120, 232, 213, 0.25);
+    border-radius: 10px;
+    color: #78e8d5;
+  }
+  .fh-key-ico svg { width: 17px; height: 17px; }
+  .fh-key-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .fh-key-words b { font-size: 13.5px; font-weight: 650; line-height: 1.2; }
+  .fh-key-words small { font-size: 11.5px; line-height: 1.3; color: var(--os-muted); }
+  .fh-key-go { flex: none; color: #78e8d5; font-size: 17px; font-weight: 700; }
   .fh-tiles {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1741,6 +1772,20 @@
     command.append(commandIcon, el("span", "fh-command-text", "Just tell IZUKI…"), commandGo);
     command.onclick = talk;
     w.append(el("p", "fh-hi", greeting()), el("h1", "fh-title", "What should we do?"), command);
+    // No key yet: the free-key prompt is above the starts, not behind them.
+    // It opens the same real Google page as the first setup step.
+    if (!ownKey()) {
+      const key = el("a", "fh-key");
+      key.href = "https://aistudio.google.com/apikey";
+      key.target = "_blank";
+      key.rel = "noopener";
+      const keyIcon = el("span", "fh-key-ico");
+      keyIcon.innerHTML = guideSvg("<circle cx='8.5' cy='8.5' r='3.5'/><path d='m11 11 8 8M16.5 16.5l2-2M19 19l2-2'/>");
+      const keyWords = el("span", "fh-key-words");
+      keyWords.append(el("b", "", "Get my free key"), el("small", "", "Free · about a minute · then paste it below"));
+      key.append(keyIcon, keyWords, el("span", "fh-key-go", "↗"));
+      w.append(key);
+    }
 
     // Six one-tap starts on Android, five on iPhone. Each opens the real
     // call, sheet or PC link; none of them invents a state.
