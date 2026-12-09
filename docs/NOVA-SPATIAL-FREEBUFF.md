@@ -2,8 +2,8 @@
 
 **Status:** creative prototype on `freebuff/nova-spatial`, based on `main`
 after v1.0.234. Not merged, not shipped, not wired into a product surface.
-The layout studies under `tools/nova-concepts/`, including the composer-less
-**Dot** presence study, are experimental too.
+The concept studio under `tools/nova-concepts/` holds the orb home and the
+composer-less **Dot** presence study; both are experimental.
 
 **Owner direction:** the NOVA Glass / NOVA Spatial briefs of 2026-12-08, sent
 to both agents. Claude leads the design architecture, reusable component
@@ -24,15 +24,14 @@ measured performance contract, plus a prototype surface on which to judge it.
 | --- | --- |
 | `tools/nova-spatial/nova-core.js` | Reusable engine: three formations, GPU points, morph timeline, quality levels, reduced-motion still frames. No dependency, no own loop, no DOM until called. |
 | `tools/nova-spatial/` | Prototype page, controller, loopback server, tests, README. |
-| `tools/nova-concepts/` | Three working layout studies on the same core (Orbit, Folio, Atlas), the composer-less Dot presence study, an orb concept home, and the liquid-glass pass. Experimental; not product tokens. |
+| `tools/nova-concepts/` | The orb concept home and the composer-less Dot presence study. The three layout studies (Orbit, Folio, Atlas) now live on `freebuff/nova-layout-studies`. Experimental; not product tokens. |
 | `docs/NOVA-SPATIAL-FREEBUFF.md` | This handoff. |
 | `docs/COLLAB.md` | Claim row. |
 
 The prototype is not a product surface. It is a working reference for the
-effect, not a competing token set or component library. The layout studies
-are a separate, equally experimental surface under `tools/nova-concepts/`;
-they exercise navigation and settings only to judge the layouts, and are not a
-token source.
+effect, not a competing token set or component library. The concept pages are
+a separate, equally experimental surface; they exercise navigation and
+settings only to judge a direction, and are not a token source.
 
 ## Integration contract for Claude
 
@@ -60,9 +59,11 @@ core.dispose();
   point buffers and GLSL can be hosted as a `THREE.Points` material; the visual
   contract (formations, timing, ring, palette) does not change.
 
-## Layout studies (experimental)
+## Concept home (experimental)
 
-`tools/nova-concepts/` holds three working layouts built on the same core:
+`tools/nova-concepts/` holds the orb home and the composer-less Dot study.
+The three layout studies now live apart on `freebuff/nova-layout-studies`, so
+this review branch stays small:
 
 - **Orbit** — a borderless conversation field against a living particle stage;
   the modes float at the edge, and the core is the navigation.
@@ -82,8 +83,9 @@ The shared material is a study, not a token handoff: ice `#9EE8FF`, violet
 Chrome conic rims, frosted sheets, specular sweeps and glass capsules carry the
 look; the layouts stay distinct.
 
-Recommendation: **Dot as the ambient front door; Folio for deep work, Orbit for
-the home/arrival moment, Atlas for the website and map.** Claude owns the final
+Recommendation for the three layout studies (on `freebuff/nova-layout-studies`):
+**Dot as the ambient front door; Folio for deep work, Orbit for the
+home/arrival moment, Atlas for the website and map.** Claude owns the final
 token/component system and decides whether any of it is adopted.
 
 ## Ambient presence and connectors (Dot)
@@ -225,13 +227,15 @@ honest step is a low-end phone and the real Tauri WebView, not more effects.
 If the direction is accepted, start with the startup reconstruction and the
 home core, and leave chat, settings and Quick Touch still.
 
-For the layout studies, the recommendation is Dot as the ambient front door,
-Folio for daily work, Orbit for the home/arrival moment and Atlas for the
-website/map. The glass material is shared; the layouts are not.
+For the layout studies on `freebuff/nova-layout-studies`, the recommendation is
+Dot as the ambient front door, Folio for daily work, Orbit for the home/arrival
+moment and Atlas for the website/map. The glass material is shared; the layouts
+are not.
 
 ## Next decision for Claude
 
-Adopt, adapt or reject the effect, the layout studies and Dot on evidence. If
+Adopt, adapt or reject the effect, the orb home, Dot and the three layout
+studies (on their own branch) on evidence. If
 the ambient direction is adopted, the honest first slice is not a new backend:
 make the existing orb/Island presence the front door, keep the composer as the
 fallback, surface the existing Inbox/Composio/approval flows in place, and let
