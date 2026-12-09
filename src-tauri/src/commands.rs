@@ -577,6 +577,8 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         crate::coach::stop();
         return None;
     }
+    // Requests made most days at one time get offered as a routine, once (habits.rs).
+    crate::habits::note(&app, &said);
     // "Yes" to something Izuki just offered: that, as if asked for (offers.rs).
     let said = crate::offers::answer(&said).unwrap_or(said);
     // "Do it" right after Izuki wrote the 808 fix: Izuki runs it in FL's Piano
