@@ -1,0 +1,297 @@
+/* The phone home: flat, one accent, no glow and no gradient.
+   One greeting, one box, six real actions. Status is never invented:
+   the note says this is a study, and the app fills the true state. */
+
+body[data-page="phone"] {
+  --p-ground: #070a12;
+  --p-card: #111826;
+  --p-line: rgba(241, 245, 255, 0.09);
+  --p-line-strong: rgba(241, 245, 255, 0.16);
+  --p-ink: #f1f5ff;
+  --p-ink-2: rgba(241, 245, 255, 0.64);
+  --p-ink-3: rgba(241, 245, 255, 0.38);
+  --p-mint: #78e8d5;
+  --p-mint-ink: #062a25;
+  --p-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  background: #04060c;
+  color: var(--p-ink);
+  font-family: "Segoe UI Variable Text", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+body[data-page="phone"] a { color: inherit; text-decoration: none; }
+body[data-page="phone"] :focus-visible {
+  outline: 2px solid var(--p-mint);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+body[data-page="phone"] svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.p-desk {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 28px 16px;
+  background: #04060c;
+}
+
+.p-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(241, 245, 255, 0.32);
+}
+
+/* The phone itself. On a desktop it is a 390 x 844 card; on a phone it is
+   the whole screen. */
+.p-phone {
+  width: 390px;
+  max-height: min(844px, calc(100dvh - 96px));
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--p-line-strong);
+  border-radius: 40px;
+  background: var(--p-ground);
+  padding: calc(14px + env(safe-area-inset-top)) 18px calc(12px + env(safe-area-inset-bottom));
+}
+
+/* Top bar */
+.p-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+}
+.p-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.p-mark {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--p-mint);
+  border-radius: 50%;
+}
+.p-mark i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--p-mint);
+}
+.p-word {
+  display: grid;
+  gap: 1px;
+  line-height: 1;
+}
+.p-word b {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+.p-word i {
+  font-style: normal;
+  font-size: 6.5px;
+  font-weight: 600;
+  letter-spacing: 0.34em;
+  color: var(--p-ink-3);
+}
+.p-gear {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--p-line);
+  border-radius: 12px;
+  color: var(--p-ink-2);
+  transition: color 160ms var(--p-ease), border-color 160ms var(--p-ease);
+}
+.p-gear:hover { color: var(--p-ink); border-color: var(--p-line-strong); }
+.p-gear svg { width: 19px; height: 19px; }
+
+/* Greeting */
+.p-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding-top: 26px;
+}
+.p-hi {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--p-ink-2);
+}
+.p-title {
+  margin: 6px 0 20px;
+  font-family: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  font-size: 38px;
+  font-weight: 300;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+/* One wide box */
+.p-command {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 64px;
+  padding: 0 8px 0 9px;
+  border: 1px solid var(--p-line-strong);
+  border-radius: 18px;
+  background: var(--p-card);
+  transition: border-color 160ms var(--p-ease);
+}
+.p-command:hover { border-color: rgba(120, 232, 213, 0.45); }
+.p-command-ico {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid var(--p-line);
+  border-radius: 12px;
+  color: var(--p-mint);
+}
+.p-command-ico svg { width: 19px; height: 19px; }
+.p-command-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  color: var(--p-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-command-go {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 12px;
+  background: var(--p-mint);
+  color: var(--p-mint-ink);
+}
+.p-command-go svg { width: 18px; height: 18px; stroke-width: 2; }
+
+.p-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 10.5px;
+  color: var(--p-ink-3);
+}
+.p-note span { font-size: 6px; color: var(--p-mint); }
+
+/* Six actions. Each has a line under its label. */
+.p-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 22px;
+}
+.p-tile {
+  display: flex;
+  flex-direction: column;
+  min-height: 118px;
+  padding: 13px 13px 12px;
+  border: 1px solid var(--p-line);
+  border-radius: 18px;
+  background: var(--p-card);
+  transition: border-color 160ms var(--p-ease);
+}
+.p-tile:hover { border-color: rgba(120, 232, 213, 0.38); }
+.p-tile-ico {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--p-line);
+  border-radius: 9px;
+  color: var(--p-mint);
+}
+.p-tile-ico svg { width: 17px; height: 17px; }
+.p-tile-label {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.p-tile-rule {
+  height: 1px;
+  margin: 7px 0 6px;
+  background: var(--p-line);
+}
+.p-tile-sub {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--p-ink-2);
+}
+
+/* Foot */
+.p-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--p-line);
+  font-size: 11px;
+  color: var(--p-ink-3);
+}
+.p-foot nav { display: flex; gap: 2px; }
+.p-foot nav a {
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--p-ink-2);
+}
+.p-foot nav a:hover { color: var(--p-ink); background: rgba(241, 245, 255, 0.06); }
+
+/* A real phone: no frame, no desk label. */
+@media (max-width: 560px) {
+  .p-desk { padding: 0; gap: 0; justify-content: flex-start; }
+  .p-label { display: none; }
+  .p-phone {
+    width: 100%;
+    max-height: none;
+    min-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .p-phone { padding-left: 14px; padding-right: 14px; }
+  .p-title { font-size: 32px; }
+  .p-tiles { gap: 8px; }
+  .p-tile { min-height: 108px; padding: 11px; }
+  .p-tile-label { font-size: 13px; }
+  .p-tile-sub { font-size: 10.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-gear, .p-command, .p-tile, .p-foot nav a { transition: none; }
+}
