@@ -1,0 +1,14 @@
+/** What Izuki said, in words, with the request it belonged to (`requestSeq` when it was said). */
+export type Said = { text: string; at: number; seq: number };
+
+export const DRAFT_UNFINISHED = "That draft didn't finish. Press Done, then ask again.";
+
+/**
+ * The Stage draft's answer once its request returns: its own last line, unless
+ * something cut it off. A newer request, Stop or the stuck-watchdog each move
+ * `requestSeq` past the draft's own number (`before + 1`).
+ */
+export function draftAnswer(said: Said | null, from: number, before: number, seqNow: number): string {
+  const cut = seqNow > before + 1;
+  return (!cut && said && said.at >= from && said.seq >= before ? said.text : "") || DRAFT_UNFINISHED;
+}

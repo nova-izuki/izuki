@@ -34,6 +34,7 @@ import { voiceFor } from "../lib/personas";
 import { holdMicForVoice, micIsHeadset, onMicAdvice, pickMicAhead, preloadSpeechInput, releaseMicForVoice, setKeepMicWhileTalking } from "../lib/speechInput";
 import { api, EV, emit, IS_TAURI, on, type ResearchSource, type ResearchUpdate } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
+import { draftAnswer } from "../lib/draftAnswer";
 import type { CaptionPayload, DrawSession, OrbState, SayPayload, Settings, TranscriptPayload } from "../lib/types";
 
 // A visible thinking state is enough. Speaking a stock acknowledgement while
@@ -59,7 +60,7 @@ async function hideConfigWindow() {
 async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean, aside = false) {
   const state = useIzuki.getState();
   // An aside (a notification, a progress line, a greeting) is never taken as a request's answer.
-  if (text.trim() && !stale?.() && !aside) useIzuki.setState({ lastSaid: { text, at: Date.now() } });
+  if (text.trim() && !stale?.() && !aside) useIzuki.setState({ lastSaid: { text, at: Date.now(), seq: requestSeq } });
   // What Izuki says shows on the Izuki TV channel too (if it's open there) —
   // and when the TV says it out loud, this PC only shows the words.
   if (state.settingsLoaded && text.trim() && (state.settings.tv_host || state.settings.lan_link)) {
@@ -2058,11 +2059,11 @@ ${result}`);
       // Typed in the overlay's chat.
       on<{ id: number; text: string; context?: ObservedContext }>(EV.runChat, (m) => {
         const from = Date.now();
+        const before = requestSeq;
         void handleRequest(m.text, "typed", m.context).finally(() => {
-          // Only the Stage's draft keeps its answer, until Done. shortcut: the last non-aside line said while it ran,
-          // so a second request typed at the same moment could win; tag lines with their request if that shows up.
-          const s = useIzuki.getState().lastSaid;
-          if (useIzuki.getState().draftAsk?.id === m.id && s && s.at >= from) useIzuki.setState({ chatAnswer: { id: m.id, text: s.text } });
+          // Only the Stage's draft keeps its answer, until Done.
+          if (useIzuki.getState().draftAsk?.id === m.id)
+            useIzuki.setState({ chatAnswer: { id: m.id, text: draftAnswer(useIzuki.getState().lastSaid, from, before, requestSeq) } });
           void emit(EV.chatDone, { id: m.id });
         });
       }),
