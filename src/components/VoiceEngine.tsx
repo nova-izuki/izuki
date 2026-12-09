@@ -34,7 +34,7 @@ import { voiceFor } from "../lib/personas";
 import { holdMicForVoice, micIsHeadset, onMicAdvice, pickMicAhead, preloadSpeechInput, releaseMicForVoice, setKeepMicWhileTalking } from "../lib/speechInput";
 import { api, EV, emit, IS_TAURI, on, type ResearchSource, type ResearchUpdate } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
-import { draftAnswer } from "../lib/draftAnswer";
+import { addSaid, draftAnswer } from "../lib/draftAnswer";
 import type { CaptionPayload, DrawSession, OrbState, SayPayload, Settings, TranscriptPayload } from "../lib/types";
 
 // A visible thinking state is enough. Speaking a stock acknowledgement while
@@ -60,7 +60,7 @@ async function hideConfigWindow() {
 async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean, aside = false) {
   const state = useIzuki.getState();
   // An aside (a notification, a progress line, a greeting) is never taken as a request's answer.
-  if (text.trim() && !stale?.() && !aside) useIzuki.setState({ lastSaid: { text, at: Date.now(), seq: requestSeq } });
+  if (text.trim() && !stale?.() && !aside) useIzuki.setState({ lastSaid: addSaid(state.lastSaid, text, Date.now(), requestSeq) });
   // What Izuki says shows on the Izuki TV channel too (if it's open there) —
   // and when the TV says it out loud, this PC only shows the words.
   if (state.settingsLoaded && text.trim() && (state.settings.tv_host || state.settings.lan_link)) {

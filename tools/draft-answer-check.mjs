@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const { outputFiles } = await build({ entryPoints: ['src/lib/draftAnswer.ts'], bundle: true, write: false, platform: 'node', format: 'cjs' });
 const module = { exports: {} };
 new Function('module', 'exports', outputFiles[0].text)(module, module.exports);
-const { draftAnswer, DRAFT_UNFINISHED } = module.exports;
+const { addSaid, draftAnswer, DRAFT_UNFINISHED } = module.exports;
 
 const from = 1000, before = 7;
 // Its own line, said during its request (seq 8).
@@ -27,6 +27,12 @@ assert.equal(draftAnswer({ text: 'Earlier answer', at: 900, seq: 7 }, from, befo
 // Nothing said at all.
 assert.equal(draftAnswer(null, from, before, 8), DRAFT_UNFINISHED);
 
+// A streamed draft: every sentence of the request, in order, not just the last.
+let said = addSaid({ text: 'Older answer.', at: 900, seq: 7 }, 'Draft:\nHi Sam,', 1500, 8);
+said = addSaid(said, 'I will send the lab on Thursday. ', 1600, 8);
+said = addSaid(said, 'Best, Alex', 1700, 8);
+assert.equal(draftAnswer(said, from, before, 8), 'Draft:\nHi Sam, I will send the lab on Thursday. Best, Alex');
+
 // Every reply handleRequest gives before it takes a request number must be an
 // aside (the 6th argument, true), or it would be stamped with the draft's number.
 const src = readFileSync('src/components/VoiceEngine.tsx', 'utf8');
@@ -36,4 +42,4 @@ assert.ok(start > 0 && numbered > start, 'handleRequest and its request number w
 const early = src.slice(start, numbered).match(/respond\([^;]*\);/g) ?? [];
 assert.ok(early.length >= 2, 'the unnumbered replies were found');
 for (const call of early) assert.match(call, /,\s*undefined,\s*true\)\s*;$/, `unnumbered reply must be an aside (…, undefined, true): ${call}`);
-console.log(`ok 7 cases + ${early.length} unnumbered replies are asides: the draft keeps its own answer; a cut-off draft says so`);
+console.log(`ok 8 cases + ${early.length} unnumbered replies are asides: the draft keeps its own answer; a cut-off draft says so`);
