@@ -6,7 +6,7 @@ import { useDictation } from "../hooks/useDictation";
 import { isNoteStudyPrompt } from "../lib/notes";
 import { AIR_SLOTS, actionLabel, airBindings, parseAirVoice, slotLabel } from "../lib/airActions";
 import { autoFacts, matchLocalCommand, type LocalCommand } from "../lib/voiceCommands";
-import { withObservedContext, type ObservedContext } from "../lib/observedContext";
+import { observedBlock, withObservedContext, type ObservedContext } from "../lib/observedContext";
 import { answerOnScreenPrompt, answersInBackground, cancelChat, chatLane, directionsTask, forcedDoIt, looksLikeDirections, MISSION_ADD, needsApps, needsScreen, recentHistory, remember, TUTOR_START, wantsBackground, wantsDirectAnswer, wantsToWatch, type LaneResult } from "../lib/conversation";
 import { speakable } from "../lib/speakable";
 import { parseInstant, type Instant } from "../lib/instant";
@@ -734,7 +734,7 @@ export function VoiceEngine() {
    * and the whole answer — with its sources — stays in the answer bubble to
    * scroll through. Something new said (or Esc) stops it.
    */
-  const voiceResearch = async (question: string, said: string, at: number, from: "voice" | "typed") => {
+  const voiceResearch = async (question: string, said: string, at: number, from: "voice" | "typed", page = "") => {
     startSession(from === "voice", "thinking");
     thinkingNow.current = true;
     void emit(EV.trace, `Researching: ${question}`.slice(0, 90));
@@ -788,7 +788,7 @@ export function VoiceEngine() {
       wait();
       // Listening first, so the first steps aren't missed.
       void off
-        .then(() => api.researchStart(id, question, recentHistory()))
+        .then(() => api.researchStart(id, question, recentHistory(), page))
         .catch((e) => {
           failed = String(e);
           done();
@@ -1317,7 +1317,15 @@ export function VoiceEngine() {
     // too, not only in the Chat tab.
     const researchQ = researchAsk(t, lastWasResearch);
     if (researchQ) {
-      await voiceResearch(researchQ, t, at, from);
+      // What Quick Touch captured (the highlighted paragraph) goes as reference
+      // data beside the question, not pasted into it. The planner reads it to
+      // pick short searches (up to 10 words), like a page shared from the
+      // browser panel: "research this" can't be searched without it. Only the
+      // selection, and only a real one: the app and window title would replace
+      // the paragraph a "continue" should keep, and a figure in the title must
+      // not count as evidence.
+      const picked = quickTouchContext?.selection?.trim() ? observedBlock({ selection: quickTouchContext.selection }) : "";
+      await voiceResearch(researchQ, t, at, from, picked);
       return;
     }
     lastWasResearch = false;

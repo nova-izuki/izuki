@@ -1300,8 +1300,8 @@ export const api = {
   /** Deep research: updates arrive as EV.research tagged `id`; stop with chatCancel. */
   /** A question about Izuki itself — answered from its own release notes, never researched on the web. */
   aboutIzuki: (text: string) => call<boolean>("about_izuki", { text }, () => false).catch(() => false),
-  researchStart: (id: number, question: string, history: Array<{ role: string; content: string }>) =>
-    call<void>("research_start", { id, question, history }, () => undefined),
+  researchStart: (id: number, question: string, history: Array<{ role: string; content: string }>, page?: string) =>
+    call<void>("research_start", { id, question, history, page }, () => undefined),
   /** Coding mode: updates arrive as EV.coding tagged `id`; stop with chatCancel. */
   codingStart: (id: number, project: string, task: string, history: Array<{ role: string; content: string }>) =>
     call<void>("coding_start", { id, project, task, history }, () => {
