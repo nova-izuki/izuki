@@ -535,6 +535,14 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if forced_do(&said) {
         return None;
     }
+    // "Save the whole book to my notes": every page, in the background (bookcapture.rs). Asked in a long
+    // breath too, so before the short-command limit; parse() has its own.
+    if let Some(ask) = crate::bookcapture::parse(&said) {
+        return Some(match ask {
+            crate::bookcapture::Ask::Start => crate::bookcapture::start(app.clone()),
+            crate::bookcapture::Ask::Stop => crate::bookcapture::stop(),
+        });
+    }
     // Commands are short. A long text is a prompt or a pasted page, never a
     // command — and must never flip a setting by containing the right words.
     if !crate::studylog::command_sized(&said) {

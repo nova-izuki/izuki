@@ -1,0 +1,240 @@
+//! "Save this whole book to my notes": Izuki goes through a textbook, course
+//! or lab guide in its own browser, page after page with the page's own Next,
+//! and keeps every page word for word in Izuki Notes: one note per chapter,
+//! each page under its own heading. No AI per page, so a book takes minutes,
+//! not hours; summaries, flashcards and quizzes come from the notes later.
+//!
+//! Nothing goes through the person's mouse or keyboard, and the Izuki browser
+//! keeps working hidden or minimised (overlay::BROWSER_ARGS turns background
+//! throttling off), so the PC stays theirs while it runs.
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use anyhow::{bail, Result};
+use tauri::{AppHandle, Emitter};
+
+use crate::model::StatusEvent;
+use crate::notes::Context;
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static STOP: AtomicBool = AtomicBool::new(false);
+/// shortcut: a hard stop at 1,500 pages, so a page whose Next never ends can't run forever; raise it if a real book is longer.
+const MAX_PAGES: usize = 1500;
+
+#[derive(Debug, PartialEq)]
+pub enum Ask {
+    Start,
+    Stop,
+}
+
+/// "Save the whole book to my notes", "capture every chapter and lab",
+/// "go through all the chapters and save them", "stop saving the book".
+pub fn parse(said: &str) -> Option<Ask> {
+    // Only what was just said (not the conversation added after it), and spoken-length: never a pasted page.
+    let said = said.split("
+
+(The conversation just before,").next().unwrap_or(said);
+    if said.split_whitespace().count() > 90 {
+        return None;
+    }
+    let s = format!(" {} ", said.to_lowercase().replace(|c: char| !c.is_alphanumeric() && c != '\'', " ").split_whitespace().collect::<Vec<_>>().join(" "));
+    let book = [" book ", " textbook ", " chapter ", " chapters ", " page by page ", " every page ", " all the pages ", " all pages ", " lab ", " labs ", " lesson ", " lessons ", " module ", " modules ", " course "]
+        .iter()
+        .any(|w| s.contains(w));
+    if !book {
+        return None;
+    }
+    let stop = [" stop ", " cancel ", " pause "].iter().any(|w| s.contains(w));
+    let keeping = [" sav", " captur", " copy", " copie", " keep", " stor", " download", " grab"].iter().any(|w| s.contains(w));
+    if stop && keeping {
+        return Some(Ask::Stop);
+    }
+    let whole = [" whole ", " entire ", " every ", " all ", " each ", " rest of ", " chapter by chapter ", " page by page ", " everything "]
+        .iter()
+        .any(|w| s.contains(w));
+    let negated = [" don't ", " dont ", " do not ", " never "].iter().any(|w| s.contains(w));
+    (whole && keeping && !negated).then_some(Ask::Start)
+}
+
+pub fn stop() -> String {
+    if RUNNING.load(Ordering::SeqCst) {
+        STOP.store(true, Ordering::SeqCst);
+        "Stopping after this page. Everything saved so far stays in your Notes.".into()
+    } else {
+        "I'm not saving a book right now.".into()
+    }
+}
+
+/// Start in the background and answer at once. The book is the page open in
+/// the browser in front (Chrome, Edge…), else what the Izuki browser has open.
+pub fn start(app: AppHandle) -> String {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return "I'm already saving a book. Say “stop saving the book” to stop it.".into();
+    }
+    STOP.store(false, Ordering::SeqCst);
+    let from = crate::uia::foreground_web_address();
+    std::thread::spawn(move || {
+        let said = run(&app, from.as_deref()).unwrap_or_else(|e| format!("I stopped saving the book: {e}"));
+        RUNNING.store(false, Ordering::SeqCst);
+        let _ = app.emit(crate::events::STATUS, StatusEvent::success(said.clone()));
+        let _ = app.emit("izuki://notes-changed", ());
+        crate::buddy::say(&app, &format!("book-saved-{}", crate::model::now_ms()), &said, crate::buddy::Level::Important);
+    });
+    "On it. I'm going through the book in the Izuki browser and saving every page to your Notes, chapter by chapter. \
+     Your mouse and keyboard stay yours, so keep working. Say “stop saving the book” to stop."
+        .into()
+}
+
+fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
+    // A book open in Chrome opens in the Izuki browser at the same page.
+    // Sign-ins are separate there: one sign-in, and it remembers.
+    if let Some(url) = from.filter(|u| u.starts_with("http")) {
+        if crate::browser::current_url() != url {
+            crate::browser::open_quietly(url)?;
+        }
+    } else if !crate::browser::current_url().starts_with("http") {
+        bail!("there's no book open. Open the first page you want saved in Chrome or in the Izuki browser, then ask again");
+    }
+    let mut book = String::new();
+    let mut chapter = String::new();
+    let (mut saved, mut pages) = (0usize, 0usize);
+    let mut notes: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
+    for _ in 0..MAX_PAGES {
+        if STOP.load(Ordering::SeqCst) {
+            return Ok(summary("Stopped.", &book, saved, &notes));
+        }
+        let page = crate::browser::book_page()?;
+        if page.text.trim().len() < 40 && page.sign_in {
+            crate::browser::reveal();
+            bail!("the book wants you to sign in first. I opened the Izuki browser: sign in there once (I never type passwords), then ask me again");
+        }
+        let mark = fingerprint(&page);
+        if !seen.insert(mark.clone()) {
+            break; // Back at a page already saved this run: the end, or a loop.
+        }
+        pages += 1;
+        if book.is_empty() {
+            book = book_name(&page.title, &page.heading);
+        }
+        let heading = if page.heading.is_empty() { crate::notes::tidy_title(&page.title) } else { page.heading.clone() };
+        let found = Context::infer(&heading, "").chapter;
+        if !found.is_empty() {
+            chapter = found;
+        }
+        let context = Context { subject: book.clone(), chapter: chapter.clone(), topic: heading.clone() };
+        let (note, new) = crate::notes::keep_page(context, &page.url, &page.text)?;
+        if new {
+            saved += 1;
+        }
+        if !notes.contains(&note.title) {
+            notes.push(note.title.clone());
+        }
+        let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
+        if !crate::browser::book_next()? {
+            break;
+        }
+        if !moved_on(&mark) {
+            break;
+        }
+    }
+    Ok(summary("Done.", &book, saved, &notes))
+}
+
+/// Wait for the next page to show (up to 15 s): false if it never changed.
+fn moved_on(before: &str) -> bool {
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(500));
+        if STOP.load(Ordering::SeqCst) {
+            return true; // The loop's top says it stopped.
+        }
+        if crate::browser::book_page().is_ok_and(|p| fingerprint(&p) != before) {
+            return true;
+        }
+    }
+    false
+}
+
+fn fingerprint(p: &crate::browser::BookPage) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{}|{:x}", p.url, Sha256::digest(p.text.as_bytes()))
+}
+
+/// The book's name from its first page: the page title without the browser
+/// or the lesson's own heading ("Lesson 1 | CompTIA Network+" → "CompTIA Network+").
+fn book_name(title: &str, heading: &str) -> String {
+    if title.trim().is_empty() {
+        return "My book".into();
+    }
+    let title = crate::notes::tidy_title(title);
+    let parts: Vec<&str> = title.split(['|', '\u{2014}', '\u{2013}']).flat_map(|p| p.split(" - ")).map(str::trim).filter(|p| !p.is_empty()).collect();
+    let keep: Vec<&str> = parts
+        .iter()
+        .copied()
+        .filter(|p| !p.eq_ignore_ascii_case(heading.trim()) && Context::infer(p, "").chapter.is_empty())
+        .collect();
+    let name = keep.iter().max_by_key(|p| p.len()).copied().unwrap_or(title.as_str());
+    if name.is_empty() { "My book".into() } else { name.to_string() }
+}
+
+fn summary(how: &str, book: &str, saved: usize, notes: &[String]) -> String {
+    let book = if book.is_empty() { "the book".to_string() } else { format!("“{book}”") };
+    match (saved, notes.len()) {
+        (0, 0) => format!("{how} Nothing new to save from {book}."),
+        (0, _) => format!("{how} Every page of {book} was already in your Notes."),
+        (s, 1) => format!("{how} I saved {s} page{} of {book} into one note in your Notes. Say “quiz me on it” when you're ready.", if s == 1 { "" } else { "s" }),
+        (s, n) => format!("{how} I saved {s} pages of {book} into {n} notes, one per chapter, in your Notes. Say “quiz me on chapter 1” when you're ready."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_book_asks_start_and_stop() {
+        for s in [
+            "save the whole book to my notes",
+            "hey can you capture everything in this textbook and save it to my notes",
+            "go through all the chapters and save them",
+            "capture every chapter and lab",
+            "copy the entire course into Izuki notes",
+            "save it chapter by chapter",
+            "hey izuki so like can you go through each of my pages for the chapters and capture everything and save it to your izuki notes and everything so i can come back and study it easily later no stress because it's finals week",
+        ] {
+            assert_eq!(parse(s), Some(Ask::Start), "{s}");
+        }
+        assert_eq!(parse("stop saving the book"), Some(Ask::Stop));
+        assert_eq!(parse("cancel capturing the chapters"), Some(Ask::Stop));
+    }
+
+    #[test]
+    fn everything_else_is_left_alone() {
+        for s in [
+            "save this to my notes",
+            "explain chapter 4 of my biology book",
+            "what's the book about",
+            "read the whole page",
+            "don't save every chapter",
+            "save all my files",
+            "stop",
+            &"save the whole book to my notes ".repeat(20),
+        ] {
+            assert_eq!(parse(s), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn book_name_drops_the_lesson_and_chapter() {
+        assert_eq!(book_name("Lesson 3: Subnets | CompTIA Network+ - Google Chrome", "Lesson 3: Subnets"), "CompTIA Network+");
+        assert_eq!(book_name("Chapter 2 - Biology 101", "Cells"), "Biology 101");
+        assert_eq!(book_name("", ""), "My book");
+    }
+
+    #[test]
+    fn summary_counts() {
+        assert!(summary("Done.", "B", 12, &["B — Chapter 1".into(), "B — Chapter 2".into()]).contains("12 pages of “B” into 2 notes"));
+        assert!(summary("Done.", "B", 0, &["x".into()]).contains("already"));
+    }
+}

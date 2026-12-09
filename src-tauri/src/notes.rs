@@ -643,6 +643,18 @@ pub fn from_screen() -> Result<Note> {
     Ok(note)
 }
 
+/// One page of a book kept word for word (no AI, so a whole book saves in
+/// minutes), filed by its title into the chapter's note. False when that exact
+/// page was saved before, so going through a book again only adds what's new.
+pub fn keep_page(context: Context, source: &str, text: &str) -> Result<(Note, bool)> {
+    let title = context.title(&context.topic);
+    let fingerprint = digest(&title, source, text);
+    if let Some(note) = captured(&fingerprint)? {
+        return Ok((note, false));
+    }
+    Ok((persist(&title, source, text, context, "Notes", None, &fingerprint)?, true))
+}
+
 /// Captures, extension snippets and assignment guides share the same filing.
 pub fn from_text(title: &str, source: &str, text: &str, make_notes: bool) -> Result<Note> {
     let text: String = text.trim().chars().take(12_000).collect();

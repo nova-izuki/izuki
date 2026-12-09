@@ -1021,6 +1021,87 @@ fn add_frames(w: &Webview, snap: &mut Snap) {
 }
 
 // ---------------------------------------------------------------------------
+// Saving a whole book, page after page (bookcapture.rs)
+// ---------------------------------------------------------------------------
+
+/// One page of a book as it stands: its own heading, address and every word
+/// (its frames' too, where readers like uCertify put the lesson).
+#[derive(Deserialize, Default, Clone)]
+pub struct BookPage {
+    pub title: String,
+    pub url: String,
+    pub heading: String,
+    pub text: String,
+    #[serde(rename = "signIn")]
+    pub sign_in: bool,
+}
+
+const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
+    heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
+    text: (document.body?.innerText || '').slice(0, 60000), \
+    signIn: !!document.querySelector('input[type=password]') })";
+
+/// Press the page's own Next (a `rel=next` link first), never anything that
+/// hands work in. Says what it pressed, or "" when there's no next page.
+const NEXT_JS: &str = r#"(() => {
+  const rel = document.querySelector('a[rel~=next][href], link[rel~=next][href]');
+  if (rel && rel.href && !rel.href.startsWith('javascript:')) { location.href = rel.href; return 'next'; }
+  const bad = /submit|finish|turn in|hand in|end (test|exam|quiz|attempt)|grade|check (my )?answer|sign out|log ?out|delete|remove|start (quiz|test|exam|attempt)|buy|pay/i;
+  const good = /^(next|next page|next section|next lesson|next chapter|next topic|next unit|next module|continue|forward|›|»|→|>|>>)$/i;
+  const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').trim().replace(/\s+/g, ' ');
+  const usable = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && e.getAttribute('aria-disabled') !== 'true'; };
+  const all = [...document.querySelectorAll('a[href], button, [role=button], [role=link], input[type=button]')].filter(usable).filter((e) => !bad.test(name(e)));
+  const pick = all.find((e) => good.test(name(e))) || all.find((e) => /^next\b/i.test(name(e)) && name(e).length < 40);
+  if (!pick) return '';
+  pick.click();
+  return name(pick).slice(0, 40) || 'next';
+})()"#;
+
+/// The page in the Izuki browser, all of it. Waits for it to stop changing first.
+pub fn book_page() -> Result<BookPage> {
+    let _one = busy("Saving the book");
+    let w = window()?;
+    settle(&w);
+    let mut page: BookPage = serde_json::from_str(&run_top(&w, BOOK_JS)?).map_err(|_| anyhow!("couldn't read that page"))?;
+    for id in frame_ids(&w).into_iter().take(6) {
+        let Some(f) = run_frame(&w, id, BOOK_JS, Duration::from_secs(4)).ok().and_then(|raw| serde_json::from_str::<BookPage>(&raw).ok()) else { continue };
+        if f.text.trim().len() > 40 && !page.text.contains(f.text.trim()) {
+            page.text.push_str("\n\n");
+            page.text.push_str(f.text.trim());
+        }
+        if page.heading.is_empty() {
+            page.heading = f.heading;
+        }
+        page.sign_in |= f.sign_in;
+    }
+    Ok(page)
+}
+
+/// Go to the next page of the book: the page's own Next, else one in a frame.
+/// False when there's none to press.
+pub fn book_next() -> Result<bool> {
+    let _one = busy("Saving the book");
+    let w = window()?;
+    if !run_top(&w, NEXT_JS)?.is_empty() {
+        return Ok(true);
+    }
+    Ok(frame_ids(&w).into_iter().any(|id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())))
+}
+
+/// Open `url` in the Izuki browser without showing it or taking the keyboard.
+pub fn open_quietly(url: &str) -> Result<()> {
+    let _one = busy("Opening the book");
+    window()?.navigate(normalise(url).parse()?)?;
+    std::thread::sleep(Duration::from_millis(400));
+    Ok(())
+}
+
+/// What the Izuki browser has open now ("" for nothing yet).
+pub fn current_url() -> String {
+    APP.get().and_then(|a| a.get_webview(PAGE)).and_then(|w| w.url().ok()).map(|u| u.to_string()).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
 // Running a script in the page and getting its answer back
 // ---------------------------------------------------------------------------
 
