@@ -283,6 +283,8 @@ pub fn show_config(app: &AppHandle) -> Result<()> {
     w.unminimize().ok();
     w.set_focus()?;
     repaint(&w);
+    // The first show had no drag to trigger this, so a wide panel could open past an edge.
+    keep_on_screen_later(&w.as_ref().window());
     Ok(())
 }
 
