@@ -296,6 +296,27 @@ pub fn hold_n8n(name: &str, data: &Value) -> Result<(Value, String)> {
     Ok((args, draft))
 }
 
+/// After the chat's yes (already reserved): start the workflow and settle its
+/// card. `Ok` is the step's result for the model; `Err` is said to the person
+/// as it is, so an unclear result is never reworded into "it failed".
+fn n8n_after_yes(name: &str, args: &Value, key: u64, start: impl FnOnce(&Value) -> Result<String>) -> std::result::Result<String, String> {
+    match start(args) {
+        Ok(r) => {
+            crate::approvals::settled_in_chat(N8N_TOOL, args, None, true);
+            Ok(format!("n8n \"{name}\" result: {r}"))
+        }
+        Err(e) if unconfirmed(&e) => {
+            crate::approvals::unconfirmed_in_chat(N8N_TOOL, args, None, &format!("{e:#}"));
+            Err(format!("I couldn't confirm the \"{name}\" workflow ran ({e:#}). Check n8n before trying again: it may have run."))
+        }
+        Err(e) => {
+            release(key);
+            crate::approvals::settled_in_chat(N8N_TOOL, args, None, false);
+            Ok(format!("n8n failed: {e}"))
+        }
+    }
+}
+
 /// Start an approved workflow, only if its address is still the one approved.
 /// The request reaching n8n may have started it whatever the answer, since a
 /// workflow sets its own status code (even after acting); only a connection
@@ -675,24 +696,12 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                     }
                     PROPOSED.lock().take();
-                    // The chat's yes settles its card too, so it can't be tapped again later.
-                    match start_n8n(&args) {
-                        Ok(r) => {
-                            executed = true;
-                            crate::approvals::settled_in_chat(N8N_TOOL, &args, None, true);
-                            format!("n8n \"{name}\" result: {r}")
+                    match n8n_after_yes(name, &args, key, start_n8n) {
+                        Ok(said) => {
+                            executed = !said.starts_with("n8n failed");
+                            said
                         }
-                        Err(e) if unconfirmed(&e) => {
-                            crate::approvals::unconfirmed_in_chat(N8N_TOOL, &args, None, &format!("{e:#}"));
-                            // Said to the person as it is: the model must not reword it into "it failed".
-                            let text = format!("I couldn't confirm the \"{name}\" workflow ran ({e:#}). Check n8n before trying again: it may have run.");
-                            return Ok(Answer { text, links });
-                        }
-                        Err(e) => {
-                            release(key);
-                            crate::approvals::settled_in_chat(N8N_TOOL, &args, None, false);
-                            format!("n8n failed: {e}")
-                        }
+                        Err(text) => return Ok(Answer { text, links }),
                     }
                 }
             }
@@ -1334,6 +1343,47 @@ pub fn test_key(key: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The chat's yes to a workflow: an unclear result goes to the person as
+    /// it is (never through the model), keeps its reservation and its card
+    /// says "couldn't confirm"; a definite failure frees it and says so.
+    #[test]
+    fn an_unclear_n8n_result_is_told_to_the_person() {
+        let _turn = crate::approvals::TEST_TURN.lock();
+        crate::approvals::clear();
+        let args = json!({ "name": "Ping", "data": { "n": 1 }, "hook": "abc" });
+        let key = action_key(N8N_TOOL, &args, None);
+        crate::approvals::hold(N8N_TOOL, &args, None, "n8n", "Start Ping");
+        assert!(reserve(key));
+        let said = n8n_after_yes("Ping", &args, key, |_| Err(anyhow!("n8n answered 400 Bad Request: x").context(Unconfirmed)));
+        let told = said.expect_err("an unclear result is said to the person, not handed to the model");
+        assert!(told.contains("may have run") && told.contains("400"), "{told}");
+        assert!(!reserve(key), "the reservation is kept: it may have run");
+        let card = crate::approvals::list().into_iter().find(|a| a.tool == N8N_TOOL).unwrap();
+        assert!(card.result.contains("couldn't confirm"), "{}", card.result);
+
+        // A definite "it didn't start" frees it, and the model may say so.
+        crate::approvals::clear();
+        let args = json!({ "name": "Ping", "data": { "n": 2 }, "hook": "abc" });
+        let key = action_key(N8N_TOOL, &args, None);
+        crate::approvals::hold(N8N_TOOL, &args, None, "n8n", "Start Ping");
+        assert!(reserve(key));
+        let said = n8n_after_yes("Ping", &args, key, |_| Err(anyhow!("couldn't reach n8n: refused")));
+        assert!(said.as_deref().is_ok_and(|s| s.starts_with("n8n failed")), "{said:?}");
+        assert!(reserve(key), "a definite failure releases it, so it can be tried again");
+        let card = crate::approvals::list().into_iter().find(|a| a.tool == N8N_TOOL).unwrap();
+        assert_eq!(card.state, "failed");
+
+        // It ran: the result goes back to the model, and the card is done.
+        crate::approvals::clear();
+        let args = json!({ "name": "Ping", "data": { "n": 3 }, "hook": "abc" });
+        let key = action_key(N8N_TOOL, &args, None);
+        crate::approvals::hold(N8N_TOOL, &args, None, "n8n", "Start Ping");
+        assert!(reserve(key));
+        assert_eq!(n8n_after_yes("Ping", &args, key, |_| Ok("started".into())).as_deref(), Ok("n8n \"Ping\" result: started"));
+        assert_eq!(crate::approvals::list().into_iter().find(|a| a.tool == N8N_TOOL).unwrap().state, "sent");
+        crate::approvals::clear();
+    }
 
     #[test]
     fn an_n8n_workflow_is_shown_and_asked_before_it_runs() {
