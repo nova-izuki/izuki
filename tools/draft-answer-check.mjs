@@ -42,4 +42,9 @@ assert.ok(start > 0 && numbered > start, 'handleRequest and its request number w
 const early = src.slice(start, numbered).match(/respond\([^;]*\);/g) ?? [];
 assert.ok(early.length >= 2, 'the unnumbered replies were found');
 for (const call of early) assert.match(call, /,\s*undefined,\s*true\)\s*;$/, `unnumbered reply must be an aside (…, undefined, true): ${call}`);
-console.log(`ok 8 cases + ${early.length} unnumbered replies are asides: the draft keeps its own answer; a cut-off draft says so`);
+// The fast lane's "One sec, let me check." is said but never kept as the answer:
+// chatLane marks it, and talkFast passes the mark on as respond()'s aside flag.
+const lane = readFileSync('src/lib/conversation.ts', 'utf8');
+assert.match(lane, /"One sec, let me check\.", false, mood, true\)/, 'chatLane marks its filler');
+assert.match(src, /respond\(chunk, mood, true, !last, undefined, filler\)/, 'talkFast passes the filler mark to respond');
+console.log(`ok 8 cases + ${early.length} unnumbered replies and the lane's filler are asides: the draft keeps its own answer; a cut-off draft says so`);

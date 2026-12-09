@@ -487,7 +487,7 @@ async function talkFast(text: string): Promise<LaneResult> {
   const expressive = useIzuki.getState().settings.voice_engine === "orpheus";
   const result = await chatLane(
     text,
-    (chunk, last, mood) => {
+    (chunk, last, mood, filler) => {
       // Start making this sentence's audio now, while the one before is
       // still being said — no gap between them.
       const s = useIzuki.getState().settings;
@@ -496,8 +496,8 @@ async function talkFast(text: string): Promise<LaneResult> {
         if (interruptions !== at) return;
         if (chunk) {
           spokeAny = true;
-          // `quick` keeps the mic held until the last piece.
-          await respond(chunk, mood, true, !last);
+          // `quick` keeps the mic held until the last piece. The "one sec" filler is said, not kept as the answer.
+          await respond(chunk, mood, true, !last, undefined, filler);
           if (!last) await untilSpoken();
         } else if (last) {
           void untilQuiet().then(() => releaseMicForVoice());

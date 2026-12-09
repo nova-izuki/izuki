@@ -255,6 +255,28 @@ fn tool_error(v: &Value) -> Option<String> {
     if v["data"].is_null() { Some("The app returned no result.".into()) } else { None }
 }
 
+/// An n8n workflow as an approval: its tool name, and `{name, data}` as its arguments.
+pub(crate) const N8N_TOOL: &str = "N8N_RUN_WORKFLOW";
+
+/// What starting a workflow would do, shown before the yes like any other change.
+fn n8n_draft(name: &str, data: &Value) -> String {
+    let with = if data.is_null() || data.as_object().is_some_and(|o| o.is_empty()) {
+        String::new()
+    } else {
+        format!(" with:
+{}", clip(&serde_json::to_string_pretty(data).unwrap_or_default(), 1200))
+    };
+    format!("Here's what I'd do: start your n8n workflow \"{name}\"{with}
+
+Want me to go ahead? Say “yes, send it” — or tell me what to change.")
+}
+
+/// Only a clear "no" from n8n means it didn't run; a dropped connection may have started it.
+fn n8n_clearly_failed(e: &anyhow::Error) -> bool {
+    let e = e.to_string();
+    e.starts_with("there's no n8n workflow") || e.starts_with("n8n answered 4")
+}
+
 /// Start one of the user's n8n workflows by name, with `data` as its input.
 pub fn run_n8n(name: &str, data: &Value) -> Result<String> {
     let hooks = crate::state::store().settings().n8n_hooks;
@@ -611,9 +633,33 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
         } else if step["n8n"].is_object() {
             executed = false;
             let name = step["n8n"]["name"].as_str().unwrap_or_default();
+            // A workflow can send, post or delete anything, so it waits for the
+            // same yes as any change (approvals.rs), never just the prompt's rule.
+            let args = json!({ "name": name, "data": step["n8n"]["data"].clone() });
+            let key = action_key(N8N_TOOL, &args, None);
+            if !(approved(history) && proposed_is(key)) {
+                eprintln!("[apps] n8n \"{name}\" held for the user's yes");
+                *PROPOSED.lock() = Some((key, std::time::Instant::now()));
+                let draft = n8n_draft(name, &step["n8n"]["data"]);
+                crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
+                return Ok(Answer { text: draft, links });
+            }
+            if !reserve(key) {
+                return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
+            }
+            PROPOSED.lock().take();
+            // The chat's yes settles its card too, so it can't be tapped again later.
             match run_n8n(name, &step["n8n"]["data"]) {
-                Ok(r) => { executed = true; format!("n8n \"{name}\" result: {r}") },
-                Err(e) => format!("n8n failed: {e}"),
+                Ok(r) => {
+                    executed = true;
+                    crate::approvals::settled_in_chat(N8N_TOOL, &args, None, true);
+                    format!("n8n \"{name}\" result: {r}")
+                }
+                Err(e) => {
+                    if n8n_clearly_failed(&e) { release(key); }
+                    crate::approvals::settled_in_chat(N8N_TOOL, &args, None, false);
+                    format!("n8n failed: {e}")
+                }
             }
         } else if step["run"].is_object() {
             executed = false;
@@ -988,6 +1034,21 @@ pub fn forget_proposal(tool: &str, args: &Value, account: Option<&str>) {
 /// that tool, those arguments and that account, once. Ok only when the app
 /// confirmed it.
 pub fn run_approved(tool: &str, args: &Value, account: Option<&str>) -> Result<()> {
+    if tool == N8N_TOOL {
+        let action = action_key(tool, args, account);
+        forget_proposal(tool, args, account);
+        if !reserve(action) {
+            return Err(anyhow!("that exact one already went through a moment ago — not started twice"));
+        }
+        return match run_n8n(args["name"].as_str().unwrap_or_default(), &args["data"]) {
+            Ok(_) => Ok(()),
+            Err(e) if n8n_clearly_failed(&e) => {
+                release(action);
+                Err(e)
+            }
+            Err(e) => Err(e.context(Unconfirmed)),
+        };
+    }
     if !changes(tool) {
         return Err(anyhow!("that isn't something that needs approving"));
     }
@@ -1236,6 +1297,23 @@ pub fn test_key(key: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_n8n_workflow_is_shown_and_asked_before_it_runs() {
+        let d = n8n_draft("Weekly report", &json!({ "to": "team" }));
+        assert!(d.contains("\"Weekly report\"") && d.contains("\"to\": \"team\""), "{d}");
+        assert!(d.ends_with("tell me what to change."), "it asks, like every held change: {d}");
+        assert!(!n8n_draft("Ping", &json!({})).contains("with:"));
+        // A yes approves only what was shown: other input is another action.
+        let a = action_key(N8N_TOOL, &json!({ "name": "Ping", "data": { "a": 1 } }), None);
+        let b = action_key(N8N_TOOL, &json!({ "name": "Ping", "data": { "a": 2 } }), None);
+        assert_ne!(a, b);
+        // Only a clear "no" frees it to run again; a dropped connection may have started it.
+        assert!(n8n_clearly_failed(&anyhow!("n8n answered 404 Not Found: gone")));
+        assert!(n8n_clearly_failed(&anyhow!("there's no n8n workflow called \"x\" in Izuki → Apps")));
+        assert!(!n8n_clearly_failed(&anyhow!("error sending request")));
+        assert!(!n8n_clearly_failed(&anyhow!("n8n answered 502 Bad Gateway: ")));
+    }
 
     #[test]
     fn the_owner_sentence_takes_the_inbox_lane() {
