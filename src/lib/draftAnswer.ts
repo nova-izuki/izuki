@@ -6,9 +6,11 @@ export const DRAFT_UNFINISHED = "That draft didn't finish. Press Done, then ask 
 /**
  * The Stage draft's answer once its request returns: its own last line, unless
  * something cut it off. A newer request, Stop or the stuck-watchdog each move
- * `requestSeq` past the draft's own number (`before + 1`).
+ * `requestSeq` past the draft's own number (`before + 1`). Only lines stamped
+ * with exactly that number count: the replies that take no number ("what are
+ * you doing?", practical turns) are asides and never recorded.
  */
 export function draftAnswer(said: Said | null, from: number, before: number, seqNow: number): string {
   const cut = seqNow > before + 1;
-  return (!cut && said && said.at >= from && said.seq >= before ? said.text : "") || DRAFT_UNFINISHED;
+  return (!cut && said && said.at >= from && said.seq === before + 1 ? said.text : "") || DRAFT_UNFINISHED;
 }

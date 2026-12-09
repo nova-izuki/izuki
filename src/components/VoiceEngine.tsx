@@ -1010,7 +1010,8 @@ export function VoiceEngine() {
       if (requestSeq !== at) return;
       const idle = now.startsWith("Nothing right now");
       if (!session.current.on) startSession(from === "voice", "speaking");
-      await respond(now, "calm", true, true);
+      // An aside: it has no request number of its own, so it must never be taken as a draft's answer.
+      await respond(now, "calm", true, true, undefined, true);
       // Nothing running: the usual end of a reply. A running task still owns
       // the conversation and finishes it itself.
       if (idle) void afterReply(at, false);
@@ -1027,7 +1028,7 @@ export function VoiceEngine() {
       if (requestSeq !== asked) return;
       if (reply) {
         if (!session.current.on) startSession(from === "voice", "speaking");
-        await respond(reply, "calm", true, true);
+        await respond(reply, "calm", true, true, undefined, true); // an aside, as above
         return;
       }
     }
