@@ -19,6 +19,16 @@ The server honors `NOVA_PORT` (not `PORT`); the default is `5183`. Open
 `/tools/nova-concepts/` for the concept home. The orb home previews Dot and
 one-tap starts.
 
+## Phone home study (this branch only)
+
+`phone.html` and `phone.css` are the first slice of the Stage look on a phone:
+flat, no glow, no gradient. One greeting, one wide box, and six real actions
+(Talk, What's on screen, Use my PC, Open an app, Read the page, Save to Notes).
+It uses Stage's mint and solid surfaces, not Dot's glass palette. It says on
+the page that the live app fills readiness from its own state; the study
+invents no status. Open `/tools/nova-concepts/phone.html`. This study is not
+part of PR #280.
+
 ## Dot — the ambient direction
 
 Dot is the composer-less study: a floating chrome presence over a photoreal
