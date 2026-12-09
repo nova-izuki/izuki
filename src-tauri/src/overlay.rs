@@ -226,6 +226,30 @@ fn grant_media(w: &WebviewWindow) {
 // Config panel
 // ---------------------------------------------------------------------------
 
+/// The main monitor's free area (no taskbar) in logical pixels, with that
+/// monitor's own scaling, so the panel opens whole on one screen even when
+/// the monitors are scaled differently (a 2560 px screen at 150% is 1707 wide).
+fn main_work_area() -> (f64, f64, f64, f64) {
+    #[cfg(windows)]
+    // SAFETY: plain queries; `info` and the DPI outputs are local and sized as the API expects.
+    unsafe {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+        use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+        let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let (mut dpi, mut _y) = (96u32, 96u32);
+        if GetMonitorInfoW(mon, &mut info).as_bool() {
+            let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut _y);
+            let s = f64::from(dpi.max(96)) / 96.0;
+            let r = info.rcWork;
+            return (r.left as f64 / s, r.top as f64 / s, (r.right - r.left) as f64 / s, (r.bottom - r.top) as f64 / s);
+        }
+    }
+    let b = capture::virtual_bounds();
+    (b.x as f64, b.y as f64, b.w as f64, b.h as f64)
+}
+
 pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     if let Some(w) = app.get_webview_window(CONFIG_LABEL) {
         return Ok(w);
@@ -234,19 +258,7 @@ pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     // Centred by hand off GetSystemMetrics rather than the builder's own
     // `.center()`, which needs live monitor geometry from the windowing event
     // loop — not available this early, before `.run()` starts pumping it.
-    let desktop = capture::virtual_bounds();
-    // virtual_bounds() is in physical pixels; the builder below takes logical
-    // ones, so convert first (a 2560 px screen at 150% is 1707 wide).
-    // shortcut: one scale for the whole desktop (the system DPI) and centred on
-    // all monitors together, as before; place on one monitor with its own scale
-    // if mixed-scaling setups report the panel landing badly.
-    #[cfg(windows)]
-    // SAFETY: plain query, no arguments or pointers.
-    let scale = f64::from(unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() }.max(96)) / 96.0;
-    #[cfg(not(windows))]
-    let scale = 1.0_f64;
-    let (dx, dy) = (desktop.x as f64 / scale, desktop.y as f64 / scale);
-    let (dw, dh) = (desktop.w as f64 / scale, desktop.h as f64 / scale);
+    let (dx, dy, dw, dh) = main_work_area();
     // Wide enough for NOVA Stage's conversation and stage side by side
     // (the page switches at 980 px), where the screen has the room.
     let w_px = if dw >= 1366.0 { 1040.0_f64 } else { 560.0_f64 };
