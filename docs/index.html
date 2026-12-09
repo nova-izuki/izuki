@@ -2206,6 +2206,106 @@
       .nw-hud.live .nw-hud-lines div { opacity: 1; }
     }
   </style>
+  <style id="flat-look">
+    /* Freebuff: the flat look, site-wide. Solid ground, solid panels, one mint
+       accent and 1px lines. No glow, orb, gradient text, blur or fake status. */
+    :root {
+      --ground: #070a12;
+      --ink: #f1f5ff;
+      --muted: #9aa6bd;
+      --faint: #6f7b91;
+      --line: rgba(241, 245, 255, 0.09);
+      --glass: #111826;
+      --cyan: #78e8d5;
+      --live: #78e8d5;
+      --grad: none;
+    }
+    html, body { background: #070a12 !important; }
+    body { color: var(--ink); }
+    #stars, .aurora, .spot, .eye-open, .ring-cursor, .ring-dot, .scene, .hero-art,
+    .final-glow, .glare, body::before { display: none !important; }
+    *, *::before, *::after { box-shadow: none !important; text-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+    main section, main header, footer { background-image: none !important; }
+    section::before, section::after, footer::before, footer::after { background-image: none !important; }
+    #progress { background: #78e8d5 !important; }
+
+    /* nav, menus and buttons */
+    .nav-in { background: #111826 !important; border: 1px solid var(--line) !important; border-radius: 14px !important; }
+    .brand img { border-radius: 8px; }
+    .menu-sheet { background: #0b1220 !important; border: 1px solid var(--line) !important; border-radius: 16px !important; }
+    .menu-grid a { background: #111826 !important; border: 1px solid var(--line) !important; border-radius: 12px !important; }
+    .btn { border-radius: 12px !important; }
+    .btn.primary { background: #78e8d5 !important; background-image: none !important; border: 1px solid #78e8d5 !important; color: #062a25 !important; }
+    .btn.primary::after { display: none !important; }
+    .btn.ghost { background: transparent !important; background-image: none !important; border: 1px solid rgba(241, 245, 255, 0.16) !important; color: var(--ink) !important; }
+    .btn:hover { transform: none !important; }
+    .btn.cash { background: #00d54b !important; color: #04130a !important; border: 1px solid #00d54b !important; }
+
+    /* hero: type on the ground, no stage under it */
+    .hero { display: block !important; min-height: 0 !important; max-height: none !important; padding-block: clamp(48px, 7vw, 88px) clamp(48px, 7vw, 80px) !important; }
+    .hero::before { display: none !important; }
+    .hero-copy { max-width: 900px !important; margin-inline: auto !important; align-items: center !important; text-align: center !important; }
+    .hero h1 { font-size: clamp(42px, min(6.2vw, 9.2vh), 82px) !important; max-width: 18ch !important; }
+    .shine { color: #78e8d5 !important; background: none !important; -webkit-text-fill-color: currentColor !important; filter: none !important; animation: none !important; }
+    .eyebrow { border: 1px solid var(--line) !important; border-radius: 8px !important; background: #111826 !important; color: var(--muted) !important; }
+    .eyebrow b { width: 2px !important; height: 11px !important; border-radius: 1px !important; background: #78e8d5 !important; animation: none !important; }
+    .lede { color: var(--muted); }
+    .fine, .sub { color: var(--muted); }
+
+    /* panels, cards and strips */
+    .card, .nw-card, .fx-card, .trust-card, .use-card, .sc, .stat, .tip, .about,
+    .play-chat, .task-shell, .trust-links a, .dl-modal {
+      background: #111826 !important;
+      background-image: none !important;
+      border: 1px solid var(--line) !important;
+      border-radius: 14px !important;
+    }
+    .card::before, .card::after, .nw-card::before, .fx-card::before, .trust-card::before { display: none !important; }
+    .card:hover, .fx-card:hover, .trust-card:hover { border-color: rgba(120, 232, 213, 0.3) !important; }
+    .rel-chip, .plats { background: #111826 !important; border: 1px solid var(--line) !important; border-radius: 10px !important; }
+    .spec-strip { background: transparent !important; border-block: 1px solid var(--line) !important; }
+    .spec-strip > div { background: #111826 !important; }
+    .ticker { background: #0b1220 !important; border-block: 1px solid var(--line) !important; }
+    .say { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .say::before, .say::after { color: #78e8d5 !important; }
+    .kicker { color: #78e8d5 !important; }
+    .show-copy .tag, .tag { color: #78e8d5 !important; }
+    .panel3d { background: #111826 !important; border: 1px solid var(--line) !important; border-radius: 16px !important; }
+    .phone3d { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .callout { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .show-word { -webkit-text-stroke-color: rgba(120, 232, 213, 0.12) !important; }
+    .show-dots i.on { background: #78e8d5 !important; }
+    .stat b { background: none !important; -webkit-text-fill-color: currentColor !important; color: #78e8d5 !important; }
+    .how-step .num { background: #111826 !important; border: 1px solid rgba(120, 232, 213, 0.3) !important; color: #78e8d5 !important; }
+    .how::before { background: var(--line) !important; }
+    .avatar { background: #111826 !important; border: 1px solid rgba(120, 232, 213, 0.3) !important; color: #78e8d5 !important; }
+    .band-row span:nth-child(odd) { background: none !important; color: #1b2739 !important; -webkit-text-fill-color: #1b2739 !important; }
+    .band-row.outline span { -webkit-text-stroke-color: rgba(241, 245, 255, 0.18) !important; }
+    .final { background: transparent !important; }
+    .totop { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .totop circle { fill: #111826 !important; stroke: rgba(120, 232, 213, 0.35) !important; }
+    .faq-grid details, .faq details { background: #111826 !important; border: 1px solid var(--line) !important; }
+
+    /* the big scroll scenes: solid ground, no aura, no gradient letters */
+    .zoom-behind { background: #070a12 !important; }
+    .zoom-word { background: none !important; -webkit-text-fill-color: currentColor !important; color: #78e8d5 !important; animation: none !important; }
+    .film-phone { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .film-phone::before { background: #111826 !important; filter: none !important; opacity: 1 !important; animation: none !important; }
+    .film-sound { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .film li i { background: #111826 !important; border: 1px solid var(--line) !important; color: #78e8d5; }
+    .play { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .play-orb { display: none !important; }
+    .play { grid-template-columns: 1fr !important; }
+    .screen { background: #111826 !important; border: 1px solid var(--line) !important; }
+
+    /* reel art: flat cards, solid colour, no neon wash */
+    .reel { background: #111826 !important; border: 1px solid var(--line) !important; }
+    .reel .a-sees, .reel .a-talks, .reel .a-clicks, .reel .a-teach, .reel .a-free { background: #0b1220 !important; }
+    .reel .a-free .rays { display: none !important; }
+    .reel .a-free b { background: none !important; -webkit-text-fill-color: #f5d78a !important; color: #f5d78a !important; }
+    .reel .cap b::before { background: #78e8d5 !important; }
+    .reel .a-clicks .cur { filter: none !important; }
+  </style>
 </head>
 <body>
   <div class="eye-open" id="eye-open" aria-hidden="true" hidden><i></i></div>
