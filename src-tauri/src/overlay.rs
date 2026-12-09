@@ -199,19 +199,21 @@ fn grant_media(w: &WebviewWindow) {
     let _ = w.with_webview(|pw| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-            COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
         };
         use webview2_com::PermissionRequestedEventHandler;
 
         let Ok(core) = pw.controller().CoreWebView2() else { return };
         let mut token = 0i64;
+        // A test copy never hears the room or sees the person unless it was given the desktop (instance.rs).
+        let state = if crate::instance::owns_desktop() { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY };
         let _ = core.add_PermissionRequested(
-            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
                 args.PermissionKind(&mut kind)?;
                 if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA {
-                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                    args.SetState(state)?;
                 }
                 Ok(())
             })),
