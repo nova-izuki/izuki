@@ -269,7 +269,8 @@ pub fn native_window() -> Option<isize> {
 
 fn normalise(u: &str) -> String {
     let u = u.trim().trim_matches(|c| c == '<' || c == '>');
-    if u.starts_with("http://") || u.starts_with("https://") {
+    let scheme = u.get(..8).unwrap_or(u).to_ascii_lowercase();
+    if scheme.starts_with("http://") || scheme.starts_with("https://") {
         u.to_string()
     } else {
         format!("https://{u}")

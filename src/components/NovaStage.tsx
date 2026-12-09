@@ -413,6 +413,10 @@ function Ready() {
   const [item, setItem] = useState<InboxItem | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [note, setNote] = useState("");
+  const [askedAt, setAskedAt] = useState(0);
+  // The answer in words: with voice and captions off, nothing else would show it (a draft, or a question back).
+  const said = useIzuki((s) => s.lastSaid);
+  const answer = askedAt && said && said.at >= askedAt ? said.text : "";
   useEffect(() => {
     const look = () =>
       void api
@@ -429,9 +433,9 @@ function Ready() {
   if (note || !item) {
     return (
       <div className="nova-rest">
-        <span className="nova-eyebrow">{note ? "On it" : "The stage"}</span>
+        <span className="nova-eyebrow">{answer ? "Izuki says" : note ? "On it" : "The stage"}</span>
         <p>
-          {note ||
+          {answer || note ||
             "When Izuki works on something, it happens here: the step it is on, what it already did, and anything it needs your yes for."}
         </p>
       </div>
@@ -442,6 +446,7 @@ function Ready() {
       id: Date.now(),
       text: `Draft a reply to my email from ${item.from}${item.subject ? ` about “${item.subject}”` : ""}. Show me the draft first — don't send it.`,
     });
+    setAskedAt(Date.now());
     setNote(`Drafting a reply to ${item.from}. You see the draft first. Nothing is sent until you say yes.`);
   };
   return (
@@ -632,7 +637,10 @@ function Approve({
   requests: ApprovalRequest[];
   compact?: boolean;
 }) {
-  const r = requests[0];
+  // Oldest first, with arrows to the rest (docs/APPROVALS.md: "1 of 3").
+  const [at, setAt] = useState(0);
+  const i = Math.min(at, Math.max(0, requests.length - 1));
+  const r = requests[i];
   const [busy, setBusy] = useState(false);
   // The reply belongs to the request it answered, never to the next one.
   const [said, setSaid] = useState<{ id: string; text: string } | null>(null);
@@ -661,7 +669,17 @@ function Approve({
     >
       <span className="nova-eyebrow">
         Before I do this
-        {requests.length > 1 ? ` · 1 of ${requests.length}` : ""}
+        {requests.length > 1 && (
+          <span className="nova-ask-nav izk-no-drag">
+            <button type="button" aria-label="Previous request" disabled={i === 0} onClick={() => setAt(i - 1)}>
+              ‹
+            </button>
+            {` ${i + 1} of ${requests.length} `}
+            <button type="button" aria-label="Next request" disabled={i === requests.length - 1} onClick={() => setAt(i + 1)}>
+              ›
+            </button>
+          </span>
+        )}
       </span>
       <p id={`nova-ask-${r.id}`} className="nova-ask-what">
         {r.target || "This action"}

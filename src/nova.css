@@ -304,7 +304,14 @@
   margin-top: 14px;
 }
 /* The box's own width decides, not the window's: the Ready card can sit beside it. */
-@container (max-width: 600px) {
+/* Still one row when the box is mid-width (the panel's usual size): the
+   one-line descriptions go first. Two columns only when it's really narrow. */
+@container (max-width: 640px) {
+  .nova-ask .izk-starters { gap: 8px; }
+  .nova-ask .izk-starters button { padding: 12px 10px; }
+  .nova-ask .izk-starters small { display: none; }
+}
+@container (max-width: 520px) {
   .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .nova-ask .izk-starters button {
@@ -350,6 +357,17 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .nova-ask .izk-starters button:active { transform: none; }
+}
+/* A short panel (down to its 460×560 minimum): the tiles shrink to one line
+   each and the greeting's second line goes, so the page below keeps room. */
+@media (max-height: 720px) {
+  .nova-hello p { display: none; }
+  .nova-ask .izk-starters button { min-height: 0; padding: 12px 14px; gap: 8px; }
+}
+@media (max-height: 640px), (max-height: 720px) and (max-width: 700px) {
+  .nova-ask .izk-starters { margin-top: 10px; gap: 8px; }
+  .nova-ask .izk-starters button { flex-direction: row; align-items: center; gap: 8px; min-height: 0; padding: 10px 12px; }
+  .nova-ask .izk-starters small { display: none; }
 }
 
 /* Home's greeting: big and bold, one promise under it. */
@@ -750,3 +768,10 @@
 @media (max-width: 520px) {
   .nova-word-sub { display: none; }
 }
+
+/* "‹ 2 of 3 ›" on the approval card. */
+.nova-ask-nav { margin-left: 8px; white-space: nowrap; }
+.nova-ask-nav button { padding: 0 6px; font: inherit; color: var(--nova-ink); border-radius: 6px; }
+.nova-ask-nav button:hover:not(:disabled) { background: rgba(241, 245, 255, 0.08); }
+.nova-ask-nav button:focus-visible { outline: 2px solid var(--izk-accent); outline-offset: 1px; }
+.nova-ask-nav button:disabled { opacity: 0.35; }
