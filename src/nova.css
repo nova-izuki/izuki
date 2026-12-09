@@ -441,13 +441,31 @@
   color: var(--nova-ink-3);
 }
 .nova-now {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding: 6px 22px 16px;
 }
+/* A long draft scrolls inside the card; Done stays below it. */
+.nova-rest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+}
 .nova-rest p {
+  min-height: 0;
+  overflow-y: auto;
+  white-space: pre-line; /* a draft keeps its lines */
   margin: 8px 0 0;
   font: 300 14.5px/1.5 var(--nova-display);
   color: var(--nova-ink-3);
   text-wrap: balance;
+}
+
+.nova-rest .nova-ghost {
+  flex: none;
+  margin-top: 12px;
 }
 
 /* The one thing ready for you: big, plain, one button. */
