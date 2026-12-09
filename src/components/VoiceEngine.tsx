@@ -1359,6 +1359,8 @@ export function VoiceEngine() {
       const no = /^(?:no|nope|don'?t|do not|cancel|no,? don'?t)(?: (?:it|that|run it|do it))?$/.test(bare);
       if (yes || no) {
         const result = await api.chatAllowLast(yes).catch(() => null);
+        // Something newer came in while the command ran: its result isn't said over the new request.
+        if (requestSeq !== at) return;
         if (result !== null) {
           remember("user", t);
           startSession(from === "voice", yes ? "thinking" : "speaking");
