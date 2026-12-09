@@ -29,6 +29,8 @@ interface IzukiState {
 
   status: StatusEvent | null;
   setStatus: (s: StatusEvent | null) => void;
+  /** What Izuki last said, in words: shown where it was asked even with voice and captions off. */
+  lastSaid: { text: string; at: number } | null;
 
   /** The first-run welcome tour — auto-opens once, replayable from Settings. */
   tourOpen: boolean;
@@ -101,6 +103,7 @@ export const useIzuki = create<IzukiState>((set, get) => ({
 
   status: null,
   setStatus: (status) => set({ status }),
+  lastSaid: null,
 
   tourOpen: false,
   setTourOpen: (tourOpen) => set({ tourOpen }),

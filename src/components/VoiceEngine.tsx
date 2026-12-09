@@ -58,6 +58,7 @@ async function hideConfigWindow() {
  */
 async function respond(text: string, mood?: string | null, reply = false, quick = false, stale?: () => boolean) {
   const state = useIzuki.getState();
+  if (text.trim() && !stale?.()) useIzuki.setState({ lastSaid: { text, at: Date.now() } });
   // What Izuki says shows on the Izuki TV channel too (if it's open there) —
   // and when the TV says it out loud, this PC only shows the words.
   if (state.settingsLoaded && text.trim() && (state.settings.tv_host || state.settings.lan_link)) {

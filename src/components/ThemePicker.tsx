@@ -1,9 +1,7 @@
-import { useState } from "react";
 import { Check } from "lucide-react";
 import { useIzuki } from "../lib/store";
 import { THEMES, autoTheme } from "../lib/themes";
 import { Row, Section, Segmented } from "./ui";
-import { coreQualityChoice, pickCoreQuality, type CoreQualityChoice } from "./NovaCore";
 
 const css = ([r, g, b]: [number, number, number]) => `rgb(${r}, ${g}, ${b})`;
 
@@ -60,15 +58,10 @@ export function ThemePicker() {
   );
 }
 
-/** How the panel is laid out, and how detailed NOVA's core is on this PC. */
+/** How the panel is laid out. (The core shows only as the header's small mark, always at its lightest, so it has no detail picker.) */
 export function LayoutPicker() {
   const layout = useIzuki((s) => s.settings.panel_layout) ?? "stage";
   const patch = useIzuki((s) => s.patchSettings);
-  const [quality, setQuality] = useState<CoreQualityChoice>(coreQualityChoice);
-  const pickQuality = (q: CoreQualityChoice) => {
-    setQuality(q);
-    pickCoreQuality(q);
-  };
   return (
     <Section id="settings-layout" title="Layout" hint="NOVA Stage: your conversation, with what Izuki is doing beside it and a dock for everything else. Classic: the row of tabs.">
       <Row label="Panel layout">
@@ -82,21 +75,6 @@ export function LayoutPicker() {
           size="sm"
         />
       </Row>
-      {layout !== "classic" && (
-        <Row label="Core detail" hint="How many points of light make up the core. Auto measures this PC once and picks.">
-          <Segmented
-            value={quality}
-            options={[
-              { value: "auto", label: "Auto" },
-              { value: "lightweight", label: "Light" },
-              { value: "balanced", label: "Balanced" },
-              { value: "immersive", label: "Immersive" },
-            ]}
-            onChange={pickQuality}
-            size="sm"
-          />
-        </Row>
-      )}
     </Section>
   );
 }
