@@ -1158,7 +1158,7 @@ impl Tool {
             Tool::Files(_) => "📁 Opening the folder…",
             Tool::Open(_) => "📄 Reading the file…",
             Tool::Weather(_) => "🌤️ Checking the weather…",
-            Tool::Flow(..) => "⚡ Running your workflow…",
+            Tool::Flow(..) => "⚡ Asking before your workflow starts…",
             Tool::Izuki(_) => "🧩 Checking with Izuki's own tools…",
             Tool::Write(..) | Tool::Edit(..) | Tool::Run(_) => "…",
         }
@@ -1257,7 +1257,7 @@ impl Tool {
             Tool::Files(p) => format!("📁 Opened {}", clip(p)),
             Tool::Open(p) => format!("📄 Read {}", clip(p)),
             Tool::Weather(p) => format!("🌤️ Checked the weather: {}", clip(p)),
-            Tool::Flow(name, _) => format!("⚡ Ran your workflow: {}", clip(name)),
+            Tool::Flow(name, _) => format!("⚡ Your workflow waits for your yes: {}", clip(name)),
             Tool::Izuki(a) => format!("🧩 Asked Izuki's own tools: {}", clip(a)),
             Tool::Write(p, _) => format!("📄 Saved {}", clip(p)),
             Tool::Edit(p, _) => format!("✏️ Edited a copy of {}", clip(p)),
@@ -1758,8 +1758,11 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         Tool::Files(d) => crate::files::list(d),
         Tool::Open(p) => crate::files::read(p),
         Tool::Weather(place) => crate::web::weather(place),
-        Tool::Flow(name, what) => crate::composio::run_n8n(name, &json!({ "request": what, "from": "Izuki" }))
-            .map(|r| format!("The \"{name}\" workflow ran. It answered: {r}")),
+        // A workflow can send, post or delete anything: it never starts from here.
+        // It waits on the approval card (approvals.rs) for the person's yes.
+        Tool::Flow(name, what) => crate::composio::hold_n8n(name, &json!({ "request": what, "from": "Izuki" })).map(|_| {
+            format!("The \"{name}\" workflow has NOT run (not confirmed yet): it is waiting for the person's yes on the approval card, or on their phone. Tell them to approve it there.")
+        }),
         // A state change proposed by a model needs the user's own latest
         // words. The old path let a bare "answer" turn the Study log off.
         Tool::Izuki(request) if !crate::studylog::change_authorized(request, last_user) => {

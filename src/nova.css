@@ -454,6 +454,8 @@
   min-height: 0;
 }
 .nova-rest p {
+  max-width: 100%;
+  overflow-wrap: anywhere; /* a long link in a draft wraps instead of running out of the card */
   min-height: 0;
   overflow-y: auto;
   white-space: pre-line; /* a draft keeps its lines */

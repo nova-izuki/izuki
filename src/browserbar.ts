@@ -11,20 +11,26 @@ const doing = $<HTMLDivElement>("doing");
 
 // The page open now, kept even while the person types, so Escape puts it back.
 let current = "";
+// What Izuki is doing in this browser (izuki://browser-doing); the pill always comes back to it.
+let activity = "";
+let restore = 0;
+const label = doing.querySelector("span")!;
+const showActivity = () => {
+  window.clearTimeout(restore);
+  label.textContent = activity ? `Izuki · ${activity}` : "Izuki";
+};
 const show = (url: string) => {
   current = url;
   if (document.activeElement !== address) address.value = url;
-  if (!doing.classList.contains("on")) doing.querySelector("span")!.textContent = "Izuki";
+  showActivity();
 };
 const bar = (action: string, url?: string) =>
   invoke<string>("browser_bar", { action, url }).then(show, () => {
-    // The error is shown for a moment; a read Izuki is doing keeps its "on" state and gets its label back.
-    const label = doing.querySelector("span")!;
-    const was = label.textContent;
-    label.textContent = FAILED;
-    if (doing.classList.contains("on")) setTimeout(() => label.textContent === FAILED && (label.textContent = was), 2500);
+    // Shown for a moment, without touching the "on" state of a read Izuki is doing.
+    window.clearTimeout(restore);
+    label.textContent = "Couldn't open that";
+    restore = window.setTimeout(showActivity, 2500);
   });
-const FAILED = "Couldn't open that";
 
 for (const id of ["back", "forward", "reload", "hide"]) $(id).addEventListener("click", () => void bar(id));
 $<HTMLFormElement>("go").addEventListener("submit", (e) => {
@@ -50,7 +56,8 @@ window.addEventListener("keydown", (e) => {
 
 void listen<string>("izuki://browser-url", (e) => show(e.payload));
 void listen<string>("izuki://browser-doing", (e) => {
-  doing.classList.toggle("on", !!e.payload);
-  doing.querySelector("span")!.textContent = e.payload ? `Izuki · ${e.payload}` : "Izuki";
+  activity = e.payload ?? "";
+  doing.classList.toggle("on", !!activity);
+  showActivity();
 });
 void bar("here");
