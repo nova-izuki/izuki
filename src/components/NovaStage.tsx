@@ -412,18 +412,19 @@ export function NovaStage({
 function Ready() {
   const [item, setItem] = useState<InboxItem | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
-  const [note, setNote] = useState("");
-  const [askedAt, setAskedAt] = useState(0);
+  const ask = useIzuki((s) => s.draftAsk);
   // The answer in words: with voice and captions off, nothing else would show it (a draft, or a question back).
-  const said = useIzuki((s) => s.lastSaid);
-  const answer = askedAt && said && said.at >= askedAt ? said.text : "";
+  const reply = useIzuki((s) => s.chatAnswer);
+  const answer = ask && reply?.id === ask.id ? reply.text : "";
+  const note = ask?.note ?? "";
   useEffect(() => {
     const look = () =>
       void api
         .inboxDigestCached()
         .then((d) => {
           const items = (d?.items ?? []).filter((m) => m.urgent || m.kind === "reply");
-          setItem(items.find((m) => !skipped.includes(m.from + m.subject)) ?? null);
+          const done = useIzuki.getState().draftAsk?.key;
+          setItem(items.find((m) => m.from + m.subject !== done && !skipped.includes(m.from + m.subject)) ?? null);
         })
         .catch(() => setItem(null));
     look();
@@ -438,16 +439,23 @@ function Ready() {
           {answer || note ||
             "When Izuki works on something, it happens here: the step it is on, what it already did, and anything it needs your yes for."}
         </p>
+        {ask && (
+          <button type="button" className="nova-ghost" onClick={() => useIzuki.setState({ draftAsk: null, chatAnswer: null })}>
+            Done
+          </button>
+        )}
       </div>
     );
   }
   const draft = () => {
+    const id = Date.now();
+    useIzuki.setState({
+      draftAsk: { id, key: item.from + item.subject, note: `Drafting a reply to ${item.from}. You see the draft first. Nothing is sent until you say yes.` },
+    });
     void emit(EV.runChat, {
-      id: Date.now(),
+      id,
       text: `Draft a reply to my email from ${item.from}${item.subject ? ` about “${item.subject}”` : ""}. Show me the draft first — don't send it.`,
     });
-    setAskedAt(Date.now());
-    setNote(`Drafting a reply to ${item.from}. You see the draft first. Nothing is sent until you say yes.`);
   };
   return (
     <div className="nova-ready">

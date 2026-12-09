@@ -2056,7 +2056,13 @@ ${result}`);
       }),
       // Typed in the overlay's chat.
       on<{ id: number; text: string; context?: ObservedContext }>(EV.runChat, (m) => {
-        void handleRequest(m.text, "typed", m.context).finally(() => emit(EV.chatDone, { id: m.id }));
+        const from = Date.now();
+        void handleRequest(m.text, "typed", m.context).finally(() => {
+          // shortcut: the last line said while this request ran; a notification spoken in that same moment could win.
+          const s = useIzuki.getState().lastSaid;
+          if (s && s.at >= from) useIzuki.setState({ chatAnswer: { id: m.id, text: s.text } });
+          void emit(EV.chatDone, { id: m.id });
+        });
       }),
       // Ctrl+D / the draw overlay.
       on<DrawSession>(EV.runDraw, (payload) => void handleDraw(payload)),

@@ -31,6 +31,9 @@ interface IzukiState {
   setStatus: (s: StatusEvent | null) => void;
   /** What Izuki last said, in words: shown where it was asked even with voice and captions off. */
   lastSaid: { text: string; at: number } | null;
+  /** The Stage's "Draft a reply" in flight, and the answer each typed request ended on: kept here so a resize can't lose them. */
+  draftAsk: { id: number; key: string; note: string } | null;
+  chatAnswer: { id: number; text: string } | null;
 
   /** The first-run welcome tour — auto-opens once, replayable from Settings. */
   tourOpen: boolean;
@@ -104,6 +107,8 @@ export const useIzuki = create<IzukiState>((set, get) => ({
   status: null,
   setStatus: (status) => set({ status }),
   lastSaid: null,
+  draftAsk: null,
+  chatAnswer: null,
 
   tourOpen: false,
   setTourOpen: (tourOpen) => set({ tourOpen }),
