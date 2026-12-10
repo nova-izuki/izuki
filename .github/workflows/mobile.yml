@@ -140,7 +140,10 @@ jobs:
       # The wake listener's and Android control's rules (no Android needed).
       - run: ./gradlew testDebugUnitTest
         working-directory: android
-      - run: ./gradlew assembleDebug assembleDebugAndroidTest
+      # Only the app's test APK: the Cordova plugin module has its own
+      # androidTest variant, and building every module's test hits duplicate
+      # classes that this check does not use.
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
         working-directory: android
       - name: Rotate the preview signature to the private key (path A)
         id: rotate
