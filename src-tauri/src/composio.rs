@@ -327,7 +327,14 @@ fn start_n8n(args: &Value) -> Result<String> {
     if Some(hook.as_str()) != args["hook"].as_str() {
         return Err(anyhow!("the \"{name}\" workflow's address changed since you were asked, so I didn't start it. Ask me again"));
     }
-    let res = match client()?.post(&url).json(&args["data"]).send() {
+    // No redirects: a workflow that acted and then redirects to a dead address
+    // would read as "couldn't connect", i.e. surely didn't run.
+    let n8n = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(8))
+        .build()?;
+    let res = match n8n.post(&url).json(&args["data"]).send() {
         Ok(r) => r,
         Err(e) if e.is_connect() => return Err(anyhow!("couldn't reach n8n: {e}")),
         Err(e) => return Err(anyhow!("n8n didn't answer: {e}").context(Unconfirmed)),
@@ -692,10 +699,16 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
                         return Ok(Answer { text: draft, links });
                     }
+                    PROPOSED.lock().take();
+                    // The card first, as a tap on it does (approve, then reserve):
+                    // a reject or a yes on the phone at the same moment wins or loses here.
+                    if !crate::approvals::claim_in_chat(N8N_TOOL, &args, None) {
+                        return Ok(Answer { text: format!("The \"{name}\" workflow's card isn't waiting any more (answered on the phone, or expired), so I didn't start it from here."), links });
+                    }
                     if !reserve(key) {
+                        crate::approvals::duplicate_in_chat(N8N_TOOL, &args, None);
                         return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                     }
-                    PROPOSED.lock().take();
                     match n8n_after_yes(name, &args, key, start_n8n) {
                         Ok(said) => {
                             executed = !said.starts_with("n8n failed");
@@ -729,10 +742,17 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                     crate::approvals::hold(tool, &args, step["run"]["account"].as_str(), &pretty(&app_of(tool)), &draft);
                     return Ok(Answer { text: draft, links });
                 }
+                PROPOSED.lock().take();
+                // The card first, as a tap on it does (approve, then reserve):
+                // a reject or a yes on the phone at the same moment wins or loses here.
+                let account = step["run"]["account"].as_str();
+                if !crate::approvals::claim_in_chat(tool, &args, account) {
+                    return Ok(Answer { text: "That draft's card isn't waiting any more (answered on the phone, or expired), so I didn't send it from here.".into(), links });
+                }
                 if !reserve(key) {
+                    crate::approvals::duplicate_in_chat(tool, &args, account);
                     return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                 }
-                PROPOSED.lock().take();
                 eprintln!("[apps] {tool} — the user said yes");
             }
             let mut body = json!({ "tool_slug": tool, "arguments": args });
@@ -782,7 +802,18 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         }
                     }
                 }
-                Err(e) => format!("{tool} failed: {e}"),
+                Err(e) => {
+                    // The claimed card says how it ended, as approve() would.
+                    if change_key.is_some() {
+                        let account = step["run"]["account"].as_str();
+                        if e.to_string().starts_with("Composio answered 4") {
+                            crate::approvals::settled_in_chat(tool, &args, account, false);
+                        } else {
+                            crate::approvals::unconfirmed_in_chat(tool, &args, account, &format!("{e:#}"));
+                        }
+                    }
+                    format!("{tool} failed: {e}")
+                }
             }
         } else {
             "That wasn't one of the four JSON shapes — reply with search, run, connect or reply.".into()
@@ -1506,6 +1537,8 @@ mod tests {
 
     #[test]
     fn nothing_is_sent_without_a_yes_to_the_draft() {
+        // DONE is shared with the n8n test's reservations: one at a time.
+        let _turn = crate::approvals::TEST_TURN.lock();
         // Shared with the real gate: start (and finish) clean.
         *PROPOSED.lock() = None;
         DONE.lock().clear();
