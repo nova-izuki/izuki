@@ -565,21 +565,58 @@ pub fn target_window() -> Option<isize> {
 // ---------------------------------------------------------------------------
 
 static HELD: parking_lot::Mutex<Option<isize>> = parking_lot::Mutex::new(None);
+/// The held window Izuki brought back from the taskbar (to put back there when it lets go).
+static TUCKED: parking_lot::Mutex<Option<isize>> = parking_lot::Mutex::new(None);
 
-/// Hold this window for the task (None lets go).
+/// Hold this window for the task (None lets go). A window Izuki brought back
+/// from the taskbar goes back there, the way the person left it.
 pub fn hold_window(hwnd: Option<isize>) {
-    *HELD.lock() = hwnd;
+    let before = std::mem::replace(&mut *HELD.lock(), hwnd);
+    let tucked = TUCKED.lock().take();
+    #[cfg(windows)]
+    if let Some(t) = tucked.filter(|&t| Some(t) != hwnd && Some(t) == before) {
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, ShowWindow, SW_SHOWMINNOACTIVE};
+        let h = windows::Win32::Foundation::HWND(t as *mut core::ffi::c_void);
+        unsafe {
+            if IsWindow(Some(h)).as_bool() && !IsIconic(h).as_bool() {
+                let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (before, tucked);
 }
 
-/// The held window, while it still exists and isn't minimised.
+/// The held window, while it still exists. Minimised, it draws nothing, so
+/// Izuki quietly brings it back behind every other window (no focus taken)
+/// and keeps working; minimised a second time, the person means it: let go.
 #[cfg(windows)]
 pub fn held_window() -> Option<isize> {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IsIconic, IsWindow, IsWindowVisible, SetWindowPos, ShowWindow, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE,
+    };
     let raw = (*HELD.lock())?;
     let h = HWND(raw as *mut core::ffi::c_void);
-    let alive = unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() };
-    alive.then_some(raw)
+    if !unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() } {
+        return None;
+    }
+    if unsafe { IsIconic(h).as_bool() } {
+        let mut tucked = TUCKED.lock();
+        if *tucked == Some(raw) {
+            return None;
+        }
+        // shortcut: a window that was maximised comes back at its normal size; keep its placement if that matters.
+        unsafe {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        if unsafe { IsIconic(h).as_bool() } {
+            return None;
+        }
+        *tucked = Some(raw);
+    }
+    Some(raw)
 }
 
 #[cfg(not(windows))]
@@ -2679,6 +2716,44 @@ pub fn foreground_hwnd() -> Option<isize> {
 #[cfg(not(windows))]
 pub fn foreground_hwnd() -> Option<isize> {
     None
+}
+
+#[cfg(all(test, windows))]
+mod tuck_test {
+    /// A minimised held window comes back behind the others without taking
+    /// focus, a second minimise lets go, and letting go of a tucked window
+    /// minimises it again. Uses its own blank window only.
+    /// `cargo test --lib tuck_test -- --ignored`
+    #[test]
+    #[ignore]
+    fn minimised_held_window_is_tucked_behind_and_put_back() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let h = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("izuki tuck test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 300, 200, None, None, None, None) }.unwrap();
+        let raw = h.0 as isize;
+        let iconic = || unsafe { IsIconic(h).as_bool() };
+        unsafe {
+            let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        assert!(iconic());
+        let front = unsafe { GetForegroundWindow() };
+        super::hold_window(Some(raw));
+        assert_eq!(super::held_window(), Some(raw), "tucked, still held");
+        assert!(!iconic(), "brought back from the taskbar");
+        assert_eq!(unsafe { GetForegroundWindow() }, front, "no focus taken");
+        super::hold_window(None);
+        assert!(iconic(), "put back on the taskbar when Izuki lets go");
+        super::hold_window(Some(raw));
+        assert_eq!(super::held_window(), Some(raw));
+        unsafe {
+            let _ = ShowWindow(h, SW_SHOWMINNOACTIVE);
+        }
+        assert_eq!(super::held_window(), None, "minimised again: the person means it");
+        super::hold_window(None);
+        unsafe {
+            let _ = DestroyWindow(h);
+        }
+    }
 }
 
 #[cfg(all(test, windows))]
