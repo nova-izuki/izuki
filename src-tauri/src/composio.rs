@@ -707,7 +707,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                     }
                     if !reserve(key) {
                         crate::approvals::duplicate_in_chat(N8N_TOOL, &args, None);
-                        return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
+                        return Ok(Answer { text: "That exact one was tried a moment ago, and it went through or may have, so I didn't do it twice. Check before asking again.".into(), links });
                     }
                     match n8n_after_yes(name, &args, key, start_n8n) {
                         Ok(said) => {
@@ -751,7 +751,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                 }
                 if !reserve(key) {
                     crate::approvals::duplicate_in_chat(tool, &args, account);
-                    return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
+                    return Ok(Answer { text: "That exact one was tried a moment ago, and it went through or may have, so I didn't do it twice. Check before asking again.".into(), links });
                 }
                 eprintln!("[apps] {tool} — the user said yes");
             }
@@ -1115,7 +1115,7 @@ pub fn run_approved(tool: &str, args: &Value, account: Option<&str>) -> Result<(
         let action = action_key(tool, args, account);
         forget_proposal(tool, args, account);
         if !reserve(action) {
-            return Err(anyhow!("that exact one already went through a moment ago — not started twice"));
+            return Err(anyhow!("that exact one was tried a moment ago (it went through or may have), so it wasn't started twice. Check before trying again").context(Unconfirmed));
         }
         return match start_n8n(args) {
             Ok(_) => Ok(()),
@@ -1134,7 +1134,7 @@ pub fn run_approved(tool: &str, args: &Value, account: Option<&str>) -> Result<(
     // The chat's "yes" can't send it again afterwards.
     forget_proposal(tool, args, account);
     if !reserve(action) {
-        return Err(anyhow!("that exact one already went through a moment ago — not sent twice"));
+        return Err(anyhow!("that exact one was tried a moment ago (it went through or may have), so it wasn't sent twice. Check before trying again").context(Unconfirmed));
     }
     let mut body = json!({ "tool_slug": tool, "arguments": args });
     if let Some(a) = account {
