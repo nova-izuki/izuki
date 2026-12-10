@@ -4,7 +4,7 @@
 //! "yes" asks for the routine in words (offers.rs), which routines.rs shows
 //! back and keeps off until it's turned on, so nothing runs unasked.
 //!
-//! Kept on this PC only: the words of short requests and when they were
+//! Kept on this PC only, while "Learn from me" is on: the words of short requests and when they were
 //! made, for three weeks, in `habits.json` in Izuki's data folder.
 
 use std::path::PathBuf;
@@ -26,7 +26,8 @@ const SPREAD_HOURS: u32 = 2;
 struct Log {
     /// (the request in plain words, when in ms).
     seen: Vec<(String, i64)>,
-    /// Requests already offered as a routine: never offered twice.
+    /// Requests already offered as a routine, as fingerprints (not the
+    /// words, which are kept three weeks only): never offered twice.
     offered: Vec<String>,
 }
 
@@ -37,7 +38,27 @@ fn path() -> PathBuf {
 }
 
 fn read() -> Log {
-    std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let mut log: Log = std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    forget_words(&mut log.offered);
+    log
+}
+
+/// Offers kept in words by 1.0.237 become fingerprints.
+fn forget_words(offered: &mut [String]) {
+    for o in offered {
+        if !(o.len() == 64 && o.chars().all(|c| c.is_ascii_hexdigit())) {
+            *o = mark(o);
+        }
+    }
+}
+
+fn mark(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(key.as_bytes()))
+}
+
+fn learning() -> bool {
+    crate::state::try_store().is_some_and(|s| s.settings().learn_from_me)
 }
 
 fn write(log: &Log) {
@@ -87,11 +108,14 @@ fn habit_hour<Tz: TimeZone>(seen: &[(String, i64)], key: &str, now: chrono::Date
     if days.len() < DAYS {
         return None;
     }
-    let mut hours: Vec<u32> = days.iter().map(|(_, h)| *h).collect();
-    hours.sort_unstable();
-    let (lo, hi) = (hours[0], hours[hours.len() - 1]);
-    let typical = hours[hours.len() / 2];
-    (hi - lo <= SPREAD_HOURS && now.hour().abs_diff(typical) <= SPREAD_HOURS).then_some(typical)
+    // Hours on a clock face, so 11 PM and midnight are an hour apart.
+    let hours: Vec<u32> = days.iter().map(|(_, h)| *h).collect();
+    let (start, spread) = hours.iter().map(|&s| (s, hours.iter().map(|&h| (h + 24 - s) % 24).max().unwrap_or(0))).min_by_key(|&(_, spread)| spread)?;
+    let mut from_start: Vec<u32> = hours.iter().map(|&h| (h + 24 - start) % 24).collect();
+    from_start.sort_unstable();
+    let typical = (start + from_start[from_start.len() / 2]) % 24;
+    let apart = |a: u32, b: u32| a.abs_diff(b).min(24 - a.abs_diff(b));
+    (spread <= SPREAD_HOURS && apart(now.hour(), typical) <= SPREAD_HOURS).then_some(typical)
 }
 
 fn clock(hour: u32) -> String {
@@ -107,6 +131,9 @@ fn clock(hour: u32) -> String {
 /// has become a habit. The offer waits a little so it never lands in the
 /// middle of the answer (buddy.rs also holds it while Izuki is busy).
 pub fn note(app: &AppHandle, said: &str) {
+    if !learning() {
+        return;
+    }
     let Some(key) = plain(said) else { return };
     let now = Local::now();
     let hour = {
@@ -117,7 +144,7 @@ pub fn note(app: &AppHandle, said: &str) {
         log.seen.retain(|(_, at)| *at >= oldest);
         let extra = log.seen.len().saturating_sub(600);
         log.seen.drain(..extra);
-        let hour = if log.offered.contains(&key) { None } else { habit_hour(&log.seen, &key, now) };
+        let hour = if log.offered.contains(&mark(&key)) { None } else { habit_hour(&log.seen, &key, now) };
         write(&log);
         hour
     };
@@ -125,14 +152,20 @@ pub fn note(app: &AppHandle, said: &str) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(30));
+        // Turned off meanwhile, or not a moment for a question (it would be
+        // kept for later without the yes it needs): asked another day.
+        if !learning() || crate::buddy::would_wait() {
+            return;
+        }
         let at = clock(hour);
         let text = format!("You ask me to {key} most days around {at}. Want me to do that by myself every day at {at}?");
         if crate::buddy::say(&app, &format!("habit-{key}"), &text, crate::buddy::Level::Chat) {
             crate::offers::make(&format!("every day at {at} {key}"));
             let _g = LOCK.lock();
             let mut log = read();
-            if !log.offered.contains(&key) {
-                log.offered.push(key);
+            let marked = mark(&key);
+            if !log.offered.contains(&marked) {
+                log.offered.push(marked);
             }
             write(&log);
         }
@@ -171,6 +204,17 @@ mod tests {
         assert_eq!(habit_hour(&scattered, k, at(3, 21)), None, "no usual hour");
         let old: Vec<_> = [at(1, 8), at(2, 8)].iter().map(|t| (k.to_string(), t.timestamp_millis())).chain([(k.to_string(), at(28, 8).timestamp_millis())]).collect();
         assert_eq!(habit_hour(&old, k, at(28, 8)), None, "older than two weeks doesn't count");
+        let late: Vec<_> = [at(1, 23), at(3, 0), at(4, 0)].iter().map(|t| (k.to_string(), t.timestamp_millis())).collect();
+        assert_eq!(habit_hour(&late, k, at(4, 0)), Some(0), "11 PM and midnight are an hour apart");
+        assert_eq!(habit_hour(&late, k, at(4, 23)), Some(0));
+    }
+
+    #[test]
+    fn offers_are_kept_as_fingerprints_not_words() {
+        let mut offered = vec!["check my email".to_string(), mark("open spotify")];
+        forget_words(&mut offered);
+        assert_eq!(offered, vec![mark("check my email"), mark("open spotify")]);
+        assert!(!offered.iter().any(|o| o.contains("email")));
     }
 
     #[test]

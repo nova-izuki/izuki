@@ -1035,6 +1035,13 @@ pub struct BookPage {
     pub text: String,
     #[serde(rename = "signIn")]
     pub sign_in: bool,
+    /// The lesson frame's own heading ("Chapter 1: Cells"), kept apart from
+    /// the outer page's ("Biology") so the chapter isn't lost.
+    #[serde(skip)]
+    pub lesson: String,
+    /// The frames whose words are in `text`: Next is pressed only in these.
+    #[serde(skip)]
+    pub frames: Vec<u32>,
 }
 
 const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
@@ -1064,16 +1071,27 @@ pub fn book_page() -> Result<BookPage> {
     let w = window()?;
     settle(&w);
     let mut page: BookPage = serde_json::from_str(&run_top(&w, BOOK_JS)?).map_err(|_| anyhow!("couldn't read that page"))?;
-    for id in frame_ids(&w).into_iter().take(6) {
+    // Up to six frames with words in them (empty ones don't count), at most 16 asked.
+    for id in frame_ids(&w).into_iter().take(16) {
+        if page.frames.len() >= 6 {
+            break;
+        }
         let Some(f) = run_frame(&w, id, BOOK_JS, Duration::from_secs(4)).ok().and_then(|raw| serde_json::from_str::<BookPage>(&raw).ok()) else { continue };
-        if f.text.trim().len() > 40 && !page.text.contains(f.text.trim()) {
+        page.sign_in |= f.sign_in;
+        if f.text.trim().len() <= 40 {
+            continue;
+        }
+        if !page.text.contains(f.text.trim()) {
             page.text.push_str("\n\n");
             page.text.push_str(f.text.trim());
+        }
+        page.frames.push(id);
+        if page.lesson.is_empty() {
+            page.lesson = f.heading.clone();
         }
         if page.heading.is_empty() {
             page.heading = f.heading;
         }
-        page.sign_in |= f.sign_in;
     }
     Ok(page)
 }
@@ -1089,12 +1107,14 @@ pub enum Next {
     Moved,
 }
 
-/// Go to the next page of the book: the page's own Next, else one in a frame.
-/// Only on `saved_url`, the page just saved: the person may have opened
-/// another page in the Izuki browser meanwhile, and Izuki never presses on it.
-pub fn book_next(saved_url: &str) -> Result<Next> {
+/// Go to the next page of the book: the page's own Next, else one in a frame
+/// whose words were saved (never past a lesson that wasn't read). Only on
+/// the page just saved: the person may have opened another page in the
+/// Izuki browser meanwhile, and Izuki never presses on it.
+pub fn book_next(saved: &BookPage) -> Result<Next> {
     let _one = busy("Saving the book");
     let w = window()?;
+    let saved_url = saved.url.as_str();
     // Checked in the same script that presses, so the page can't change in between.
     let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
     match run_top(&w, &top)?.as_str() {
@@ -1105,7 +1125,8 @@ pub fn book_next(saved_url: &str) -> Result<Next> {
     if current_url() != saved_url {
         return Ok(Next::Moved);
     }
-    Ok(if frame_ids(&w).into_iter().any(|id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())) { Next::Pressed } else { Next::End })
+    let live = frame_ids(&w);
+    Ok(if saved.frames.iter().filter(|id| live.contains(id)).any(|&id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())) { Next::Pressed } else { Next::End })
 }
 
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.

@@ -572,6 +572,8 @@ export interface Settings {
   shopify_token: string;
   /** How the user writes, for drafts Izuki writes for them to send. */
   writing_style: string;
+  /** Izuki learns your daily requests and how you write, on this PC. */
+  learn_from_me: boolean;
   /** The character pops up beside the Island to point and cheer. */
   island_reactions: boolean;
   /** Every question and its answer saved to today's Study log note. */
