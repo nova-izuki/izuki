@@ -122,8 +122,16 @@ impl Drop for Busy {
 /// Book capture stops when it changes, so it never saves or presses on a page
 /// the person went to (bookcapture.rs).
 static TOUCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// When book capture last pressed Next (ms): a page change soon after is its own.
-static NEXT_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// Book capture is waiting for a page change it made itself (it opened the
+/// book or pressed Next, and hasn't read the new page yet). Page changes then
+/// are its own, redirects included; the person taking over meanwhile is seen
+/// by the bar, a click into the window, or the window being in front.
+static EXPECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Book capture starts (true) or ends (false) waiting for its own page change.
+pub fn expect_own_page(on: bool) {
+    EXPECTING.store(on, std::sync::atomic::Ordering::SeqCst);
+}
 
 pub fn touched() -> u64 {
     TOUCHED.load(std::sync::atomic::Ordering::SeqCst)
@@ -139,10 +147,10 @@ fn touch() {
     TOUCHED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// A new page starting: book capture's own if it pressed Next in the last
-/// ten seconds (a redirect after it included), else someone else's.
+/// A new page starting: book capture's own while it's expecting one, else
+/// someone else's.
 fn navigating() {
-    if crate::model::now_ms() - NEXT_AT.load(std::sync::atomic::Ordering::SeqCst) > 10_000 {
+    if !EXPECTING.load(std::sync::atomic::Ordering::SeqCst) {
         touch();
     }
 }
@@ -1125,20 +1133,25 @@ pub enum Next {
     Pressed,
     /// No next page.
     End,
-    /// The browser no longer shows the page just saved (the person opened
-    /// another one): nothing was pressed.
+    /// The browser no longer shows the page just saved, or the person is
+    /// using it: nothing was pressed.
     Moved,
 }
 
 /// Go to the next page of the book: the page's own Next, else one in a frame.
-/// Only on `saved_url`, the page just saved: the person may have opened
-/// another page in the Izuki browser meanwhile, and Izuki never presses on it.
-pub fn book_next(saved_url: &str) -> Result<Next> {
+/// Only on `saved_url`, the page just saved, and only while the browser is
+/// still capture's (`touched()` as it was at `start`, not in front): the
+/// person may have opened another page or be using it, and Izuki never
+/// presses there.
+pub fn book_next(saved_url: &str, start: u64) -> Result<Next> {
     let _one = busy("Saving the book");
+    if touched() != start || in_front() {
+        return Ok(Next::Moved);
+    }
     let w = window()?;
     // Checked in the same script that presses, so the page can't change in between.
     let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
-    NEXT_AT.store(crate::model::now_ms(), std::sync::atomic::Ordering::SeqCst);
+    expect_own_page(true);
     match run_top(&w, &top)?.as_str() {
         "moved" => return Ok(Next::Moved),
         "" => {}
@@ -1153,6 +1166,7 @@ pub fn book_next(saved_url: &str) -> Result<Next> {
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.
 pub fn open_quietly(url: &str) -> Result<()> {
     let _one = busy("Opening the book");
+    expect_own_page(true);
     window()?.navigate(normalise(url).parse()?)?;
     std::thread::sleep(Duration::from_millis(400));
     Ok(())
@@ -1368,18 +1382,18 @@ fn devtools(_: &Webview, _: &str, _: &str) -> Result<String> {
 mod tests {
     use super::*;
 
-    /// Book capture's own Next (and a redirect right after) isn't someone
-    /// else moving the browser; any other page change is.
+    /// Book capture's own page change (and a redirect after it, however
+    /// late) isn't someone else moving the browser; any other page change is.
     #[test]
     fn only_book_captures_own_next_leaves_the_browser_untouched() {
-        use std::sync::atomic::Ordering::SeqCst;
-        NEXT_AT.store(crate::model::now_ms(), SeqCst);
+        expect_own_page(true);
         let before = touched();
         navigating();
-        assert_eq!(touched(), before, "its own Next");
-        NEXT_AT.store(crate::model::now_ms() - 60_000, SeqCst);
         navigating();
-        assert_eq!(touched(), before + 1, "a page opened some other way");
+        assert_eq!(touched(), before, "its own Next, and a redirect after it");
+        expect_own_page(false);
+        navigating();
+        assert_eq!(touched(), before + 1, "a page opened some other way once the new page was read");
     }
 
     /// A control is named for the record by page and name, never by number,
