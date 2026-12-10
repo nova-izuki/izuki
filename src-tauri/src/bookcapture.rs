@@ -110,13 +110,17 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     // The browser as book capture found it: anything else moving it after
     // this (the person, mostly) stops the capture before it saves or presses.
     let mut mine: Option<u64> = None;
-    let took_over = "Stopped: you used the Izuki browser, so I didn't save or press anything on that page. Ask again to carry on.";
+    // In front at any moment of a wait for the next page.
+    let mut front = false;
+    let took_over = "Stopped: you were using the Izuki browser, so I didn't save or press anything on that page. \
+                     To let me carry on behind you, click another window (or close the Izuki browser) and ask again.";
     for _ in 0..MAX_PAGES {
         if STOP.load(Ordering::SeqCst) {
             return Ok(summary("Stopped.", &book, saved, &notes));
         }
         let page = crate::browser::book_page()?;
-        if *mine.get_or_insert_with(crate::browser::touched) != crate::browser::touched() {
+        let start = *mine.get_or_insert_with(crate::browser::touched);
+        if taken_over(start, crate::browser::touched(), front || crate::browser::in_front()) {
             return Ok(summary(took_over, &book, saved, &notes));
         }
         if page.sign_in {
@@ -146,7 +150,7 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             notes.push(note.title.clone());
         }
         let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
-        if mine != Some(crate::browser::touched()) {
+        if taken_over(start, crate::browser::touched(), crate::browser::in_front()) {
             return Ok(summary(took_over, &book, saved, &notes));
         }
         match crate::browser::book_next(&page)? {
@@ -154,17 +158,24 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             crate::browser::Next::End => break,
             crate::browser::Next::Moved => return Ok(summary("Stopped: you opened another page in the Izuki browser, so I didn't press anything there.", &book, saved, &notes)),
         }
-        if !moved_on(&mark) {
+        if !moved_on(&mark, &mut front) {
             return Ok(summary("Stopped: the next page never loaded, so the rest of the book isn't saved yet. Ask again to carry on from here.", &book, saved, &notes));
         }
     }
     Ok(summary("Done.", &book, saved, &notes))
 }
 
+/// The person has the Izuki browser: it was moved by something other than
+/// capture's own Next since capture began, or it's the window in front now.
+fn taken_over(start: u64, now: u64, in_front: bool) -> bool {
+    now != start || in_front
+}
+
 /// Wait for the next page to show (up to 15 s): false if it never changed.
-fn moved_on(before: &str) -> bool {
+fn moved_on(before: &str, front: &mut bool) -> bool {
     for _ in 0..30 {
         std::thread::sleep(Duration::from_millis(500));
+        *front |= crate::browser::in_front();
         if STOP.load(Ordering::SeqCst) {
             return true; // The loop's top says it stopped.
         }
@@ -210,6 +221,13 @@ fn summary(how: &str, book: &str, saved: usize, notes: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_person_using_the_browser_stops_the_capture() {
+        assert!(!taken_over(3, 3, false), "untouched and behind: carry on");
+        assert!(taken_over(3, 4, false), "moved by the bar, a click into it, or another page");
+        assert!(taken_over(3, 3, true), "already in front: a link click there can't be told from Next");
+    }
 
     #[test]
     fn whole_book_asks_start_and_stop() {

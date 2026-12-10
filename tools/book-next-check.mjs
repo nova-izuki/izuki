@@ -26,10 +26,17 @@ const signIn = src.match(/signIn: (\[\.\.\.document[\s\S]*?\)\)) \}\)";/)?.[1];
 assert.ok(signIn, "BOOK_JS's signIn is where the check expects it");
 const sees = (boxes) => new Function("document", "getComputedStyle", `return ${signIn}`)(
   { querySelectorAll: () => boxes },
-  () => ({ visibility: "visible" }),
+  (n) => n.style ?? { visibility: "visible", display: "block", opacity: "1" },
 );
 const box = (shown) => ({ getClientRects: () => [1], checkVisibility: (o) => (assert.ok(o.visibilityProperty), shown) });
 assert.equal(sees([box(true)]), true, "a visible password box is a sign-in");
 assert.equal(sees([box(false)]), false, "a hidden login box isn't");
 assert.equal(sees([{ getClientRects: () => [], checkVisibility: () => true }]), false, "no layout box isn't");
+// Where checkVisibility is missing, the fallback looks up the containers too.
+const plain = { visibility: "visible", display: "block", opacity: "1" };
+const node = (style, parentElement = null) => ({ style, parentElement, getClientRects: () => [1] });
+assert.equal(sees([node(plain, node(plain))]), true, "fallback: a visible box is a sign-in");
+assert.equal(sees([node(plain, node({ ...plain, opacity: "0" }))]), false, "fallback: inside a see-through container isn't");
+assert.equal(sees([node({ ...plain, visibility: "hidden" }, node(plain))]), false, "fallback: visibility:hidden isn't");
+assert.equal(sees([node(plain, node({ ...plain, display: "none" }))]), false, "fallback: inside a hidden container isn't");
 console.log("book-next: presses only on the saved page, never Submit; hidden sign-in boxes don't count ✓");
