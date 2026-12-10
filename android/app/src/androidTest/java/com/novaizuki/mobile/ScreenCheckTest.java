@@ -7,6 +7,7 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.service.notification.StatusBarNotification;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.ByteArrayOutputStream;
@@ -58,7 +59,8 @@ public class ScreenCheckTest {
   }
 
   private static boolean shows(NotificationManager nm) {
-    for (Notification n : nm.getActiveNotifications()) {
+    for (StatusBarNotification sbn : nm.getActiveNotifications()) {
+      Notification n = sbn.getNotification();
       CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
       if (title != null && "Sharing your screen".contentEquals(title)) return true;
     }
