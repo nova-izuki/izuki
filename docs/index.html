@@ -312,7 +312,6 @@
   <link rel="icon" href="icon-512.png" type="image/png" sizes="512x512" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" sizes="any" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
-  <link rel="preload" as="image" href="media/earth-night.webp" type="image/webp" fetchpriority="high" />
   <link rel="preload" as="font" href="fonts/sora.woff2" type="font/woff2" crossorigin />
   <link rel="preload" as="font" href="fonts/manrope.woff2" type="font/woff2" crossorigin />
   <style>
@@ -2293,9 +2292,24 @@
     .film-phone::before { background: #111826 !important; filter: none !important; opacity: 1 !important; animation: none !important; }
     .film-sound { background: #111826 !important; border: 1px solid var(--line) !important; }
     .film li i { background: #111826 !important; border: 1px solid var(--line) !important; color: #78e8d5; }
-    .play { background: #111826 !important; border: 1px solid var(--line) !important; }
-    .play-orb { display: none !important; }
-    .play { grid-template-columns: 1fr !important; }
+    .play { background: #111826 !important; border: 1px solid var(--line) !important; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) !important; }
+    .play-chat { padding: 16px !important; }
+    .play-log .hi { margin-top: 0 !important; }
+    .play-talk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-width: 0; min-height: 300px; padding: 24px 18px; background: #0b1220 !important; border: 1px solid var(--line) !important; border-radius: 14px !important; text-align: center; }
+    .play-talk-tag { font: 500 11px var(--mono); letter-spacing: 0.3em; text-transform: uppercase; color: var(--muted); }
+    .play-talk-btn { display: flex; flex-direction: column; align-items: center; gap: 9px; width: 100%; max-width: 250px; padding: 28px 18px; border: 1px solid #78e8d5 !important; border-radius: 12px !important; background: #78e8d5 !important; background-image: none !important; color: #062a25; cursor: pointer; }
+    .play-talk-btn b { font: 700 18px/1.2 var(--display); }
+    .play-talk-btn small { font: 500 11.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.72; }
+    .play-talk-btn:hover, .play-talk-btn:focus-visible { background: #8ff0df !important; }
+    .play-wave { display: flex; align-items: center; gap: 3px; height: 18px; }
+    .play-wave i { width: 3px; height: 7px; border-radius: 2px; background: #062a25; }
+    .play-wave i:nth-child(2), .play-wave i:nth-child(4) { height: 13px; }
+    .play-wave i:nth-child(3) { height: 18px; }
+    .play-talk-note { margin: 0; font-size: 12.5px; color: var(--faint); }
+    .play-state { position: static !important; transform: none !important; letter-spacing: 0.18em !important; }
+    .play-done { position: static !important; transform: none !important; opacity: 0; }
+    .play-done.on { opacity: 1 !important; transform: none !important; }
+    @media (max-width: 900px) { .play { grid-template-columns: 1fr !important; } .play-talk { min-height: 0; } }
     .screen { background: #111826 !important; border: 1px solid var(--line) !important; }
 
     /* reel art: flat cards, solid colour, no neon wash */
@@ -2369,39 +2383,6 @@
     <!-- ========== hero ========== -->
     <header class="hero">
       <div class="scene" aria-hidden="true">
-        <!-- Earth at night from the ISS (NASA, via Unsplash). Local copy: no
-             third-party request on first paint, and it works offline. -->
-        <div class="photo" id="photo">
-          <div class="orbit">
-            <picture><source srcset="media/earth-night.webp" type="image/webp" /><img id="photo-img" alt="Earth at night from the ISS, with city lights along the horizon" decoding="async" fetchpriority="high" src="media/earth-night.jpg" /></picture>
-            <svg class="sunrise" viewBox="0 0 400 266" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
-              <defs>
-                <radialGradient id="sr-core"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#e0f2fe" stop-opacity=".35"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/></radialGradient>
-                <radialGradient id="sr-halo"><stop offset="0" stop-color="#f5f3ff" stop-opacity=".55"/><stop offset=".35" stop-color="#c4b5fd" stop-opacity=".22"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
-                <linearGradient id="sr-streak" x1="0" x2="1"><stop offset="0" stop-color="#67e8f9" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#f0abfc" stop-opacity="0"/></linearGradient>
-                <linearGradient id="sr-rim" gradientUnits="userSpaceOnUse" x1="40" y1="0" x2="400" y2="0">
-                  <stop offset="0" stop-color="#8b5cf6" stop-opacity="0"/><stop offset=".45" stop-color="#a5f3fc" stop-opacity=".55"/>
-                  <stop offset=".62" stop-color="#fff" stop-opacity="1"/><stop offset=".8" stop-color="#c4b5fd" stop-opacity=".5"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
-                </linearGradient>
-                <filter id="sr-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6"/></filter>
-              </defs>
-              <path class="rim-glow" d="M 20 128 A 771.1 771.1 0 0 1 400 88.6" stroke="url(#sr-rim)" stroke-width="3" fill="none" filter="url(#sr-soft)"/>
-              <path class="rim" d="M 20 128 A 771.1 771.1 0 0 1 400 88.6" stroke="url(#sr-rim)" stroke-width=".55" fill="none"/>
-              <g class="sun" transform="translate(368 85.4)">
-                <circle r="34" fill="url(#sr-halo)"/>
-                <rect class="streak" x="-150" y="-.45" width="300" height=".9" fill="url(#sr-streak)"/>
-                <g class="rays" stroke="#fff" stroke-linecap="round">
-                  <line x1="0" y1="-26" x2="0" y2="26" stroke-width=".35" stroke-opacity=".8"/>
-                  <line x1="-26" y1="0" x2="26" y2="0" stroke-width=".35" stroke-opacity=".8"/>
-                  <line x1="-10" y1="-10" x2="10" y2="10" stroke-width=".22" stroke-opacity=".5"/>
-                  <line x1="-10" y1="10" x2="10" y2="-10" stroke-width=".22" stroke-opacity=".5"/>
-                </g>
-                <circle r="7" fill="url(#sr-core)"/>
-                <circle r="1.4" fill="#fff"/>
-              </g>
-            </svg>
-          </div>
-        </div>
         <div class="grade"></div>
         <div class="glass" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i><i class="g5"></i></div>
         <canvas id="scene"></canvas>
@@ -2428,22 +2409,6 @@
           </div>
         </div>
         <p class="fine rv" style="--d:.3s">Free forever · No account · Your own AI key · <a href="#try" style="color:var(--cyan)">Try it right here</a></p>
-      </div>
-      <div class="hero-art">
-      <div class="stage rv" style="--d:.2s" aria-hidden="true">
-        <div class="chip c1"><i>DONE</i>Ad skipped</div>
-        <div class="chip c2"><i>06:00</i>Call Mom</div>
-        <div class="chip c3"><i>DRAFT</i>Send it?</div>
-        <div class="ring"></div>
-        <div class="ring r2"></div>
-        <canvas id="hero-orb"></canvas>
-        <div class="tapme" id="tapme">Preview voice</div>
-        <div class="state" id="hero-state">Listening</div>
-        <div class="chat">
-          <div class="bubble you" id="hero-you"></div>
-          <div class="bubble iz" id="hero-iz"></div>
-        </div>
-      </div>
       </div>
     </header>
 
@@ -2506,9 +2471,15 @@
       <h2 class="rv">Try a request.</h2>
       <p class="sub rv">A lightweight preview of the conversation layer. On Windows, the same request can become a real action on your desktop.</p>
       <div class="play rv">
-        <div class="play-orb">
-          <canvas id="play-orb" aria-label="Izuki's orb — tap it" role="img"></canvas>
-          <div class="play-state" id="play-state">Listening</div>
+        <div class="play-talk">
+          <span class="play-talk-tag">Voice preview</span>
+          <button class="play-talk-btn" id="play-talk" type="button">
+            <span class="play-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            <b>Talk to Izuki</b>
+            <small>Tap for a spoken hello</small>
+          </button>
+          <div class="play-state" id="play-state">Ready</div>
+          <p class="play-talk-note">Canned answers. Nothing is sent.</p>
           <div class="play-done" id="play-done" aria-hidden="true"></div>
         </div>
         <div class="play-chat">
@@ -3420,7 +3391,6 @@
     return orb;
   }
 
-  const heroOrb = makeOrb($("hero-orb"));
   const miniOrb = makeOrb($("mini-orb"));
   const phoneOrb = makeOrb($("phone-orb"));
   phoneOrb.mode = "speaking";
@@ -3472,18 +3442,7 @@
       g.fillRect(x - r, y - r, r * 2, r * 2);
     }
 
-    // The real photo, once it's here, takes the place of the drawn planet
-    // and nebula; the stars and shooting stars stay on top of it.
-    const sceneEl = cv.parentElement, photoImg = $("photo-img");
-    let photo = false;
-    const usePhoto = () => { photo = true; sceneEl.classList.add("has-photo"); };
-    if (photoImg) {
-      if (photoImg.complete && photoImg.naturalWidth) usePhoto();
-      else {
-        photoImg.addEventListener("load", usePhoto, { once: true });
-        photoImg.addEventListener("error", () => $("photo").remove(), { once: true });
-      }
-    }
+    const sceneEl = cv.parentElement;
 
     let lastSceneFrame = -Infinity;
     function frame(now) {
@@ -3497,16 +3456,13 @@
       sceneEl.style.setProperty("--my", my.toFixed(3));
       g.clearRect(0, 0, W, H);
 
-      // far: nebula, drifting (the photo has its own sky)
+      // far: nebula, drifting
       g.globalCompositeOperation = "screen";
       const fx = mx * -18, fy = my * -12;
-      if (!photo) {
       cloud(W * 0.18 + fx + Math.sin(t * 0.05) * 30, H * 0.28 + fy, W * 0.42, "124,58,237", 0.22);
       cloud(W * 0.8 + fx + Math.cos(t * 0.04) * 40, H * 0.2 + fy, W * 0.36, "14,165,233", 0.16);
       cloud(W * 0.6 + fx, H * 0.55 + fy + Math.sin(t * 0.07) * 20, W * 0.3, "219,39,119", 0.12);
       cloud(W * 0.35 + fx + Math.sin(t * 0.03 + 2) * 50, H * 0.45 + fy, W * 0.25, "56,189,248", 0.07);
-
-      }
 
       // near: a few bright stars with soft cross flares
       const nx = mx * -40, ny = my * -26;
@@ -3537,8 +3493,6 @@
           if (shoot.life > 55) shoot = null;
         }
       }
-
-      if (photo) { g.globalCompositeOperation = "source-over"; return; }
 
       // the planet, nearest of all
       const P = planet();
@@ -3601,22 +3555,7 @@
     requestAnimationFrame(frame);
   })();
 
-  // ------------------------------------------------ hero conversation
-  // Plays by itself, but it's alive: tap the orb or a chip and it answers
-  // you instead, then carries on. Esc stops it, like the real thing.
-  const SCRIPT = [
-    ["Hey Nova, play some chill lofi on YouTube.", "On it. Lofi's playing, and I skipped the ad for you."],
-    ["What's this error on my screen?", "Ah, your drive's nearly full. Want me to show you what's safe to clear?"],
-    ["Explain this math problem.", "Sure! See the bit I just circled? That's x. Let's get it on its own."],
-    ["Remind me at 6 to call Mom.", "Got it. At six I'll remind you, here and on your phone."],
-  ];
-  const TAPS = [
-    "Hey, that tickles!", "Hi! I'm right here. What are we doing?", "Mhm? Go ahead, I'm listening.",
-    "Still here. Tap one of the ideas below and I'll show you how I think.", "You found my favorite spot.", "Boop right back at you.",
-  ];
-  const you = $("hero-you"), iz = $("hero-iz"), heroState = $("hero-state");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let heroGen = 0, tapN = 0;
   async function type(el, text, speed, live) {
     el.innerHTML = "";
     const span = document.createElement("span");
@@ -3630,32 +3569,6 @@
     caret.remove();
     return live();
   }
-  async function exchange(q, a, g, hold = 2600) {
-    const live = () => g === heroGen;
-    heroOrb.mode = "listening"; heroState.textContent = "Listening"; iz.textContent = "";
-    if (!(await type(you, q, reduce ? 0 : 34, live))) return false;
-    heroOrb.mode = "thinking"; heroState.textContent = "Thinking"; await sleep(reduce ? 0 : 750);
-    if (!live()) return false;
-    heroOrb.mode = "speaking"; heroState.textContent = "Talking";
-    if (!(await type(iz, a, reduce ? 0 : 24, live))) return false;
-    await sleep(hold);
-    return live();
-  }
-  async function converse(g, from = 0) {
-    if (reduce) { you.textContent = SCRIPT[0][0]; iz.textContent = SCRIPT[0][1]; heroOrb.mode = "speaking"; heroState.textContent = "Talking"; return; }
-    for (let n = from; ; n = (n + 1) % SCRIPT.length) if (!(await exchange(SCRIPT[n][0], SCRIPT[n][1], g))) return;
-  }
-  // Answer something now, then go back to the loop.
-  function heroSay(q, a, next = 0) {
-    const g = ++heroGen;
-    (async () => { if (await exchange(q, a, g, 3200)) converse(g, next); })();
-  }
-  function heroStop() {
-    const g = ++heroGen;
-    you.textContent = ""; iz.textContent = ""; heroOrb.mode = "listening"; heroState.textContent = "Stopped";
-    setTimeout(() => { if (g === heroGen) converse(g); }, 2200);
-  }
-  converse(heroGen);
 
   // Little bursts of light, for taps and wins.
   const SPARK = ["#67e8f9", "#a78bfa", "#f0abfc", "#fde68a", "#ffffff"];
@@ -3673,26 +3586,6 @@
       document.body.appendChild(s);
     }
   }
-  const tapme = $("tapme");
-  // "Preview voice": a tap gets an answer in Izuki's own recorded voice,
-  // timed to start as the reply does.
-  $("hero-orb").addEventListener("click", (e) => {
-    burst(e.clientX, e.clientY);
-    tapme.classList.add("gone");
-    const line = TAPS[tapN++ % TAPS.length];
-    heroSay("*taps the orb*", line);
-    unlockVoice();
-    setTimeout(() => voiceLine(line), reduce ? 0 : 1250);
-  });
-  document.querySelectorAll(".stage .chip").forEach((chip, i) => {
-    const lines = [0, 3, null][i];
-    chip.addEventListener("click", (e) => {
-      burst(e.clientX, e.clientY, 10);
-      if (lines != null) heroSay(SCRIPT[lines][0], SCRIPT[lines][1], (lines + 1) % SCRIPT.length);
-      else heroSay("Reply to Sam saying I'll be there Friday.", "Here's a draft: “Hi Sam, see you Friday!” Want me to send it?");
-    });
-  });
-
   // ------------------------------------------------ try it: a tiny Izuki
   // Canned answers (no AI, nothing sent anywhere) that show the kind of
   // thing the real one does.
@@ -3804,7 +3697,7 @@
   ];
   let fallN = 0;
   const RULES = [
-    [/^\*boop\*$/, () => ({ say: TAPS[tapN++ % TAPS.length], done: "Boop" })],
+    [/^\*boop\*$/, () => ({ say: "Boop right back at you.", done: "Boop" })],
     [/^(make it )?warmer|friendlier|nicer$/i, () => ctx === "draft" && ({ say: "Warmer it is. I added a proper hello and made it clear there's no pressure:", card: draftCard("warmer"), done: "Redrafted" })],
     [/^(make it )?shorter|^shorten|^brief/i, () => ctx === "draft" && ({ say: "Here's the two-second version:", card: draftCard("shorter"), done: "Redrafted" })],
     [/^(make it |a bit )?more formal|professional/i, () => ctx === "draft" && ({ say: "Okay, a little more polished:", card: draftCard("formal"), done: "Redrafted" })],
@@ -3849,8 +3742,7 @@
     }
     return { say: FALLBACK[fallN++ % FALLBACK.length], done: "On your PC" };
   }
-  const playOrbEl = $("play-orb");
-  const playOrb = makeOrb(playOrbEl);
+  const playTalk = $("play-talk");
   const playLog = $("play-log"), playState = $("play-state"), playDone = $("play-done"), playIn = $("play-in"), soundBtn = $("play-sound");
   let playGen = 0, sound = false, doneTimer = 0;
   // Izuki's own voice: the replies it always gives are recorded with the
@@ -3880,13 +3772,13 @@
     clip.play().catch(() => {});
   }
   soundBtn.hidden = false;
-  soundBtn.addEventListener("click", () => {
-    sound = !sound;
+  function setSound(on) {
+    sound = on;
     soundBtn.setAttribute("aria-pressed", String(sound));
     soundBtn.textContent = sound ? "Talking out loud" : "Hear it talk";
-    if (!sound) { hush(); return; }
-    unlockVoice();
-  });
+    if (!sound) hush();
+  }
+  soundBtn.addEventListener("click", () => { setSound(!sound); if (sound) unlockVoice(); });
   function speak(text, live) {
     if (sound) voiceLine(text, () => sound && live());
   }
@@ -3907,7 +3799,7 @@
     hush();
     bubble("you", q);
     playDone.classList.remove("on");
-    playOrb.mode = "thinking"; playState.textContent = "Thinking";
+    playState.textContent = "Thinking";
     await sleep(reduce ? 0 : 650);
     if (!live()) return;
     const reply = answer(q);
@@ -3915,22 +3807,23 @@
     ctx = reply.ctx || (/^Redrafted|^Waiting/.test(reply.done) ? "draft" : "");
     const a = reply.say, done = reply.done;
     const b = bubble("iz", "");
-    playOrb.mode = "speaking"; playState.textContent = "Talking";
+    playState.textContent = "Talking";
     speak(a, live);
     if (!(await type(b, a, reduce ? 0 : 16, live))) return;
     if (reply.card) { playLog.appendChild(reply.card); while (playLog.children.length > 14) playLog.firstElementChild.remove(); }
     playLog.scrollTop = playLog.scrollHeight;
     playDone.textContent = done; playDone.classList.toggle("on", !!done);
-    const r = playOrbEl.getBoundingClientRect();
+    playState.textContent = "Ready";
+    const r = playTalk.getBoundingClientRect();
     burst(r.left + r.width / 2, r.top + r.height / 2, 12);
     clearTimeout(doneTimer);
-    doneTimer = setTimeout(() => { if (live()) { playDone.classList.remove("on"); playOrb.mode = "listening"; playState.textContent = "Listening"; } }, 3200);
+    doneTimer = setTimeout(() => { if (live()) { playDone.classList.remove("on"); playState.textContent = "Ready"; } }, 3200);
   }
   function playStop() {
     ++playGen;
     hush();
-    playOrb.mode = "listening"; playState.textContent = "Stopped";
-    setTimeout(() => { if (playState.textContent === "Stopped") playState.textContent = "Listening"; }, 2000);
+    playState.textContent = "Stopped";
+    setTimeout(() => { if (playState.textContent === "Stopped") playState.textContent = "Ready"; }, 2000);
   }
   $("play-form").addEventListener("submit", (e) => { e.preventDefault(); const q = playIn.value; playIn.value = ""; ask(q); });
   playLog.addEventListener("click", (e) => {
@@ -3941,8 +3834,13 @@
     const b = e.target.closest("button");
     if (b) ask(b.textContent.replace(/^[^\w]+/u, ""));
   });
-  playIn.addEventListener("input", () => { if (playOrb.mode !== "speaking") { playOrb.mode = "listening"; playState.textContent = "Listening"; } });
-  playOrbEl.addEventListener("click", (e) => { burst(e.clientX, e.clientY); ask("*boop*"); });
+  playIn.addEventListener("input", () => { if (playState.textContent !== "Talking") playState.textContent = "Ready"; });
+  playTalk.addEventListener("click", (e) => {
+    burst(e.clientX, e.clientY, 10);
+    unlockVoice();
+    setSound(true);
+    ask("What can you do?");
+  });
   // ------------------------------------------------ ticker
   const SAYS = ["Open Spotify and play something chill.", "What's on my screen?", "Reply to this email saying I'll be late.", "Explain this chart to me.",
     "Where's the save button?", "Find a flight to Chicago on Friday.", "Remind me in 20 minutes to stretch.", "Summarize this page.",
@@ -4260,7 +4158,7 @@
   // ------------------------------------------------ Esc stops everything — even here
   const escKey = $("esc-key"), stopCard = $("stop-card"), escNote = $("esc-note");
   function pressEsc() {
-    heroStop(); playStop();
+    playStop();
     escKey.classList.add("down"); stopCard.classList.add("hit");
     escNote.textContent = "Stopped. ✓ That fast.";
     const r = escKey.getBoundingClientRect();
@@ -4451,7 +4349,7 @@
       heard = "";
       $("try").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
       setTimeout(() => {
-        const r = playOrbEl.getBoundingClientRect();
+        const r = playTalk.getBoundingClientRect();
         burst(r.left + r.width / 2, r.top + r.height / 2, 28);
         ask("Hey Nova");
         playIn.focus({ preventScroll: true });
