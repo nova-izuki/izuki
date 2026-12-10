@@ -76,7 +76,6 @@ pub fn start(app: AppHandle) -> String {
     let from = crate::uia::foreground_web_address();
     std::thread::spawn(move || {
         let said = run(&app, from.as_deref()).unwrap_or_else(|e| format!("I stopped saving the book: {e}"));
-        crate::browser::expect_own_page(false);
         RUNNING.store(false, Ordering::SeqCst);
         let _ = app.emit(crate::events::STATUS, StatusEvent::success(said.clone()));
         let _ = app.emit("izuki://notes-changed", ());
@@ -88,6 +87,13 @@ pub fn start(app: AppHandle) -> String {
 }
 
 fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
+    // The browser as book capture found it, before it opens the book: any
+    // other use of it after this (the person, or Izuki doing something
+    // else), or the browser being in front, stops the capture before it
+    // saves or presses.
+    let start = crate::browser::touched();
+    let mut front = crate::browser::in_front();
+    let still_mine = || !STOP.load(Ordering::SeqCst) && !taken_over(start, crate::browser::touched(), crate::browser::in_front());
     // A book open in Chrome opens in the Izuki browser at the same page.
     // Sign-ins are separate there: one sign-in, and it remembers.
     if let Some(url) = from.filter(|u| u.starts_with("http")) {
@@ -97,11 +103,6 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     } else if !crate::browser::current_url().starts_with("http") {
         bail!("there's no book open. Open the first page you want saved in Chrome or in the Izuki browser, then ask again");
     }
-    // The browser as book capture found it, before the first page is read:
-    // anything else moving it after this (the person, mostly), or the
-    // browser being in front, stops the capture before it saves or presses.
-    let start = crate::browser::touched();
-    let mut front = crate::browser::in_front();
     let mut book = String::new();
     let mut chapter = String::new();
     let (mut saved, mut pages) = (0usize, 0usize);
@@ -116,8 +117,6 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             return Ok(summary("Stopped.", &book, saved, &notes));
         }
         let page = crate::browser::book_page()?;
-        // The page capture was waiting for is read: any page change from here is someone else's.
-        crate::browser::expect_own_page(false);
         if taken_over(start, crate::browser::touched(), front || crate::browser::in_front()) {
             return Ok(summary(took_over, &book, saved, &notes));
         }
@@ -147,10 +146,14 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             notes.push(note.title.clone());
         }
         let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
-        // Checked again inside book_next, right before it presses.
-        match crate::browser::book_next(&page.url, start)? {
+        if pages >= MAX_PAGES {
+            return Ok(summary(&format!("Stopped at {MAX_PAGES} pages, the most I save in one go. Ask again to carry on from here."), &book, saved, &notes));
+        }
+        // still_mine() is checked inside book_next, under the browser lock, right before each press.
+        match crate::browser::book_next(&page.url, &still_mine)? {
             crate::browser::Next::Pressed => {}
             crate::browser::Next::End => break,
+            crate::browser::Next::Moved if STOP.load(Ordering::SeqCst) => return Ok(summary("Stopped.", &book, saved, &notes)),
             crate::browser::Next::Moved => return Ok(summary(took_over_after, &book, saved, &notes)),
         }
         if !moved_on(&mark, &mut front) {
@@ -166,10 +169,12 @@ fn taken_over(start: u64, now: u64, in_front: bool) -> bool {
     now != start || in_front
 }
 
-/// Wait for the next page to show (up to 15 s): false if it never changed.
+/// Wait for the next page to show (15 s, plus at most the one page read in
+/// progress then): false if it never changed.
 fn moved_on(before: &str, front: &mut bool) -> bool {
     *front |= crate::browser::in_front();
-    for _ in 0..30 {
+    let until = std::time::Instant::now() + Duration::from_secs(15);
+    while std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(500));
         *front |= crate::browser::in_front();
         if STOP.load(Ordering::SeqCst) {

@@ -6,7 +6,7 @@ What changed in this release:
   - It works in the background in the Izuki browser. Your mouse and keyboard stay free, and you can minimise it.
   - It's fast: a test book of 5 pages took 8 seconds.
   - It presses the book's own Next. It never presses Submit, Finish or Start quiz.
-  - If you use the Izuki browser while it saves (open another page, go back, click into it, or keep it in front), it stops at its next check, before saving the next page and right before pressing Next. A login box that is hidden, invisible or see-through on a book page no longer stops it.
+  - If you use the Izuki browser while it saves (the address bar, back or forward, clicking into it, keeping it in front, or asking Izuki to do something else in it), it stops before the next page it would save and right before each Next it would press. A page already being saved at that moment is kept. Some hidden login boxes on a book page (hidden, invisible or see-through) no longer stop it.
   - If the book needs you to sign in, Izuki opens the page and asks you to sign in once. It never types your password.
   - Say "stop saving the book" to stop. When it's done, it tells you how many pages went into how many notes.
 - **Izuki notices your habits.** If you ask for the same thing on three different days at about the same time, Izuki offers once to make it a daily routine. Nothing runs until you say yes and then turn the routine on. Only short, repeatable requests count, and they're kept on this PC for 21 days.
