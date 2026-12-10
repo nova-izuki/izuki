@@ -327,7 +327,14 @@ fn start_n8n(args: &Value) -> Result<String> {
     if Some(hook.as_str()) != args["hook"].as_str() {
         return Err(anyhow!("the \"{name}\" workflow's address changed since you were asked, so I didn't start it. Ask me again"));
     }
-    let res = match client()?.post(&url).json(&args["data"]).send() {
+    // No redirects: a workflow that acted and then redirects to a dead address
+    // would read as "couldn't connect", i.e. surely didn't run.
+    let n8n = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .connect_timeout(Duration::from_secs(8))
+        .build()?;
+    let res = match n8n.post(&url).json(&args["data"]).send() {
         Ok(r) => r,
         Err(e) if e.is_connect() => return Err(anyhow!("couldn't reach n8n: {e}")),
         Err(e) => return Err(anyhow!("n8n didn't answer: {e}").context(Unconfirmed)),
@@ -1506,6 +1513,8 @@ mod tests {
 
     #[test]
     fn nothing_is_sent_without_a_yes_to_the_draft() {
+        // DONE is shared with the n8n test's reservations: one at a time.
+        let _turn = crate::approvals::TEST_TURN.lock();
         // Shared with the real gate: start (and finish) clean.
         *PROPOSED.lock() = None;
         DONE.lock().clear();
