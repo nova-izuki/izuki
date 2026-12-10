@@ -140,7 +140,7 @@ jobs:
       # The wake listener's and Android control's rules (no Android needed).
       - run: ./gradlew testDebugUnitTest
         working-directory: android
-      - run: ./gradlew assembleDebug
+      - run: ./gradlew assembleDebug assembleDebugAndroidTest
         working-directory: android
       - name: Rotate the preview signature to the private key (path A)
         id: rotate
@@ -169,6 +169,12 @@ jobs:
         with:
           name: Izuki-Companion-Android-preview
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Izuki-Companion-Android-screen-test
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
           retention-days: 14
       - name: Keep today's public-key build for the rotation check
@@ -227,6 +233,40 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash tools/android-rotation-check.sh apk/old/app-debug.apk apk/rotated/app-debug.apk ${{ needs.android.outputs.published == 'yes' && 'apk/published/Izuki-Companion-Android-preview.apk' || '' }}
+
+  # One picture, end to end, on a real Android system image: Android's
+  # consent (granted in CI with appops), one JPEG at most 720p, the "Sharing
+  # your screen" notification while it is open, then gone. The test measures
+  # capture time; reply latency needs the owner's AI keys and is not checked
+  # here, so this job never prints a number it did not measure.
+  android-screen-check:
+    name: Android screen capture on an emulator
+    needs: android
+    if: needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Izuki-Companion-Android-preview
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: Izuki-Companion-Android-screen-test
+          path: testapk
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash tools/android-screen-check.sh apk/app-debug.apk testapk/app-debug-androidTest.apk
 
   # The APK joins the release only once it's built and, when rotated, proven.
   # Publishing waits for it (release.yml), so a failed check leaves a draft.

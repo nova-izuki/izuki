@@ -32,6 +32,16 @@ public class MainActivity extends BridgeActivity {
     } catch (Exception ignored) { }
   }
 
+  /** Android's answer to the one-picture screen prompt goes to the plugin. */
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    if (requestCode == IzukiControlPlugin.REQ_SCREEN) {
+      IzukiControlPlugin.onScreenResult(resultCode, data);
+      return;
+    }
+    super.onActivityResult(requestCode, resultCode, data);
+  }
+
   @Override
   public void onNewIntent(Intent intent) {
     super.onNewIntent(intent);

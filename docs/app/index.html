@@ -935,6 +935,8 @@
       </div>
       <label class="swatch" id="screen-allow-row" style="margin-top:10px"><input type="checkbox" id="screen-allow"> Allow Izuki to read this phone's screen</label>
       <p class="note" style="margin-top:4px">Off until you turn it on, and off again the moment you turn it back. It only reads the screen when you ask about something on it.</p>
+      <label class="swatch" style="margin-top:10px"><input type="checkbox" id="screen-pictures"> Pictures of the screen, one at a time</label>
+      <p class="note" style="margin-top:4px">Off by default. When the words are not enough, Android asks “Start now?” and Izuki takes one picture. The “Sharing your screen” notification shows while it looks. The picture goes only to the AI that answers that question; nothing is recorded.</p>
       <p class="note" id="screen-source-note" style="margin-top:4px"></p>
     </section>
 
@@ -2717,7 +2719,17 @@
       lines.push((it.kind && it.kind !== "text" ? `[${it.kind}] ` : "") + t.slice(0, 300));
       if (lines.length >= 220) break;
     }
-    const shot = await n.snapshot?.().catch(() => null);
+    // Words first. A picture only when the words are thin or the question is
+    // about something visual, and only with the person's setting on. Android
+    // shows its own “Start now” prompt for each one, and the sharing
+    // notification stays while it looks.
+    const visual = /\b(?:picture|photo|image|icon|button|colour|color|chart|graph|diagram|map|video|layout|logo|arrow|toggle|switch)\b/i.test(said);
+    const thin = lines.join(" ").trim().length < 80;
+    const shot = visual || thin ? await n.screenPicture?.().catch(() => null) : null;
+    if (!lines.length && !shot?.image) {
+      if (turnMeta) turnMeta.screen = { device: "phone", detail: "nothing readable" };
+      return "I couldn't read any words on this screen. If it is mostly a picture, turn on screen pictures in Settings → What Izuki can see and ask again.";
+    }
     // What was really read, for the status line under the answer.
     if (turnMeta) turnMeta.screen = { device: "phone", detail: shot?.image ? "text and a picture" : "text only" };
     const parts = [{ text: `What they asked: ${said}\n\nApp on screen: ${screen.app || "unknown"}\nThe screen's text, top to bottom:\n${lines.join("\n") || "(no readable text)"}` }];
@@ -6734,6 +6746,21 @@
         store.set("screenOk", !!allow.checked);
         say();
       };
+    }
+    // One picture at a time: off until the person turns it on. The Android
+    // app remembers it; the website has no way to take a picture.
+    const pics = $("screen-pictures");
+    if (pics) {
+      const native = window.IzukiNative;
+      if (native?.platform?.() === "android" && native.screenPictures) {
+        native.screenPictures().then((on) => { if (on !== null && on !== undefined) pics.checked = !!on; }).catch(() => {});
+        pics.onchange = async () => {
+          const on = await native.screenPictures(!!pics.checked).catch(() => null);
+          if (on === null || on === undefined) pics.checked = false;
+        };
+      } else {
+        pics.disabled = true;
+      }
     }
     // Answering for me: the two power levels. Off by default, like the rest.
     const answerPick = $("answer-for-me"), answerNote = $("answer-for-me-note");

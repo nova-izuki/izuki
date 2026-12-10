@@ -1,6 +1,7 @@
 package com.novaizuki.mobile;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AppOpsManager;
 import android.app.KeyguardManager;
@@ -15,6 +16,7 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.content.res.Configuration;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import androidx.core.content.FileProvider;
@@ -68,6 +70,9 @@ import org.json.JSONObject;
 public class IzukiControlPlugin extends Plugin {
   private final ExecutorService work = Executors.newCachedThreadPool();
   private static volatile IzukiControlPlugin instance;
+  /** Android's own "Start now?" prompt for one screen picture. */
+  static final int REQ_SCREEN = 5121;
+  private static volatile PluginCall screenCall;
   private static volatile String pendingWake = "";
   /** The wake phrase's audio (base64 WAV) for voice match, briefly. */
   private static volatile String wakeAudio = "";
@@ -595,6 +600,65 @@ public class IzukiControlPlugin extends Plugin {
       result.put("h", IzukiAccessibilityService.shotH);
       call.resolve(result);
     }, call::reject);
+  }
+
+  /**
+   * One picture of the screen now. Off unless the person turned screen
+   * pictures on; Android shows its own prompt, then a foreground service with
+   * the "Sharing your screen" notification takes exactly one JPEG (≤720 px).
+   * A refusal or a failure is reported; it never falls back to a silent grab.
+   */
+  @PluginMethod
+  public void screenPicture(PluginCall call) {
+    Context c = getContext();
+    boolean on = c.getSharedPreferences(IzukiAccessibilityService.PREFS, Context.MODE_PRIVATE)
+        .getBoolean("screenPictures", false);
+    if (!on) { call.reject("off"); return; }
+    if (IzukiAccessibilityService.locked(c)) { call.reject("locked"); return; }
+    if (IzukiScreenShareService.busy()) { call.reject("busy"); return; }
+    MediaProjectionManager manager =
+        (MediaProjectionManager) c.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+    if (manager == null) { call.reject("failed"); return; }
+    screenCall = call;
+    try {
+      getActivity().startActivityForResult(manager.createScreenCaptureIntent(), REQ_SCREEN);
+    } catch (Exception e) {
+      screenCall = null;
+      call.reject("couldn't ask Android for the screen: " + e.getMessage());
+    }
+  }
+
+  /** The screen-picture setting, off by default. Without {on}, it only reads it. */
+  @PluginMethod
+  public void screenPictures(PluginCall call) {
+    android.content.SharedPreferences p =
+        getContext().getSharedPreferences(IzukiAccessibilityService.PREFS, Context.MODE_PRIVATE);
+    Boolean on = call.getBoolean("on");
+    if (on != null) p.edit().putBoolean("screenPictures", on).apply();
+    JSObject result = new JSObject();
+    result.put("on", p.getBoolean("screenPictures", false));
+    call.resolve(result);
+  }
+
+  /** MainActivity passes Android's answer back here (it holds the activity). */
+  static void onScreenResult(int resultCode, Intent data) {
+    PluginCall call = screenCall;
+    screenCall = null;
+    if (call == null) return;
+    if (resultCode != Activity.RESULT_OK || data == null) { call.reject("denied"); return; }
+    IzukiControlPlugin p = instance;
+    Context c = p == null ? null : p.getContext();
+    if (c == null) { call.reject("failed"); return; }
+    IzukiScreenShareService.capture(c, resultCode, data, 0, (error, image, w, h, ms) -> {
+      if (error != null) { call.reject(error); return; }
+      JSObject result = new JSObject();
+      result.put("image", image);
+      result.put("type", "image/jpeg");
+      result.put("w", w);
+      result.put("h", h);
+      result.put("ms", ms);
+      call.resolve(result);
+    });
   }
 
   private boolean hasMicrophone() {
