@@ -703,6 +703,11 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                     }
                     PROPOSED.lock().take();
+                    // A reject on the phone at the same moment wins or loses here, never both.
+                    if !crate::approvals::claim_in_chat(N8N_TOOL, &args, None) {
+                        release(key);
+                        return Ok(Answer { text: format!("The \"{name}\" workflow's card isn't waiting any more (rejected or expired), so I didn't start it."), links });
+                    }
                     match n8n_after_yes(name, &args, key, start_n8n) {
                         Ok(said) => {
                             executed = !said.starts_with("n8n failed");

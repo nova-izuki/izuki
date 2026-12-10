@@ -1159,10 +1159,24 @@ pub fn unconfirmed_in_chat(tool: &str, args: &Value, account: Option<&str>, why:
     settle_in_chat(tool, args, account, "failed", result, "unconfirmed");
 }
 
+/// The chat's yes takes the waiting card, as a tap on it does (`approve`):
+/// false when it was rejected or expired first, so nothing may start.
+pub fn claim_in_chat(tool: &str, args: &Value, account: Option<&str>) -> bool {
+    expire_now();
+    let mut list = LIST.lock();
+    list.iter_mut().find(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)).map(|a| {
+        a.state = "sending".into();
+        a.result = CLAIMED.into();
+    }).is_some()
+}
+
+const CLAIMED: &str = "Approved in the chat. Starting it…";
+
 fn settle_in_chat(tool: &str, args: &Value, account: Option<&str>, state: &str, result: String, label: &str) {
     let settled = {
         let mut list = LIST.lock();
-        list.iter_mut().find(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)).map(|a| {
+        let mine = |a: &Approval| a.state == "waiting" || (a.state == "sending" && a.result == CLAIMED);
+        list.iter_mut().find(|a| mine(a) && same_tool_action(a, tool, args, account)).map(|a| {
             a.state = state.into();
             a.result = result;
             a.clone()
@@ -1535,6 +1549,24 @@ mod tests {
         let draft = list()[0].draft.clone();
         assert_eq!(draft.matches(ask).count(), 1, "the input's own copy stays, the closing one goes: {draft}");
         assert!(draft.ends_with(ask) && draft.starts_with("Here's what I'd do"), "{draft}");
+        clear();
+    }
+
+    #[test]
+    fn the_chat_yes_and_a_phone_reject_never_both_win() {
+        let _turn = TURN.lock();
+        clear();
+        let args = json!({ "name": "Ping", "data": {}, "hook": "h" });
+        // Rejected first: the chat's yes can't start it.
+        let id = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
+        reject(&id, "phone").unwrap();
+        assert!(!claim_in_chat("N8N_RUN_WORKFLOW", &args, None));
+        // Claimed first: the reject is refused, and the chat settles its own card.
+        let id = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
+        assert!(claim_in_chat("N8N_RUN_WORKFLOW", &args, None));
+        assert!(reject(&id, "phone").is_err());
+        settled_in_chat("N8N_RUN_WORKFLOW", &args, None, true);
+        assert_eq!(list().iter().find(|a| a.id == id).unwrap().state, "sent");
         clear();
     }
 

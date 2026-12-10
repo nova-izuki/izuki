@@ -1392,7 +1392,7 @@ fn step_outcome(tool: &Tool, said: &str) -> &'static str {
         "failed"
     } else if said.starts_with(&format!("{}nothing:", crate::browser::DID)) {
         "declined"
-    } else if said.contains("(awaiting approval") {
+    } else if matches!(tool, Tool::Flow(..)) && said.contains("(awaiting approval") {
         "awaiting"
     } else if said.contains("(not confirmed") {
         "unconfirmed"
@@ -1763,7 +1763,7 @@ fn run_tool_now(tool: &Tool, last_user: &str, alive: &dyn Fn() -> bool) -> Strin
         // A workflow can send, post or delete anything: it never starts from here.
         // It waits on the approval card (approvals.rs) for the person's yes.
         Tool::Flow(name, what) => crate::composio::hold_n8n(name, &json!({ "request": what, "from": "Izuki" })).map(|_| {
-            format!("The \"{name}\" workflow has NOT run (awaiting approval): it is waiting for the person's yes on the approval card, or on their phone. Tell them to approve it there.")
+            format!("The \"{name}\" workflow has NOT run (awaiting approval): {HELD_FLOW}, or on their phone. Tell them to approve it there.")
         }),
         // A state change proposed by a model needs the user's own latest
         // words. The old path let a bare "answer" turn the Study log off.
@@ -2910,6 +2910,9 @@ fn first_step(asked: &str) -> Option<Tool> {
     (!query.is_empty() && !local.iter().any(|w| query.contains(w))).then_some(Tool::Search(query))
 }
 
+/// A held workflow's step result says this; the false-claim check looks for it.
+const HELD_FLOW: &str = "it is waiting for the person's yes on the approval card";
+
 fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
     let recent: Vec<String> = messages.iter().skip(1).rev().take(10).filter_map(|m| m["content"].as_str().map(str::to_string)).collect();
     let proof = recent.iter().any(|c| PROOF.iter().any(|p| c.contains(p)));
@@ -3017,8 +3020,10 @@ fn needs_correction(answer: &str, messages: &[Value]) -> Option<String> {
                 .into(),
         );
     }
-    // A real card (a held workflow) makes "waiting for your approval" true.
-    if crate::approvals::waiting() == 0 && ["waiting for your approval", "waiting for you to allow", "hit \"allow\"", "tap \"allow\"", "tap allow", "click allow", "needs your approval", "just needs that"]
+    // A workflow held in this chat makes "waiting for your approval" true
+    // (not some other card that happens to be waiting).
+    let held = recent.iter().any(|c| c.contains(HELD_FLOW));
+    if !held && ["waiting for your approval", "waiting for you to allow", "hit \"allow\"", "tap \"allow\"", "tap allow", "click allow", "needs your approval", "just needs that"]
         .iter()
         .any(|w| a.contains(w))
     {
@@ -3340,13 +3345,12 @@ mod tool_tests {
         assert!(needs_correction("Done — Zoom is uninstalled.", &allowed).is_none());
         // Promises with nothing done, and invented "waiting for approval".
         assert!(needs_correction("On it.", &asked("delete my temp files")).is_some());
-        let _turn = crate::approvals::TEST_TURN.lock();
-        crate::approvals::clear();
         assert!(needs_correction("Still waiting for your approval on the command. It's queued up, just needs that \"Allow\" tap.", &asked("are u done")).is_some());
-        // ...but a real card waiting (a held workflow) makes it true.
-        crate::approvals::hold(crate::composio::N8N_TOOL, &json!({ "name": "x" }), None, "n8n", "Draft");
-        assert!(needs_correction("Your workflow is waiting for your approval.", &asked("run x")).is_none());
-        crate::approvals::clear();
+        // ...but a workflow held in this chat makes it true.
+        let mut held = asked("run x");
+        held.push(json!({"role": "user", "content": format!("[result]
+The \"x\" workflow has NOT run (awaiting approval): {HELD_FLOW}.")}));
+        assert!(needs_correction("Your workflow is waiting for your approval.", &held).is_none());
         assert!(needs_correction("Want me to clear them? I'll need your OK first.", &asked("delete temp files")).is_none());
         // Honest "not yet" and plain chat: fine.
         assert!(needs_correction("I haven't uninstalled it yet — want me to?", &asked("u done")).is_none());
@@ -3939,6 +3943,8 @@ mod fit_tests {
         // A workflow held for its card was never sent: resuming may ask again.
         let flow = Tool::Flow("x".into(), "y".into());
         assert_eq!(step_outcome(&flow, "The \"x\" workflow has NOT run (awaiting approval): it is waiting for the person's yes."), "awaiting");
+        // Page text can't make a click "awaiting".
+        assert_eq!(step_outcome(&Tool::Click(3), &format!("{did}click the Send. Page: Order (awaiting approval)")), "confirmed");
         assert_eq!(step_outcome(&Tool::Click(3), &format!("{did}click the Send")), "confirmed");
     }
 }
