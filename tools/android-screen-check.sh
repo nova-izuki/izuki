@@ -25,4 +25,8 @@ out=$(adb shell am instrument -w \
   "$package.test/androidx.test.runner.AndroidJUnitRunner")
 echo "$out"
 echo "$out" | grep -q "OK (1 test)" || fail "the screen capture test did not pass"
-echo "OK: one JPEG at most 720p, with the sharing notification shown and then gone."
+result=$(adb shell run-as "$package" cat files/screen-check.json 2>/dev/null | tr -d '')
+echo "capture: $result"
+ms=$(printf '%s' "$result" | grep -o '"ms":[0-9]*' | cut -d: -f2)
+[ -n "$ms" ] || fail "the result has no capture time"
+echo "OK: one JPEG at most 720p in ${ms} ms, with the sharing notification shown and then gone."
