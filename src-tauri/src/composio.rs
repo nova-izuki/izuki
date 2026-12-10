@@ -745,6 +745,11 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                     return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                 }
                 PROPOSED.lock().take();
+                // A reject on the phone at the same moment wins or loses here, never both.
+                if !crate::approvals::claim_in_chat(tool, &args, step["run"]["account"].as_str()) {
+                    release(key);
+                    return Ok(Answer { text: "That draft's card isn't waiting any more (rejected or expired), so I didn't send it. Ask me again if you still want it.".into(), links });
+                }
                 eprintln!("[apps] {tool} — the user said yes");
             }
             let mut body = json!({ "tool_slug": tool, "arguments": args });
@@ -794,7 +799,18 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         }
                     }
                 }
-                Err(e) => format!("{tool} failed: {e}"),
+                Err(e) => {
+                    // The claimed card says how it ended, as approve() would.
+                    if change_key.is_some() {
+                        let account = step["run"]["account"].as_str();
+                        if e.to_string().starts_with("Composio answered 4") {
+                            crate::approvals::settled_in_chat(tool, &args, account, false);
+                        } else {
+                            crate::approvals::unconfirmed_in_chat(tool, &args, account, &format!("{e:#}"));
+                        }
+                    }
+                    format!("{tool} failed: {e}")
+                }
             }
         } else {
             "That wasn't one of the four JSON shapes — reply with search, run, connect or reply.".into()
