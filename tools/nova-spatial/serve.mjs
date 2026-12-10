@@ -2,7 +2,7 @@
 // Run: node tools/nova-spatial/serve.mjs
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -28,7 +28,8 @@ createServer(async (request, response) => {
     let pathname = decodeURIComponent(url.pathname);
     if (pathname.endsWith("/")) pathname += "index.html";
     const target = normalize(join(root, pathname));
-    if (!target.startsWith(root)) {
+    // root + sep: a sibling folder ("izuki-secrets") shares the prefix.
+    if (!target.startsWith(root + sep)) {
       response.writeHead(403).end("forbidden");
       return;
     }
