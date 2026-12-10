@@ -20,4 +20,16 @@ function run(href, saved, label = "Next") {
 assert.deepEqual(run("https://book/1", "https://book/1"), { said: "Next", clicked: 1 }, "the saved page: Next is pressed");
 assert.deepEqual(run("https://mail/inbox", "https://book/1"), { said: "moved", clicked: 0 }, "another page: nothing is pressed");
 assert.deepEqual(run("https://book/1", "https://book/1", "Submit"), { said: "", clicked: 0 }, "never Submit");
-console.log("book-next: presses only on the saved page, never Submit ✓");
+// Sign-in: only a password box the person can see. A hidden login box on a
+// readable page (visibility:hidden still has layout boxes) isn't one.
+const signIn = src.match(/signIn: (\[\.\.\.document[\s\S]*?\)\)) \}\)";/)?.[1];
+assert.ok(signIn, "BOOK_JS's signIn is where the check expects it");
+const sees = (boxes) => new Function("document", "getComputedStyle", `return ${signIn}`)(
+  { querySelectorAll: () => boxes },
+  () => ({ visibility: "visible" }),
+);
+const box = (shown) => ({ getClientRects: () => [1], checkVisibility: (o) => (assert.ok(o.visibilityProperty), shown) });
+assert.equal(sees([box(true)]), true, "a visible password box is a sign-in");
+assert.equal(sees([box(false)]), false, "a hidden login box isn't");
+assert.equal(sees([{ getClientRects: () => [], checkVisibility: () => true }]), false, "no layout box isn't");
+console.log("book-next: presses only on the saved page, never Submit; hidden sign-in boxes don't count ✓");
