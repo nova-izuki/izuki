@@ -167,19 +167,21 @@ fn grant_media(w: &WebviewWindow) {
     let _ = w.with_webview(|pw| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-            COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DENY,
         };
         use webview2_com::PermissionRequestedEventHandler;
 
         let Ok(core) = pw.controller().CoreWebView2() else { return };
         let mut token = 0i64;
+        // A test copy never hears the room or sees the person unless it was given the desktop (instance.rs).
+        let state = if crate::instance::owns_desktop() { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY };
         let _ = core.add_PermissionRequested(
-            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
                 args.PermissionKind(&mut kind)?;
                 if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA {
-                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                    args.SetState(state)?;
                 }
                 Ok(())
             })),
@@ -192,6 +194,30 @@ fn grant_media(w: &WebviewWindow) {
 // Config panel
 // ---------------------------------------------------------------------------
 
+/// The main monitor's free area (no taskbar) in logical pixels, with that
+/// monitor's own scaling, so the panel opens whole on one screen even when
+/// the monitors are scaled differently (a 2560 px screen at 150% is 1707 wide).
+fn main_work_area() -> (f64, f64, f64, f64) {
+    #[cfg(windows)]
+    // SAFETY: plain queries; `info` and the DPI outputs are local and sized as the API expects.
+    unsafe {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+        use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+        let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let (mut dpi, mut _y) = (96u32, 96u32);
+        if GetMonitorInfoW(mon, &mut info).as_bool() {
+            let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi, &mut _y);
+            let s = f64::from(dpi.max(96)) / 96.0;
+            let r = info.rcWork;
+            return (r.left as f64 / s, r.top as f64 / s, (r.right - r.left) as f64 / s, (r.bottom - r.top) as f64 / s);
+        }
+    }
+    let b = capture::virtual_bounds();
+    (b.x as f64, b.y as f64, b.w as f64, b.h as f64)
+}
+
 pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     if let Some(w) = app.get_webview_window(CONFIG_LABEL) {
         return Ok(w);
@@ -200,10 +226,13 @@ pub fn ensure_config(app: &AppHandle) -> Result<WebviewWindow> {
     // Centred by hand off GetSystemMetrics rather than the builder's own
     // `.center()`, which needs live monitor geometry from the windowing event
     // loop — not available this early, before `.run()` starts pumping it.
-    let desktop = capture::virtual_bounds();
-    let (w_px, h_px) = (560.0_f64, 720.0_f64);
-    let x = desktop.x as f64 + (desktop.w as f64 - w_px) / 2.0;
-    let y = desktop.y as f64 + (desktop.h as f64 - h_px) / 2.0;
+    let (dx, dy, dw, dh) = main_work_area();
+    // Wide enough for NOVA Stage's conversation and stage side by side
+    // (the page switches at 980 px), where the screen has the room.
+    let w_px = if dw >= 1366.0 { 1040.0_f64 } else { 560.0_f64 };
+    let h_px = 720.0_f64;
+    let x = dx + ((dw - w_px) / 2.0).max(0.0);
+    let y = dy + ((dh - h_px) / 2.0).max(0.0);
 
     let w = WebviewWindowBuilder::new(app, CONFIG_LABEL, WebviewUrl::App("index.html".into()))
         .additional_browser_args(BROWSER_ARGS)
@@ -236,6 +265,8 @@ pub fn show_config(app: &AppHandle) -> Result<()> {
     w.unminimize().ok();
     w.set_focus()?;
     repaint(&w);
+    // The first show had no drag to trigger this, so a wide panel could open past an edge.
+    keep_on_screen_later(&w.as_ref().window());
     Ok(())
 }
 

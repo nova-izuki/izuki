@@ -1436,6 +1436,12 @@ pub async fn browser_show(url: Option<String>) -> R<()> {
     blocking(move || crate::browser::show(url.as_deref()).map_err(err)).await?
 }
 
+/// The Izuki browser's own bar: back, forward, reload, go to an address, hide.
+#[tauri::command]
+pub async fn browser_bar(action: String, url: Option<String>) -> R<String> {
+    blocking(move || crate::browser::bar(&action, url.as_deref()).map_err(err)).await?
+}
+
 /// Send a sample heads-up to wherever they're set to go.
 #[tauri::command]
 pub async fn headsup_test(app: AppHandle) {
@@ -1929,6 +1935,12 @@ pub async fn polish_text(text: String) -> R<String> {
 #[tauri::command]
 pub async fn inbox_digest(fresh: bool) -> R<crate::headsup::InboxDigest> {
     blocking(move || crate::headsup::inbox_digest(fresh).map_err(|e| e.to_string())).await?
+}
+
+/// The digest Izuki already made in the last hour, or none: no mail read, no AI asked.
+#[tauri::command]
+pub fn inbox_digest_cached() -> Option<crate::headsup::InboxDigest> {
+    crate::headsup::cached_digest()
 }
 
 /// What Izuki really sent or changed in your apps (this session).

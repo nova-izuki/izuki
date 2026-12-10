@@ -1,0 +1,797 @@
+/* NOVA Stage: the panel's layout (NovaStage.tsx). Scoped to
+   [data-layout="stage"], so the classic layout is untouched.
+   Glass is for floating controls only (the dock, the composer, the strip);
+   content sits on the page itself. */
+
+.izk-window[data-layout="stage"] {
+  --nova-obsidian: #090d15;
+  --nova-glass: #202d40;
+  --nova-mint: #78e8d5;
+  --nova-aurora: #9d99f5;
+  --nova-pearl: #f1f5ff;
+  --nova-warn: #ff8a7a;
+  --nova-ink: var(--nova-pearl);
+  --nova-ink-2: rgba(241, 245, 255, 0.68);
+  --nova-ink-3: rgba(241, 245, 255, 0.42);
+  --nova-hair: rgba(241, 245, 255, 0.09);
+  --nova-pressed: rgba(241, 245, 255, 0.07);
+  --nova-display: "Segoe UI Variable Display", "SF Pro Display", "Geist", system-ui, sans-serif;
+  --nova-text: "Segoe UI Variable Text", "SF Pro Text", "Geist", system-ui, sans-serif;
+  --nova-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --nova-quick: 180ms;
+  --nova-calm: 520ms;
+}
+
+/* The page: deep obsidian, the theme's colour only as a low glow. */
+/* No glow blobs, no gradient buttons: one flat surface and one plain accent
+   (the owner: it must not look AI-made). */
+.izk-window[data-layout="stage"] .izk-sheet {
+  background: rgba(9, 13, 21, 0.94);
+}
+.izk-window[data-layout="stage"] .izk-aurora,
+.izk-window[data-layout="stage"] .izk-cosmic {
+  display: none;
+}
+/* Izuki's own violet, kept from the original look, as one solid colour. */
+.izk-window[data-layout="stage"] {
+  --izk-accent: #8a6cff;
+}
+.izk-window[data-layout="stage"] .izk-btn-primary,
+.izk-window[data-layout="stage"] .izk-btn-primary:hover {
+  background: var(--izk-accent);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.nova-stage {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1;
+  /* One column no wider than the window: the top line can't push the page off screen. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+  color: var(--nova-ink);
+}
+
+/* ---- top line: wordmark, the state, window controls ---- */
+.nova-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 10px 22px;
+}
+.nova-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.nova-presence {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.nova-core-box {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nova-core-box > .nova-core {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nova-word {
+  font: 600 14px/1 var(--nova-display);
+  letter-spacing: 0.34em;
+}
+.nova-word-sub {
+  font: 500 9.5px/1 var(--nova-display);
+  letter-spacing: 0.5em;
+  color: var(--nova-ink-3);
+}
+.nova-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.nova-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  max-width: 220px;
+  padding: 0 12px;
+  border: 1px solid var(--nova-hair);
+  border-radius: 999px;
+  background: rgba(9, 13, 21, 0.35);
+  font: 500 12px/1 var(--nova-text);
+  color: var(--nova-ink-2);
+  white-space: nowrap;
+}
+.nova-pill i {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--nova-ink-3);
+  transition: background var(--nova-quick), box-shadow var(--nova-quick);
+}
+.nova-pill[data-tone="on"] i {
+  background: var(--nova-mint);
+  box-shadow: 0 0 0 4px rgba(120, 232, 213, 0.16);
+}
+.nova-pill[data-tone="wait"] {
+  color: var(--nova-ink);
+}
+.nova-pill[data-tone="wait"] i {
+  background: var(--nova-aurora);
+  box-shadow: 0 0 0 4px rgba(157, 153, 245, 0.2);
+}
+.nova-pill[data-tone="bad"] i {
+  background: var(--nova-warn);
+}
+
+/* ---- the floating dock: four places, labels when you reach for it ---- */
+.nova-dock {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--nova-hair);
+  border-radius: 26px;
+  background: rgba(20, 28, 42, 0.62);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transform: translateY(-50%);
+}
+.nova-dock-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 44px;
+  height: 44px;
+  padding: 0 13px;
+  overflow: hidden;
+  border-radius: 999px;
+  color: var(--nova-ink-2);
+  white-space: nowrap;
+  transition:
+    width var(--nova-calm) var(--nova-spring),
+    background var(--nova-quick),
+    color var(--nova-quick);
+}
+.nova-dock-btn > svg {
+  flex: none;
+}
+.nova-dock-btn span {
+  font: 500 13px/1 var(--nova-text);
+  opacity: 0;
+  transition: opacity var(--nova-quick);
+}
+.nova-dock:hover .nova-dock-btn,
+.nova-dock:focus-within .nova-dock-btn {
+  width: 128px;
+}
+.nova-dock:hover .nova-dock-btn span,
+.nova-dock:focus-within .nova-dock-btn span {
+  opacity: 1;
+}
+.nova-dock-btn:hover,
+.nova-dock-btn[aria-current="page"] {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+.nova-dock-btn[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 3px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--nova-mint);
+  transform: translateY(-50%);
+}
+.nova-dock-btn:focus-visible,
+.nova-subnav button:focus-visible,
+.nova-mission:focus-visible,
+.nova-stop:focus-visible,
+.nova-ghost:focus-visible,
+.nova-primary:focus-visible {
+  outline: 2px solid var(--nova-mint);
+  outline-offset: 2px;
+}
+
+/* ---- body: the page, and the stage beside it when there's room ---- */
+.nova-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  padding: 0 14px 14px 74px;
+}
+.nova-stage[data-wide] .nova-body {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 38%);
+}
+.nova-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.nova-content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 4px;
+}
+.nova-subnav {
+  display: flex;
+  gap: 2px;
+  padding: 2px 0 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.nova-subnav button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: 500 12.5px/1 var(--nova-text);
+  color: var(--nova-ink-3);
+  transition: color var(--nova-quick), background var(--nova-quick);
+}
+.nova-subnav button:hover {
+  color: var(--nova-ink-2);
+}
+.nova-subnav button[aria-selected="true"] {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+/* The one box: big, plain and first. No rainbow edge, no sparkle. */
+.nova-ask {
+  padding-bottom: 14px;
+  container-type: inline-size;
+}
+.nova-ask .izk-command-dock,
+.nova-ask .izk-command-dock:focus-within {
+  padding: 8px;
+  border-radius: 18px;
+  border: 1px solid rgba(241, 245, 255, 0.14);
+  background: rgba(241, 245, 255, 0.05);
+  box-shadow: none;
+}
+.nova-ask .izk-command-dock:focus-within {
+  border-color: var(--izk-accent);
+}
+.nova-ask .izk-command-glyph {
+  display: none;
+}
+.nova-ask .izk-command-input {
+  height: 48px;
+  padding: 0 10px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.nova-ask button[type="submit"] {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+/* Home's task tiles: one even row of big, flat cards, a plain line under each. */
+.nova-ask .izk-starters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+/* The box's own width decides, not the window's: the Ready card can sit beside it. */
+/* Still one row when the box is mid-width (the panel's usual size): the
+   one-line descriptions go first. Two columns only when it's really narrow. */
+@container (max-width: 640px) {
+  .nova-ask .izk-starters { gap: 8px; }
+  .nova-ask .izk-starters button { padding: 12px 10px; }
+  .nova-ask .izk-starters small { display: none; }
+}
+@container (max-width: 520px) {
+  .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.nova-ask .izk-starters button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 96px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--nova-hair);
+  background: rgba(241, 245, 255, 0.04);
+  text-align: left;
+  font: 500 13.5px/1 var(--nova-text);
+  color: var(--nova-ink);
+  transition: background var(--nova-quick), border-color var(--nova-quick), transform var(--nova-quick);
+}
+.nova-ask .izk-starters button:hover {
+  border-color: var(--izk-accent);
+  background: rgba(138, 108, 255, 0.1);
+}
+.nova-ask .izk-starters button:active {
+  transform: scale(0.98);
+}
+.nova-ask .izk-starters button:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: 2px;
+}
+.nova-ask .izk-starters svg {
+  flex: none;
+  color: var(--izk-accent);
+}
+.nova-ask .izk-starters span {
+  display: grid;
+  gap: 5px;
+}
+.nova-ask .izk-starters b {
+  font: 650 15px/1.2 var(--nova-display);
+}
+.nova-ask .izk-starters small {
+  font: 400 12.5px/1.35 var(--nova-text);
+  color: var(--nova-ink-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-ask .izk-starters button:active { transform: none; }
+}
+/* A short panel (down to its 460×560 minimum): the tiles shrink to one line
+   each and the greeting's second line goes, so the page below keeps room. */
+@media (max-height: 720px) {
+  .nova-hello p { display: none; }
+  .nova-ask .izk-starters button { min-height: 0; padding: 12px 14px; gap: 8px; }
+}
+@media (max-height: 640px), (max-height: 720px) and (max-width: 700px) {
+  .nova-ask .izk-starters { margin-top: 10px; gap: 8px; }
+  .nova-ask .izk-starters button { flex-direction: row; align-items: center; gap: 8px; min-height: 0; padding: 10px 12px; }
+  .nova-ask .izk-starters small { display: none; }
+}
+
+/* Home's greeting: big and bold, one promise under it. */
+.nova-hello {
+  padding: 18px 2px 18px;
+}
+.nova-hello h1 {
+  margin: 0;
+  font: 700 clamp(28px, 3.6vw, 44px)/1.08 var(--nova-display);
+  letter-spacing: -0.02em;
+  color: var(--nova-ink);
+  text-wrap: balance;
+}
+.nova-hello p {
+  max-width: 60ch;
+  margin: 10px 0 0;
+  font: 400 15px/1.5 var(--nova-text);
+  color: var(--nova-ink-2);
+}
+/* Search stays (Ctrl+K opens it); the box above already finds features as
+   you type, so a second bar on screen would only be one more thing to read. */
+.nova-finder {
+  position: relative;
+  height: 0;
+}
+.nova-finder .izk-finder-trigger {
+  display: none;
+}
+
+/* ---- the stage ---- */
+.nova-stage-col {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: rgba(15, 22, 36, 0.7);
+  box-shadow: inset 0 0 0 1px var(--nova-hair);
+}
+
+/* The four live facts: a plain two-by-two list. */
+.nova-callouts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 16px;
+  margin: 0;
+  padding: 20px 22px;
+  list-style: none;
+  border-bottom: 1px solid var(--nova-hair);
+}
+.nova-callouts li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.nova-callouts b {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font: 400 13px/1.3 var(--nova-text);
+  color: var(--nova-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nova-eyebrow {
+  font: 600 10.5px/1 var(--nova-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--nova-ink-3);
+}
+.nova-now {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px 22px 16px;
+}
+/* A long draft scrolls inside the card; Done stays below it. */
+.nova-rest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+}
+.nova-rest p {
+  max-width: 100%;
+  overflow-wrap: anywhere; /* a long link in a draft wraps instead of running out of the card */
+  min-height: 0;
+  overflow-y: auto;
+  white-space: pre-line; /* a draft keeps its lines */
+  margin: 8px 0 0;
+  font: 300 14.5px/1.5 var(--nova-display);
+  color: var(--nova-ink-3);
+  text-wrap: balance;
+}
+
+.nova-rest .nova-ghost {
+  flex: none;
+  margin-top: 12px;
+}
+
+/* The one thing ready for you: big, plain, one button. */
+.nova-ready {
+  padding: 18px 22px;
+}
+.nova-ready-what {
+  margin: 10px 0 4px;
+  font: 600 19px/1.3 var(--nova-display);
+  color: var(--nova-ink);
+  text-wrap: balance;
+}
+.nova-ready-from {
+  margin: 0;
+  overflow: hidden;
+  font: 400 13px/1.4 var(--nova-text);
+  color: var(--nova-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nova-ready-do {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.nova-ready-do .izk-btn-primary {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+/* The task that's running. */
+.nova-task-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.nova-task-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.nova-task-actions .nova-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  font-size: 11.5px;
+}
+.nova-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 138, 122, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 138, 122, 0.08);
+  font: 600 11.5px/1 var(--nova-text);
+  color: #ffb4a6;
+  transition: background var(--nova-quick);
+}
+.nova-stop:hover {
+  background: rgba(255, 138, 122, 0.16);
+}
+.nova-stop:disabled {
+  opacity: 0.6;
+}
+.nova-task-line {
+  margin: 9px 0 0;
+  font: 400 19px/1.3 var(--nova-display);
+  letter-spacing: -0.01em;
+  color: var(--nova-ink);
+  text-wrap: balance;
+}
+.nova-task-detail {
+  margin: 6px 0 0;
+  font: 400 12.5px/1.45 var(--nova-text);
+  color: var(--nova-ink-2);
+}
+.nova-bar {
+  height: 3px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--nova-hair);
+}
+.nova-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--nova-mint), var(--nova-aurora));
+  transition: width var(--nova-calm) var(--nova-spring);
+}
+.nova-trail {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nova-trail li {
+  position: relative;
+  padding-left: 18px;
+  font: 400 12px/1.4 var(--nova-text);
+  color: var(--nova-ink-2);
+}
+.nova-trail li::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 2px;
+  width: 8px;
+  height: 4px;
+  border-bottom: 1.5px solid var(--nova-mint);
+  border-left: 1.5px solid var(--nova-mint);
+  transform: rotate(-45deg);
+}
+.nova-shot {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  margin-top: 12px;
+  border: 1px solid var(--nova-hair);
+  border-radius: 14px;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* Asking first. */
+.nova-ask-what {
+  margin: 9px 0 0;
+  font: 400 17px/1.35 var(--nova-display);
+  color: var(--nova-ink);
+  overflow-wrap: anywhere;
+}
+.nova-ask-what small {
+  display: block;
+  margin-top: 3px;
+  font: 400 12px/1.3 var(--nova-text);
+  color: var(--nova-ink-3);
+}
+.nova-ask-draft {
+  max-height: 120px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: rgba(241, 245, 255, 0.05);
+  font: 12px/1.5 var(--font-mono);
+  color: var(--nova-ink-2);
+  white-space: pre-wrap;
+}
+.nova-ask-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.nova-ghost,
+.nova-primary {
+  height: 32px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font: 600 12.5px/1 var(--nova-text);
+  transition:
+    background var(--nova-quick),
+    filter var(--nova-quick),
+    transform var(--nova-quick) var(--nova-spring);
+}
+.nova-ghost {
+  color: var(--nova-ink-2);
+}
+.nova-ghost:hover {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+.nova-primary {
+  background: var(--nova-mint);
+  color: #062a25;
+}
+.nova-primary:hover {
+  filter: brightness(1.07);
+}
+.nova-primary:active {
+  transform: scale(0.97);
+}
+.nova-ghost:disabled,
+.nova-primary:disabled {
+  opacity: 0.55;
+}
+
+/* A narrow window: the task, or the question, as a strip above the page. */
+.nova-strip {
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--nova-hair);
+  border-radius: 18px;
+  background: rgba(20, 28, 42, 0.62);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+}
+.is-compact .nova-ask-what {
+  font-size: 14.5px;
+}
+
+/* Missions: one quiet rail at the foot of the stage. */
+.nova-missions {
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--nova-hair);
+}
+.nova-missions .nova-eyebrow {
+  padding-left: 4px;
+}
+.nova-missions > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.nova-mission {
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 14px;
+  text-align: left;
+  transition: background var(--nova-quick);
+}
+.nova-mission:hover {
+  background: var(--nova-pressed);
+}
+.nova-mission b {
+  display: block;
+  overflow: hidden;
+  font: 500 12.5px/1.3 var(--nova-text);
+  color: var(--nova-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nova-mission small {
+  font: 400 11px/1.3 var(--nova-text);
+  color: var(--nova-ink-3);
+}
+.nova-mission[data-state="running"] small {
+  color: var(--nova-mint);
+}
+.nova-mission[data-state="needs_you"] small,
+.nova-mission[data-state="needs_screen"] small {
+  color: var(--nova-aurora);
+}
+
+/* ---- the conversation, in NOVA's voice ---- */
+/* The conversation is the page: it fills the column, with no card around it. */
+/* Less the 4px strip the scroll buttons keep below it, so a short page never scrolls. */
+.nova-content > :first-child {
+  min-height: calc(100% - 4px);
+  padding: 4px 0 14px;
+}
+.izk-window[data-layout="stage"] .izk-chat-card {
+  flex: 1;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.izk-window[data-layout="stage"] .izk-chat-composer {
+  border-top-color: transparent;
+}
+.izk-window[data-layout="stage"] .izk-chat-welcome {
+  align-items: flex-start;
+  padding-left: 14px;
+}
+.izk-window[data-layout="stage"] .izk-chat-ideas {
+  justify-content: flex-start;
+}
+/* The welcome becomes an editorial opening; the core stands for Izuki, so the small orb avatar goes. */
+.izk-window[data-layout="stage"] .izk-chat-avatar {
+  display: none;
+}
+.izk-window[data-layout="stage"] .izk-chat-intro {
+  max-width: 560px;
+}
+.izk-window[data-layout="stage"] .izk-chat-intro .text-\[17px\] {
+  margin-top: 6px;
+  font: 300 clamp(30px, 4.4vw, 46px)/1.04 var(--nova-display);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.izk-window[data-layout="stage"] .izk-chat-intro .izk-chat-sub {
+  max-width: 420px;
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.izk-window[data-layout="stage"] .izk-composer {
+  border-radius: 26px;
+  border-color: rgba(241, 245, 255, 0.12);
+  background: rgba(20, 28, 42, 0.62);
+}
+.izk-window[data-layout="stage"] .izk-composer:focus-within {
+  border-color: rgba(120, 232, 213, 0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 22px 60px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(120, 232, 213, 0.18),
+    0 0 34px rgba(120, 232, 213, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nova-stage *,
+  .nova-stage *::before,
+  .nova-stage *::after {
+    transition-duration: 1ms !important;
+  }
+}
+
+/* A narrow window: the word mark alone, so it never runs into the Ready pill. */
+@media (max-width: 520px) {
+  .nova-word-sub { display: none; }
+}
+
+/* "‹ 2 of 3 ›" on the approval card. */
+.nova-ask-nav { margin-left: 8px; white-space: nowrap; }
+.nova-ask-nav button { padding: 0 6px; font: inherit; color: var(--nova-ink); border-radius: 6px; }
+.nova-ask-nav button:hover:not(:disabled) { background: rgba(241, 245, 255, 0.08); }
+.nova-ask-nav button:focus-visible { outline: 2px solid var(--izk-accent); outline-offset: 1px; }
+.nova-ask-nav button:disabled { opacity: 0.35; }

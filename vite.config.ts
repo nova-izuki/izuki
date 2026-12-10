@@ -31,6 +31,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         overlay: resolve(__dirname, "overlay.html"),
         mate: resolve(__dirname, "mate.html"),
+        browserbar: resolve(__dirname, "browserbar.html"),
       },
     },
   },

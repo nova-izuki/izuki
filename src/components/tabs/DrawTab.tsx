@@ -86,27 +86,18 @@ export function DrawTab() {
   return (
     <>
       <JumpBar topId="draw-top" jumps={[
-        { label: "✏️ Draw", id: "draw-hero" },
-        { label: "🎙️ Hands-free", id: "draw-talk" },
-        { label: "🎯 Missions", id: "draw-missions" },
-        { label: "🗣️ Voice", id: "draw-voice" },
-        { label: "🎨 Character", id: "settings-look", tab: "settings" },
-        { label: "🖐️ Air control", id: "settings-air", tab: "settings" },
-        { label: "🧠 Memory", id: "draw-memory" },
-        { label: "✒️ Marks", id: "draw-language" },
-        { label: "⚙️ Behaviour", id: "draw-behaviour" },
+        { label: "Draw", id: "draw-hero" },
+        { label: "Hands-free", id: "draw-talk" },
+        { label: "Missions", id: "draw-missions" },
+        { label: "Voice", id: "draw-voice" },
+        { label: "Character", id: "settings-look", tab: "settings" },
+        { label: "Air control", id: "settings-air", tab: "settings" },
+        { label: "Memory", id: "draw-memory" },
+        { label: "Marks", id: "draw-language" },
+        { label: "Behaviour", id: "draw-behaviour" },
       ]} />
       {/* ------------------------------------------------ hero */}
       <div id="draw-hero" className="izk-card izk-grain relative overflow-hidden p-0">
-        <div
-          className="pointer-events-none absolute -left-16 -top-20 h-56 w-56 rounded-full blur-[52px]"
-          style={{ background: "radial-gradient(circle,rgba(124,92,255,0.55),transparent 70%)" }}
-        />
-        <div
-          className="pointer-events-none absolute -bottom-24 -right-12 h-56 w-56 rounded-full blur-[52px]"
-          style={{ background: "radial-gradient(circle,rgba(78,205,196,0.4),transparent 70%)" }}
-        />
-
         {/* live hand preview surface */}
         <div
           ref={previewRef}
@@ -126,15 +117,13 @@ export function DrawTab() {
           <div className="absolute bottom-[26px] left-[26px] h-[26px] w-[150px] rounded-[9px] border border-white/10 bg-black/30" />
           <div
             className="absolute bottom-[24px] right-[26px] h-[30px] w-[70px] rounded-full"
-            style={{ background: "linear-gradient(135deg,#7C5CFF,#4ECDC4)", opacity: 0.85 }}
+            style={{ background: "#7C5CFF", opacity: 0.85 }}
           />
 
           <HandCursor trail={settings.trail_length} size={36} />
 
           <div className="pointer-events-none absolute left-1/2 top-[8px] -translate-x-1/2 whitespace-nowrap">
-            <Badge tone="accent">
-              <Sparkles size={9} strokeWidth={2.6} /> live hand preview — move your mouse here
-            </Badge>
+            <Badge tone="accent">live hand preview — move your mouse here</Badge>
           </div>
         </div>
 
@@ -154,23 +143,27 @@ export function DrawTab() {
             <button
               type="button"
               onClick={() => void api.openOverlay()}
-              className="izk-btn-primary izk-no-drag flex h-[38px] flex-1 items-center justify-center gap-2 whitespace-nowrap text-[13px]"
+              className="izk-btn-primary izk-no-drag flex h-[46px] flex-1 items-center justify-center gap-2 whitespace-nowrap text-[15px]"
             >
-              <MousePointerClick size={15} strokeWidth={2.6} />
+              <MousePointerClick size={17} strokeWidth={2.6} />
               Draw now
             </button>
-            <div className="izk-inset flex h-[38px] items-center gap-2 rounded-full px-3.5">
+            <div className="izk-inset flex h-[46px] items-center gap-2 rounded-full px-3.5">
               <Kbd combo={settings.hotkey_draw} />
             </div>
           </div>
-          {/* The steps, spelled out — "Draw now" alone left people guessing. */}
-          <ol className="mt-3 space-y-1.5 text-[11.5px] leading-relaxed text-izk-muted">
+          {/* The steps, spelled out ("Draw now" alone left people guessing),
+              folded so the button is what you see first. */}
+          <details className="mt-3 text-[11.5px] leading-relaxed text-izk-muted">
+          <summary className="izk-no-drag cursor-pointer select-none font-semibold text-izk-ink/85">How it works</summary>
+          <ol className="mt-2 space-y-1.5">
             <li><b className="text-izk-ink">1.</b> Press <b className="text-izk-ink">Draw now</b> (or <Kbd combo={settings.hotkey_draw} />). Your screen freezes so you can draw on it.</li>
             <li><b className="text-izk-ink">2.</b> With the mouse, draw a Box, Circle, Arrow or Scribble on what you mean (the marks are explained below).</li>
             <li><b className="text-izk-ink">3.</b> Type or say what to do in the box at the bottom, then press <b className="text-izk-ink">Enter</b>. <b className="text-izk-ink">Esc</b> cancels.</li>
             <li><b className="text-izk-ink">Quick way:</b> hold <Kbd combo={settings.hotkey_quickdraw} />, trace around the thing with your mouse, and let go. A small box opens: type or say what to do (or pick a suggestion) and press Enter.</li>
             <li><b className="text-izk-ink">With your hand:</b> turn on Air control and tap the round ✏️ button to draw in the air.</li>
           </ol>
+          </details>
         </div>
       </div>
 

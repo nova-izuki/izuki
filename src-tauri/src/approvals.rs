@@ -1070,7 +1070,11 @@ pub fn newest_waiting() -> Option<Approval> {
 /// The same draft again replaces the old entry (never two of one thing).
 pub fn hold(tool: &str, args: &Value, account: Option<&str>, app: &str, draft: &str) -> String {
     expire_now();
-    let draft = draft.replace("Want me to go ahead? Say “yes, send it” — or tell me what to change.", "").trim().to_string();
+    // Only the chat's closing question goes (the card has buttons): the same
+    // words inside the draft itself (a body, a workflow's input) are shown.
+    const ASK: &str = "Want me to go ahead? Say “yes, send it” — or tell me what to change.";
+    let draft = draft.trim_end();
+    let draft = draft.strip_suffix(ASK).unwrap_or(draft).trim().to_string();
     {
         let mut list = LIST.lock();
         list.retain(|a| !(a.state == "waiting" && same_tool_action(a, tool, args, account)));
@@ -1141,16 +1145,54 @@ pub fn waiting() -> usize {
 
 /// The same draft was approved in the chat: mark it sent here too.
 pub fn settled_in_chat(tool: &str, args: &Value, account: Option<&str>, ok: bool) {
+    if ok {
+        settle_in_chat(tool, args, account, "sent", "Approved in the chat — done.".into(), "approved in chat");
+    } else {
+        settle_in_chat(tool, args, account, "failed", "Approved in the chat, but the app reported a failure.".into(), "failed");
+    }
+}
+
+/// Approved in the chat, but the same action went through moments ago:
+/// not done twice.
+pub fn duplicate_in_chat(tool: &str, args: &Value, account: Option<&str>) {
+    settle_in_chat(tool, args, account, "cancelled", "Not sent twice: the same one went through a moment ago.".into(), "duplicate");
+}
+
+/// Approved in the chat, but no answer says whether it went through: the
+/// card says so, the same warning as an approval from the card itself.
+pub fn unconfirmed_in_chat(tool: &str, args: &Value, account: Option<&str>, why: &str) {
+    let result = format!("Approved in the chat, but I couldn't confirm it went through ({why}). Check before trying again: it may have run.");
+    settle_in_chat(tool, args, account, "failed", result, "unconfirmed");
+}
+
+/// The chat's yes takes the waiting card, as a tap on it does (`approve`):
+/// false when it was rejected or expired first, so nothing may start.
+pub fn claim_in_chat(tool: &str, args: &Value, account: Option<&str>) -> bool {
+    expire_now();
+    let mut list = LIST.lock();
+    list.iter_mut().find(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)).map(|a| {
+        a.state = "sending".into();
+        a.result = CLAIMED.into();
+    }).is_some()
+}
+
+const CLAIMED: &str = "Approved in the chat. Starting it…";
+
+fn settle_in_chat(tool: &str, args: &Value, account: Option<&str>, state: &str, result: String, label: &str) {
     let settled = {
         let mut list = LIST.lock();
-        list.iter_mut().find(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)).map(|a| {
-            a.state = if ok { "sent" } else { "failed" }.into();
-            a.result = if ok { "Approved in the chat — done.".into() } else { "Approved in the chat, but the app reported a failure.".into() };
+        // The card the chat claimed first: a newer waiting copy of the same
+        // action (asked again meanwhile) is a different card.
+        let claimed = list.iter().position(|a| a.state == "sending" && a.result == CLAIMED && same_tool_action(a, tool, args, account));
+        let at = claimed.or_else(|| list.iter().position(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)));
+        at.map(|i| &mut list[i]).map(|a| {
+            a.state = state.into();
+            a.result = result;
             a.clone()
         })
     };
     if let Some(a) = settled {
-        history(&Entry::of(&a, if ok { "approved in chat" } else { "failed" }, "chat"));
+        history(&Entry::of(&a, label, "chat"));
         changed();
     }
 }
@@ -1501,6 +1543,43 @@ mod tests {
         let (got, id) = worker.join().unwrap();
         assert!(matches!(got, Answer::Gone(_)));
         assert_eq!(list().iter().find(|x| Some(&x.id) == id.as_ref()).unwrap().state, "cancelled");
+    }
+
+    #[test]
+    fn only_the_closing_question_leaves_the_card() {
+        let _turn = TURN.lock();
+        clear();
+        let ask = "Want me to go ahead? Say “yes, send it” — or tell me what to change.";
+        let args = json!({ "name": "Quote", "data": { "text": ask } });
+        hold("N8N_RUN_WORKFLOW", &args, None, "n8n", &format!("Here's what I'd do: start it with:
+{ask}
+
+{ask}"));
+        let draft = list()[0].draft.clone();
+        assert_eq!(draft.matches(ask).count(), 1, "the input's own copy stays, the closing one goes: {draft}");
+        assert!(draft.ends_with(ask) && draft.starts_with("Here's what I'd do"), "{draft}");
+        clear();
+    }
+
+    #[test]
+    fn the_chat_yes_and_a_phone_reject_never_both_win() {
+        let _turn = TURN.lock();
+        clear();
+        let args = json!({ "name": "Ping", "data": {}, "hook": "h" });
+        // Rejected first: the chat's yes can't start it.
+        let id = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
+        reject(&id, "phone").unwrap();
+        assert!(!claim_in_chat("N8N_RUN_WORKFLOW", &args, None));
+        // Claimed first: the reject is refused, and the chat settles its own card.
+        let id = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
+        assert!(claim_in_chat("N8N_RUN_WORKFLOW", &args, None));
+        assert!(reject(&id, "phone").is_err());
+        // Asked again while it sends: the chat settles the card it claimed.
+        let again = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
+        settled_in_chat("N8N_RUN_WORKFLOW", &args, None, true);
+        assert_eq!(list().iter().find(|a| a.id == id).unwrap().state, "sent");
+        assert_eq!(list().iter().find(|a| a.id == again).unwrap().state, "waiting");
+        clear();
     }
 
     #[test]
