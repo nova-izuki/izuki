@@ -129,6 +129,12 @@ pub fn touched() -> u64 {
     TOUCHED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The Izuki browser is the window in front: the person may be clicking in
+/// it, and a click there can't be told from Izuki's own Next.
+pub fn in_front() -> bool {
+    APP.get().and_then(|a| a.get_window(LABEL)).is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
+}
+
 fn touch() {
     TOUCHED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
@@ -1075,7 +1081,7 @@ pub struct BookPage {
 const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
     heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
     text: (document.body?.innerText || '').slice(0, 60000), \
-    signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : getComputedStyle(e).visibility === 'visible')) })";
+    signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : ((n) => { if (getComputedStyle(n).visibility !== 'visible') return false; for (; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || Number(s.opacity) === 0) return false; } return true; })(e))) })";
 
 /// Press the page's own Next (a `rel=next` link first), never anything that
 /// hands work in. Says what it pressed, or "" when there's no next page.
