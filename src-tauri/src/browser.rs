@@ -67,13 +67,21 @@ fn window() -> Result<Webview> {
             // is out of the page's reach, so it's asked itself (add_frames).
             .initialization_script_for_all_frames(include_str!("browser-page.js"))
             .on_download(|_, event| on_download(event))
-            .on_page_load(|_, load| tell_bar("izuki://browser-url", load.url().as_str())),
+            .on_page_load(|_, load| tell_bar("izuki://browser-url", load.url().as_str()))
+            .on_navigation(|_| {
+                navigating();
+                true
+            }),
         LogicalPosition::new(0.0, BAR_H),
         LogicalSize::new(w, h - BAR_H),
     )?;
     // The bar keeps its height; the page takes the rest.
     let resized = win.clone();
     win.on_window_event(move |e| {
+        // Clicked into: the person is using it.
+        if let WindowEvent::Focused(true) = e {
+            touch();
+        }
         if let WindowEvent::Resized(size) = e {
             let logical = size.to_logical::<f64>(resized.scale_factor().unwrap_or(1.0));
             if let Some(bar) = resized.get_webview(BAR) {
@@ -109,10 +117,37 @@ impl Drop for Busy {
     }
 }
 
+/// Counts every time the browser is moved by anything but book capture's own
+/// Next: the bar, a click into the window, a page opened some other way.
+/// Book capture stops when it changes, so it never saves or presses on a page
+/// the person went to (bookcapture.rs).
+static TOUCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// When book capture last pressed Next (ms): a page change soon after is its own.
+static NEXT_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+pub fn touched() -> u64 {
+    TOUCHED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn touch() {
+    TOUCHED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// A new page starting: book capture's own if it pressed Next in the last
+/// ten seconds (a redirect after it included), else someone else's.
+fn navigating() {
+    if crate::model::now_ms() - NEXT_AT.load(std::sync::atomic::Ordering::SeqCst) > 10_000 {
+        touch();
+    }
+}
+
 /// The bar's buttons and address box. The person is taking over here, so
 /// these don't wait for Izuki's lock. Says the address open now.
 pub fn bar(action: &str, url: Option<&str>) -> Result<String> {
     let w = window()?;
+    if !matches!(action, "here" | "hide") {
+        touch();
+    }
     match action {
         "back" => w.eval("history.back()")?,
         "forward" => w.eval("history.forward()")?,
@@ -1047,7 +1082,7 @@ pub struct BookPage {
 const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
     heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
     text: (document.body?.innerText || '').slice(0, 60000), \
-    signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0) })";
+    signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : getComputedStyle(e).visibility === 'visible')) })";
 
 /// Press the page's own Next (a `rel=next` link first), never anything that
 /// hands work in. Says what it pressed, or "" when there's no next page.
@@ -1117,6 +1152,7 @@ pub fn book_next(saved: &BookPage) -> Result<Next> {
     let saved_url = saved.url.as_str();
     // Checked in the same script that presses, so the page can't change in between.
     let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
+    NEXT_AT.store(crate::model::now_ms(), std::sync::atomic::Ordering::SeqCst);
     match run_top(&w, &top)?.as_str() {
         "moved" => return Ok(Next::Moved),
         "" => {}
@@ -1346,6 +1382,20 @@ fn devtools(_: &Webview, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Book capture's own Next (and a redirect right after) isn't someone
+    /// else moving the browser; any other page change is.
+    #[test]
+    fn only_book_captures_own_next_leaves_the_browser_untouched() {
+        use std::sync::atomic::Ordering::SeqCst;
+        NEXT_AT.store(crate::model::now_ms(), SeqCst);
+        let before = touched();
+        navigating();
+        assert_eq!(touched(), before, "its own Next");
+        NEXT_AT.store(crate::model::now_ms() - 60_000, SeqCst);
+        navigating();
+        assert_eq!(touched(), before + 1, "a page opened some other way");
+    }
 
     /// A control is named for the record by page and name, never by number,
     /// state or value: the same control after a restart is the same thing.

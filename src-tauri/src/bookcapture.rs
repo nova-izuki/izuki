@@ -107,11 +107,18 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     let (mut saved, mut pages) = (0usize, 0usize);
     let mut notes: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
+    // The browser as book capture found it: anything else moving it after
+    // this (the person, mostly) stops the capture before it saves or presses.
+    let mut mine: Option<u64> = None;
+    let took_over = "Stopped: you used the Izuki browser, so I didn't save or press anything on that page. Ask again to carry on.";
     for _ in 0..MAX_PAGES {
         if STOP.load(Ordering::SeqCst) {
             return Ok(summary("Stopped.", &book, saved, &notes));
         }
         let page = crate::browser::book_page()?;
+        if *mine.get_or_insert_with(crate::browser::touched) != crate::browser::touched() {
+            return Ok(summary(took_over, &book, saved, &notes));
+        }
         if page.sign_in {
             crate::browser::reveal();
             bail!("the book wants you to sign in first. I opened the Izuki browser: sign in there once (I never type passwords), then ask me again");
@@ -139,6 +146,9 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             notes.push(note.title.clone());
         }
         let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
+        if mine != Some(crate::browser::touched()) {
+            return Ok(summary(took_over, &book, saved, &notes));
+        }
         match crate::browser::book_next(&page)? {
             crate::browser::Next::Pressed => {}
             crate::browser::Next::End => break,
