@@ -101,7 +101,7 @@ export function DrawTab() {
         {/* live hand preview surface */}
         <div
           ref={previewRef}
-          className="relative h-[162px] w-full overflow-hidden rounded-t-[22px] border-b border-white/8"
+          className="relative h-[150px] w-full overflow-hidden rounded-t-[22px] border-b border-white/8"
           style={{
             background:
               "repeating-linear-gradient(0deg,rgba(255,255,255,0.028) 0 1px,transparent 1px 22px)," +
@@ -127,10 +127,10 @@ export function DrawTab() {
           </div>
         </div>
 
-        <div className="relative p-[16px]">
+        <div className="relative p-[18px]">
           <div className="flex items-end justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-bold tracking-[-0.015em] text-izk-ink">
+              <h2 className="text-[16px] font-bold tracking-[-0.02em] text-izk-ink">
                 Draw it. Izuki does it.
               </h2>
               <p className="mt-1 text-[11.5px] leading-relaxed text-izk-muted">
@@ -143,12 +143,12 @@ export function DrawTab() {
             <button
               type="button"
               onClick={() => void api.openOverlay()}
-              className="izk-btn-primary izk-no-drag flex h-[46px] flex-1 items-center justify-center gap-2 whitespace-nowrap text-[15px]"
+              className="izk-btn-primary izk-no-drag flex h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap text-[14.5px]"
             >
               <MousePointerClick size={17} strokeWidth={2.6} />
               Draw now
             </button>
-            <div className="izk-inset flex h-[46px] items-center gap-2 rounded-full px-3.5">
+            <div className="izk-inset flex h-[44px] items-center gap-2 rounded-full px-3.5">
               <Kbd combo={settings.hotkey_draw} />
             </div>
           </div>
