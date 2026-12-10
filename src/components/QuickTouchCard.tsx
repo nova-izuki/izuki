@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { MousePointer2, Mic, Sparkles } from "lucide-react";
 import { useIzuki } from "../lib/store";
 import { api } from "../lib/ipc";
@@ -14,6 +15,36 @@ export function QuickTouchCard() {
   const mode = settings.quick_touch_activation ?? "manual";
   const gesture = settings.quick_touch_gesture ?? "ctrl_right";
   const recording = settings.quick_touch_recording ?? "click";
+  // The three choices have one setup most people want. "Auto" sets exactly
+  // those, never turns the microphone on, and keeps the old values so one tap
+  // can put them back.
+  const [auto, setAuto] = useState<null | { said: string; undo: () => void }>(null);
+  const recommended = () => {
+    const before = {
+      activation: mode,
+      gesture,
+      recording,
+      wake: !!settings.voice_wake_enabled,
+    };
+    patch({
+      quick_touch_activation: "manual",
+      quick_touch_gesture: "ctrl_right",
+      quick_touch_recording: "click",
+      voice_wake_enabled: false,
+    });
+    setAuto({
+      said: "Set to Manual only, Ctrl + right-click and click to record. Hey Nova is off.",
+      undo: () => {
+        patch({
+          quick_touch_activation: before.activation,
+          quick_touch_gesture: before.gesture,
+          quick_touch_recording: before.recording,
+          voice_wake_enabled: before.wake,
+        });
+        setAuto(null);
+      },
+    });
+  };
 
   const setMode = (value: "manual_hey" | "manual" | "hey") => {
     patch({
@@ -35,6 +66,36 @@ export function QuickTouchCard() {
       hint="The small capsule beside your pointer. Plain right-click is never captured; only the gesture you choose opens it. Hand users can assign Quick Touch to an Air-control quick gesture."
     >
       <Row
+        label="In a hurry?"
+        hint="One tap sets the three choices below to the recommended setup. It never turns the microphone or Hey Nova on."
+      >
+        <button
+          type="button"
+          aria-label="Set the recommended Quick Touch setup"
+          onClick={recommended}
+          className="izk-btn-primary izk-no-drag px-3 py-1.5 text-[11px] font-semibold"
+        >
+          Auto: recommended
+        </button>
+      </Row>
+      {auto && (
+        <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-izk-muted">
+          <span>{auto.said}</span>
+          <button
+            type="button"
+            aria-label="Undo the Quick Touch change"
+            onClick={auto.undo}
+            className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px] font-semibold"
+          >
+            Undo
+          </button>
+        </div>
+      )}
+      <p className="mt-1.5 text-[10.5px] leading-snug text-izk-muted">
+        Recommended: Manual only, so nothing listens until you open the capsule. Ctrl + right-click, so a plain right-click still works. Click to record, so a click starts and a click finishes.
+      </p>
+      <div className="izk-divider" />
+      <Row
         label="How I open it"
         hint={
           mode === "manual"
@@ -52,7 +113,7 @@ export function QuickTouchCard() {
           onChange={(e) => setMode(e.target.value as "manual_hey" | "manual" | "hey")}
         >
           <option value="manual_hey">Manual + Hey Nova</option>
-          <option value="manual">Manual only</option>
+          <option value="manual">Manual only (recommended)</option>
           <option value="hey">Hey Nova only</option>
         </select>
       </Row>
@@ -80,7 +141,7 @@ export function QuickTouchCard() {
             patch({ quick_touch_gesture: e.target.value as typeof settings.quick_touch_gesture })
           }
         >
-          <option value="ctrl_right">Ctrl + right-click</option>
+          <option value="ctrl_right">Ctrl + right-click (recommended)</option>
           <option value="right_hold">Right-button hold</option>
           <option value="middle_hold">Middle-button hold</option>
           <option value="side1">Side button 1</option>
@@ -132,7 +193,7 @@ export function QuickTouchCard() {
             patch({ quick_touch_recording: e.target.value as typeof settings.quick_touch_recording })
           }
         >
-          <option value="click">Click to record</option>
+          <option value="click">Click to record (recommended)</option>
           <option value="hold">Hold to talk</option>
           <option value="continuous">Continuous</option>
         </select>
