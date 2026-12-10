@@ -1152,6 +1152,12 @@ pub fn settled_in_chat(tool: &str, args: &Value, account: Option<&str>, ok: bool
     }
 }
 
+/// Approved in the chat, but the same action went through moments ago:
+/// not done twice.
+pub fn duplicate_in_chat(tool: &str, args: &Value, account: Option<&str>) {
+    settle_in_chat(tool, args, account, "cancelled", "Not sent twice: the same one went through a moment ago.".into(), "duplicate");
+}
+
 /// Approved in the chat, but no answer says whether it went through: the
 /// card says so, the same warning as an approval from the card itself.
 pub fn unconfirmed_in_chat(tool: &str, args: &Value, account: Option<&str>, why: &str) {
@@ -1175,8 +1181,11 @@ const CLAIMED: &str = "Approved in the chat. Starting it…";
 fn settle_in_chat(tool: &str, args: &Value, account: Option<&str>, state: &str, result: String, label: &str) {
     let settled = {
         let mut list = LIST.lock();
-        let mine = |a: &Approval| a.state == "waiting" || (a.state == "sending" && a.result == CLAIMED);
-        list.iter_mut().find(|a| mine(a) && same_tool_action(a, tool, args, account)).map(|a| {
+        // The card the chat claimed first: a newer waiting copy of the same
+        // action (asked again meanwhile) is a different card.
+        let claimed = list.iter().position(|a| a.state == "sending" && a.result == CLAIMED && same_tool_action(a, tool, args, account));
+        let at = claimed.or_else(|| list.iter().position(|a| a.state == "waiting" && same_tool_action(a, tool, args, account)));
+        at.map(|i| &mut list[i]).map(|a| {
             a.state = state.into();
             a.result = result;
             a.clone()
@@ -1565,8 +1574,11 @@ mod tests {
         let id = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
         assert!(claim_in_chat("N8N_RUN_WORKFLOW", &args, None));
         assert!(reject(&id, "phone").is_err());
+        // Asked again while it sends: the chat settles the card it claimed.
+        let again = hold("N8N_RUN_WORKFLOW", &args, None, "n8n", "Draft");
         settled_in_chat("N8N_RUN_WORKFLOW", &args, None, true);
         assert_eq!(list().iter().find(|a| a.id == id).unwrap().state, "sent");
+        assert_eq!(list().iter().find(|a| a.id == again).unwrap().state, "waiting");
         clear();
     }
 

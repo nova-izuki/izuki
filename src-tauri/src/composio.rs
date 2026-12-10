@@ -699,14 +699,15 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                         crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
                         return Ok(Answer { text: draft, links });
                     }
-                    if !reserve(key) {
-                        return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
-                    }
                     PROPOSED.lock().take();
-                    // A reject on the phone at the same moment wins or loses here, never both.
+                    // The card first, as a tap on it does (approve, then reserve):
+                    // a reject or a yes on the phone at the same moment wins or loses here.
                     if !crate::approvals::claim_in_chat(N8N_TOOL, &args, None) {
-                        release(key);
-                        return Ok(Answer { text: format!("The \"{name}\" workflow's card isn't waiting any more (rejected or expired), so I didn't start it."), links });
+                        return Ok(Answer { text: format!("The \"{name}\" workflow's card isn't waiting any more (answered on the phone, or expired), so I didn't start it from here."), links });
+                    }
+                    if !reserve(key) {
+                        crate::approvals::duplicate_in_chat(N8N_TOOL, &args, None);
+                        return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                     }
                     match n8n_after_yes(name, &args, key, start_n8n) {
                         Ok(said) => {
@@ -741,14 +742,16 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                     crate::approvals::hold(tool, &args, step["run"]["account"].as_str(), &pretty(&app_of(tool)), &draft);
                     return Ok(Answer { text: draft, links });
                 }
-                if !reserve(key) {
-                    return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
-                }
                 PROPOSED.lock().take();
-                // A reject on the phone at the same moment wins or loses here, never both.
-                if !crate::approvals::claim_in_chat(tool, &args, step["run"]["account"].as_str()) {
-                    release(key);
-                    return Ok(Answer { text: "That draft's card isn't waiting any more (rejected or expired), so I didn't send it. Ask me again if you still want it.".into(), links });
+                // The card first, as a tap on it does (approve, then reserve):
+                // a reject or a yes on the phone at the same moment wins or loses here.
+                let account = step["run"]["account"].as_str();
+                if !crate::approvals::claim_in_chat(tool, &args, account) {
+                    return Ok(Answer { text: "That draft's card isn't waiting any more (answered on the phone, or expired), so I didn't send it from here.".into(), links });
+                }
+                if !reserve(key) {
+                    crate::approvals::duplicate_in_chat(tool, &args, account);
+                    return Ok(Answer { text: "That exact one already went through a moment ago — I didn't do it twice.".into(), links });
                 }
                 eprintln!("[apps] {tool} — the user said yes");
             }
