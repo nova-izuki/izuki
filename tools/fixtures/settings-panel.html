@@ -1,0 +1,34 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Settings top fixture</title></head>
+<body style="margin:0;background:#0b0b12;min-height:100vh">
+<div id="root"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { SettingsTab } from '/src/components/tabs/SettingsTab.tsx';
+import { StatusToast } from '/src/components/StatusToast.tsx';
+import { useIzuki } from '/src/lib/store.ts';
+import '/src/styles.css';
+
+// The owner's card was moved to the top, where it covered the Shortcuts list.
+localStorage.setItem('izuki.task.stage', JSON.stringify({ x: 8, y: 8, w: 420 }));
+useIzuki.setState({
+  tab: 'settings',
+  status: { kind: 'error', message: 'Stopped.', detail: 'I stopped when you asked.' },
+});
+
+const main = React.createElement('main', {
+  id: 'settings-main',
+  className: 'izk-content relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[18px] py-[16px]',
+  style: { height: '100vh' },
+}, React.createElement(SettingsTab));
+
+createRoot(document.getElementById('root')).render(
+  React.createElement('div', { className: 'izk-window', style: { height: '100vh' } },
+    React.createElement('div', { className: 'izk-sheet izk-grain izk-nova-surface flex h-full flex-col', style: { height: '100vh' } },
+      React.createElement(StatusToast),
+      React.createElement('div', { className: 'izk-divider mx-[18px]' }),
+      main))
+);
+window.testReady = true;
+</script></body></html>
