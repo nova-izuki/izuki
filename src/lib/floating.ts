@@ -73,7 +73,9 @@ function fit(b: Box, lim: Limits): Box {
  * that never travels past a few pixels counts as a click instead of a drag,
  * so the same element can be both a button and a drag handle.
  */
-export function useFloating(key: string, initial: () => Box, lim: Limits) {
+/** `reachable`: the person can still drag it while Izuki is acting (its own
+ * injected clicks are shielded, as for the Task Stage; hitTest.ts). */
+export function useFloating(key: string, initial: () => Box, lim: Limits, reachable = false) {
   const [box, setBox] = useState<Box>(() => fit(load(key) ?? initial(), lim));
   const boxRef = useRef(box);
   boxRef.current = box;
@@ -104,7 +106,7 @@ export function useFloating(key: string, initial: () => Box, lim: Limits) {
       const sy = e.clientY;
       const b0 = boxRef.current;
       let moved = false;
-      lockHit();
+      lockHit(reachable);
 
       const move = (ev: PointerEvent) => {
         const dx = ev.clientX - sx;
@@ -143,7 +145,7 @@ export function useFloating(key: string, initial: () => Box, lim: Limits) {
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", up);
     },
-    [lim]
+    [lim, reachable]
   );
 
   return { box, setBox, begin, reset };
