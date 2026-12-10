@@ -565,6 +565,8 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         return Some(blocking(move || crate::logins::ability(&details)).await.unwrap_or_else(|e| format!("The sign-in log couldn't be read: {e}. Nothing was read, so I won't describe any sign-ins.")));
     }
     if crate::notes::is_study_prompt(&said) { return None; }
+    // How you write, learned for drafting in your style (style.rs).
+    crate::style::note(&said);
     if crate::brain::direct_answer_requested(&said) {
         crate::coach::stop();
         return None;
@@ -1240,6 +1242,19 @@ pub fn add_memory(text: String) -> Option<crate::memory::Memory> {
 #[tauri::command]
 pub fn delete_memory(id: String) {
     crate::memory::remove(&id);
+}
+
+/// How you write, as Izuki learned it (style.rs): the sentence (None until
+/// there's enough) and how many messages it's from.
+#[tauri::command]
+pub fn learned_style() -> (Option<String>, u32) {
+    let c = crate::style::counts();
+    (crate::style::describe(&c), c.messages)
+}
+
+#[tauri::command]
+pub fn forget_learned_style() {
+    crate::style::forget();
 }
 
 /// "Forget that I …" — drops every fact mentioning it; returns how many.
