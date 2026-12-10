@@ -106,7 +106,7 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             return Ok(summary("Stopped.", &book, saved, &notes));
         }
         let page = crate::browser::book_page()?;
-        if page.text.trim().len() < 40 && page.sign_in {
+        if page.sign_in {
             crate::browser::reveal();
             bail!("the book wants you to sign in first. I opened the Izuki browser: sign in there once (I never type passwords), then ask me again");
         }
@@ -132,8 +132,10 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             notes.push(note.title.clone());
         }
         let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
-        if !crate::browser::book_next()? {
-            break;
+        match crate::browser::book_next(&page.url)? {
+            crate::browser::Next::Pressed => {}
+            crate::browser::Next::End => break,
+            crate::browser::Next::Moved => return Ok(summary("Stopped: you opened another page in the Izuki browser, so I didn't press anything there.", &book, saved, &notes)),
         }
         if !moved_on(&mark) {
             break;

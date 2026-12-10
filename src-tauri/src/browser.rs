@@ -1040,7 +1040,7 @@ pub struct BookPage {
 const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
     heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
     text: (document.body?.innerText || '').slice(0, 60000), \
-    signIn: !!document.querySelector('input[type=password]') })";
+    signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0) })";
 
 /// Press the page's own Next (a `rel=next` link first), never anything that
 /// hands work in. Says what it pressed, or "" when there's no next page.
@@ -1078,15 +1078,34 @@ pub fn book_page() -> Result<BookPage> {
     Ok(page)
 }
 
+/// What `book_next` did.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    Pressed,
+    /// No next page.
+    End,
+    /// The browser no longer shows the page just saved (the person opened
+    /// another one): nothing was pressed.
+    Moved,
+}
+
 /// Go to the next page of the book: the page's own Next, else one in a frame.
-/// False when there's none to press.
-pub fn book_next() -> Result<bool> {
+/// Only on `saved_url`, the page just saved: the person may have opened
+/// another page in the Izuki browser meanwhile, and Izuki never presses on it.
+pub fn book_next(saved_url: &str) -> Result<Next> {
     let _one = busy("Saving the book");
     let w = window()?;
-    if !run_top(&w, NEXT_JS)?.is_empty() {
-        return Ok(true);
+    // Checked in the same script that presses, so the page can't change in between.
+    let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
+    match run_top(&w, &top)?.as_str() {
+        "moved" => return Ok(Next::Moved),
+        "" => {}
+        _ => return Ok(Next::Pressed),
     }
-    Ok(frame_ids(&w).into_iter().any(|id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())))
+    if current_url() != saved_url {
+        return Ok(Next::Moved);
+    }
+    Ok(if frame_ids(&w).into_iter().any(|id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())) { Next::Pressed } else { Next::End })
 }
 
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.
