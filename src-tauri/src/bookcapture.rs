@@ -82,6 +82,7 @@ pub fn start(app: AppHandle) -> String {
                 (said.clone(), StatusEvent::error(said, e.to_string()))
             }
         };
+        crate::browser::expect_own_page(false);
         RUNNING.store(false, Ordering::SeqCst);
         let _ = app.emit(crate::events::STATUS, status);
         let _ = app.emit("izuki://notes-changed", ());
@@ -102,24 +103,27 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     } else if !crate::browser::current_url().starts_with("http") {
         bail!("there's no book open. Open the first page you want saved in Chrome or in the Izuki browser, then ask again");
     }
+    // The browser as book capture found it, before the first page is read:
+    // anything else moving it after this (the person, mostly), or the
+    // browser being in front, stops the capture before it saves or presses.
+    let start = crate::browser::touched();
+    let mut front = crate::browser::in_front();
     let mut book = String::new();
     let mut chapter = String::new();
     let (mut saved, mut pages) = (0usize, 0usize);
     let mut notes: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
-    // The browser as book capture found it: anything else moving it after
-    // this (the person, mostly) stops the capture before it saves or presses.
-    let mut mine: Option<u64> = None;
-    // In front at any moment of a wait for the next page.
-    let mut front = false;
     let took_over = "Stopped: you were using the Izuki browser, so I didn't save or press anything on that page. \
                      To let me carry on behind you, click another window (or close the Izuki browser) and ask again.";
+    let took_over_after = "Stopped: you were using the Izuki browser, so I didn't go on to the next page (this one is saved). \
+                           To let me carry on behind you, click another window (or close the Izuki browser) and ask again.";
     for _ in 0..MAX_PAGES {
         if STOP.load(Ordering::SeqCst) {
             return Ok(summary("Stopped.", &book, saved, &notes));
         }
         let page = crate::browser::book_page()?;
-        let start = *mine.get_or_insert_with(crate::browser::touched);
+        // The page capture was waiting for is read: any page change from here is someone else's.
+        crate::browser::expect_own_page(false);
         if taken_over(start, crate::browser::touched(), front || crate::browser::in_front()) {
             return Ok(summary(took_over, &book, saved, &notes));
         }
@@ -150,13 +154,11 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             notes.push(note.title.clone());
         }
         let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
-        if taken_over(start, crate::browser::touched(), crate::browser::in_front()) {
-            return Ok(summary(took_over, &book, saved, &notes));
-        }
-        match crate::browser::book_next(&page)? {
+        // Checked again inside book_next, right before it presses.
+        match crate::browser::book_next(&page, start)? {
             crate::browser::Next::Pressed => {}
             crate::browser::Next::End => break,
-            crate::browser::Next::Moved => return Ok(summary("Stopped: you opened another page in the Izuki browser, so I didn't press anything there.", &book, saved, &notes)),
+            crate::browser::Next::Moved => return Ok(summary(took_over_after, &book, saved, &notes)),
         }
         if !moved_on(&mark, &mut front) {
             return Ok(summary("Stopped: the next page never loaded, so the rest of the book isn't saved yet. Ask again to carry on from here.", &book, saved, &notes));
@@ -173,6 +175,7 @@ fn taken_over(start: u64, now: u64, in_front: bool) -> bool {
 
 /// Wait for the next page to show (up to 15 s): false if it never changed.
 fn moved_on(before: &str, front: &mut bool) -> bool {
+    *front |= crate::browser::in_front();
     for _ in 0..30 {
         std::thread::sleep(Duration::from_millis(500));
         *front |= crate::browser::in_front();
