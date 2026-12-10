@@ -1787,7 +1787,8 @@
       w.append(key);
     }
 
-    // Six one-tap starts on Android, five on iPhone. Each opens the real
+    // Six one-tap starts on Android, five on iPhone, Talk and the PC on the
+    // web (the phone-only guides need the app). Each opens the real
     // call, sheet or PC link; none of them invents a state.
     const tiles = el("div", "fh-tiles");
     const tile = (icon, label, sub, go) => {
@@ -1805,11 +1806,13 @@
       tile("shot", "A screenshot", "Ask what it means", () => openGuide("explain"));
       tile("drive", "Drive mode", "Hands-free co-pilot", () => openGuide("drive"));
       tile("pc", "Your PC", "Remote and missions", () => $("go-remote")?.click());
-    } else {
+    } else if (onAndroid) {
       tile("screen", "My screen", "Explain what you see", () => openGuide("screen"));
       tile("agent", "Do it for me", "One visible step", () => openGuide("agent"));
       tile("pilot", "Autopilot", "Watch each step", () => openGuide("pilot"));
       tile("wake", "Wake word", "“Hey Nova”", () => openGuide("wake"));
+      tile("pc", "Use my PC", "Its screen and files", () => $("go-remote")?.click());
+    } else {
       tile("pc", "Use my PC", "Its screen and files", () => $("go-remote")?.click());
     }
     w.appendChild(tiles);
