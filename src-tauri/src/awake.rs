@@ -8,6 +8,39 @@
 //! PC sitting unlocked. Work that needs the screen reports that the PC is
 //! locked instead of pretending.
 
+/// Wake the PC from sleep at this time (ms since 1970), or None to stop:
+/// a routine that's on runs while the PC sleeps. One wake time at a time,
+/// for as long as Izuki runs. Windows' "Allow wake timers" power setting
+/// still decides; true when Windows took the timer.
+pub fn wake_at(ms: Option<i64>) -> bool {
+    static SET: parking_lot::Mutex<Option<i64>> = parking_lot::Mutex::new(None);
+    let mut set = SET.lock();
+    if *set == ms {
+        return true;
+    }
+    #[cfg(windows)]
+    let ok = unsafe {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{CancelWaitableTimer, CreateWaitableTimerW, SetWaitableTimer};
+        static TIMER: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+        let raw = *TIMER.get_or_init(|| CreateWaitableTimerW(None, true, None).map_or(0, |h| h.0 as isize));
+        let timer = HANDLE(raw as *mut core::ffi::c_void);
+        raw != 0
+            && match ms {
+                // Absolute UTC time in 100 ns steps since 1601.
+                Some(ms) => SetWaitableTimer(timer, &((ms + 11_644_473_600_000) * 10_000), 0, None, None, true).is_ok(),
+                None => CancelWaitableTimer(timer).is_ok(),
+            }
+    };
+    #[cfg(not(windows))]
+    let ok = ms.is_none();
+    if ok {
+        *set = ms;
+        eprintln!("[awake] wake timer: {}", ms.map_or("off".into(), |m| chrono::DateTime::from_timestamp_millis(m).map_or(m.to_string(), |t| t.with_timezone(&chrono::Local).to_string())));
+    }
+    ok
+}
+
 /// Holds sleep off for as long as it lives (on this thread).
 pub struct KeepAwake {
     _private: (),
@@ -589,4 +622,17 @@ mod tests {
 
     /// The hold tests share one global hold, so they run one at a time.
     static HOLD_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+}
+
+#[cfg(all(test, windows))]
+mod wake_test {
+    /// Windows takes a wake time an hour away, then lets it go (nothing is
+    /// left set). `cargo test --lib wake_test -- --ignored`
+    #[test]
+    #[ignore]
+    fn windows_takes_and_cancels_a_wake_time() {
+        let later = chrono::Utc::now().timestamp_millis() + 3_600_000;
+        assert!(super::wake_at(Some(later)));
+        assert!(super::wake_at(None));
+    }
 }

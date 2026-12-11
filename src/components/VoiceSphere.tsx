@@ -104,7 +104,7 @@ export function VoiceSphere({
     const off = on<void>(EV.settingsChanged, refresh);
     return () => { alive = false; void off.then((f) => f()); };
   }, []);
-  const { box, setBox, begin, reset } = useFloating("izuki.sphere", initialBox, LIMITS);
+  const { box, setBox, begin, reset } = useFloating("izuki.sphere", initialBox, LIMITS, true);
 
   // Always a circle: whichever side a drag grew, the other follows.
   useEffect(() => {
@@ -136,6 +136,7 @@ export function VoiceSphere({
         <motion.div
           key="sphere"
           data-izk-hit
+          data-izk-task
           initial={{ opacity: 0, scale: 0.6 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.7 }}

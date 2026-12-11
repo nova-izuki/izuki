@@ -20,12 +20,12 @@ import {
 } from "lucide-react";
 import { api, emit, EV, on, type InboxItem, type Mission } from "../lib/ipc";
 import { useIzuki, type TabId } from "../lib/store";
-import type { ApprovalRequest, StatusEvent } from "../lib/types";
+import type { ApprovalRequest, Note, StatusEvent } from "../lib/types";
 import { brainReady } from "../lib/setup";
 import { ended, readStep } from "./TaskStage";
 import { NovaCore, type CoreState } from "./NovaCore";
 import { FeatureFinder } from "./FeatureFinder";
-import { DrawCommandBar } from "./TalkToIzuki";
+import { DrawCommandBar, type Starter, type StarterIdea } from "./TalkToIzuki";
 import { StatusToast } from "./StatusToast";
 import { UpdateNotice } from "./UpdateNotice";
 import { ScrollButtons } from "./ScrollButtons";
@@ -50,17 +50,18 @@ const PLACES: Array<{
   icon: ReactNode;
   tabs: Array<{ value: TabId; label: string; icon: ReactNode }>;
 }> = [
-  {
-    id: "talk",
-    label: "Talk",
-    icon: <MessageCircle size={18} strokeWidth={1.7} />,
-    tabs: [{ value: "chat", label: "Talk", icon: null }],
-  },
+  // Draw first: the owner asked for it at the top of the list.
   {
     id: "draw",
     label: "Draw",
     icon: <PenLine size={18} strokeWidth={1.7} />,
     tabs: [{ value: "draw", label: "Draw", icon: null }],
+  },
+  {
+    id: "talk",
+    label: "Talk",
+    icon: <MessageCircle size={18} strokeWidth={1.7} />,
+    tabs: [{ value: "chat", label: "Talk", icon: null }],
   },
   {
     id: "library",
@@ -112,20 +113,48 @@ const PLACES: Array<{
     ],
   },
 ];
+/** Where an unknown tab lands: Talk (no longer first in the list). */
+const HOME = PLACES.find((p) => p.id === "talk") ?? PLACES[0];
+
 const placeOf = (tab: TabId) =>
-  PLACES.find((p) => p.tabs.some((t) => t.value === tab)) ?? PLACES[0];
+  PLACES.find((p) => p.tabs.some((t) => t.value === tab)) ?? HOME;
 
 /** Wide enough for the conversation and the stage side by side. */
 const WIDE = 980;
 
+/** Real things Create can make now: Word, PowerPoint and Excel files are
+ * built from the chat ([WRITE:] in chat.rs); the rest asks for the topic. */
+const createIdeas = async (): Promise<StarterIdea[]> => [
+  { label: "A Word document", say: "Write a Word document about " },
+  { label: "Slides", say: "Make a PowerPoint about " },
+  { label: "A spreadsheet", say: "Make an Excel sheet of " },
+  { label: "An email draft", say: "Draft an email to " },
+  { label: "Notes from this page", say: "save this page to my notes", send: true },
+];
+
+/** Learn starts from what you have: your newest notes' subject, your cards. */
+const learnIdeas = async (): Promise<StarterIdea[]> => {
+  const notes = await api.notesList().catch(() => [] as Note[]);
+  const newest = [...notes].sort((a, b) => b.updated_at - a.updated_at);
+  const subject = newest.map((n) => n.context?.subject?.trim() || "").find(Boolean);
+  return [
+    { label: "Explain my screen", say: "explain what's on my screen", send: true },
+    ...(subject ? [{ label: `Quiz me on ${subject}`, say: `quiz me on ${subject}`, send: true }] : []),
+    ...(notes.some((n) => n.cards?.length) ? [{ label: "Practise my cards", say: "practise my cards", send: true }] : []),
+    { label: "Save this book to Notes", say: "save the whole book to my notes", send: true },
+    { label: "A topic", say: "Teach me about " },
+  ];
+};
+
 /** One tap starts the sentence; the person only finishes it. The line under
- * each says what it does, plainly (Freebuff's one-tap paths, #280). */
-const STARTERS: Array<[string, ReactNode, string, string]> = [
+ * each says what it does, plainly (Freebuff's one-tap paths, #280). Create
+ * and Learn open real things to do now instead. */
+const STARTERS: Starter[] = [
   ["Use my PC", <Monitor key="pc" size={18} />, "Open ", "Opens, clicks, types"],
-  ["Create", <PenLine key="create" size={18} />, "Write ", "Write anything"],
+  ["Create", <PenLine key="create" size={18} />, "Write ", "Docs, slides, sheets", createIdeas],
   ["Research", <Search key="research" size={18} />, "Research ", "Searches, sums it up"],
   ["Build", <Code2 key="build" size={18} />, "Build ", "Apps, sites, code"],
-  ["Learn", <BookOpen key="learn" size={18} />, "Teach me about ", "Explained simply"],
+  ["Learn", <BookOpen key="learn" size={18} />, "Teach me about ", "Quiz, cards, explain", learnIdeas],
 ];
 
 /** The approvals waiting for a yes (approvals.rs), oldest first. */
@@ -261,7 +290,7 @@ export function NovaStage({
   const here = placeOf(tab);
   lastIn.current[here.id] = tab;
   const go = (id: string) => {
-    const place = PLACES.find((p) => p.id === id) ?? PLACES[0];
+    const place = PLACES.find((p) => p.id === id) ?? HOME;
     setTab(lastIn.current[place.id] ?? place.tabs[0].value);
   };
 
