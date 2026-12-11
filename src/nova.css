@@ -572,6 +572,19 @@
   padding: 20px 22px 18px;
   border-bottom: 1px solid var(--nova-hair);
 }
+/* On every page but Home the stage is a readout, not a second title: the
+   state steps down so the page's own heading stays the loudest thing. */
+.nova-stage:not([data-home]) .nova-live {
+  padding: 14px 20px 12px;
+}
+.nova-stage:not([data-home]) .nova-live-word {
+  margin-top: 6px;
+  font-size: 19px;
+}
+.nova-stage:not([data-home]) .nova-live-note {
+  margin-top: 3px;
+  font-size: 12px;
+}
 .nova-live-word {
   display: flex;
   align-items: center;
@@ -980,6 +993,12 @@
     0 22px 60px rgba(0, 0, 0, 0.45),
     0 0 0 1px rgba(120, 232, 213, 0.18),
     0 0 34px rgba(120, 232, 213, 0.14);
+}
+/* Talk at 760: the message box took the last of the row, so the mint Send
+   wrapped alone onto a second line (and under the window at 620 high).
+   A smaller basis keeps Send beside the box, where it belongs. */
+.izk-window[data-layout="stage"] .izk-chat-composer .izk-composer textarea.izk-field {
+  flex-basis: 150px;
 }
 
 @media (prefers-reduced-motion: reduce) {
