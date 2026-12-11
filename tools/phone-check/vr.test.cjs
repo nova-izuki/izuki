@@ -756,7 +756,8 @@ test("the Quest app opens a full-screen way in, even over an old chat", () => {
   assert.match(src, /exited\(\) \{\s*\/\/[^\n]*\n\s*if \(asApp\) g\.setTimeout\?\.\(launcher/, "leaving the room in the app goes back to the launcher");
   assert.match(src, /Enter the room/);
   assert.match(src, /Chat here instead/);
-  assert.match(src, /prefers-reduced-motion:reduce\)\{\.vr-launch-orb\{animation:none\}/, "the orb stays still with reduced motion");
+  assert.doesNotMatch(src, /vr-launch-orb|vrl-breathe/, "the flat launcher has no orb and no moving glow");
+  assert.match(src, /\.vr-launch\{[^}]*background:#070a12/, "the launcher sits on the flat ground");
 });
 
 test("dream mode: which words build a world, and which don't", () => {

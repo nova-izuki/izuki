@@ -7,7 +7,9 @@ pub mod direct;
 pub mod haze;
 pub mod attachments;
 pub mod briefing;
+pub mod bookcapture;
 pub mod browser;
+pub mod habits;
 pub mod bugs;
 pub mod agent_notes;
 /// The Smart Vision Developer Observer — owner-only, compiled in only via
@@ -144,6 +146,7 @@ pub mod state;
 pub mod store;
 pub mod suggest;
 pub mod stt;
+pub mod style;
 pub mod tags;
 pub mod telegram;
 pub mod tray;
@@ -375,6 +378,8 @@ pub fn run() {
             commands::list_memories,
             commands::add_memory,
             commands::delete_memory,
+            commands::learned_style,
+            commands::forget_learned_style,
             commands::forget_memories,
             commands::clear_memories,
             commands::speak_cloud,

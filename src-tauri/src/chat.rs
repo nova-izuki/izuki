@@ -1995,11 +1995,11 @@ fn messages_for(history: &[Turn], style: Style) -> Vec<Value> {
 
 /// The user's own writing style (Settings), for anything written for them to send.
 pub fn writing_style_block() -> String {
-    let style = crate::state::store().settings().writing_style;
-    let style = style.trim();
-    if style.is_empty() {
+    let typed = crate::state::store().settings().writing_style;
+    // The style typed in Settings wins; otherwise the one learned (style.rs).
+    let Some(style) = Some(typed.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| crate::habits::learning().then(|| crate::style::describe(&crate::style::counts())).flatten()) else {
         return String::new();
-    }
+    };
     let style: String = style.chars().take(600).collect();
     format!("\n\nTHE USER'S WRITING STYLE — use it for anything you write for them to send or post (emails, messages, replies, posts, cover letters), not for your own chat replies: {style}\n")
 }

@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dot — IZUKI NOVA ambient presence</title>
+<meta name="description" content="Dot: a composer-less IZUKI study. A chrome presence that wakes, reads the app in front, connects Gmail and other apps, uses the web and asks before it acts.">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="./base.css">
+<link rel="stylesheet" href="./dot.css">
+</head>
+<body data-concept="dot" data-state="awake">
+  <svg class="x-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M3 10h18"></path></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l4 4v16H6z"></path><path d="M14 2v5h5"></path></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m17 17 4 4"></path></symbol>
+  </svg>
+  <div class="x-wall" aria-hidden="true"></div>
+
+  <div class="x-desktop" aria-hidden="true">
+    <div class="x-window x-mail">
+      <div class="x-winbar">
+        <span class="x-win-dots"><i></i><i></i><i></i></span>
+        <span class="x-win-title">Inbox — sarah@northwind.studio</span>
+        <span class="x-win-controls">— □ ×</span>
+      </div>
+      <div class="x-mail-top">
+        <span class="x-mail-brand">M</span>
+        <span class="x-search">Search mail</span>
+        <span class="x-avatar">SC</span>
+      </div>
+      <div class="x-mail-tools">
+        <span>☐</span><span>↻</span><span>⋮</span>
+        <span class="x-mail-count">1 of 24</span>
+      </div>
+      <div class="x-mail-grid">
+        <div class="x-folders">
+          <span class="is-on">Inbox <b>3</b></span>
+          <span>Starred</span>
+          <span>Snoozed</span>
+          <span>Sent</span>
+          <span>Drafts <b>1</b></span>
+          <span class="x-folder-rule"></span>
+          <span>Projects</span>
+          <span>Receipts</span>
+        </div>
+        <div class="x-msglist">
+          <div class="x-msg is-on"><b><i class="x-unread" aria-hidden="true"></i>Sarah Chen</b><span>Re: Friday walkthrough</span><small>9:38</small></div>
+          <div class="x-msg"><b>Northwind Studio</b><span>Timeline v4 — comments</span><small>8:12</small></div>
+          <div class="x-msg"><b>GitHub</b><span>[izuki] Build passed</span><small>7:55</small></div>
+          <div class="x-msg"><b>Calendar</b><span>Friday · 10:00 — Walkthrough</span><small>Yesterday</small></div>
+        </div>
+        <article class="x-read">
+          <p class="x-read-sub">Re: Friday walkthrough</p>
+          <div class="x-read-from">
+            <span class="x-avatar x-avatar-lg">SC</span>
+            <div>
+              <h2>Sarah Chen <span>&lt;sarah@northwind.studio&gt;</span></h2>
+              <p class="x-read-to">to me · 9:38</p>
+            </div>
+            <span class="x-read-star" aria-hidden="true">☆</span>
+          </div>
+          <p>Hey — Friday at 10 still good? I can bring the prototype and the revised timeline.</p>
+          <p>If we can keep it to 30 minutes, I can get the team notes out the same afternoon.</p>
+          <p>— Sarah</p>
+          <div class="x-read-chip">◷ Fri · 10:00 · Walkthrough</div>
+          <div class="x-read-reply">Reply <span>↩</span></div>
+        </article>
+      </div>
+    </div>
+
+    <div class="x-window x-note">
+      <div class="x-winbar">
+        <span class="x-win-dots"><i></i><i></i><i></i></span>
+        <span class="x-win-title">Today — notes</span>
+        <span class="x-win-controls">— □ ×</span>
+      </div>
+      <div class="x-note-body">
+        <p class="x-note-day">FRIDAY · 08 DEC</p>
+        <h3>Before the walkthrough</h3>
+        <p><span>○</span> Print the revised timeline</p>
+        <p><span>○</span> Charge the demo phone</p>
+        <p><span>●</span> Reply to Sarah</p>
+      </div>
+    </div>
+  </div>
+
+  <header class="x-top">
+    <a class="x-back" href="./index.html">← All studies</a>
+    <p class="x-brand">IZUKI <i>NOVA</i></p>
+    <p class="x-tag">Dot · ambient concept</p>
+    <div class="x-top-actions">
+      <span class="x-demo">Sample data</span>
+      <button class="x-settings-button" type="button" data-open-settings>Settings</button>
+    </div>
+  </header>
+
+  <main class="x-main">
+    <section class="x-presence" data-presence aria-label="IZUKI presence">
+      <div class="x-presence-head">
+        <div class="x-identity">
+          <span class="x-live" aria-hidden="true"></span>
+          <span class="x-identity-name">IZUKI</span>
+          <span class="x-auto" title="I read, draft and prepare. Sending always asks."><i aria-hidden="true"></i> Autopilot</span>
+        </div>
+        <div class="x-head-actions">
+          <button type="button" class="x-head-button" data-action="wake">Talk</button>
+          <button type="button" class="x-head-button x-sleep" data-action="sleep" aria-label="Put IZUKI to sleep">Sleep</button>
+        </div>
+      </div>
+
+      <p class="x-context" data-context>In Gmail · 1 new from Sarah</p>
+      <p class="x-heard" data-heard hidden><span>You said</span> “Reply to Sarah that Friday works.”</p>
+
+      <div class="x-lead">
+        <h2 class="x-headline" data-headline>I can reply to Sarah.</h2>
+        <p class="x-sub" data-sub>She asked if Friday at 10 works. I wrote this — you only need to say yes.</p>
+      </div>
+
+      <section class="x-scene" data-scene-panel="mail">
+        <ol class="x-steps" data-steps aria-label="What I did">
+          <li class="is-done"><i aria-hidden="true">✓</i>Read the email</li>
+          <li class="is-done"><i aria-hidden="true">✓</i>Wrote a reply</li>
+          <li class="is-now"><i aria-hidden="true"></i>Waiting for you</li>
+        </ol>
+
+        <article class="x-action" data-action-card>
+          <div class="x-action-head">
+            <span class="x-avatar x-avatar-sm" aria-hidden="true">SC</span>
+            <div class="x-action-who">
+              <b>To Sarah Chen</b>
+              <small>Friday walkthrough · reply</small>
+            </div>
+            <span class="x-badge">Draft ready</span>
+          </div>
+          <blockquote class="x-draft" data-draft>Friday at 10 works. Bring the prototype and the timeline — I’ll set up the room. See you then.</blockquote>
+          <div class="x-action-buttons">
+            <button type="button" class="x-primary" data-action="send">Send reply <span aria-hidden="true">→</span></button>
+            <button type="button" class="x-ghost" data-action="edit">Change it</button>
+            <button type="button" class="x-ghost" data-action="dismiss">Not now</button>
+          </div>
+          <p class="x-fine">Nothing sends until you tap. I’ll always ask.</p>
+        </article>
+
+        <div class="x-sent" data-sent hidden>
+          <span class="x-check" aria-hidden="true">✓</span>
+          <div>
+            <b>Sent to Sarah.</b>
+            <p>Friday at 10. I’ll tell you when she replies.</p>
+          </div>
+          <button type="button" class="x-ghost" data-action="undo">Undo</button>
+        </div>
+
+        <div class="x-edit" data-edit hidden>
+          <label class="sr-only" for="x-edit-draft">Edit the draft</label>
+          <textarea id="x-edit-draft" data-edit-input rows="3">Friday at 10 works. Bring the prototype and the timeline — I’ll set up the room. See you then.</textarea>
+          <div class="x-edit-actions">
+            <button type="button" class="x-primary" data-action="save-edit">Save draft</button>
+            <button type="button" class="x-ghost" data-action="cancel-edit">Cancel</button>
+          </div>
+        </div>
+
+        <div class="x-quick" aria-label="Other things I can do">
+          <button type="button" class="x-quick-btn" data-action="day"><span aria-hidden="true"><svg class="x-icon"><use href="#i-calendar"></use></svg></span><b>Plan my day</b><small>3 things</small></button>
+          <button type="button" class="x-quick-btn" data-action="files"><span aria-hidden="true"><svg class="x-icon"><use href="#i-file"></use></svg></span><b>Find a file</b><small>1 match</small></button>
+          <button type="button" class="x-quick-btn" data-action="web"><span aria-hidden="true"><svg class="x-icon"><use href="#i-search"></use></svg></span><b>Search the web</b><small>3 sources</small></button>
+        </div>
+      </section>
+
+      <section class="x-scene" data-scene-panel="day" hidden>
+        <div class="x-day-list">
+          <div class="x-day-row"><time>10:00</time><span class="x-day-dot is-live" aria-hidden="true"></span><div><b>Walkthrough with Sarah</b><small>30 min · Studio B</small></div></div>
+          <div class="x-day-row"><time>13:30</time><span class="x-day-dot" aria-hidden="true"></span><div><b>Focus block</b><small>90 min · revised deck</small></div></div>
+          <div class="x-day-row"><time>17:00</time><span class="x-day-dot" aria-hidden="true"></span><div><b>Send the deck</b><small>Northwind Studio</small></div></div>
+        </div>
+        <div class="x-action-buttons">
+          <button type="button" class="x-primary" data-action="day-block">Block 90 minutes</button>
+          <button type="button" class="x-ghost" data-action="mail">Back to email</button>
+        </div>
+        <p class="x-fine">I can move things around. Calendar changes always ask.</p>
+      </section>
+
+      <section class="x-scene" data-scene-panel="files" hidden>
+        <div class="x-file">
+          <span class="x-file-icon" aria-hidden="true">PDF</span>
+          <div><b>Timeline-v4.pdf</b><small>Google Drive · edited Tuesday · 2.4 MB</small></div>
+        </div>
+        <p class="x-file-note">This is the revised timeline Sarah mentioned. I can attach it to the reply.</p>
+        <div class="x-action-buttons">
+          <button type="button" class="x-primary" data-action="file-attach">Attach to reply</button>
+          <button type="button" class="x-ghost" data-action="file-open">Open it</button>
+          <button type="button" class="x-ghost" data-action="mail">Back to email</button>
+        </div>
+        <p class="x-fine">Attaching changes the email, so I’ll show it and ask first.</p>
+      </section>
+
+      <section class="x-scene" data-scene-panel="web" hidden>
+        <p class="x-web-answer">Best window: Saturday, 11am–4pm. Sunday’s line of storms reaches the city after 4pm and clears overnight.</p>
+        <div class="x-sources">
+          <button type="button" class="x-source" data-action="source"><b>NWS Houston</b><small>forecast.weather.gov</small></button>
+          <button type="button" class="x-source" data-action="source"><b>Weather.com</b><small>weather.com</small></button>
+          <button type="button" class="x-source" data-action="source"><b>KHOU 11</b><small>khou.com</small></button>
+        </div>
+        <div class="x-action-buttons">
+          <button type="button" class="x-primary" data-action="web-calendar">Add to calendar</button>
+          <button type="button" class="x-ghost" data-action="web-again">Check again</button>
+          <button type="button" class="x-ghost" data-action="mail">Back to email</button>
+        </div>
+        <p class="x-fine">Sample sources. The real app checks the web and shows the receipts.</p>
+      </section>
+
+      <section class="x-scene" data-scene-panel="all" hidden>
+        <div class="x-cap-grid x-cap-grid-big">
+          <button type="button" class="x-cap" data-goto="mail"><span aria-hidden="true"><svg class="x-icon"><use href="#i-mail"></use></svg></span><b>Email</b><small>Read, reply, send</small></button>
+          <button type="button" class="x-cap" data-goto="day"><span aria-hidden="true"><svg class="x-icon"><use href="#i-calendar"></use></svg></span><b>Calendar</b><small>Today, plan, move</small></button>
+          <button type="button" class="x-cap" data-goto="files"><span aria-hidden="true"><svg class="x-icon"><use href="#i-file"></use></svg></span><b>Files</b><small>Find, open, attach</small></button>
+          <button type="button" class="x-cap" data-goto="web"><span aria-hidden="true"><svg class="x-icon"><use href="#i-globe"></use></svg></span><b>Web</b><small>Search, read, cite</small></button>
+          <button type="button" class="x-cap" data-goto="pc"><span aria-hidden="true"><svg class="x-icon"><use href="#i-monitor"></use></svg></span><b>This PC</b><small>Screen, apps, windows</small></button>
+          <button type="button" class="x-cap" data-goto="connectors"><span aria-hidden="true"><svg class="x-icon"><use href="#i-plus"></use></svg></span><b>More apps</b><small>Slack, Notion, more</small></button>
+        </div>
+        <p class="x-fine">I can use your apps, files, screen and the web. Sending, deleting and buying always ask.</p>
+      </section>
+
+      <button type="button" class="x-apps-ready" data-action="connectors">
+        <span class="x-app-stack" aria-hidden="true">
+          <i class="x-appmark x-appmark-mail">M</i>
+          <i class="x-appmark x-appmark-cal">31</i>
+          <i class="x-appmark x-appmark-web">◎</i>
+        </span>
+        <span class="x-apps-copy">
+          <b data-apps-names>Gmail, Calendar, Web</b>
+          <small><span data-apps-count>4 apps ready</span> · tap to manage</small>
+        </span>
+        <span class="x-chev" aria-hidden="true">›</span>
+      </button>
+
+      <div class="x-presence-foot">
+        <button type="button" data-action="type">Type instead</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" data-action="activity">What I did</button>
+        <span aria-hidden="true">·</span>
+        <button type="button" data-action="all">Everything I can do</button>
+      </div>
+
+      <form class="x-type" data-type hidden>
+        <label class="sr-only" for="x-type-input">Type a request instead</label>
+        <input id="x-type-input" data-type-input type="text" placeholder="Type it instead…" autocomplete="off">
+        <button class="x-type-go" type="submit" aria-label="Send typed request">↵</button>
+      </form>
+    </section>
+
+    <button class="x-dot" data-dot type="button" aria-label="Wake IZUKI" aria-expanded="true" title="Talk to IZUKI">
+      <span class="x-dot-core" aria-hidden="true"></span>
+      <span class="x-dot-ring" aria-hidden="true"></span>
+    </button>
+    <p class="x-dot-hint" data-dot-hint>Tap me · or press Space</p>
+  </main>
+
+  <div class="x-taskbar" aria-hidden="true">
+    <div class="x-taskbar-start"><i></i><i></i><i></i><i></i></div>
+    <div class="x-taskbar-search">Search</div>
+    <div class="x-taskbar-apps">
+      <span class="is-active">M</span><span>31</span><span>▤</span><span>◎</span>
+    </div>
+    <div class="x-taskbar-tray">
+      <span>▮▮</span><span>⌁</span><span>◔</span>
+      <span class="x-taskbar-time">9:41 AM<small>Fri, Dec 8</small></span>
+    </div>
+  </div>
+
+  <div class="x-listen" data-listen hidden>
+    <div class="x-listen-inner">
+      <p class="x-kicker">Listening</p>
+      <div class="x-halo" aria-hidden="true"><span class="x-halo-core"></span></div>
+      <p class="x-listen-state">I’m listening.</p>
+      <div class="x-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <p class="x-listen-try">Try saying</p>
+      <p class="x-listen-said" data-said>“Reply to Sarah that Friday works.”</p>
+      <div class="x-listen-tries">
+        <button type="button" data-try="mail">Reply to Sarah</button>
+        <button type="button" data-try="day">Plan my day</button>
+        <button type="button" data-try="web">Search the web</button>
+      </div>
+      <button type="button" class="x-listen-skip" data-action="skip">Back</button>
+      <p class="x-listen-hint">Tap a suggestion · anywhere else goes back · Esc sleeps</p>
+    </div>
+  </div>
+
+  <dialog class="x-dialog" data-connectors aria-labelledby="x-conn-title">
+    <div class="x-sheet">
+      <div class="x-sheet-head">
+        <p class="x-kicker">CONNECTIONS</p>
+        <button type="button" class="x-close" data-close aria-label="Close connections">×</button>
+      </div>
+      <h2 id="x-conn-title">Bring your apps.</h2>
+      <p class="x-sheet-copy">One tap opens the app’s own sign-in. IZUKI never sees your password.</p>
+      <ul class="x-app-list">
+        <li data-app-row="gmail">
+          <i class="x-appmark x-appmark-mail" aria-hidden="true">M</i>
+          <div><b>Gmail</b><small>Read, draft, send with your yes</small></div>
+          <span class="x-app-state is-on" data-app-state="gmail">Connected</span>
+          <button type="button" class="x-ghost x-app-act" data-connect-app="gmail" hidden>Connect</button>
+        </li>
+        <li data-app-row="calendar">
+          <i class="x-appmark x-appmark-cal" aria-hidden="true">31</i>
+          <div><b>Google Calendar</b><small>Read events, add only with your yes</small></div>
+          <span class="x-app-state is-on" data-app-state="calendar">Connected</span>
+          <button type="button" class="x-ghost x-app-act" data-connect-app="calendar" hidden>Connect</button>
+        </li>
+        <li data-app-row="drive">
+          <i class="x-appmark x-appmark-drive" aria-hidden="true">D</i>
+          <div><b>Google Drive</b><small>Find files; create docs when asked</small></div>
+          <span class="x-app-state" data-app-state="drive">Not connected</span>
+          <button type="button" class="x-ghost x-app-act" data-connect-app="drive">Connect</button>
+        </li>
+        <li data-app-row="slack">
+          <i class="x-appmark x-appmark-slack" aria-hidden="true">S</i>
+          <div><b>Slack</b><small>Read channels; post only with your yes</small></div>
+          <span class="x-app-state" data-app-state="slack">Not connected</span>
+          <button type="button" class="x-ghost x-app-act" data-connect-app="slack">Connect</button>
+        </li>
+        <li data-app-row="notion">
+          <i class="x-appmark x-appmark-notion" aria-hidden="true">N</i>
+          <div><b>Notion</b><small>Read pages; write only when asked</small></div>
+          <span class="x-app-state" data-app-state="notion">Not connected</span>
+          <button type="button" class="x-ghost x-app-act" data-connect-app="notion">Connect</button>
+        </li>
+        <li data-app-row="web">
+          <i class="x-appmark x-appmark-web" aria-hidden="true">◎</i>
+          <div><b>The web</b><small>Search, read pages, show sources</small></div>
+          <span class="x-app-state is-on">On</span>
+        </li>
+        <li data-app-row="pc">
+          <i class="x-appmark x-appmark-pc" aria-hidden="true">▣</i>
+          <div><b>This PC</b><small>Screen, apps and files — permission by permission</small></div>
+          <span class="x-app-state is-on">On</span>
+        </li>
+      </ul>
+      <p class="x-fine">Hundreds more apps are available through Composio. Demo only: no account is contacted in this study.</p>
+    </div>
+  </dialog>
+
+  <dialog class="x-dialog" data-connect aria-labelledby="x-connect-title">
+    <div class="x-sheet">
+      <div class="x-sheet-head">
+        <p class="x-kicker">One tap</p>
+        <button type="button" class="x-close" data-close aria-label="Close connection">×</button>
+      </div>
+      <div class="x-connect-app">
+        <span class="x-appmark" data-connect-mark aria-hidden="true">D</span>
+        <div>
+          <h2 id="x-connect-title">Connect Google Drive</h2>
+          <p data-connect-sub>Find the files you choose. Create docs and sheets only when you ask.</p>
+        </div>
+      </div>
+      <ul class="x-scopes" data-connect-scopes>
+        <li>Find and read the files you choose</li>
+        <li>Create a doc or sheet when you ask</li>
+        <li>Never change a file without your yes</li>
+      </ul>
+      <p class="x-sheet-copy">Google’s sign-in opens in your browser. IZUKI never sees your password. Revoke access anytime in Google or in Connections.</p>
+      <div class="x-sheet-actions">
+        <button type="button" class="x-primary" data-action="do-connect">Open Google sign-in</button>
+        <button type="button" class="x-ghost" data-close>Not now</button>
+      </div>
+      <p class="x-connect-status" data-connect-status aria-live="polite"></p>
+      <p class="x-fine">Demo only: no account is contacted in this study. The real flow uses Composio and the provider’s OAuth page.</p>
+    </div>
+  </dialog>
+
+  <dialog class="x-dialog" data-settings aria-labelledby="x-settings-title">
+    <div class="x-sheet">
+      <div class="x-sheet-head">
+        <p class="x-kicker">PRESENCE SETTINGS</p>
+        <button type="button" class="x-close" data-close aria-label="Close settings">×</button>
+      </div>
+      <h2 id="x-settings-title">Let me make it easy.</h2>
+      <label class="x-switch">
+        <span><b>Wake word</b><small>“Hey Nova” when a wake model is installed. Click and Space always work.</small></span>
+        <input type="checkbox" data-toggle-wake checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <label class="x-switch">
+        <span><b>Autopilot</b><small>I read, sort and draft before you ask. Nothing leaves your account until you tap.</small></span>
+        <input type="checkbox" data-toggle-auto checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <div class="x-locked">
+        <span><b>Send, post, delete, buy</b><small>Always asks. This cannot be switched off.</small></span>
+        <span class="x-badge">Locked</span>
+      </div>
+      <label class="x-switch">
+        <span><b>Glass</b><small>Keep the frosted surfaces.</small></span>
+        <input type="checkbox" data-toggle-glass checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <label class="x-switch">
+        <span><b>Motion</b><small>Let the dot breathe and the halo move.</small></span>
+        <input type="checkbox" data-toggle-motion checked>
+        <i aria-hidden="true"></i>
+      </label>
+      <button type="button" class="x-ghost x-settings-conn" data-action="connectors">Manage connections</button>
+      <p class="x-fine">Concept settings. The real surface belongs to Claude’s shared design system.</p>
+    </div>
+  </dialog>
+
+  <dialog class="x-dialog" data-activity aria-labelledby="x-activity-title">
+    <div class="x-sheet">
+      <div class="x-sheet-head">
+        <p class="x-kicker">ACTIVITY</p>
+        <button type="button" class="x-close" data-close aria-label="Close activity">×</button>
+      </div>
+      <h2 id="x-activity-title">What I did.</h2>
+      <ol class="x-ledger" data-ledger>
+        <li><time>09:41</time><p>Read 3 emails in Gmail</p><span class="x-badge x-badge-auto">Auto</span></li>
+        <li><time>09:41</time><p>Drafted a reply to Sarah</p><span class="x-badge x-badge-auto">Auto</span></li>
+        <li><time>09:42</time><p>Waiting for your yes</p><span class="x-badge">Needs you</span></li>
+      </ol>
+      <p class="x-sheet-copy">Every action is recorded. Sends, deletes, posts and purchases always wait for your yes.</p>
+    </div>
+  </dialog>
+
+  <div class="x-toast" data-toast role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./dot.js"></script>
+</body>
+</html>

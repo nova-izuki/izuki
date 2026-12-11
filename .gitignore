@@ -18,6 +18,10 @@ src-tauri/gen
 *.pem
 .env.*
 debug/
+# The Android app's debug source set is a real build input (a debug-only
+# screen check activity), not scratch.
+!android/app/src/debug/
+!android/app/src/debug/**
 
 # Local assistant notes
 .claude/

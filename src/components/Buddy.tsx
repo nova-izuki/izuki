@@ -60,7 +60,7 @@ export function Buddy({
   const [min, setMin] = useState(readMin);
   const [pet, setPet] = useState<string>("none");
   const [retro, setRetro] = useState(false);
-  const { box, setBox, begin, reset } = useFloating("izuki.buddy", initialBox, LIMITS);
+  const { box, setBox, begin, reset } = useFloating("izuki.buddy", initialBox, LIMITS, true);
 
   useEffect(() => {
     let alive = true;
@@ -104,6 +104,7 @@ export function Buddy({
         <motion.div
           key="buddy-min"
           data-izk-hit
+          data-izk-task
           initial={{ opacity: 0, scale: 0.6 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.6 }}
@@ -134,6 +135,7 @@ export function Buddy({
         <motion.div
           key="buddy"
           data-izk-hit
+          data-izk-task
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 18 }}

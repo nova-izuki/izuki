@@ -38,13 +38,26 @@ import { hasNaturalVoice, openVoiceSettings } from "../lib/speak";
  * switches and the window being hidden to the tray. This component only
  * flips settings and reads the engine's broadcast state back out of the store.
  */
-/** `starters`: one-tap beginnings (label, icon, the words put in the box, an optional line under it) — tap one, finish the sentence, Enter. */
-export function DrawCommandBar({ starters }: { starters?: Array<[string, React.ReactNode, string, string?]> } = {}) {
+/** One thing a starter can do now: `send` asks it straight away; otherwise the words go in the box to finish. */
+export type StarterIdea = { label: string; say: string; send?: boolean };
+/** `starters`: one-tap beginnings (label, icon, the words put in the box, an optional line under it, and
+ * optionally a function giving real things to do now). With ideas, a tap opens them instead of filling the box. */
+export type Starter = [string, React.ReactNode, string, string?, (() => Promise<StarterIdea[]>)?];
+export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
   const busy=useIzuki(s=>s.voice.busy);
   const [text,setText]=useState('');
+  // The starter whose ideas are open, and those ideas.
+  const [open,setOpen]=useState<{label:string;ideas:StarterIdea[]}|null>(null);
   const input=useRef<HTMLInputElement>(null);
   const setTab=useIzuki(s=>s.setTab);
   const submit=()=>{const value=text.trim();if(!value||busy)return;setText('');void sendChatCommand(value);};
+  const fill=(words:string)=>{setOpen(null);setText(words);requestAnimationFrame(()=>{const el=input.current;if(el){el.focus();el.setSelectionRange(words.length,words.length);}});};
+  const pick=(idea:StarterIdea)=>{if(!idea.send)return fill(idea.say);if(busy)return;setOpen(null);void sendChatCommand(idea.say);};
+  const tapStarter=(label:string,words:string,ideas?:()=>Promise<StarterIdea[]>)=>{
+    if(!ideas)return fill(words);
+    if(open?.label===label)return setOpen(null);
+    void ideas().then(list=>setOpen({label,ideas:list}),()=>fill(words));
+  };
   // Find anything in Izuki as you type (the same as Ctrl+K) — Enter still sends it as a command.
   const found=text.trim().length>=2?findFeatures(text,3):[];
   // Lives in the panel's header (under the tabs), so it never scrolls away.
@@ -56,7 +69,10 @@ export function DrawCommandBar({ starters }: { starters?: Array<[string, React.R
       <button type="submit" aria-label="Send command" disabled={busy||!text.trim()} className="izk-btn-primary flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40"><Send size={15}/></button>
     </form>
     {starters&&!text&&<div className="izk-starters mt-2.5 flex flex-wrap gap-2" aria-label="Start with">
-      {starters.map(([label,icon,words,line])=><button key={label} type="button" className="izk-no-drag" onClick={()=>{setText(words);requestAnimationFrame(()=>{const el=input.current;if(el){el.focus();el.setSelectionRange(words.length,words.length);}});}}>{icon}{line?<span><b>{label}</b><small>{line}</small></span>:label}</button>)}
+      {starters.map(([label,icon,words,line,ideas])=><button key={label} type="button" className="izk-no-drag" aria-expanded={ideas?open?.label===label:undefined} onClick={()=>tapStarter(label,words,ideas)}>{icon}{line?<span><b>{label}</b><small>{line}</small></span>:label}</button>)}
+    </div>}
+    {starters&&!text&&open&&<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]" aria-label={`${open.label}: things to do now`}>
+      {open.ideas.map(idea=><button key={idea.label} type="button" disabled={busy&&idea.send} onClick={()=>pick(idea)} className="izk-pill izk-no-drag px-2.5 py-1 disabled:opacity-40">{idea.label}{idea.send?'':' …'}</button>)}
     </div>}
     {found.length>0&&<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]" aria-label="Found in Izuki">
       <span className="text-izk-muted">In Izuki:</span>

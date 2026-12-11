@@ -504,6 +504,7 @@ pub fn spawn(app: AppHandle) {
             if !due.is_empty() {
                 save(&all);
             }
+            crate::awake::wake_at(wake_for(&all, now));
             due
         };
         for r in due {
@@ -513,7 +514,14 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
+/// When to wake a sleeping PC: a minute before the next routine that's on.
+fn wake_for(all: &[Routine], now: i64) -> Option<i64> {
+    all.iter().filter(|r| r.active && r.next > now).map(|r| (r.next - 60_000).max(now + 60_000)).min()
+}
+
 fn run_one(app: &AppHandle, r: &Routine) {
+    // Woken from sleep for this, Windows would sleep again in two minutes.
+    let _awake = crate::awake::KeepAwake::new("a routine is running");
     eprintln!("[routines] running: {}", r.task.chars().take(60).collect::<String>());
     let contract = crate::execution::TaskContract::new(&r.task.chars().take(400).collect::<String>());
     let started = std::time::Instant::now();
@@ -620,6 +628,16 @@ mod tests {
         assert_eq!(parse("pause the email routine"), Some(Ask::Pause("email".into())));
         assert_eq!(parse("stop the email routine"), Some(Ask::Pause("email".into())));
         assert!(!matches!(parse("delete the stop smoking routine"), Some(Ask::Pause(_))), "“stop” in a name isn't “pause”");
+    }
+
+    #[test]
+    fn the_pc_wakes_a_minute_before_the_next_routine_that_is_on() {
+        let r = |active: bool, next: i64| Routine { id: "x".into(), task: "t".into(), every: "daily".into(), at: "08:00".into(), phone: false, active, next, last_run: 0, last_result: String::new(), last_outcome: String::new(), made: 0, run_once: false };
+        let now = 1_000_000_000;
+        assert_eq!(wake_for(&[], now), None);
+        assert_eq!(wake_for(&[r(false, now + 600_000)], now), None, "a routine that's off never wakes the PC");
+        assert_eq!(wake_for(&[r(true, now + 900_000), r(true, now + 600_000), r(true, now - 5)], now), Some(now + 540_000));
+        assert_eq!(wake_for(&[r(true, now + 10_000)], now), Some(now + 60_000), "never a time already past");
     }
 
     #[test]

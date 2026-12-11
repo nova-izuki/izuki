@@ -94,6 +94,29 @@ export function SettingsTab() {
   const [probing, setProbing] = useState<ProviderId | null>(null);
   const [probe, setProbe] = useState<Record<string, string>>({});
   const [reveal, setReveal] = useState<Record<string, boolean>>({});
+  // Three rows in Execution are one decision: how much Izuki checks before it
+  // clicks. "Auto" sets them together, never touches an AI key or the
+  // microphone, and keeps the old values so one tap puts them back.
+  const [clicksAuto, setClicksAuto] = useState<null | { said: string; undo: () => void }>(null);
+  const recommendedClicks = () => {
+    const before = {
+      style: settings.control_style,
+      highlight: settings.click_highlight,
+      confirm: settings.confirm_before_act,
+    };
+    patch({ control_style: "precision", click_highlight: true, confirm_before_act: true });
+    setClicksAuto({
+      said: "Set to Jarvis mode, with the click box on and a plan to approve first.",
+      undo: () => {
+        patch({
+          control_style: before.style,
+          click_highlight: before.highlight,
+          confirm_before_act: before.confirm,
+        });
+        setClicksAuto(null);
+      },
+    });
+  };
   const hotkeys = {
     draw: settings.hotkey_draw,
     quickdraw: settings.hotkey_quickdraw,
@@ -567,8 +590,38 @@ export function SettingsTab() {
       {/* ------------------------------------------------ execution */}
       <PermissionsCard />
       <Section id="settings-execution" title="Execution" group="Screen control" foldable hint="How the hand behaves once the plan comes back.">
+        <Row
+          label="In a hurry?"
+          hint="One tap sets the three click-safety choices below. It never changes an AI key, the microphone or anything you typed."
+        >
+          <button
+            type="button"
+            aria-label="Set the recommended click-safety setup"
+            onClick={recommendedClicks}
+            className="izk-btn-primary izk-no-drag px-3 py-1.5 text-[11px] font-semibold"
+          >
+            Auto: recommended
+          </button>
+        </Row>
+        {clicksAuto && (
+          <div role="status" className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-izk-muted">
+            <span>{clicksAuto.said}</span>
+            <button
+              type="button"
+              aria-label="Undo the click-safety change"
+              onClick={clicksAuto.undo}
+              className="izk-pill izk-no-drag px-2 py-0.5 text-[10.5px] font-semibold"
+            >
+              Undo
+            </button>
+          </div>
+        )}
+        <p className="mt-1.5 text-[10.5px] leading-snug text-izk-muted">
+          Recommended: Jarvis mode, so a click only lands on a control Izuki can name. Show the box, so you see each click before it happens. Confirm the plan first.
+        </p>
+        <div className="izk-divider" />
         <Row label="Control style" hint="Both press real buttons, links and tabs directly through Windows, and Izuki does what it can itself (dark mode, settings pages, folders, layouts) without clicking at all — your own mouse stays free. Jarvis mode only acts on real controls it can identify — never a guessed spot (it may still use the pointer on one of those that can't be pressed directly). Flexible may also click a spot by eye (games, drawing apps).">
-          <select aria-label="Control style" className="izk-field izk-no-drag max-w-[165px] py-1 text-[11.5px]" value={settings.control_style} onChange={(e) => patch({ control_style: e.target.value as typeof settings.control_style })}>
+          <select aria-label="Control style" className="izk-field izk-no-drag max-w-[165px] py-1 text-[11.5px]" value={settings.control_style} onChange={(e) => { setClicksAuto(null); patch({ control_style: e.target.value as typeof settings.control_style }); }}>
             <option value="mouse">Flexible — pointer when needed</option>
             <option value="precision">Jarvis mode — no mouse</option>
           </select>
@@ -583,7 +636,7 @@ export function SettingsTab() {
           <Toggle checked={settings.sharp_eye_tars} disabled={!settings.sharp_eye} onChange={(v) => patch({ sharp_eye_tars: v })} />
         </Row>
         <Row label="Show where I'll click" hint="A box appears on what Izuki is about to click or type into, for half a second first — in every mode. Off: clicks happen straight away.">
-          <Toggle checked={settings.click_highlight} onChange={(v) => patch({ click_highlight: v })} />
+          <Toggle checked={settings.click_highlight} onChange={(v) => { setClicksAuto(null); patch({ click_highlight: v }); }} />
         </Row>
         <div className="izk-divider" />
         <Row
@@ -629,7 +682,7 @@ export function SettingsTab() {
         >
           <Toggle
             checked={settings.confirm_before_act}
-            onChange={(v) => patch({ confirm_before_act: v })}
+            onChange={(v) => { setClicksAuto(null); patch({ confirm_before_act: v }); }}
           />
         </Row>
         <div className="izk-divider" />

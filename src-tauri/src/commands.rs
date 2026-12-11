@@ -535,6 +535,15 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if forced_do(&said) {
         return None;
     }
+    // "Save the whole book to my notes": every page, in the background (bookcapture.rs). Asked in a long
+    // breath too, so before the short-command limit; parse() has its own.
+    // "Every day at 8, save the whole book" is a routine (below), not now.
+    if let Some(ask) = crate::bookcapture::parse(&said).filter(|_| !crate::routines::scheduled(&said)) {
+        return Some(match ask {
+            crate::bookcapture::Ask::Start => crate::bookcapture::start(app.clone()),
+            crate::bookcapture::Ask::Stop => crate::bookcapture::stop(),
+        });
+    }
     // Commands are short. A long text is a prompt or a pasted page, never a
     // command — and must never flip a setting by containing the right words.
     if !crate::studylog::command_sized(&said) {
@@ -565,10 +574,16 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         return Some(blocking(move || crate::logins::ability(&details)).await.unwrap_or_else(|e| format!("The sign-in log couldn't be read: {e}. Nothing was read, so I won't describe any sign-ins.")));
     }
     if crate::notes::is_study_prompt(&said) { return None; }
+    // How you write, learned for drafting in your style (style.rs), while "Learn from me" is on.
+    if crate::habits::learning() {
+        crate::style::note(&said);
+    }
     if crate::brain::direct_answer_requested(&said) {
         crate::coach::stop();
         return None;
     }
+    // Requests made most days at one time get offered as a routine, once (habits.rs).
+    crate::habits::note(&app, &said);
     // "Yes" to something Izuki just offered: that, as if asked for (offers.rs).
     let said = crate::offers::answer(&said).unwrap_or(said);
     // "Do it" right after Izuki wrote the 808 fix: Izuki runs it in FL's Piano
@@ -703,8 +718,10 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if let Some(ask) = crate::empire::parse(&said) {
         return blocking(move || crate::empire::handle(ask)).await.ok();
     }
+    // "Every weekday at 9, set up my Work layout" is a routine (below), not now.
+    let scheduled = crate::routines::scheduled(&said);
     // "Check my connected accounts": every app, every account, really checked (accounts.rs).
-    if crate::accounts::asks(&said) {
+    if crate::accounts::asks(&said) && !scheduled {
         return blocking(|| {
             crate::accounts::health().map(|h| crate::accounts::report(&h)).unwrap_or_else(|e| {
                 eprintln!("[accounts] check failed: {e}");
@@ -718,8 +735,6 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     // "save my windows as Work", "set up my Work layout", "put Chrome on
     // the left" (arrange.rs). A "setup" that isn't one of your saved layouts,
     // or an app that isn't open, is left for the rest.
-    // "Every weekday at 9, set up my Work layout" is a routine (below), not now.
-    let scheduled = crate::routines::scheduled(&said);
     if let Some(ask) = crate::arrange::parse(&said).filter(|_| !scheduled) {
         // Whether it's ours looks at the open windows: off the async worker,
         // in the same background job as the move.
@@ -1240,6 +1255,19 @@ pub fn add_memory(text: String) -> Option<crate::memory::Memory> {
 #[tauri::command]
 pub fn delete_memory(id: String) {
     crate::memory::remove(&id);
+}
+
+/// How you write, as Izuki learned it (style.rs): the sentence (None until
+/// there's enough) and how many messages it's from.
+#[tauri::command]
+pub fn learned_style() -> (Option<String>, u32) {
+    let c = crate::style::counts();
+    (crate::style::describe(&c), c.messages)
+}
+
+#[tauri::command]
+pub fn forget_learned_style() {
+    crate::style::forget();
 }
 
 /// "Forget that I …" — drops every fact mentioning it; returns how many.

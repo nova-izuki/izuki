@@ -70,6 +70,11 @@ function loadSpot(): Spot | null {
 
 export function StatusToast() {
   const status = useIzuki((s) => s.status);
+  const tab = useIzuki((s) => s.tab);
+  // Settings is a page you read top to bottom. A card the person moved earlier
+  // goes back into the page there, so it can never cover the jump bar or the
+  // top of the Shortcuts list. It returns to its moved spot on other tabs.
+  const docked = tab === "settings";
   const working = status?.kind === "working";
   const taskPaused = !!status && /^paused\b/i.test(status.message.trim());
   const pausing = working && /^pausing\b/i.test(status.message.trim());
@@ -106,6 +111,7 @@ export function StatusToast() {
 
   const startMove = (e: React.PointerEvent<HTMLDivElement>) => {
     // Buttons, links and text stay clickable: dragging starts anywhere else.
+    if (docked) return;
     if ((e.target as HTMLElement).closest("button,a,input,textarea,select")) return;
     if (e.button !== 0 && e.pointerType === "mouse") return;
     const el = e.currentTarget;
@@ -128,6 +134,7 @@ export function StatusToast() {
     e.currentTarget.releasePointerCapture?.(e.pointerId);
   };
   const startResize = (e: React.PointerEvent<HTMLSpanElement>) => {
+    if (docked) return;
     e.stopPropagation();
     const box = e.currentTarget.parentElement?.getBoundingClientRect();
     grip.current = { x: e.clientX, w: spot?.w ?? box?.width ?? MIN_W };
@@ -166,21 +173,21 @@ export function StatusToast() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 10, scale: 0.97 }}
           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-          className={spot ? "pointer-events-none fixed z-[60]" : "pointer-events-none relative z-30 mx-[18px] mb-2"}
-          style={spot ? { left: spot.x, top: spot.y, width: spot.w } : undefined}
+          className={spot && !docked ? "pointer-events-none fixed z-[60]" : "pointer-events-none relative z-30 mx-[18px] mb-2"}
+          style={spot && !docked ? { left: spot.x, top: spot.y, width: spot.w } : undefined}
         >
           <div
             role="status"
             aria-live="polite"
             data-kind={status.kind}
             data-paused={taskPaused ? "true" : undefined}
-            data-moved={spot ? "true" : undefined}
+            data-moved={spot && !docked ? "true" : undefined}
             onPointerDown={startMove}
             onPointerMove={moveTo}
             onPointerUp={endMove}
             onPointerCancel={endMove}
             onDoubleClick={putBack}
-            title={spot ? "Drag to move it — double-click to put it back" : undefined}
+            title={spot && !docked ? "Drag to move it — double-click to put it back" : undefined}
             className="izk-card izk-status-card pointer-events-auto relative flex items-start gap-2.5 px-3.5 py-2.5 shadow-[0_18px_44px_rgba(0,0,0,0.55)]"
             style={{ touchAction: moving ? "none" : "auto", cursor: spot ? (moving ? "grabbing" : "grab") : undefined }}
           >
@@ -298,7 +305,7 @@ export function StatusToast() {
             <span
               aria-hidden
               data-izk-hit
-              className="mt-[1px] shrink-0 cursor-grab text-izk-muted/60 transition hover:text-izk-ink"
+              className={"mt-[1px] shrink-0 text-izk-muted/60 transition hover:text-izk-ink " + (docked ? "hidden" : "cursor-grab")}
               title={spot ? "Drag to move — double-click to put it back" : "Drag to move this card"}
             >
               <GripVertical size={13} />
@@ -312,7 +319,7 @@ export function StatusToast() {
               onPointerUp={endResize}
               onPointerCancel={endResize}
               title="Drag the corner to resize"
-              className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 cursor-nwse-resize rounded-br-[8px] border-b-2 border-r-2 border-izk-muted/40 transition hover:border-izk-ink"
+              className={"absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-br-[8px] border-b-2 border-r-2 border-izk-muted/40 transition hover:border-izk-ink " + (docked ? "hidden" : "cursor-nwse-resize")}
               style={{ touchAction: "none" }}
             />
           </div>

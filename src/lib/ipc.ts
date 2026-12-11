@@ -341,6 +341,7 @@ export const MOCK_SETTINGS: Settings = {
   missions_when_away: false,
   study_log: false,
   writing_style: "",
+  learn_from_me: true,
   stripe_key: "",
   shopify_store: "",
   shopify_token: "",
@@ -884,6 +885,9 @@ export const api = {
   listMemories: () => call<Memory[]>("list_memories", {}, () => []),
   addMemory: (text: string) => call<Memory | null>("add_memory", { text }, () => null),
   deleteMemory: (id: string) => call<void>("delete_memory", { id }, () => undefined),
+  /** How you write, as Izuki learned it: the sentence (null until enough messages) and the message count. */
+  learnedStyle: () => call<[string | null, number]>("learned_style", {}, () => [null, 0]),
+  forgetLearnedStyle: () => call<void>("forget_learned_style", {}, () => undefined),
   /** Drop every memory mentioning `about`; resolves to how many went. */
   forgetMemories: (about: string) => call<number>("forget_memories", { about }, () => 0),
   clearMemories: () => call<void>("clear_memories", {}, () => undefined),
