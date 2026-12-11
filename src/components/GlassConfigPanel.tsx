@@ -254,13 +254,10 @@ export function GlassConfigPanel() {
         <div className="izk-pointer-light" aria-hidden="true" />
         {/* Real-time graphics: the live field, moving with Izuki's voice and
             with the work it is doing. Behind everything, and it never takes a
-            pointer event. NOVA Stage draws its own core instead: one moving
-            field at a time. */}
-        {!stage && (
-          <div className="izk-live" aria-hidden="true">
-            <LiveField />
-          </div>
-        )}
+            pointer event, in both layouts. */}
+        <div className="izk-live" aria-hidden="true">
+          <LiveField />
+        </div>
 
         {stage ? (
           <NovaStage controls={controls} page={page} tab={tab} />

@@ -2769,3 +2769,10 @@ html.izuki-overlay .izk-approval-said { padding: 8px 12px; border-radius: 12px; 
   html.izuki-overlay .izk-approval-icon { animation: none; }
   html.izuki-overlay .izk-approval-draft pre { transition: none; }
 }
+
+/* Easy settings (EasySettings.tsx): the A B C letters wear the accent. */
+.izk-easy-letter {
+  background: var(--izk-accent);
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(var(--izk-a), 0.35);
+}

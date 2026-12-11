@@ -1,5 +1,6 @@
 import type { TabId } from "../../lib/store";
 import { OfflineAiCard } from "../OfflineAiCard";
+import { EasySettings } from "../EasySettings";
 import { useState } from "react";
 import {
   Brain,
@@ -134,6 +135,7 @@ export function SettingsTab() {
     const all = [
       { label: "Brain & AI keys", id: "settings-brain", keywords: "model gemini groq ollama provider api" },
       { label: "Offline AI on this PC", id: "settings-offline-ai", keywords: "offline local ollama no internet download model pc" },
+      { label: "Easy settings", id: "settings-easy", keywords: "easy simple auto recommended set it all up lazy quick" },
       { label: "Shortcuts & hotkeys", id: "settings-shortcuts", keywords: "wake voice keyboard command" },
       { label: "Mouse, precision & screen control", id: "settings-execution", keywords: "jarvis click screen accuracy automation" },
       { label: "Orb, captions & appearance", id: "settings-look", keywords: "liquid ferrofluid water ripple constellation theme visual" },
@@ -189,6 +191,7 @@ export function SettingsTab() {
   return (
     <CollapsibleSections>
       <JumpBar jumps={JUMPS} topId="settings-top" />
+      <EasySettings />
       <button
         type="button"
         onClick={() => setSetupOpen(true)}
@@ -212,7 +215,7 @@ export function SettingsTab() {
         id="settings-brain"
         group="Brain"
         title="Izuki's brain"
-        hint="The AI Izuki thinks with. Tap one to set it up; the green tick is the one in use."
+        hint="The AI Izuki thinks with. Tap one to set it up; the ticked one is in use."
         right={
           <Badge tone="accent">
             {settings.providers.find((p) => p.id === settings.active_provider)?.label ?? settings.active_provider}
