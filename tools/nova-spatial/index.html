@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IZUKI NOVA Spatial — particle reconstruction prototype</title>
+<meta name="description" content="A creative prototype of IZUKI's signature particle reconstruction effect. Built by Freebuff for the NOVA Spatial direction.">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --obsidian: #090D15;
+    --glass: #202D40;
+    --mint: #78E8D5;
+    --aurora: #9D99F5;
+    --pearl: #F1F5FF;
+    --pink: #F472B6;
+    --line: rgba(241, 245, 255, 0.08);
+    --muted: rgba(241, 245, 255, 0.56);
+    --faint: rgba(241, 245, 255, 0.34);
+    --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: var(--obsidian);
+    color: var(--pearl);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  .ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background:
+      radial-gradient(58% 52% at 73% 36%, rgba(120, 232, 213, 0.10), transparent 64%),
+      radial-gradient(44% 44% at 86% 74%, rgba(157, 153, 245, 0.10), transparent 66%),
+      radial-gradient(42% 46% at 10% 84%, rgba(244, 114, 182, 0.045), transparent 70%),
+      var(--obsidian);
+  }
+  .ambient::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(241, 245, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(241, 245, 255, 0.045) 1px, transparent 1px);
+    background-size: 96px 96px;
+    opacity: 0.5;
+    -webkit-mask-image: radial-gradient(70% 60% at 60% 40%, #000 10%, transparent 78%);
+    mask-image: radial-gradient(70% 60% at 60% 40%, #000 10%, transparent 78%);
+  }
+  .grain {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.045;
+    mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 18px 30px 10px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .mark { width: 26px; height: 26px; flex: none; }
+  .brand-name {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+  }
+  .brand-sub {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    color: var(--mint);
+    opacity: 0.75;
+    padding-left: 2px;
+  }
+  .crumb {
+    margin: 0 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.18em;
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .crumb .dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--mint);
+    box-shadow: 0 0 8px rgba(120, 232, 213, 0.9);
+  }
+  .built {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    color: rgba(241, 245, 255, 0.26);
+    white-space: nowrap;
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(340px, 0.88fr) minmax(0, 1.12fr);
+    gap: 22px;
+    padding: 4px 30px 0;
+    min-height: 0;
+  }
+
+  .intro {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    max-width: 560px;
+    padding: 3vh 0 5vh;
+  }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 24px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.26em;
+    color: rgba(120, 232, 213, 0.8);
+  }
+  .eyebrow::before {
+    content: "";
+    width: 28px;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(120, 232, 213, 0.7), transparent);
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(2.9rem, 4.5vw, 4.9rem);
+    line-height: 0.94;
+    letter-spacing: -0.052em;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  h1 span {
+    background: linear-gradient(96deg, var(--mint) 4%, var(--aurora) 62%, var(--pearl) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    padding-right: 0.04em;
+  }
+  .lede {
+    margin: 24px 0 0;
+    max-width: 42ch;
+    font-size: 14.5px;
+    line-height: 1.68;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+  .lede strong {
+    color: rgba(241, 245, 255, 0.82);
+    font-weight: 500;
+  }
+
+  .states {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 34px;
+  }
+  button {
+    font-family: inherit;
+    color: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--mint);
+    outline-offset: 2px;
+  }
+  .states button {
+    min-height: 38px;
+    padding: 0 15px;
+    border-radius: 999px;
+    border: 1px solid rgba(241, 245, 255, 0.1);
+    background: rgba(32, 45, 64, 0.26);
+    color: rgba(241, 245, 255, 0.62);
+    font-size: 12.5px;
+    letter-spacing: 0.01em;
+    backdrop-filter: blur(12px);
+    transition: color 180ms var(--ease), border-color 180ms var(--ease), background 180ms var(--ease), box-shadow 180ms var(--ease);
+  }
+  .states button:hover {
+    color: var(--pearl);
+    border-color: rgba(241, 245, 255, 0.2);
+  }
+  .states button.on {
+    color: #c9fbf3;
+    border-color: rgba(120, 232, 213, 0.42);
+    background: rgba(120, 232, 213, 0.09);
+    box-shadow:
+      inset 0 0 0 1px rgba(120, 232, 213, 0.1),
+      0 8px 30px -16px rgba(120, 232, 213, 0.65);
+  }
+  .hint {
+    margin: 18px 0 0;
+    font-size: 11px;
+    line-height: 1.6;
+    color: rgba(241, 245, 255, 0.3);
+  }
+  kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: rgba(241, 245, 255, 0.5);
+    border: 1px solid rgba(241, 245, 255, 0.12);
+    border-bottom-color: rgba(241, 245, 255, 0.06);
+    border-radius: 4px;
+    padding: 1px 4px;
+  }
+
+  .stage {
+    position: relative;
+    min-height: 500px;
+    margin: 2px 0 10px;
+    border: 1px solid rgba(241, 245, 255, 0.06);
+    border-radius: 28px;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 47%, rgba(120, 232, 213, 0.055), transparent 56%),
+      linear-gradient(180deg, rgba(32, 45, 64, 0.16), rgba(9, 13, 21, 0) 70%);
+    box-shadow:
+      inset 0 1px 0 rgba(241, 245, 255, 0.05),
+      inset 0 0 100px rgba(0, 0, 0, 0.42);
+  }
+  .stage::before {
+    content: "";
+    position: absolute;
+    left: 12%;
+    right: 12%;
+    top: 50%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(241, 245, 255, 0.07), transparent);
+    pointer-events: none;
+  }
+  #core {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    opacity: 0;
+    transition: opacity 900ms var(--ease);
+    touch-action: none;
+  }
+  body.has-core #core { opacity: 1; }
+
+  .readout {
+    position: absolute;
+    left: 20px;
+    bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.13em;
+    color: rgba(241, 245, 255, 0.42);
+    pointer-events: none;
+  }
+  .readout i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: rgba(241, 245, 255, 0.22);
+  }
+  .stage-note {
+    position: absolute;
+    right: 20px;
+    top: 18px;
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    color: rgba(241, 245, 255, 0.24);
+    pointer-events: none;
+  }
+
+  .fallback { display: none; }
+  body.no-webgl .fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+  body.no-webgl #core { display: none; }
+  .fallback-orb {
+    position: relative;
+    width: min(56%, 330px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid rgba(241, 245, 255, 0.14);
+    background:
+      radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.92), rgba(120, 232, 213, 0.62) 17%, rgba(120, 232, 213, 0.12) 42%, transparent 66%),
+      radial-gradient(circle at 62% 64%, rgba(244, 114, 182, 0.24), transparent 56%),
+      radial-gradient(circle at 50% 50%, rgba(157, 153, 245, 0.18), rgba(9, 13, 21, 0.2) 72%);
+    box-shadow:
+      inset 0 0 60px rgba(120, 232, 213, 0.16),
+      0 0 110px rgba(157, 153, 245, 0.14);
+  }
+  .fallback-orb::after {
+    content: "";
+    position: absolute;
+    inset: -13%;
+    border-radius: 50%;
+    border: 1px solid rgba(120, 232, 213, 0.28);
+    transform: rotate(-18deg) scaleY(0.36);
+  }
+
+  .dock {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    flex-wrap: wrap;
+    margin: 0 30px 18px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: rgba(20, 28, 44, 0.55);
+    backdrop-filter: blur(22px) saturate(130%);
+    box-shadow: inset 0 1px 0 rgba(241, 245, 255, 0.05);
+  }
+  .dock-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .label {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    letter-spacing: 0.2em;
+    color: rgba(241, 245, 255, 0.3);
+    margin-right: 2px;
+  }
+  .seg {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid rgba(241, 245, 255, 0.05);
+    border-radius: 12px;
+    background: rgba(9, 13, 21, 0.5);
+  }
+  .seg button {
+    min-height: 32px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: rgba(241, 245, 255, 0.46);
+    font-size: 11.5px;
+    transition: color 160ms var(--ease), background 160ms var(--ease);
+  }
+  .seg button:hover { color: rgba(241, 245, 255, 0.8); }
+  .seg button.on {
+    background: rgba(241, 245, 255, 0.07);
+    color: var(--pearl);
+    box-shadow: inset 0 1px 0 rgba(241, 245, 255, 0.06);
+  }
+  .pill {
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(241, 245, 255, 0.1);
+    background: rgba(32, 45, 64, 0.3);
+    color: rgba(241, 245, 255, 0.66);
+    font-size: 11.5px;
+    transition: color 160ms var(--ease), border-color 160ms var(--ease), background 160ms var(--ease);
+  }
+  .pill:hover {
+    color: var(--pearl);
+    border-color: rgba(241, 245, 255, 0.2);
+  }
+  .pill.live {
+    color: var(--mint);
+    border-color: rgba(120, 232, 213, 0.38);
+    background: rgba(120, 232, 213, 0.08);
+  }
+  .meter {
+    --level: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    width: 48px;
+    height: 20px;
+    margin-left: 2px;
+  }
+  .meter i {
+    flex: 1;
+    border-radius: 2px;
+    background: linear-gradient(to top, var(--mint) calc(var(--level) * 100%), rgba(241, 245, 255, 0.09) 0);
+  }
+  .meter i:nth-child(1) { height: 24%; }
+  .meter i:nth-child(2) { height: 40%; }
+  .meter i:nth-child(3) { height: 58%; }
+  .meter i:nth-child(4) { height: 76%; }
+  .meter i:nth-child(5) { height: 92%; }
+  .meter i:nth-child(6) { height: 70%; }
+  .meter i:nth-child(7) { height: 100%; }
+  .meter i:nth-child(8) { height: 82%; }
+  .meter i:nth-child(9) { height: 62%; }
+  .meter i:nth-child(10) { height: 44%; }
+  .meter i:nth-child(11) { height: 30%; }
+  .meter i:nth-child(12) { height: 20%; }
+  .note {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: rgba(241, 245, 255, 0.3);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  ::selection { background: rgba(120, 232, 213, 0.24); }
+
+  @media (max-width: 1060px) {
+    main { padding-left: 22px; padding-right: 22px; gap: 14px; }
+    .bar { padding-left: 22px; padding-right: 22px; }
+    .dock { margin-left: 22px; margin-right: 22px; }
+    h1 { font-size: clamp(2.6rem, 4.6vw, 4rem); }
+  }
+
+  @media (max-width: 900px) {
+    main {
+      grid-template-columns: 1fr;
+      padding: 0 20px;
+    }
+    .stage {
+      order: 1;
+      min-height: min(56vh, 520px);
+      margin: 4px 0 10px;
+      border-radius: 24px;
+    }
+    .intro {
+      order: 2;
+      max-width: none;
+      padding: 18px 2px 26px;
+    }
+    .bar { padding: 18px 20px 10px; }
+    .crumb { display: none; }
+    .dock { margin: 0 20px 18px; }
+    .lede { max-width: 52ch; }
+  }
+
+  @media (max-width: 620px) {
+    h1 { font-size: clamp(2.4rem, 10.6vw, 3.3rem); }
+    .built { display: none; }
+    .stage { min-height: 50vh; border-radius: 22px; }
+    .stage-note { display: none; }
+    .readout { left: 16px; bottom: 15px; font-size: 8.5px; gap: 7px; }
+    .states button { min-height: 42px; }
+    .dock { gap: 12px; padding: 12px; }
+    .dock-group { flex-wrap: wrap; }
+    .note { font-size: 10px; }
+    .meter { width: 42px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="bar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="nova-stroke" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#78E8D5"></stop>
+            <stop offset="0.55" stop-color="#9D99F5"></stop>
+            <stop offset="1" stop-color="#F1F5FF"></stop>
+          </linearGradient>
+        </defs>
+        <circle cx="16" cy="16" r="5.4" fill="none" stroke="url(#nova-stroke)" stroke-width="1.1" opacity="0.9"></circle>
+        <ellipse cx="16" cy="16" rx="12.4" ry="4.7" transform="rotate(-18 16 16)" fill="none" stroke="url(#nova-stroke)" stroke-width="0.85" opacity="0.55"></ellipse>
+        <circle cx="16" cy="16" r="2.1" fill="#78E8D5"></circle>
+      </svg>
+      <span class="brand-name">IZUKI</span>
+      <span class="brand-sub">NOVA</span>
+    </div>
+    <p class="crumb"><span class="dot"></span> NOVA SPATIAL · CREATIVE PROTOTYPE</p>
+    <p class="built">FREEBUFF LANE · 2026-12-08</p>
+  </header>
+
+  <main>
+    <section class="intro">
+      <p class="eyebrow">SIGNATURE EFFECT 01</p>
+      <h1>Intelligence,<br><span>in formation.</span></h1>
+      <p class="lede">
+        A formation of light that comes apart and rebuilds itself when IZUKI changes state.
+        <strong>One GPU draw call, real state, measured voice.</strong>
+        Never a decorative loop playing on its own.
+      </p>
+      <div class="states" role="group" aria-label="Core state">
+        <button type="button" data-state="idle" class="on" aria-pressed="true">Idle</button>
+        <button type="button" data-state="listening" aria-pressed="false">Listening</button>
+        <button type="button" data-state="thinking" aria-pressed="false">Thinking</button>
+        <button type="button" data-state="working" aria-pressed="false">Working</button>
+        <button type="button" data-state="complete" aria-pressed="false">Complete</button>
+      </div>
+      <p class="hint"><kbd>1</kbd>–<kbd>5</kbd> state · <kbd>Q</kbd> quality · <kbd>M</kbd> microphone</p>
+    </section>
+
+    <section class="stage" aria-label="NOVA particle core">
+      <canvas id="core" aria-hidden="true"></canvas>
+      <div class="fallback" aria-hidden="true"><div class="fallback-orb"></div></div>
+      <p class="stage-note">PROTOTYPE RENDERER · NOT A PRODUCT SURFACE</p>
+      <div class="readout" aria-hidden="true">
+        <span id="read-shape">ORB</span><i></i><span id="read-count">14,000 POINTS</span><i></i><span id="read-fps">60 FPS</span>
+      </div>
+      <p class="sr-only">
+        The core is a particle formation. Idle, listening, speaking and complete keep the orb;
+        thinking rebuilds it as an infinity loop, and working rebuilds it as a Mobius ribbon.
+        Every change is a take-apart and rebuild, and it follows the real application state.
+      </p>
+    </section>
+  </main>
+
+  <footer class="dock">
+    <div class="dock-group">
+      <span class="label">QUALITY</span>
+      <div class="seg" role="group" aria-label="Visual quality">
+        <button type="button" data-quality="immersive" aria-pressed="false">Immersive</button>
+        <button type="button" data-quality="balanced" aria-pressed="true">Balanced</button>
+        <button type="button" data-quality="lightweight" aria-pressed="false">Lightweight</button>
+      </div>
+    </div>
+    <div class="dock-group">
+      <span class="label">INPUT</span>
+      <button type="button" id="motion" class="pill" aria-pressed="true">Motion on</button>
+      <button type="button" id="mic" class="pill" aria-pressed="false">Use microphone</button>
+      <div id="meter" class="meter" role="meter" aria-label="Measured microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+    </div>
+    <p class="note" id="note">States are chosen by you here; in IZUKI they come from the real request pipeline.</p>
+  </footer>
+
+  <script type="module" src="./demo.js"></script>
+</body>
+</html>

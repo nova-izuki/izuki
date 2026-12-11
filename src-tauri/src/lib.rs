@@ -7,7 +7,9 @@ pub mod direct;
 pub mod haze;
 pub mod attachments;
 pub mod briefing;
+pub mod bookcapture;
 pub mod browser;
+pub mod habits;
 pub mod bugs;
 pub mod agent_notes;
 /// The Smart Vision Developer Observer — owner-only, compiled in only via

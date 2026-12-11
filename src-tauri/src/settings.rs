@@ -705,6 +705,11 @@ pub struct Settings {
     /// ("short and friendly, no emojis, sign off 'Cheers, Sam'"). Empty: Izuki's own.
     #[serde(default)]
     pub writing_style: String,
+    /// Izuki learns from you on this PC: requests you make most days (offered
+    /// as a routine, never run unasked) and how you write. Off: nothing new is
+    /// noted and no offer is made.
+    #[serde(default = "default_true")]
+    pub learn_from_me: bool,
     /// The character pops up beside the Island to point at news and cheer
     /// when things finish (IslandPal.tsx) — when the companion is a character.
     #[serde(default)]
@@ -1501,6 +1506,7 @@ impl Default for Settings {
             missions_when_away: false,
             study_log: false,
             writing_style: String::new(),
+            learn_from_me: true,
             stripe_key: String::new(),
             shopify_store: String::new(),
             shopify_token: String::new(),

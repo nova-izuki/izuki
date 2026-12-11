@@ -541,6 +541,10 @@ export function AppsTab() {
           placeholder="e.g. Short and friendly, British spelling, no emojis, sign off “Cheers, Sam”."
           className="izk-field izk-no-drag mt-2 w-full resize-none py-2 text-[12px]"
         />
+        <div className="izk-divider" />
+        <Row label="Learn from me" hint="Izuki notices what you ask most days and offers to do it for you (never runs it unasked), and learns how you write. Kept on this PC only.">
+          <Toggle checked={settings.learn_from_me} onChange={(v) => patch({ learn_from_me: v })} />
+        </Row>
       </Section>
 
       {/* ------------------------------------------------ heads-ups */}

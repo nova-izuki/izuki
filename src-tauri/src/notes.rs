@@ -570,23 +570,24 @@ fn upsert_in(all: &mut Vec<Note>, title: &str, source: &str, context: Context, e
 }
 
 pub fn keep_study(title: &str, source: &str, text: &str, context: Context, kind: &str, target: Option<&str>) -> Result<Note> {
-    persist(title, source, text, context, kind, target, "")
+    persist(title, source, text, context, kind, target, "").map(|(note, _)| note)
 }
 
-fn persist(title: &str, source: &str, text: &str, context: Context, kind: &str, target: Option<&str>, digest: &str) -> Result<Note> {
+/// The note, and whether anything was added to it.
+fn persist(title: &str, source: &str, text: &str, context: Context, kind: &str, target: Option<&str>, digest: &str) -> Result<(Note, bool)> {
     let text: String = text.trim().chars().take(60_000).collect();
     if text.len() < 3 { bail!("There was nothing to save"); }
     let now = crate::model::now_ms();
     let entry = Entry { kind: kind.into(), topic: context.topic.clone(), text, source: source.into(), at: now, source_digest: digest.into() };
     // Slow AI requests happen before this transaction. Two completed
     // answers cannot overwrite each other's additions.
-    let note = transaction_at(&path(), |all| upsert_in(all, &tidy_title(title), source, context, entry, target, kind != "Notes"))?;
+    let (note, added) = transaction_at(&path(), |all| upsert_in(all, &tidy_title(title), source, context, entry, target, kind != "Notes").map(|(n, added)| ((n, added), added)))?;
     let old = FOCUS.lock().clone();
     if old.as_ref().is_none_or(|f| f.id == note.id) || kind == "Notes" {
         let practice = old.is_some_and(|f| f.id == note.id && f.practice);
         remember(&note, practice);
     }
-    Ok(note)
+    Ok((note, added))
 }
 
 fn digest(title: &str, source: &str, text: &str) -> String {
@@ -643,6 +644,18 @@ pub fn from_screen() -> Result<Note> {
     Ok(note)
 }
 
+/// One page of a book kept word for word (no AI, so a whole book saves in
+/// minutes), filed by its title into the chapter's note. False when that exact
+/// page was saved before, so going through a book again only adds what's new.
+pub fn keep_page(context: Context, source: &str, text: &str) -> Result<(Note, bool)> {
+    let title = context.title(&context.topic);
+    let fingerprint = digest(&title, source, text);
+    if let Some(note) = captured(&fingerprint)? {
+        return Ok((note, false));
+    }
+    persist(&title, source, text, context, "Notes", None, &fingerprint)
+}
+
 /// Captures, extension snippets and assignment guides share the same filing.
 pub fn from_text(title: &str, source: &str, text: &str, make_notes: bool) -> Result<Note> {
     let text: String = text.trim().chars().take(12_000).collect();
@@ -656,7 +669,7 @@ pub fn from_text(title: &str, source: &str, text: &str, make_notes: bool) -> Res
         ])?;
         drafted(&reply, title, source, &text)?
     } else { (Context::infer(title, &format!("{source}\n{text}")), text) };
-    persist(title, source, &body, context, "Notes", None, &fingerprint)
+    persist(title, source, &body, context, "Notes", None, &fingerprint).map(|(note, _)| note)
 }
 
 /// Did the user ask for something to be kept in their Notes? Izuki never
