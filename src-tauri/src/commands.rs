@@ -535,6 +535,14 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if forced_do(&said) {
         return None;
     }
+    // "Save the whole book to my notes": every page, in the background (bookcapture.rs). Asked in a long
+    // breath too, so before the short-command limit; parse() has its own.
+    if let Some(ask) = crate::bookcapture::parse(&said) {
+        return Some(match ask {
+            crate::bookcapture::Ask::Start => crate::bookcapture::start(app.clone()),
+            crate::bookcapture::Ask::Stop => crate::bookcapture::stop(),
+        });
+    }
     // Commands are short. A long text is a prompt or a pasted page, never a
     // command — and must never flip a setting by containing the right words.
     if !crate::studylog::command_sized(&said) {
@@ -569,6 +577,8 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         crate::coach::stop();
         return None;
     }
+    // Requests made most days at one time get offered as a routine, once (habits.rs).
+    crate::habits::note(&app, &said);
     // "Yes" to something Izuki just offered: that, as if asked for (offers.rs).
     let said = crate::offers::answer(&said).unwrap_or(said);
     // "Do it" right after Izuki wrote the 808 fix: Izuki runs it in FL's Piano
@@ -1436,6 +1446,12 @@ pub async fn browser_show(url: Option<String>) -> R<()> {
     blocking(move || crate::browser::show(url.as_deref()).map_err(err)).await?
 }
 
+/// The Izuki browser's own bar: back, forward, reload, go to an address, hide.
+#[tauri::command]
+pub async fn browser_bar(action: String, url: Option<String>) -> R<String> {
+    blocking(move || crate::browser::bar(&action, url.as_deref()).map_err(err)).await?
+}
+
 /// Send a sample heads-up to wherever they're set to go.
 #[tauri::command]
 pub async fn headsup_test(app: AppHandle) {
@@ -1929,6 +1945,12 @@ pub async fn polish_text(text: String) -> R<String> {
 #[tauri::command]
 pub async fn inbox_digest(fresh: bool) -> R<crate::headsup::InboxDigest> {
     blocking(move || crate::headsup::inbox_digest(fresh).map_err(|e| e.to_string())).await?
+}
+
+/// The digest Izuki already made in the last hour, or none: no mail read, no AI asked.
+#[tauri::command]
+pub fn inbox_digest_cached() -> Option<crate::headsup::InboxDigest> {
+    crate::headsup::cached_digest()
 }
 
 /// What Izuki really sent or changed in your apps (this session).

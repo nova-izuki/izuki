@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { useIzuki } from "../lib/store";
 import { THEMES, autoTheme } from "../lib/themes";
-import { Section } from "./ui";
+import { Row, Section, Segmented } from "./ui";
 
 const css = ([r, g, b]: [number, number, number]) => `rgb(${r}, ${g}, ${b})`;
 
@@ -54,6 +54,27 @@ export function ThemePicker() {
         </label>
       </div>
       {theme === "auto" && <p className="mt-2 text-[11px] text-izk-muted">Right now: {now.name}.</p>}
+    </Section>
+  );
+}
+
+/** How the panel is laid out. (The core shows only as the header's small mark, always at its lightest, so it has no detail picker.) */
+export function LayoutPicker() {
+  const layout = useIzuki((s) => s.settings.panel_layout) ?? "stage";
+  const patch = useIzuki((s) => s.patchSettings);
+  return (
+    <Section id="settings-layout" title="Layout" hint="NOVA Stage: your conversation, with what Izuki is doing beside it and a dock for everything else. Classic: the row of tabs.">
+      <Row label="Panel layout">
+        <Segmented
+          value={layout === "classic" ? "classic" : "stage"}
+          options={[
+            { value: "stage", label: "NOVA Stage" },
+            { value: "classic", label: "Classic" },
+          ]}
+          onChange={(v) => patch({ panel_layout: v })}
+          size="sm"
+        />
+      </Row>
     </Section>
   );
 }

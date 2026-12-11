@@ -7,7 +7,9 @@ pub mod direct;
 pub mod haze;
 pub mod attachments;
 pub mod briefing;
+pub mod bookcapture;
 pub mod browser;
+pub mod habits;
 pub mod bugs;
 pub mod agent_notes;
 /// The Smart Vision Developer Observer — owner-only, compiled in only via
@@ -449,6 +451,7 @@ pub fn run() {
             commands::apps_connect,
             commands::headsup_test,
             commands::browser_show,
+            commands::browser_bar,
             commands::test_browser_step,
             commands::browser_video,
             commands::chat_action,
@@ -545,6 +548,7 @@ pub fn run() {
             commands::mission_save_note,
             commands::mission_make_daily,
             commands::inbox_digest,
+            commands::inbox_digest_cached,
             commands::sent_history,
             commands::follow_up,
             commands::air_hold,

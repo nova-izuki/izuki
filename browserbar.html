@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Izuki browser</title>
+  </head>
+  <body>
+    <nav class="bar">
+      <button id="back" title="Back (Alt+Left)" aria-label="Back">
+        <svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" /></svg>
+      </button>
+      <button id="forward" title="Forward (Alt+Right)" aria-label="Forward">
+        <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg>
+      </button>
+      <button id="reload" title="Reload (F5)" aria-label="Reload">
+        <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" /></svg>
+      </button>
+      <form id="go">
+        <input id="address" spellcheck="false" autocomplete="off" aria-label="Address or search" placeholder="Type an address or what to search for" />
+      </form>
+      <div id="doing" class="doing" aria-live="polite"><i></i><span>Izuki</span></div>
+      <button id="hide" class="text" title="Hide the browser. Sign-ins and the page stay.">Hide</button>
+    </nav>
+    <script type="module" src="/src/browserbar.ts"></script>
+  </body>
+</html>

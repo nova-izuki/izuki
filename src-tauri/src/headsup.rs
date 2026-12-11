@@ -348,6 +348,11 @@ pub struct InboxDigest {
 
 static DIGEST: Mutex<Option<(InboxDigest, Instant)>> = Mutex::new(None);
 
+/// The last digest from the past hour, if any. Never reads mail or asks the AI.
+pub fn cached_digest() -> Option<InboxDigest> {
+    DIGEST.lock().clone().filter(|(_, at)| at.elapsed() < Duration::from_secs(3600)).map(|(d, _)| d)
+}
+
 /// Read the last few days of email (not promotions or social) and have the
 /// AI pick out what actually matters and the real to-dos — the way a good
 /// assistant goes through your inbox, not just a count. Cached ten minutes.

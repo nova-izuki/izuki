@@ -30,7 +30,7 @@ import { UpdateControls } from '../UpdateControls';
 import { DiscordCard } from "../DiscordCard";
 import { AndroidCard } from "../AndroidCard";
 import { TvCard } from "../TvCard";
-import { ThemePicker } from "../ThemePicker";
+import { LayoutPicker, ThemePicker } from "../ThemePicker";
 import { ExtensionCard } from "../ExtensionCard";
 import { AccessCard, ActivityCard, MyDataCard, SitesCard } from "../PrivacyCards";
 import { BugCard } from "../BugCard";
@@ -644,6 +644,7 @@ export function SettingsTab() {
 
       {/* ------------------------------------------------ system */}
       <ThemePicker />
+      <LayoutPicker />
       <Section id="settings-look" title="Chat & caption colours" group="Look" foldable hint="How the chat box, Izuki's replies and your words look on screen.">
         <Row label="Voice orb" hint="Choose your look: an orb, a 3D face, any .glb face you add, or your own face from Avaturn. Animates only while visible.">
           <span className="text-[11px] text-izk-muted">Pick below</span>

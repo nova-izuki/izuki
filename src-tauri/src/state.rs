@@ -101,10 +101,12 @@ pub fn trace(line: impl Into<String>) {
 }
 
 /// A live picture of Izuki's own window (a data: URL; "" clears it), for
-/// the task panel while a task works there out of your way.
+/// the task panel while a task works there out of your way, and for the
+/// panel's stage (the NOVA layout shows the work there).
 pub fn task_shot(shot: String) {
     use tauri::Emitter;
     if let Some(app) = APP.get() {
+        let _ = app.emit_to(crate::overlay::CONFIG_LABEL, "izuki://task-shot", shot.clone());
         let _ = app.emit_to("overlay", "izuki://task-shot", shot);
     }
 }

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IZUKI · Concept B · Command</title>
+<link rel="stylesheet" href="./nova.css" />
+<style>
+  /* Command: one surface for everything. No navigation chrome: the field is
+     chat, search, settings and missions; "/" opens the rest in place. */
+  #atmo { position: fixed; right: -52vh; bottom: -62vh; width: 150vh; height: 150vh; opacity: 0.75; pointer-events: none; }
+  .mark { position: fixed; top: 26px; left: 4vw; font: 600 12px var(--font); letter-spacing: 0.32em; }
+  .ticker { position: fixed; top: 18px; right: 22px; z-index: 10; }
+  .ticker > button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: var(--r-pill); color: var(--ink-2); font-size: 13px; }
+  .ticker > button:hover { color: var(--ink); background: var(--pressed); }
+  .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--nova-aurora); box-shadow: 0 0 0 4px rgba(157, 153, 245, 0.18); }
+  .ticker ul { position: absolute; right: 0; top: 46px; width: 340px; margin: 0; padding: 8px; border-radius: 20px; list-style: none; opacity: 0; transform: translateY(-6px) scale(0.98); transform-origin: top right; pointer-events: none; transition: all var(--calm) var(--spring); }
+  .ticker.open ul { opacity: 1; transform: none; pointer-events: auto; }
+  .ticker li { padding: 12px 12px; border-radius: 14px; }
+  .ticker li b { display: block; font: 500 14px var(--font-text); }
+  .ticker li small { color: var(--ink-3); }
+  .ticker .bar { height: 2px; background: var(--hairline); border-radius: 2px; margin-top: 8px; }
+  .ticker .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+
+  .col { position: fixed; left: 12vw; width: min(660px, 76vw); top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; transition: all var(--calm) var(--spring); }
+  .hello { transition: all var(--calm) var(--spring); max-height: 320px; overflow: hidden; }
+  .hello .display { margin: 10px 0 30px; text-wrap: balance; }
+  body.talking .hello { max-height: 0; opacity: 0; margin: 0; }
+  body.talking .col { justify-content: flex-end; padding-bottom: 32px; }
+  .thread { display: none; flex: 1; overflow-y: auto; padding: 90px 0 20px; scrollbar-width: none; mask-image: linear-gradient(transparent, #000 90px); }
+  body.talking .thread { display: block; }
+  .msg { margin: 0 0 22px; animation: rise var(--calm) var(--spring) both; }
+  .msg.me p { margin: 0; font: 300 26px/1.25 var(--font); letter-spacing: -0.01em; color: var(--ink-2); }
+  .msg.izuki p { margin: 0; font: 400 17px/1.6 var(--font-text); }
+  .work { padding: 16px 18px; border-radius: 18px; border: 1px solid var(--hairline); }
+  .work ol { margin: 10px 0 0; padding: 0; list-style: none; }
+  .work li { display: flex; align-items: center; gap: 10px; padding: 5px 0; color: var(--ink-3); }
+  .work li.now { color: var(--ink); }
+  .work li.did { color: var(--ink-2); }
+  .work li .icon { width: 16px; height: 16px; color: var(--accent); }
+  .work li .slot { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+  .work li .slot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+  .ask { margin-top: 12px; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--nova-aurora) 12%, transparent); }
+  .ask p { margin: 0 0 12px; font: 500 15px/1.45 var(--font-text); }
+  .ask .row { display: flex; gap: 8px; }
+
+  /* The one surface. It grows to show the palette and morphs back. */
+  .field { border-radius: 30px; overflow: hidden; transition: box-shadow var(--calm); }
+  .line { display: flex; align-items: center; gap: 6px; padding: 10px 10px 10px 22px; }
+  .line input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--ink); font: 300 22px var(--font); padding: 8px 0; }
+  .line input::placeholder { color: var(--ink-3); }
+  .key { font: 500 11.5px var(--font); color: var(--ink-3); border: 1px solid var(--hairline); border-radius: 7px; padding: 3px 7px; }
+  .palette { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--calm) var(--spring); }
+  .field.open .palette { grid-template-rows: 1fr; }
+  .palette > div { overflow: hidden; }
+  .palette ul { list-style: none; margin: 0; padding: 4px 8px 10px; border-top: 1px solid var(--hairline); max-height: 340px; overflow-y: auto; }
+  .palette .group { padding: 12px 14px 4px; }
+  .palette li[role="option"] { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; cursor: pointer; color: var(--ink-2); }
+  .palette li[aria-selected="true"] { background: var(--pressed); color: var(--ink); }
+  .palette li small { margin-left: auto; color: var(--ink-3); }
+  .chips { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  body.talking .chips { display: none; }
+  .chip { all: unset; cursor: pointer; padding: 8px 14px; border-radius: var(--r-pill); color: var(--ink-2); font-size: 13.5px; border: 1px solid var(--hairline); }
+  .chip:hover { color: var(--ink); }
+  .sheet { display: none; margin-bottom: 18px; padding: 18px 20px; border-radius: 22px; animation: rise var(--calm) var(--spring) both; }
+  .sheet.on { display: block; }
+  .setting { display: grid; grid-template-columns: 1fr auto; padding: 14px 0; border-bottom: 1px solid var(--hairline); }
+  .setting small { color: var(--ink-3); grid-column: 1; }
+  .setting span { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--ink-2); font-size: 13.5px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+</style>
+</head>
+<body>
+  <canvas id="atmo" aria-hidden="true"></canvas>
+  <div class="mark">IZUKI</div>
+  <div class="ticker" id="ticker">
+    <button aria-expanded="false" id="tickBtn"><i class="pulse"></i><span>3 missions · 1 needs you</span></button>
+    <ul class="glass" id="missions" aria-label="Missions"></ul>
+  </div>
+
+  <div class="col">
+    <div class="thread" id="thread" aria-live="polite"></div>
+    <div class="sheet glass" id="sheet"></div>
+    <div class="hello">
+      <span class="eyebrow">Good evening</span>
+      <h1 class="display">Say what you need.<br /><span class="faint">Izuki does the rest.</span></h1>
+    </div>
+    <div class="field glass" id="field">
+      <form class="line" id="form">
+        <input id="say" placeholder="Ask, or type / for everything" autocomplete="off" aria-label="Ask Izuki or search everything" role="combobox" aria-expanded="false" aria-controls="list" />
+        <span class="key">Ctrl K</span>
+        <button type="button" class="ghost" data-icon="mic" data-icon-label="Talk" aria-label="Talk"></button>
+        <button class="primary" style="width:42px;height:42px;padding:0" data-icon="send" aria-label="Send"></button>
+      </form>
+      <div class="palette"><div><ul id="list" role="listbox" aria-label="Everything Izuki can do"></ul></div></div>
+    </div>
+    <div class="chips"><button class="chip" data-try>Add two boxes to my order</button><button class="chip">Summarise my unread mail</button><button class="chip" data-slash>Browse everything /</button></div>
+  </div>
+  <span class="preview-tag">Concept B · Command · preview with sample content</span>
+
+<script type="module">
+  import { createCore } from "../../src/lib/novaCore.js";
+  import { paintIcons, icon } from "./icons.js";
+  import { SAMPLE, play } from "./demo.js";
+  const $ = (s) => document.querySelector(s);
+  paintIcons();
+  const core = createCore($("#atmo"), { quality: "balanced", reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches });
+
+  // Everything, in one list: the palette is the navigation.
+  const ALL = [
+    { g: "Do", n: "Missions", i: "tasks", hint: "3 running", open: "missions" },
+    { g: "Do", n: "Quick Touch", i: "spark", hint: "Ctrl+Alt+Q" },
+    { g: "Do", n: "Talk hands-free", i: "mic", hint: "Hey Nova" },
+    { g: "Do", n: "Eye Control", i: "eye", hint: "Look and blink" },
+    { g: "Do", n: "Air Control", i: "hand", hint: "Point in the air" },
+    { g: "Find", n: "Library", i: "library", hint: "Notes, files, chats" },
+    { g: "Settings", n: "Voice", i: "settings", hint: "Natural · Hey Nova on", open: "settings" },
+    { g: "Settings", n: "Izuki's brain", i: "settings", hint: "Free starter brain", open: "settings" },
+    { g: "Settings", n: "Look", i: "settings", hint: "Balanced", open: "settings" },
+    { g: "Settings", n: "Permissions", i: "shield", hint: "What Izuki may do", open: "settings" },
+  ];
+  let shown = [], sel = 0;
+  function palette(q) {
+    const words = q.replace(/^\//, "").trim().toLowerCase();
+    shown = ALL.filter((x) => !words || (x.n + " " + x.hint + " " + x.g).toLowerCase().includes(words));
+    sel = 0;
+    let last = "";
+    $("#list").innerHTML = shown.map((x, k) => {
+      const head = x.g !== last ? `<li class="group eyebrow" role="presentation">${(last = x.g)}</li>` : "";
+      return `${head}<li role="option" data-k="${k}" aria-selected="${k === 0}">${icon(x.i)}<span>${x.n}</span><small>${x.hint}</small></li>`;
+    }).join("") || `<li class="group faint">Nothing matches. Press Enter to ask Izuki instead.</li>`;
+    $("#field").classList.add("open");
+    $("#say").setAttribute("aria-expanded", "true");
+  }
+  function closePalette() { $("#field").classList.remove("open"); $("#say").setAttribute("aria-expanded", "false"); }
+  function pick(x) {
+    closePalette();
+    $("#say").value = "";
+    const sheet = $("#sheet");
+    if (x.open === "settings") {
+      sheet.innerHTML = `<span class="eyebrow">Settings</span>` + SAMPLE.settings.map((s) => `<div class="setting"><b>${s.name}</b><small>${s.hint}</small><span>${s.value}</span></div>`).join("") + `<p class="faint" style="margin:12px 0 0">More: type / and the name, for example “/permissions”.</p>`;
+    } else if (x.open === "missions") {
+      sheet.innerHTML = `<span class="eyebrow">Missions</span>` + SAMPLE.missions.map((m) => `<div class="setting"><b>${m.name}</b><small>${m.state}</small><span>${Math.round(m.progress * 100)}%</span></div>`).join("");
+    } else {
+      sheet.innerHTML = `<span class="eyebrow">${x.g}</span><p style="margin:8px 0 0;font:300 22px var(--font)">${x.n}</p><p class="muted">${x.hint}. In the app this opens right here, in place.</p>`;
+    }
+    sheet.classList.add("on");
+  }
+  const input = $("#say");
+  input.addEventListener("input", () => (input.value.startsWith("/") ? palette(input.value) : closePalette()));
+  input.addEventListener("keydown", (e) => {
+    if (!$("#field").classList.contains("open")) return;
+    const opts = [...document.querySelectorAll('#list [role="option"]')];
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length;
+      opts.forEach((o, k) => o.setAttribute("aria-selected", String(k === sel)));
+    }
+    if (e.key === "Escape") closePalette();
+  });
+  $("#list").addEventListener("click", (e) => { const o = e.target.closest('[role="option"]'); if (o) pick(shown[+o.dataset.k]); });
+  addEventListener("keydown", (e) => { if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); input.focus(); input.value = "/"; palette("/"); } });
+  $("[data-slash]").addEventListener("click", () => { input.focus(); input.value = "/"; palette("/"); });
+
+  // Conversation in place.
+  const WORDS = { idle: "", thinking: "Thinking…", working: "Working on it…", waiting: "Waiting for you" };
+  let work = null;
+  function say(who, text) {
+    const el = document.createElement("div");
+    el.className = "msg " + who;
+    el.innerHTML = "<p></p>";
+    el.querySelector("p").textContent = text;
+    $("#thread").appendChild(el);
+    $("#thread").scrollTop = 1e9;
+  }
+  function state(s) { core.setState(s); if (work) work.querySelector(".eyebrow").textContent = WORDS[s] || "Done"; }
+  function step(i) {
+    if (!work) {
+      work = document.createElement("div");
+      work.className = "msg work";
+      work.innerHTML = `<span class="eyebrow"></span><ol></ol>`;
+      $("#thread").appendChild(work);
+    }
+    work.querySelector("ol").innerHTML = SAMPLE.steps.map((s, k) => `<li class="${k < i || i === 2 ? "did" : k === i ? "now" : ""}">${k < i || i === 2 ? icon("check") : '<span class="slot"></span>'}${s}</li>`).join("");
+    $("#thread").scrollTop = 1e9;
+  }
+  const approve = () => new Promise((done) => {
+    const a = document.createElement("div");
+    a.className = "ask";
+    a.innerHTML = `<p></p><div class="row"><button class="primary">Allow</button><button class="ghost">Not now</button></div>`;
+    a.querySelector("p").textContent = SAMPLE.approval;
+    work.appendChild(a);
+    $("#thread").scrollTop = 1e9;
+    const [yes, no] = a.querySelectorAll("button");
+    yes.focus();
+    const end = (v) => { a.remove(); done(v); };
+    yes.onclick = () => end(true);
+    no.onclick = () => end(false);
+  });
+  let busy = false;
+  async function send(text) {
+    if (busy || !text.trim()) return;
+    busy = true;
+    $("#sheet").classList.remove("on");
+    document.body.classList.add("talking");
+    say("me", text);
+    work = null;
+    await play({ say, step, approve, state, done: () => core.reconstruct() });
+    busy = false;
+  }
+  $("#form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if ($("#field").classList.contains("open") && shown[sel]) return pick(shown[sel]);
+    send(input.value || SAMPLE.ask);
+    input.value = "";
+  });
+  $("[data-try]").addEventListener("click", () => send(SAMPLE.ask));
+
+  // Missions: a quiet line that opens on demand.
+  $("#missions").innerHTML = SAMPLE.missions.map((m) => `<li><b>${m.name}</b><small>${m.state}</small><div class="bar"><i style="width:${m.progress * 100}%"></i></div></li>`).join("");
+  $("#tickBtn").addEventListener("click", () => { const t = $("#ticker"); t.classList.toggle("open"); $("#tickBtn").setAttribute("aria-expanded", String(t.classList.contains("open"))); });
+  window.concept = { send: () => send(SAMPLE.ask), palette: () => { input.value = "/"; palette("/"); }, core };
+</script>
+</body>
+</html>
