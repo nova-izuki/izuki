@@ -253,7 +253,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
   const active = !!status && total > 0 && (working || paused || continuing || finished);
 
   // Stopped (by the button, by voice, or you took over): nothing to show, it just goes.
-  const quiet = stopAsked.current || (!!status && /^(stopped|you took over)/i.test(status.message.trim()));
+  const quiet = stopAsked.current || (!!status && /^(stopped|you took over)\b/i.test(status.message.trim()));
   // A finished or failed task shrinks to the small pill at once, so it never
   // keeps covering the top of the app you're using; tap it to see the result.
   useEffect(() => {
