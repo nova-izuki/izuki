@@ -189,7 +189,7 @@ export function StatusToast() {
             onDoubleClick={putBack}
             title={spot && !docked ? "Drag to move it — double-click to put it back" : undefined}
             className="izk-card izk-status-card pointer-events-auto relative flex items-start gap-2.5 px-3.5 py-2.5 shadow-[0_18px_44px_rgba(0,0,0,0.55)]"
-            style={{ touchAction: moving ? "none" : "auto", cursor: spot ? (moving ? "grabbing" : "grab") : undefined }}
+            style={{ touchAction: moving ? "none" : "auto", cursor: spot && !docked ? (moving ? "grabbing" : "grab") : undefined }}
           >
             <span className={`mt-[1px] shrink-0 ${taskPaused ? "text-izk-hand" : TONE[status.kind]}`}>
               {taskPaused ? <Pause size={14} strokeWidth={2.4} /> : ICONS[status.kind]}
