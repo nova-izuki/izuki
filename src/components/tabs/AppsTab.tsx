@@ -1,3 +1,4 @@
+import { ShowMeOnce } from "../ShowMeOnce";
 import { rank } from "../../lib/search";
 import { InboxCard } from "../InboxCard";
 import { AccountHealthCard } from "../AccountHealthCard";
@@ -545,6 +546,8 @@ export function AppsTab() {
         <Row label="Learn from me" hint="Izuki notices what you ask most days and offers to do it for you (never runs it unasked), and learns how you write. Kept on this PC only.">
           <Toggle checked={settings.learn_from_me} onChange={(v) => patch({ learn_from_me: v })} />
         </Row>
+        <div className="izk-divider" />
+        <ShowMeOnce />
       </Section>
 
       {/* ------------------------------------------------ heads-ups */}

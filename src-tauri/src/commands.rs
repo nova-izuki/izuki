@@ -1257,7 +1257,6 @@ pub fn delete_memory(id: String) {
     crate::memory::remove(&id);
 }
 
-/// How you write, as Izuki learned it (style.rs): the sentence (None until
 /// Offline AI: this PC, the model that suits it, and whether Ollama is set up.
 #[tauri::command]
 pub async fn local_ai_check() -> R<crate::localai::Check> {
@@ -1276,6 +1275,25 @@ pub fn local_ai_cancel() {
     crate::localai::cancel();
 }
 
+/// Show me once (watch.rs): start watching the person do a task.
+#[tauri::command]
+pub fn watch_start(app: AppHandle) -> R<()> {
+    crate::watch::start(app).map_err(err)
+}
+
+/// Stop watching; the steps come back for the person to read before saving.
+#[tauri::command]
+pub async fn watch_stop() -> R<Vec<String>> {
+    blocking(crate::watch::stop).await
+}
+
+/// Keep the steps the person read as a recipe for `task`.
+#[tauri::command]
+pub fn watch_save(task: String, app_name: String, steps: Vec<String>) -> R<()> {
+    crate::watch::save(&task, &app_name, &steps).map_err(err)
+}
+
+/// How you write, as Izuki learned it (style.rs): the sentence (None until
 /// there's enough) and how many messages it's from.
 #[tauri::command]
 pub fn learned_style() -> (Option<String>, u32) {

@@ -136,7 +136,8 @@ pub mod freebrains;
 pub mod rokudev;
 pub mod roomrec;
 pub mod planner;
-pub mod recipes;
+pub mod recipes;
+pub mod watch;
 pub mod ledger;
 pub mod reminders;
 pub mod settings;
@@ -382,7 +383,10 @@ pub fn run() {
             commands::learned_style,
             commands::local_ai_check,
             commands::local_ai_setup,
-            commands::local_ai_cancel,
+            commands::local_ai_cancel,
+            commands::watch_start,
+            commands::watch_stop,
+            commands::watch_save,
             commands::forget_learned_style,
             commands::forget_memories,
             commands::clear_memories,
