@@ -418,6 +418,179 @@
 <link rel="stylesheet" href="cockpit.css">
 <link rel="stylesheet" href="pilot.css">
 <link rel="stylesheet" href="izuki-os.css">
+<style>
+  /* Freebuff: the flat phone home. Solid surfaces, one mint accent, no glow.
+     Scoped to the home, so the chat, sheets and other screens keep their skin. */
+  html.izos body:has(.welcome.flat) {
+    background-image: none;
+    background-color: #070a12;
+  }
+  html.izos body:has(.welcome.flat) .app > header {
+    border-color: rgba(241, 245, 255, 0.09);
+    background: #111826;
+    box-shadow: none;
+  }
+  html.izos body:has(.welcome.flat) .composer {
+    border-color: rgba(241, 245, 255, 0.12);
+    background: #111826;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  html.izos body:has(.welcome.flat) #send {
+    background: #78e8d5;
+    color: #062a25;
+  }
+  .welcome.flat {
+    margin: 0;
+    padding: 14px 0 10px;
+    align-items: stretch;
+    text-align: left;
+    gap: 0;
+  }
+  .fh-hi {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--os-muted);
+  }
+  html.izos .welcome .fh-title {
+    margin: 4px 0 16px;
+    font-family: "Segoe UI Variable Display", ui-rounded, "SF Pro Display", system-ui, sans-serif;
+    font-size: 32px;
+    font-weight: 300;
+    line-height: 1.05;
+    letter-spacing: -0.025em;
+    color: var(--os-ink);
+    text-wrap: balance;
+  }
+  .fh-command {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    height: 60px;
+    padding: 0 8px 0 9px;
+    border: 1px solid rgba(241, 245, 255, 0.14);
+    border-radius: 16px;
+    background: #111826;
+    color: var(--os-ink);
+    text-align: left;
+  }
+  .fh-command:active { border-color: rgba(120, 232, 213, 0.55); }
+  .fh-command-ico {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(241, 245, 255, 0.1);
+    border-radius: 11px;
+    color: #78e8d5;
+  }
+  .fh-command-ico svg { width: 18px; height: 18px; }
+  .fh-command-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14.5px;
+    color: var(--os-ink);
+  }
+  .fh-command-go {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    background: #78e8d5;
+    color: #062a25;
+  }
+  .fh-command-go svg { width: 18px; height: 18px; stroke-width: 2; }
+  /* No key yet: one visible way to get the free one, between the talk box and
+     the starts. It is a real link to Google's key page; the paste box sits
+     below the tiles, so the home itself is still what you see first. */
+  .fh-key {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(120, 232, 213, 0.28);
+    border-radius: 14px;
+    background: #111826;
+    color: var(--os-ink);
+    text-decoration: none;
+  }
+  .fh-key:active { border-color: rgba(120, 232, 213, 0.6); }
+  .fh-key-ico {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(120, 232, 213, 0.25);
+    border-radius: 10px;
+    color: #78e8d5;
+  }
+  .fh-key-ico svg { width: 17px; height: 17px; }
+  .fh-key-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .fh-key-words b { font-size: 13.5px; font-weight: 650; line-height: 1.2; }
+  .fh-key-words small { font-size: 11.5px; line-height: 1.3; color: var(--os-muted); }
+  .fh-key-go { flex: none; color: #78e8d5; font-size: 17px; font-weight: 700; }
+  .fh-tiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-top: 18px;
+  }
+  .fh-tile {
+    display: flex;
+    flex-direction: column;
+    min-height: 104px;
+    padding: 12px 12px 11px;
+    border: 1px solid rgba(241, 245, 255, 0.09);
+    border-radius: 16px;
+    background: #111826;
+    color: var(--os-ink);
+    text-align: left;
+  }
+  .fh-tile:active { border-color: rgba(120, 232, 213, 0.45); }
+  .fh-tile-ico {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid rgba(241, 245, 255, 0.1);
+    border-radius: 9px;
+    color: #78e8d5;
+  }
+  .fh-tile-ico svg { width: 16px; height: 16px; }
+  .fh-tile-label {
+    margin-top: 8px;
+    font-size: 13.5px;
+    font-weight: 650;
+    line-height: 1.2;
+  }
+  .fh-tile-rule {
+    height: 1px;
+    margin: 6px 0 5px;
+    background: rgba(241, 245, 255, 0.09);
+  }
+  .fh-tile-sub {
+    font-size: 11.5px;
+    line-height: 1.3;
+    color: var(--os-muted);
+  }
+  @media (max-width: 360px) {
+    .fh-title { font-size: 29px; }
+    .fh-tiles { gap: 8px; }
+    .fh-tile { min-height: 98px; padding: 10px; }
+    .fh-tile-label { font-size: 12.5px; }
+    .fh-tile-sub { font-size: 10.5px; }
+  }
+</style>
 
   <style id="izuki-mobile-shell">
     /* IZUKI's own mobile shell: one calm row for the person, the chats and the
@@ -1581,27 +1754,76 @@
     homeView = true;
     log.classList.remove("chat");
     log.innerHTML = "";
-    const w = el("div", "welcome");
-    const orbBtn = el("button", "hero-orb");
-    orbBtn.type = "button";
-    orbBtn.setAttribute("aria-label", ready() ? "Talk to Izuki" : "Set Izuki up");
-    const cv = el("canvas");
-    orbBtn.appendChild(cv);
-    orbBtn.onclick = () => (ready() ? openLive() : $("setup-key")?.focus());
-    w.append(
-      orbBtn,
-      el("p", "hello", greeting()),
-      el("h1", "", `I'm ${person().name}. What are we doing today?`),
-      el("p", "sub", "Tap me and just talk — or type below."),
-    );
+    const w = el("div", "welcome flat");
+    // The flat home: one greeting, one wide talk box, and the real starts.
+    // No orb, no glow; the header, the setup card and the history below it
+    // keep every path that was here before.
+    const onAndroid = !!window.IzukiNative?.installed?.() && window.IzukiNative.platform?.() === "android";
+    // The iPhone app, and Safari on an iPhone (data-os is set from the device).
+    const onIOS = (!!window.IzukiNative?.installed?.() && window.IzukiNative.platform?.() === "ios") || document.documentElement.dataset.os === "ios";
+    const talk = () => { if (ready()) void openLive(); else ($("setup-key") || text)?.focus(); };
+    const command = el("button", "fh-command");
+    command.type = "button";
+    command.setAttribute("aria-label", "Talk to " + person().name);
+    const commandIcon = el("span", "fh-command-ico");
+    commandIcon.innerHTML = guideSvg(GUIDE_ICON.talk);
+    const commandGo = el("span", "fh-command-go");
+    commandGo.innerHTML = guideSvg("<path d='M5 12h14M13 6l6 6-6 6'/>");
+    command.append(commandIcon, el("span", "fh-command-text", "Just tell IZUKI…"), commandGo);
+    command.onclick = talk;
+    w.append(el("p", "fh-hi", greeting()), el("h1", "fh-title", "What should we do?"), command);
+    // No key yet: the free-key prompt is above the starts, not behind them.
+    // It opens the same real Google page as the first setup step.
+    if (!ownKey()) {
+      const key = el("a", "fh-key");
+      key.href = "https://aistudio.google.com/apikey";
+      key.target = "_blank";
+      key.rel = "noopener";
+      const keyIcon = el("span", "fh-key-ico");
+      keyIcon.innerHTML = guideSvg("<circle cx='8.5' cy='8.5' r='3.5'/><path d='m11 11 8 8M16.5 16.5l2-2M19 19l2-2'/>");
+      const keyWords = el("span", "fh-key-words");
+      keyWords.append(el("b", "", "Get my free key"), el("small", "", "Free · about a minute · then paste it below"));
+      key.append(keyIcon, keyWords, el("span", "fh-key-go", "↗"));
+      w.append(key);
+    }
+
+    // Six one-tap starts on Android, five on iPhone, Talk and the PC on the
+    // web (the phone-only guides need the app). Each opens the real
+    // call, sheet or PC link; none of them invents a state.
+    const tiles = el("div", "fh-tiles");
+    const tile = (icon, label, sub, go) => {
+      const b = el("button", "fh-tile");
+      b.type = "button";
+      const i = el("span", "fh-tile-ico");
+      i.innerHTML = guideSvg(GUIDE_ICON[icon] || GUIDE_ICON.orb);
+      b.append(i, el("span", "fh-tile-label", label), el("span", "fh-tile-rule"), el("span", "fh-tile-sub", sub));
+      b.onclick = go;
+      tiles.appendChild(b);
+    };
+    tile("talk", "Talk", "Ask out loud", talk);
+    if (onIOS) {
+      tile("siri", "Siri", "“Hey Siri, Izuki”", () => openGuide("siri"));
+      tile("shot", "A screenshot", "Ask what it means", () => openGuide("explain"));
+      tile("drive", "Drive mode", "Hands-free co-pilot", () => openGuide("drive"));
+      tile("pc", "Your PC", "Remote and missions", () => $("go-remote")?.click());
+    } else if (onAndroid) {
+      tile("screen", "My screen", "Explain what you see", () => openGuide("screen"));
+      tile("agent", "Do it for me", "One visible step", () => openGuide("agent"));
+      tile("pilot", "Autopilot", "Watch each step", () => openGuide("pilot"));
+      tile("wake", "Wake word", "“Hey Nova”", () => openGuide("wake"));
+      tile("pc", "Use my PC", "Its screen and files", () => $("go-remote")?.click());
+    } else {
+      tile("pc", "Use my PC", "Its screen and files", () => $("go-remote")?.click());
+    }
+    w.appendChild(tiles);
     log.appendChild(w);
-    IzukiOrb.add(cv);
     // No key yet: Izuki works on the free starter brain. Say so, kindly, with
     // the one-minute way to make it fast.
     if (!ownKey()) {
       const note = el("p", "note starter-note", "Free to use, no key needed. I'm on my starter brain, which answers about once a minute. Add a free key below (about a minute) and I'll answer instantly, see pictures and search the web.");
       w.append(note, setupCard());
     }
+
     if (!ready()) {
       // A previously written conversation is still worth returning to, even
       // if the user has not re-added their local AI key yet.
@@ -1637,11 +1859,11 @@
       notesBtn.onclick = () => void showNotes(true);
       w.appendChild(notesBtn);
     }
-    const onAndroid = !!window.IzukiNative?.installed?.() && window.IzukiNative.platform?.() === "android";
-    // The iPhone app, and Safari on an iPhone (data-os is set from the device).
-    const onIOS = (!!window.IzukiNative?.installed?.() && window.IzukiNative.platform?.() === "ios") || document.documentElement.dataset.os === "ios";
     // What Izuki can do on this phone, each with a short how-to and a real try.
-    if (onAndroid || onIOS) phoneFeatures(w, onIOS ? IOS_PHONE_FEATURES : PHONE_FEATURES);
+    // The tiles above already open the first six; this keeps the rest.
+    const shown = new Set(onIOS ? ["talk", "siri", "explain", "drive", "pc"] : ["talk", "screen", "agent", "pilot", "wake", "pc"]);
+    const rest = (onIOS ? IOS_PHONE_FEATURES : PHONE_FEATURES).filter((f) => !shown.has(f.id));
+    if ((onAndroid || onIOS) && rest.length) phoneFeatures(w, rest, "More on your phone");
     // A headset (or ?vr in the address): Izuki in VR.
     try { window.IzukiVr?.homeCard?.(w); } catch {}
     // A small, visible phone dock: the same actions are still available by
@@ -1841,8 +2063,8 @@
     return null;
   }
 
-  function phoneFeatures(w, features = PHONE_FEATURES) {
-    w.appendChild(el("p", "home-label", "On your phone"));
+  function phoneFeatures(w, features = PHONE_FEATURES, label = "On your phone") {
+    w.appendChild(el("p", "home-label", label));
     const list = el("div", "feature-list");
     for (const f of features) {
       const row = el("button", "feature-row");
