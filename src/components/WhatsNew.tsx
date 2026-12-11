@@ -28,6 +28,10 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.240", items: [
+    { icon: "🎯", title: "A bolder home", how: "One big question, one mint line to type on, and the five starters in one row. The right side shows what Izuki is doing right now in one word: Ready, Listening, Thinking or Working." },
+    { icon: "✨", title: "What's new catches up", how: "This list now opens on the newest update and folds older ones under Earlier updates. Its buttons open the exact Settings section they point at." },
+  ] },
   { v: "1.0.239", items: [
     { icon: "📴", title: "Offline AI on your own PC", how: "Check my PC reads your memory, graphics card and free space and picks the AI that runs fast here. One more tap installs Ollama (free) and downloads it. When the internet is down, Izuki thinks with it, and opens Ollama itself if it's closed.", try: { label: "Check my PC", tab: "settings", id: "settings-offline-ai" } },
     { icon: "🧠", title: "Setting up an AI is one choice", how: "With no AI set up, the pop-up offers just two: a free online AI (Get my free key) or offline AI on this PC. Voice, apps, phone and TV wait under More to connect later." },
