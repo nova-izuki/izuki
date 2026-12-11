@@ -4,7 +4,7 @@ import { api, type SemesterBook } from "../lib/ipc";
 import { Section, Toggle } from "./ui";
 
 /**
- * Save my semester (semester.rs + bookcapture.rs): before the courses lock,
+ * Save my books (semester.rs + bookcapture.rs): anytime, and again later,
  * find every textbook and lab on the course pages, tick the ones to keep,
  * and Izuki saves them to Notes one after another, asking before each one
  * unless told "yes to all". It works in its own browser: the PC stays yours.
@@ -81,8 +81,8 @@ export function SaveSemester() {
   return (
     <Section
       id="notes-semester"
-      title="Save my semester"
-      hint="Before your courses lock: Izuki finds every textbook and lab on your course pages and saves them to Notes, word for word, chapter by chapter. Quizzes, tests and assignments are never opened. Keep them for your own studying."
+      title="Save my books"
+      hint="Anytime in the semester: Izuki finds every textbook and lab on your course pages and saves them to Notes, word for word, chapter by chapter. Run it again whenever you like; only new pages are added, never duplicates. Quizzes, tests and assignments are never opened."
       right={<BookOpen size={14} className="text-izk-muted" />}
     >
       <ol className="mb-3 flex list-decimal flex-col gap-1 pl-5 text-[11.5px] leading-snug text-izk-muted">
