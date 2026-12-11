@@ -127,9 +127,15 @@ public class IzukiScreenShareService extends Service {
     projection.registerCallback(new MediaProjection.Callback() {
       @Override public void onStop() { finish("stopped", null, 0, 0, 0); }
     }, handler);
-    display = projection.createVirtualDisplay(
-        "izuki-screen", w, h, dm.densityDpi,
-        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
+    try {
+      display = projection.createVirtualDisplay(
+          "izuki-screen", w, h, dm.densityDpi,
+          DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
+    } catch (RuntimeException e) {
+      display = null;
+    }
+    // No display, no frame: end now so the notice and the ask don't hang.
+    if (display == null) finish("failed", null, 0, 0, 0);
     return START_NOT_STICKY;
   }
 

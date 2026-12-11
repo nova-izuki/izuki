@@ -615,7 +615,8 @@ public class IzukiControlPlugin extends Plugin {
         .getBoolean("screenPictures", false);
     if (!on) { call.reject("off"); return; }
     if (IzukiAccessibilityService.locked(c)) { call.reject("locked"); return; }
-    if (IzukiScreenShareService.busy()) { call.reject("busy"); return; }
+    // Android's prompt may already be up for an earlier ask: that one is still waiting.
+    if (IzukiScreenShareService.busy() || screenCall != null) { call.reject("busy"); return; }
     MediaProjectionManager manager =
         (MediaProjectionManager) c.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
     if (manager == null) { call.reject("failed"); return; }
