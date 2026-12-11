@@ -38,4 +38,6 @@ jobs:
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "false"
           github_action_config.auto_improve: "false"
+          # Every push to a PR gets a fresh review, not only the first one.
+          github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "review_requested", "synchronize"]'
           pr_reviewer.extra_instructions: "Flag above all anything that lets the app act (send, buy, delete, post, click, type) without the person's yes, data loss, secrets, and claims in release notes the code doesn't back."
