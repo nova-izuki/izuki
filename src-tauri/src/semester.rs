@@ -30,7 +30,7 @@ const BOOK_WORDS: &[&str] = &[
 ];
 /// Never a book: things that hand work in, grade it, or leave the site.
 const NEVER: &[&str] = &[
-    "quiz", "test", "exam", "assignment", "grade", "submit", "discussion", "attempt", "survey", "sign out", "log out",
+    "quiz", "test", "exam", "assignment", "homework", "grade", "submit", "discussion", "attempt", "survey", "sign out", "log out",
     "logout", "email", "calendar", "syllabus", "announcement", "help", "support", "privacy", "terms",
 ];
 /// Most courses looked inside in one go.
@@ -42,7 +42,7 @@ fn never(text: &str, url: &str) -> bool {
     // The path only, so "lab.example.edu" isn't an exam.
     let u = url.to_lowercase();
     let path = u.split("//").nth(1).and_then(|r| r.find('/').map(|i| &r[i..])).unwrap_or("");
-    NEVER.iter().any(|w| t.contains(&format!(" {w}"))) || ["quiz", "/test", "/exam", "assessment", "gradebook", "submission", "logout"].iter().any(|w| path.contains(w))
+    NEVER.iter().any(|w| t.contains(&format!(" {w}"))) || ["quiz", "/test", "/exam", "assessment", "assign", "homework", "grade", "submi", "discussion", "logout"].iter().any(|w| path.contains(w))
 }
 
 /// A link to a textbook, e-book or lab.
@@ -65,7 +65,14 @@ pub fn is_course(text: &str, url: &str) -> bool {
         || u.contains("launcher?type=course")
         || u.contains("course_id=_")
         || u.contains("course/view.php?id=")
-        || u.split('/').collect::<Vec<_>>().windows(2).any(|w| w[0] == "courses" && w[1].chars().next().is_some_and(|c| c.is_ascii_digit()) && w[1].len() < 12)
+        || canvas_course_root(&u)
+}
+
+/// Canvas: the course itself (`/courses/4821`), never a page inside it
+/// (`/courses/4821/assignments/7`).
+fn canvas_course_root(u: &str) -> bool {
+    let path: Vec<&str> = u.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').split('/').collect();
+    path.len() >= 2 && path[path.len() - 2] == "courses" && path[path.len() - 1].chars().all(|c| c.is_ascii_digit()) && (1..12).contains(&path[path.len() - 1].len())
 }
 
 /// The book links in `links`, named by their words (or their site), once each.
@@ -141,6 +148,11 @@ mod tests {
         assert!(is_course("Chemistry", "https://moodle.school.edu/course/view.php?id=9"));
         assert!(!is_course("Grades", "https://school.blackboard.com/ultra/courses/_12345_1/grades"));
         assert!(!is_course("Courses", "https://school.blackboard.com/ultra/course"));
+        assert!(!is_course("Unit 1 Lab", "https://school.instructure.com/courses/4821/assignments/7"), "a page inside a course isn't the course");
+        assert!(!is_course("Intro", "https://school.instructure.com/courses/4821/pages/intro"));
+        assert!(is_course("History", "https://school.instructure.com/courses/4821/"));
+        assert!(!is_book("Unit 1 Lab", "https://school.edu/courses/1/assignments/101"), "an assignment named like a lab");
+        assert!(!is_book("Homework chapter 2", "https://school.edu/x"));
     }
 
     #[test]
