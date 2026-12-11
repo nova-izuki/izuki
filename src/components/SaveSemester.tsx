@@ -71,6 +71,20 @@ export function SaveSemester() {
     setSaid(stopped.current ? "Stopped. Everything saved so far is in your Notes." : "All done. Your books are in Notes, chapter by chapter.");
   };
 
+  // One capture at a time: everything else waits (and Stop shows) until it ends.
+  const saveOpen = async () => {
+    setRunning(true);
+    stopped.current = false;
+    setSaid(null);
+    try {
+      setSaid(await api.bookSave(null));
+    } catch (e) {
+      setSaid(String(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const stop = () => {
     stopped.current = true;
     answer.current?.("skip");
@@ -99,9 +113,15 @@ export function SaveSemester() {
         <button type="button" disabled={finding || running} onClick={find} className="izk-btn-primary izk-no-drag inline-flex h-[34px] items-center gap-1.5 px-3.5 text-[12px] font-semibold disabled:opacity-50">
           {finding ? <Loader2 size={14} className="animate-spin" /> : <BookOpen size={14} />} {finding ? "Looking in your courses…" : "Find my books"}
         </button>
-        <button type="button" disabled={running} onClick={() => void api.bookSave(null).then((t) => setSaid(t), (e) => setSaid(String(e)))} className="izk-pill izk-no-drag px-3 py-1.5 text-[11.5px] disabled:opacity-50">
-          Save the book open now
-        </button>
+        {running ? (
+          <button type="button" onClick={stop} className="izk-pill izk-no-drag inline-flex items-center gap-1.5 px-3 py-1.5 text-[11.5px]">
+            <Loader2 size={13} className="animate-spin" /> Saving… Stop
+          </button>
+        ) : (
+          <button type="button" disabled={finding} onClick={saveOpen} className="izk-pill izk-no-drag px-3 py-1.5 text-[11.5px] disabled:opacity-50">
+            Save the book open now
+          </button>
+        )}
       </div>
 
       {books && books.length > 0 && (
