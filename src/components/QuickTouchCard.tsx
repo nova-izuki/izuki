@@ -16,30 +16,27 @@ export function QuickTouchCard() {
   const gesture = settings.quick_touch_gesture ?? "ctrl_right";
   const recording = settings.quick_touch_recording ?? "click";
   // The three choices have one setup most people want. "Auto" sets exactly
-  // those, never turns the microphone on, and keeps the old values so one tap
-  // can put them back.
+  // those three, never the microphone or Hey Nova (it's app-wide), and keeps
+  // the old values so one tap can put them back.
   const [auto, setAuto] = useState<null | { said: string; undo: () => void }>(null);
   const recommended = () => {
     const before = {
       activation: mode,
       gesture,
       recording,
-      wake: !!settings.voice_wake_enabled,
     };
     patch({
       quick_touch_activation: "manual",
       quick_touch_gesture: "ctrl_right",
       quick_touch_recording: "click",
-      voice_wake_enabled: false,
     });
     setAuto({
-      said: "Set to Manual only, Ctrl + right-click and click to record. Hey Nova is off.",
+      said: "Set to Manual only, Ctrl + right-click and click to record.",
       undo: () => {
         patch({
           quick_touch_activation: before.activation,
           quick_touch_gesture: before.gesture,
           quick_touch_recording: before.recording,
-          voice_wake_enabled: before.wake,
         });
         setAuto(null);
       },
