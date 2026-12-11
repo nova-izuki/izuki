@@ -1124,6 +1124,7 @@ pub fn book_page() -> Result<BookPage> {
             page.heading = f.heading;
         }
         page.sign_in |= f.sign_in;
+        page.cut |= f.cut;
     }
     Ok(page)
 }
