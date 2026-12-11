@@ -95,9 +95,10 @@ const shot = async (name) => {
       const main = document.querySelector('#settings-main').getBoundingClientRect();
       const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
       const cr = el.getBoundingClientRect();
-      return { position: getComputedStyle(box).position, cardTop: cr.top, cardBottom: cr.bottom, mainTop: main.top, barTop: bar.top };
+      return { position: getComputedStyle(box).position, cursor: getComputedStyle(el).cursor, cardTop: cr.top, cardBottom: cr.bottom, mainTop: main.top, barTop: bar.top };
     })()`);
     assert.notEqual(card.position, 'fixed', `the moved status card is still floating: ${JSON.stringify(card)}`);
+    assert(!['grab', 'grabbing'].includes(card.cursor), `a docked card still shows a grab cursor: ${JSON.stringify(card)}`);
     assert(card.cardBottom <= card.mainTop + 0.5, `the status card covers the top of Settings: ${JSON.stringify(card)}`);
     assert(atRest.scrollTop === 0, 'the page starts at the top');
     assert(atRest.barTop >= atRest.mainTop - 0.5, `the jump bar starts above the scroll area: ${JSON.stringify(atRest)}`);
