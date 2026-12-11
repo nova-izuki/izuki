@@ -105,8 +105,19 @@ fn tell_bar(event: &str, text: &str) {
 /// other than book capture (which takes it with `capture_busy`).
 struct Busy(#[allow(dead_code)] parking_lot::MutexGuard<'static, ()>);
 fn busy(doing: &str) -> Busy {
+    let held = capture_busy(doing);
+    // Marked while holding the lock: book capture takes its starting mark
+    // under the same lock (`capture_start`), so an action is either wholly
+    // before that mark or counted after it.
     touch();
-    capture_busy(doing)
+    held
+}
+
+/// Book capture's starting mark, taken under the browser lock, so no other
+/// browser action is half done (marked but not yet acted) at that moment.
+pub fn capture_start() -> u64 {
+    let _held = BUSY.lock();
+    touched()
 }
 fn capture_busy(doing: &str) -> Busy {
     let held = BUSY.lock();
@@ -1070,11 +1081,15 @@ pub struct BookPage {
     pub text: String,
     #[serde(rename = "signIn")]
     pub sign_in: bool,
+    /// The page had more words than are kept (60,000 characters): saved cut short.
+    #[serde(default)]
+    pub cut: bool,
 }
 
 const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
     heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
     text: (document.body?.innerText || '').slice(0, 60000), \
+    cut: (document.body?.innerText || '').length > 60000, \
     signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : ((n) => { if (getComputedStyle(n).visibility !== 'visible') return false; for (; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || Number(s.opacity) === 0) return false; } return true; })(e))) })";
 
 /// Press the page's own Next (a `rel=next` link first), never anything that
@@ -1145,7 +1160,29 @@ pub fn book_next(saved_url: &str, still_mine: &dyn Fn() -> bool) -> Result<Next>
     if current_url() != saved_url || !still_mine() {
         return Ok(Next::Moved);
     }
-    Ok(if frame_ids(&w).into_iter().any(|id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())) { Next::Pressed } else { Next::End })
+    press_in_frames(frame_ids(&w), still_mine, |id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)))
+}
+
+/// Try each frame's Next in turn, checking `still_mine()` before every
+/// attempt. Pressed once one presses; End only when every frame answered
+/// that it has no Next; an error when a frame couldn't be checked (it may or
+/// may not have pressed), so a missed Next is never taken for the end.
+fn press_in_frames(ids: Vec<u32>, still_mine: &dyn Fn() -> bool, mut press: impl FnMut(u32) -> Result<String>) -> Result<Next> {
+    let mut failed = None;
+    for id in ids {
+        if !still_mine() {
+            return Ok(Next::Moved);
+        }
+        match press(id) {
+            Ok(said) if !said.is_empty() => return Ok(Next::Pressed),
+            Ok(_) => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    match failed {
+        Some(e) => Err(e.context("a part of the page didn't answer when I looked for its Next, so I can't tell whether the book ended")),
+        None => Ok(Next::End),
+    }
 }
 
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.
@@ -1365,6 +1402,37 @@ fn devtools(_: &Webview, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each frame's Next is pressed only while capture still has the browser.
+    #[test]
+    fn frames_are_checked_one_by_one_and_a_silent_frame_is_not_the_end() {
+        use std::cell::Cell;
+        // A stop (or takeover) while the first frame is checked: the second isn't pressed.
+        let mine = Cell::new(true);
+        let mut pressed = Vec::new();
+        let next = press_in_frames(vec![1, 2], &|| mine.get(), |id| {
+            pressed.push(id);
+            mine.set(false);
+            Ok(String::new())
+        });
+        assert_eq!(next.unwrap(), Next::Moved);
+        assert_eq!(pressed, vec![1], "nothing pressed after the stop");
+        // A frame that didn't answer isn't "no Next".
+        assert!(press_in_frames(vec![1], &|| true, |_| Err(anyhow!("timed out"))).is_err());
+        assert_eq!(press_in_frames(vec![1, 2], &|| true, |id| Ok(if id == 2 { "Next".into() } else { String::new() })).unwrap(), Next::Pressed);
+        assert_eq!(press_in_frames(vec![1], &|| true, |_| Ok(String::new())).unwrap(), Next::End);
+    }
+
+    /// A browse from the chat while capture waits: capture's own check
+    /// (still_mine) turns false before it could save or press that page.
+    #[test]
+    fn a_browse_during_capture_ends_capture_ownership() {
+        let start = capture_start();
+        let still_mine = || touched() == start;
+        assert!(still_mine());
+        let _ = browse("https://example.com/unrelated");
+        assert!(!still_mine(), "capture won't save or press on the page the chat opened");
+    }
 
     /// Every other use of the browser is marked before it does anything
     /// (here it fails at once, with no window, and is still marked); book
