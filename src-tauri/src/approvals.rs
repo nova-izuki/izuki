@@ -1155,7 +1155,7 @@ pub fn settled_in_chat(tool: &str, args: &Value, account: Option<&str>, ok: bool
 /// Approved in the chat, but the same action went through moments ago:
 /// not done twice.
 pub fn duplicate_in_chat(tool: &str, args: &Value, account: Option<&str>) {
-    settle_in_chat(tool, args, account, "cancelled", "Not sent twice: the same one went through a moment ago.".into(), "duplicate");
+    settle_in_chat(tool, args, account, "cancelled", "Not done twice: the same one was tried moments ago, and it went through or may have. Check before trying again.".into(), "duplicate");
 }
 
 /// Approved in the chat, but no answer says whether it went through: the
