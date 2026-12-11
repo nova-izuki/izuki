@@ -1997,7 +1997,7 @@ fn messages_for(history: &[Turn], style: Style) -> Vec<Value> {
 pub fn writing_style_block() -> String {
     let typed = crate::state::store().settings().writing_style;
     // The style typed in Settings wins; otherwise the one learned (style.rs).
-    let Some(style) = Some(typed.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| crate::style::describe(&crate::style::counts())) else {
+    let Some(style) = Some(typed.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| crate::habits::learning().then(|| crate::style::describe(&crate::style::counts())).flatten()) else {
         return String::new();
     };
     let style: String = style.chars().take(600).collect();

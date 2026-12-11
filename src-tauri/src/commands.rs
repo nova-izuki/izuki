@@ -574,8 +574,10 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         return Some(blocking(move || crate::logins::ability(&details)).await.unwrap_or_else(|e| format!("The sign-in log couldn't be read: {e}. Nothing was read, so I won't describe any sign-ins.")));
     }
     if crate::notes::is_study_prompt(&said) { return None; }
-    // How you write, learned for drafting in your style (style.rs).
-    crate::style::note(&said);
+    // How you write, learned for drafting in your style (style.rs), while "Learn from me" is on.
+    if crate::habits::learning() {
+        crate::style::note(&said);
+    }
     if crate::brain::direct_answer_requested(&said) {
         crate::coach::stop();
         return None;

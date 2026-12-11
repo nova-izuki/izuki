@@ -57,7 +57,8 @@ fn mark(key: &str) -> String {
     format!("{:x}", Sha256::digest(key.as_bytes()))
 }
 
-fn learning() -> bool {
+/// Settings → "Learn from me" (habits and how you write).
+pub fn learning() -> bool {
     crate::state::try_store().is_some_and(|s| s.settings().learn_from_me)
 }
 
