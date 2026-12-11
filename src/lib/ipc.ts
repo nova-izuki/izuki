@@ -914,6 +914,9 @@ export const api = {
   /** Install Ollama if needed and download `model`; progress comes as "izuki://local-ai". */
   localAiSetup: (model: string) => call<string>("local_ai_setup", { model }, () => `Offline AI is ready: ${model}.`),
   localAiCancel: () => call<void>("local_ai_cancel", {}, () => undefined),
+  watchStart: () => call<void>("watch_start", {}, () => undefined),
+  watchStop: () => call<string[]>("watch_stop", {}, () => ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button"]),
+  watchSave: (task: string, appName: string, steps: string[]) => call<void>("watch_save", { task, appName, steps }, () => undefined),
   forgetLearnedStyle: () => call<void>("forget_learned_style", {}, () => undefined),
   /** Drop every memory mentioning `about`; resolves to how many went. */
   forgetMemories: (about: string) => call<number>("forget_memories", { about }, () => 0),
