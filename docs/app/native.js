@@ -693,6 +693,25 @@
     async snapshot() {
       try { return (await control()?.snapshot()) || null; } catch { return null; }
     },
+    /**
+     * One picture of the screen now, with Android's own prompt and the
+     * "Sharing your screen" notification. null when the setting is off or the
+     * picture was refused; nothing is captured on its own.
+     */
+    async screenPicture() {
+      const p = control();
+      if (!p?.screenPicture) return null;
+      try { return (await p.screenPicture()) || null; } catch { return null; }
+    },
+    /** Read or set the off-by-default screen-picture setting. */
+    async screenPictures(on) {
+      const p = control();
+      if (!p?.screenPictures) return null;
+      try {
+        const r = await p.screenPictures(typeof on === "boolean" ? { on } : {});
+        return r ? !!r.on : null;
+      } catch { return null; }
+    },
     async openAndroidControlSettings() {
       if (!control()) return false;
       try { await control().openAccessibilitySettings(); return true; } catch { return false; }
