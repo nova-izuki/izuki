@@ -1093,14 +1093,18 @@ const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: locati
     signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : ((n) => { if (getComputedStyle(n).visibility !== 'visible') return false; for (; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || Number(s.opacity) === 0) return false; } return true; })(e))) })";
 
 /// Press the page's own Next (a `rel=next` link first), never anything that
-/// hands work in. Says what it pressed, or "" when there's no next page.
+/// hands work in: a `rel=next` link goes through the same filter (its name and
+/// address) and must be visible, unless it's the page's head hint.
+/// Says what it pressed, or "" when there's no next page.
 const NEXT_JS: &str = r#"(() => {
-  const rel = document.querySelector('a[rel~=next][href], link[rel~=next][href]');
-  if (rel && rel.href && !rel.href.startsWith('javascript:')) { location.href = rel.href; return 'next'; }
   const bad = /submit|finish|turn in|hand in|end (test|exam|quiz|attempt)|grade|check (my )?answer|sign out|log ?out|delete|remove|start (quiz|test|exam|attempt)|buy|pay/i;
   const good = /^(next|next page|next section|next lesson|next chapter|next topic|next unit|next module|continue|forward|›|»|→|>|>>)$/i;
   const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').trim().replace(/\s+/g, ' ');
   const usable = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && e.getAttribute('aria-disabled') !== 'true'; };
+  const path = (e) => { let u = e.href; try { const a = new URL(e.href); u = decodeURIComponent(a.pathname + ' ' + a.search); } catch {} return u.replace(/[-_\/+.=&?]+/g, ' '); };
+  const rel = [...document.querySelectorAll('a[rel~=next][href], link[rel~=next][href]')]
+    .find((e) => e.href && !/^javascript:/i.test(e.href) && !bad.test(name(e)) && !bad.test(path(e)) && (e.tagName === 'LINK' || usable(e)));
+  if (rel) { location.href = rel.href; return 'next'; }
   const all = [...document.querySelectorAll('a[href], button, [role=button], [role=link], input[type=button]')].filter(usable).filter((e) => !bad.test(name(e)));
   const pick = all.find((e) => good.test(name(e))) || all.find((e) => /^next\b/i.test(name(e)) && name(e).length < 40);
   if (!pick) return '';
