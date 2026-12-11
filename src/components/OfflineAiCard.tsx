@@ -17,8 +17,9 @@ import { api, on, type LocalAiCheck, type LocalAiProgress } from "../lib/ipc";
  * internet is down (localai.rs, brain.rs `with_offline_local`).
  */
 
-// Setup keeps going if this card is closed; reopening it shows where it is.
-let running = false;
+// Setup keeps going if this card is closed; a reopened card follows the same job.
+type Said = { ok: boolean; text: string };
+let job: Promise<Said> | null = null;
 let lastProgress: LocalAiProgress | null = null;
 
 const gb = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)} GB`;
@@ -26,19 +27,37 @@ const gb = (n: number) => `${n >= 10 ? Math.round(n) : n.toFixed(1)} GB`;
 export function OfflineAiCard({ compact = false }: { compact?: boolean }) {
   const [check, setCheck] = useState<LocalAiCheck | null>(null);
   const [checking, setChecking] = useState(false);
-  const [busy, setBusy] = useState(running);
+  const [busy, setBusy] = useState(!!job);
   const [progress, setProgress] = useState<LocalAiProgress | null>(
     lastProgress,
   );
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
+
+  const finish = async (r: Said) => {
+    setSaid(r);
+    setBusy(false);
+    setProgress(null);
+    try {
+      setCheck(await api.localAiCheck());
+    } catch {
+      /* keep the last check */
+    }
+  };
 
   useEffect(() => {
+    let alive = true;
+    void job?.then((r) => {
+      if (alive) void finish(r);
+    });
     let stop: (() => void) | undefined;
     void on<LocalAiProgress>("izuki://local-ai", (p) => {
       lastProgress = p;
       setProgress(p);
     }).then((s) => (stop = s));
-    return () => stop?.();
+    return () => {
+      alive = false;
+      stop?.();
+    };
   }, []);
 
   const look = async () => {
@@ -55,20 +74,18 @@ export function OfflineAiCard({ compact = false }: { compact?: boolean }) {
 
   const setUp = async () => {
     if (!check?.pick) return;
-    running = true;
+    const j: Promise<Said> = api.localAiSetup(check.pick.model).then(
+      (text) => ({ ok: true, text }),
+      (e) => ({ ok: false, text: String(e) }),
+    );
+    job = j;
+    void j.then(() => {
+      job = null;
+      lastProgress = null;
+    });
     setBusy(true);
     setSaid(null);
-    try {
-      setSaid({ ok: true, text: await api.localAiSetup(check.pick.model) });
-      setCheck(await api.localAiCheck());
-    } catch (e) {
-      setSaid({ ok: false, text: String(e) });
-    } finally {
-      running = false;
-      lastProgress = null;
-      setBusy(false);
-      setProgress(null);
-    }
+    await finish(await j);
   };
 
   const pct =
