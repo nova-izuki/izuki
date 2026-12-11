@@ -1,0 +1,45 @@
+# A second, free code reviewer (PR-Agent, open source) for when CodeRabbit is
+# out of free reviews. Reviews only: it never edits the PR description or code.
+# Uses the free Google AI Studio key the owner adds as the MY_KEYY secret.
+# Ask it again on a PR with a comment: /review
+name: PR-Agent review
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    # No bots, and comment commands only from the owner and project members
+    # (a public repo: strangers can't spend the key).
+    if: >-
+      github.event.sender.type != 'Bot' && (
+        github.event_name == 'pull_request' ||
+        (github.event.issue.pull_request && startsWith(github.event.comment.body, '/') &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: PR-Agent
+        # v0.51.0, pinned by commit.
+        uses: the-pr-agent/pr-agent@e34269a5faca6de7c5ef29b0a8eee417ee3019d0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOOGLE_AI_STUDIO.GEMINI_API_KEY: ${{ secrets.MY_KEYY }}
+          config.model: "gemini/gemini-3.8-flash"
+          config.fallback_models: "[]"
+          # Big PRs take the free model more than the default 2 minutes.
+          config.ai_timeout: "600"
+          github_action_config.auto_review: "true"
+          github_action_config.auto_describe: "false"
+          github_action_config.auto_improve: "false"
+          # Every push to a PR gets a fresh review, not only the first one.
+          github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "review_requested", "synchronize"]'
+          pr_reviewer.extra_instructions: "Flag above all anything that lets the app act (send, buy, delete, post, click, type) without the person's yes, data loss, secrets, and claims in release notes the code doesn't back."
