@@ -28,6 +28,10 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.241", items: [
+    { icon: "🔮", title: "A glassy, futuristic look", how: "Frosted glass panels over Izuki's own violet and blue light, one colour everywhere, and a light field that moves with what Izuki is really doing." },
+    { icon: "🪄", title: "Easy settings", how: "One tap, Set it all up for me, picks the recommended setup with Undo. Or answer three plain questions: how careful Izuki is, how you call it, and whether it learns from you.", try: { label: "Open Easy settings", tab: "settings", id: "settings-easy" } },
+  ] },
   { v: "1.0.240", items: [
     { icon: "🎯", title: "A bolder home", how: "One big question, one mint line to type on, and the five starters in one row. The right side shows what Izuki is doing right now in one word: Ready, Listening, Thinking or Working." },
     { icon: "✨", title: "What's new catches up", how: "This list now opens on the newest update and folds older ones under Earlier updates. Its buttons open the exact Settings section they point at." },
