@@ -35,6 +35,8 @@ jobs:
           GOOGLE_AI_STUDIO.GEMINI_API_KEY: ${{ secrets.MY_KEYY }}
           config.model: "gemini/gemini-3.8-flash"
           config.fallback_models: "[]"
+          # Big PRs take the free model more than the default 2 minutes.
+          config.ai_timeout: "600"
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "false"
           github_action_config.auto_improve: "false"
