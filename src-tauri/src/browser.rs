@@ -1214,6 +1214,24 @@ fn press_in_frames(ids: Vec<u32>, still_mine: &dyn Fn() -> bool, mut press: impl
     }
 }
 
+/// Every link on the page in the Izuki browser, its frames' too: (words, address).
+pub fn page_links() -> Result<Vec<(String, String)>> {
+    let _one = capture_busy("Looking for your books");
+    let w = window()?;
+    settle(&w);
+    let mut all: Vec<(String, String)> = serde_json::from_str(&run_top(&w, LINKS_JS)?).unwrap_or_default();
+    for id in frame_ids(&w).into_iter().take(16) {
+        if let Ok(raw) = run_frame(&w, id, LINKS_JS, Duration::from_secs(4)) {
+            all.extend(serde_json::from_str::<Vec<(String, String)>>(&raw).unwrap_or_default());
+        }
+    }
+    Ok(all)
+}
+
+const LINKS_JS: &str = r#"JSON.stringify([...document.querySelectorAll('a[href]')].slice(0, 800)
+  .map((a) => [(a.getAttribute('aria-label') || a.innerText || a.title || '').trim().replace(/\s+/g, ' ').slice(0, 120), a.href])
+  .filter(([, h]) => /^https?:/i.test(h)))"#;
+
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.
 pub fn open_quietly(url: &str) -> Result<()> {
     let _one = capture_busy("Opening the book");

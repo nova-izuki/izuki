@@ -98,6 +98,20 @@ pub fn start(app: AppHandle) -> String {
         .into()
 }
 
+/// Save the book at `url` (or the page open in the Izuki browser, for None)
+/// and wait until it's done: Save my semester, one book after another.
+pub fn save_now(app: &AppHandle, url: Option<&str>) -> Result<String> {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        bail!("I'm already saving a book. Stop that one first.");
+    }
+    STOP.store(false, Ordering::SeqCst);
+    CUT.store(0, Ordering::SeqCst);
+    let out = run(app, url).map(|said| with_cut(said, CUT.load(Ordering::SeqCst)));
+    RUNNING.store(false, Ordering::SeqCst);
+    let _ = app.emit("izuki://notes-changed", ());
+    out
+}
+
 fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     // The browser as book capture found it, before it opens the book: any
     // other use of it after this (the person, or Izuki doing something

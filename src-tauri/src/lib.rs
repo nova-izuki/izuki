@@ -138,6 +138,7 @@ pub mod roomrec;
 pub mod planner;
 pub mod recipes;
 pub mod watch;
+pub mod semester;
 pub mod ledger;
 pub mod reminders;
 pub mod settings;
@@ -387,6 +388,9 @@ pub fn run() {
             commands::watch_start,
             commands::watch_stop,
             commands::watch_save,
+            commands::semester_find,
+            commands::book_save,
+            commands::book_stop,
             commands::forget_learned_style,
             commands::forget_memories,
             commands::clear_memories,

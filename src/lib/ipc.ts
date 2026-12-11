@@ -57,6 +57,9 @@ async function core() {
 }
 
 /** Invoke a Rust command, or fall back to `whenMocked` outside Tauri. */
+/** A textbook or lab Save my semester found (semester.rs). */
+export type SemesterBook = { name: string; url: string; course: string };
+
 export type LocalAiCheck = {
   pc: { ram_gb: number; gpu: string; vram_gb: number; free_disk_gb: number };
   pick: { model: string; size_gb: number; why: string } | null;
@@ -914,6 +917,13 @@ export const api = {
   /** Install Ollama if needed and download `model`; progress comes as "izuki://local-ai". */
   localAiSetup: (model: string) => call<string>("local_ai_setup", { model }, () => `Offline AI is ready: ${model}.`),
   localAiCancel: () => call<void>("local_ai_cancel", {}, () => undefined),
+  semesterFind: () =>
+    call<SemesterBook[]>("semester_find", {}, () => [
+      { name: "uCertify: Network+ (sample)", url: "https://www.ucertify.com/sample", course: "NET 220 (sample)" },
+      { name: "Navigate 2 eBook (sample)", url: "https://navigate.jblearning.com/sample", course: "BIO 101 (sample)" },
+    ]),
+  bookSave: (url: string | null) => call<string>("book_save", { url }, () => "Done. Saved 12 pages of the sample book to your Notes."),
+  bookStop: () => call<string>("book_stop", {}, () => "Stopping after this page."),
   watchStart: () => call<void>("watch_start", {}, () => undefined),
   watchStop: () => call<string[]>("watch_stop", {}, () => ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button"]),
   watchSave: (task: string, appName: string, steps: string[]) => call<void>("watch_save", { task, appName, steps }, () => undefined),

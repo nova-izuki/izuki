@@ -1287,6 +1287,25 @@ pub async fn watch_stop() -> R<Vec<String>> {
     blocking(crate::watch::stop).await
 }
 
+/// Save my semester: the textbooks and labs linked from the course pages
+/// open in the Izuki browser.
+#[tauri::command]
+pub async fn semester_find() -> R<Vec<crate::semester::Found>> {
+    blocking(|| crate::semester::find().map_err(err)).await?
+}
+
+/// Save one book to Notes and wait until it's done (`url` None: the page
+/// open in the Izuki browser now).
+#[tauri::command]
+pub async fn book_save(app: AppHandle, url: Option<String>) -> R<String> {
+    blocking(move || crate::bookcapture::save_now(&app, url.as_deref()).map_err(err)).await?
+}
+
+#[tauri::command]
+pub fn book_stop() -> String {
+    crate::bookcapture::stop()
+}
+
 /// Keep the steps the person read as a recipe for `task`.
 #[tauri::command]
 pub fn watch_save(task: String, app_name: String, steps: Vec<String>) -> R<()> {
