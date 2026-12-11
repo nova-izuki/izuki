@@ -27,7 +27,7 @@ export function SaveSemester() {
     setSaid(null);
     try {
       const found = await api.semesterFind();
-      setBooks(found.map((b) => ({ ...b, pick: true })));
+      setBooks(found.map((b) => ({ ...b, pick: b.sure })));
       if (!found.length) setSaid("No textbooks or labs on this page or its courses. Open your course list (or one course) in the Izuki browser, then try again.");
     } catch (e) {
       setSaid(String(e));
@@ -82,7 +82,7 @@ export function SaveSemester() {
     <Section
       id="notes-semester"
       title="Save my books"
-      hint="Anytime in the semester: Izuki finds every textbook and lab on your course pages and saves them to Notes, word for word, chapter by chapter. Run it again whenever you like; only new pages are added, never duplicates. Quizzes, tests and assignments are never opened."
+      hint="Anytime in the semester: Izuki finds every textbook and lab on your course pages and saves them to Notes, word for word, chapter by chapter. Run it again whenever you like; only new pages are added, never duplicates. Izuki reads what each link is for (its words, its section, its row), not just its address: anything that looks like a quiz, test or assignment is never opened, and anything unclear is left unticked for you to decide."
       right={<BookOpen size={14} className="text-izk-muted" />}
     >
       <ol className="mb-3 flex list-decimal flex-col gap-1 pl-5 text-[11.5px] leading-snug text-izk-muted">
@@ -120,6 +120,7 @@ export function SaveSemester() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[12px] font-semibold text-izk-ink">{b.name}</div>
                 <div className="truncate text-[10.5px] text-izk-muted">{b.course || new URL(b.url).hostname}</div>
+                {!b.sure && <div className="mt-0.5 text-[10.5px] text-amber-200/90">Not sure this is a book ({b.why}). Tick it only if it is.</div>}
                 {b.result && <div className={b.result.ok ? "mt-0.5 text-[10.5px] text-izk-muted" : "mt-0.5 text-[10.5px] text-izk-danger"}>{b.result.text}</div>}
               </div>
               {now?.book.url === b.url && !now.waiting && <Loader2 size={14} className="mt-[2px] animate-spin text-izk-muted" />}
