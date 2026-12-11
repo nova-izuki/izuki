@@ -9,9 +9,9 @@ const next = src.match(/const NEXT_JS: &str = r#"([\s\S]*?)"#;/)?.[1];
 assert.ok(next, "NEXT_JS is where the check expects it");
 assert.match(src, /format!\("\(location\.href === \{\} \? \{NEXT_JS\} : 'moved'\)"/, "book_next guards the press with the saved address");
 
-function run(href, saved, label = "Next", rels = []) {
+function run(href, saved, label = "Next", rels = [], to = undefined) {
   let clicked = 0;
-  const button = { getAttribute: () => null, innerText: label, getBoundingClientRect: () => ({ width: 5, height: 5 }), click() { clicked++; } };
+  const button = { href: to, getAttribute: () => null, innerText: label, getBoundingClientRect: () => ({ width: 5, height: 5 }), click() { clicked++; } };
   const document = { querySelectorAll: (sel) => (sel.includes("rel~=next") ? rels : [button]) };
   const location = { href };
   const said = new Function("location", "document", `return (location.href === ${JSON.stringify(saved)} ? ${next} : 'moved')`)(location, document);
@@ -22,6 +22,9 @@ const rel = (url, text = "", shown = true, tagName = "A") => ({ tagName, href: u
 assert.deepEqual(run("https://book/1", "https://book/1"), { said: "Next", clicked: 1, went: null }, "the saved page: Next is pressed");
 assert.deepEqual(run("https://mail/inbox", "https://book/1"), { said: "moved", clicked: 0, went: null }, "another page: nothing is pressed");
 assert.deepEqual(run("https://book/1", "https://book/1", "Submit"), { said: "", clicked: 0, went: null }, "never Submit");
+assert.equal(run("https://book/1", "https://book/1", "Next", [], "https://book/2").clicked, 1, "a Next link to the next page is pressed");
+assert.equal(run("https://book/1", "https://book/1", "Next", [], "https://lms/quiz/submit").clicked, 0, "a Next link whose address submits isn't");
+assert.equal(run("https://book/1", "https://book/1", "Continue", [], "https://shop/checkout/pay").clicked, 0, "a Continue link to a payment isn't");
 // rel=next goes through the same filter: never a Submit/Pay/Start quiz link, never a hidden one.
 assert.deepEqual(run("https://book/1", "https://book/1", "Next", [rel("https://book/2", "Next")]), { said: "next", clicked: 0, went: "https://book/2" }, "a visible rel=next is followed");
 assert.deepEqual(run("https://book/1", "https://book/1", "Next", [rel("https://book/2", "", true, "LINK")]), { said: "next", clicked: 0, went: "https://book/2" }, "the head's rel=next hint is followed");

@@ -1101,11 +1101,13 @@ const NEXT_JS: &str = r#"(() => {
   const good = /^(next|next page|next section|next lesson|next chapter|next topic|next unit|next module|continue|forward|›|»|→|>|>>)$/i;
   const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').trim().replace(/\s+/g, ' ');
   const usable = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && e.getAttribute('aria-disabled') !== 'true'; };
-  const path = (e) => { let u = e.href; try { const a = new URL(e.href); u = decodeURIComponent(a.pathname + ' ' + a.search); } catch {} return u.replace(/[-_\/+.=&?]+/g, ' '); };
+  // A link's address read as words ('/quiz/start-quiz?x=submit' -> 'quiz start quiz x submit'); '' for a button.
+  const path = (e) => { let u = typeof e.href === 'string' ? e.href : ''; try { const a = new URL(u); u = decodeURIComponent(a.pathname + ' ' + a.search); } catch {} return u.replace(/[-_\/+.=&?]+/g, ' '); };
+  const safe = (e) => !bad.test(name(e)) && !bad.test(path(e));
   const rel = [...document.querySelectorAll('a[rel~=next][href], link[rel~=next][href]')]
-    .find((e) => e.href && !/^javascript:/i.test(e.href) && !bad.test(name(e)) && !bad.test(path(e)) && (e.tagName === 'LINK' || usable(e)));
+    .find((e) => e.href && !/^javascript:/i.test(e.href) && safe(e) && (e.tagName === 'LINK' || usable(e)));
   if (rel) { location.href = rel.href; return 'next'; }
-  const all = [...document.querySelectorAll('a[href], button, [role=button], [role=link], input[type=button]')].filter(usable).filter((e) => !bad.test(name(e)));
+  const all = [...document.querySelectorAll('a[href], button, [role=button], [role=link], input[type=button]')].filter(usable).filter(safe);
   const pick = all.find((e) => good.test(name(e))) || all.find((e) => /^next\b/i.test(name(e)) && name(e).length < 40);
   if (!pick) return '';
   pick.click();
