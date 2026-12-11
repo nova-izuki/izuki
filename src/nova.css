@@ -32,15 +32,17 @@
 .izk-window[data-layout="stage"] .izk-cosmic {
   display: none;
 }
-/* Izuki's own violet, kept from the original look, as one solid colour. */
+/* One signal colour: mint for actions and live state. Violet stays for the
+   "needs you" dot; it is not a second action colour. */
 .izk-window[data-layout="stage"] {
-  --izk-accent: #8a6cff;
+  --izk-accent: var(--nova-mint);
 }
 .izk-window[data-layout="stage"] .izk-btn-primary,
 .izk-window[data-layout="stage"] .izk-btn-primary:hover {
   background: var(--izk-accent);
   border-color: transparent;
   box-shadow: none;
+  color: #062a25;
 }
 /* One flat colour: the global gloss layer is gone in the stage. */
 .izk-window[data-layout="stage"] .izk-btn-primary::before {
@@ -374,7 +376,7 @@
 /* A short panel (down to its 460×560 minimum): the tiles shrink to one line
    each and the greeting's second line goes, so the page below keeps room. */
 @media (max-height: 720px) {
-  .nova-hello p { display: none; }
+  .nova-hero p { display: none; }
   .nova-ask .izk-starters button { min-height: 0; padding: 12px 14px; gap: 8px; }
 }
 @media (max-height: 640px), (max-height: 720px) and (max-width: 700px) {
@@ -383,22 +385,166 @@
   .nova-ask .izk-starters small { display: none; }
 }
 
-/* Home's greeting: big and bold, one promise under it. */
-.nova-hello {
-  padding: 16px 2px 16px;
+/* Home: one statement, one line to type on, one row of verbs. The only
+   bright line on the page is the field you type into. */
+.nova-hero {
+  padding: 18px 2px 14px;
 }
-.nova-hello h1 {
-  margin: 0;
-  font: 700 clamp(27px, 3.3vw, 40px)/1.08 var(--nova-display);
-  letter-spacing: -0.03em;
+.nova-hero-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 600 10.5px/1 var(--nova-display);
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: var(--nova-ink-3);
+}
+.nova-hero-line i {
+  width: 18px;
+  height: 1px;
+  background: var(--nova-mint);
+}
+.nova-hero h1 {
+  margin: 12px 0 0;
+  font: 700 clamp(44px, 5.6vw, 68px)/0.95 var(--nova-display);
+  letter-spacing: -0.05em;
   color: var(--nova-ink);
   text-wrap: balance;
 }
-.nova-hello p {
-  max-width: 60ch;
-  margin: 10px 0 0;
-  font: 400 15px/1.5 var(--nova-text);
+.nova-hero h1 span {
+  display: block;
+  margin-bottom: 8px;
+  font: 400 15px/1 var(--nova-text);
+  letter-spacing: 0;
+  color: var(--nova-ink-3);
+}
+.nova-hero h1 em {
+  font-style: normal;
+  color: var(--nova-mint);
+}
+.nova-hero p {
+  max-width: 58ch;
+  margin: 14px 0 0;
+  font: 400 14px/1.55 var(--nova-text);
   color: var(--nova-ink-2);
+}
+.nova-ask-label {
+  display: block;
+  margin: 16px 2px 9px;
+  font: 600 10.5px/1 var(--nova-display);
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: var(--nova-ink-3);
+}
+/* The field is a line, not a box: the page is the container. */
+.nova-stage[data-home] .nova-ask {
+  padding-bottom: 6px;
+}
+.nova-stage[data-home] .nova-ask .izk-command-dock,
+.nova-stage[data-home] .nova-ask .izk-command-dock:focus-within {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid rgba(241, 245, 255, 0.2);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.nova-stage[data-home] .nova-ask .izk-command-dock::before {
+  content: "\203A";
+  padding: 0 10px 2px 2px;
+  font: 300 24px/1 var(--nova-display);
+  color: var(--nova-mint);
+}
+.nova-stage[data-home] .nova-ask .izk-command-dock:focus-within {
+  border-bottom-color: var(--nova-mint);
+  box-shadow: 0 1px 0 0 var(--nova-mint);
+}
+.nova-stage[data-home] .nova-ask .izk-command-input {
+  height: 58px;
+  padding: 0 12px 0 0;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.nova-stage[data-home] .nova-ask button[type="submit"] {
+  width: 42px;
+  height: 42px;
+  margin-left: 10px;
+  border-radius: 999px;
+}
+/* Five verbs in one rule-separated row: a menu, not five cards. */
+.nova-stage[data-home] .nova-ask .izk-starters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 14px;
+  border-top: 1px solid var(--nova-hair);
+}
+.nova-stage[data-home] .nova-ask .izk-starters button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  min-height: 0;
+  padding: 13px 14px 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.nova-stage[data-home] .nova-ask .izk-starters button + button {
+  padding-left: 16px;
+  border-left: 1px solid var(--nova-hair);
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:hover {
+  background: transparent;
+  border-color: var(--nova-hair);
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:hover b {
+  color: var(--nova-mint);
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:active {
+  transform: none;
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:focus-visible {
+  outline-offset: 3px;
+}
+.nova-stage[data-home] .nova-ask .izk-starters svg {
+  width: 17px;
+  height: 17px;
+  color: var(--nova-ink-3);
+}
+.nova-stage[data-home] .nova-ask .izk-starters b {
+  font: 650 15px/1.15 var(--nova-display);
+  letter-spacing: -0.01em;
+}
+.nova-stage[data-home] .nova-ask .izk-starters small {
+  font: 400 11.5px/1.35 var(--nova-text);
+  color: var(--nova-ink-3);
+}
+@container (max-width: 520px) {
+  .nova-stage[data-home] .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nova-stage[data-home] .nova-ask .izk-starters button { padding: 10px 10px 4px 0; border-left: 0; }
+  .nova-stage[data-home] .nova-ask .izk-starters button:nth-child(even) { padding-left: 14px; }
+  .nova-stage[data-home] .nova-ask .izk-starters button:nth-child(n + 3) { border-top: 1px solid var(--nova-hair); }
+}
+/* A short window: smaller statement, one-line verbs, so the page below keeps
+   its room. */
+@media (max-height: 720px) {
+  .nova-hero { padding: 10px 2px 10px; }
+  .nova-hero-line { font-size: 10px; }
+  .nova-hero h1 { font-size: clamp(34px, 4.6vw, 44px); line-height: 1; }
+  .nova-hero h1 span { margin-bottom: 5px; font-size: 13px; }
+  .nova-hero p { display: none; }
+  .nova-ask-label { margin: 10px 2px 6px; }
+  .nova-stage[data-home] .nova-ask .izk-command-input { height: 44px; font-size: 16px; }
+  .nova-stage[data-home] .nova-ask button[type="submit"] { width: 36px; height: 36px; }
+  .nova-stage[data-home] .nova-ask .izk-starters { margin-top: 10px; }
+  .nova-stage[data-home] .nova-ask .izk-starters button {
+    flex-direction: row;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 8px 9px 0;
+  }
+  .nova-stage[data-home] .nova-ask .izk-starters button + button { padding-left: 12px; }
 }
 /* Search stays (Ctrl+K opens it); the box above already finds features as
    you type, so a second bar on screen would only be one more thing to read. */
@@ -413,7 +559,7 @@
 /* ---- the stage ---- */
 .nova-stage-col {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   min-height: 0;
   overflow: hidden;
   border-radius: 18px;
@@ -421,28 +567,88 @@
   box-shadow: inset 0 0 0 1px var(--nova-hair);
 }
 
-/* The four live facts: a plain two-by-two list. */
+/* The live state, stated: one big word, one plain line. */
+.nova-live {
+  padding: 20px 22px 18px;
+  border-bottom: 1px solid var(--nova-hair);
+}
+/* On every page but Home the stage is a readout, not a second title: the
+   state steps down so the page's own heading stays the loudest thing. */
+.nova-stage:not([data-home]) .nova-live {
+  padding: 14px 20px 12px;
+}
+.nova-stage:not([data-home]) .nova-live-word {
+  margin-top: 6px;
+  font-size: 19px;
+}
+.nova-stage:not([data-home]) .nova-live-note {
+  margin-top: 3px;
+  font-size: 12px;
+}
+.nova-live-word {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 9px 0 0;
+  font: 600 30px/1.05 var(--nova-display);
+  letter-spacing: -0.035em;
+  color: var(--nova-ink);
+  text-wrap: balance;
+}
+.nova-live-word i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nova-ink-3);
+}
+.nova-live[data-tone="on"] .nova-live-word i {
+  background: var(--nova-mint);
+  box-shadow: 0 0 0 4px rgba(120, 232, 213, 0.14);
+}
+.nova-live[data-tone="wait"] .nova-live-word i {
+  background: var(--nova-aurora);
+  box-shadow: 0 0 0 4px rgba(157, 153, 245, 0.16);
+}
+.nova-live[data-tone="bad"] .nova-live-word i {
+  background: var(--nova-warn);
+}
+.nova-live-note {
+  margin: 7px 0 0;
+  font: 400 13px/1.5 var(--nova-text);
+  color: var(--nova-ink-2);
+}
+
+/* The live facts as one readout: label left, value right. */
 .nova-callouts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
   margin: 0;
-  padding: 18px 20px;
+  padding: 4px 22px 12px;
   list-style: none;
   border-bottom: 1px solid var(--nova-hair);
 }
 .nova-callouts li {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
   min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--nova-hair);
+}
+.nova-callouts li:first-child {
+  border-top: 0;
 }
 .nova-callouts b {
-  display: block;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  font: 400 13px/1.3 var(--nova-text);
+  font: 500 13px/1.3 var(--nova-text);
   color: var(--nova-ink);
+  text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -787,6 +993,12 @@
     0 22px 60px rgba(0, 0, 0, 0.45),
     0 0 0 1px rgba(120, 232, 213, 0.18),
     0 0 34px rgba(120, 232, 213, 0.14);
+}
+/* Talk at 760: the message box took the last of the row, so the mint Send
+   wrapped alone onto a second line (and under the window at 620 high).
+   A smaller basis keeps Send beside the box, where it belongs. */
+.izk-window[data-layout="stage"] .izk-chat-composer .izk-composer textarea.izk-field {
+  flex-basis: 150px;
 }
 
 @media (prefers-reduced-motion: reduce) {

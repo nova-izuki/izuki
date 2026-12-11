@@ -235,6 +235,16 @@ function working(status: StatusEvent | null): boolean {
   return status.kind === "working" || !!readStep(status);
 }
 
+/** What the live word means, in plain words. One per real state, no other. */
+const STATE_NOTE: Record<CoreState, string> = {
+  idle: "Nothing is running right now.",
+  listening: "Izuki is listening.",
+  thinking: "Izuki is working out the answer.",
+  working: "Izuki is working on it now.",
+  waiting: "Izuki needs your yes before it goes on.",
+  error: "The last task ended with an error.",
+};
+
 /** One state for the whole layout, from real signals only. */
 function useNovaState(waiting: number): {
   core: CoreState;
@@ -295,7 +305,7 @@ export function NovaStage({
   };
 
   return (
-    <div className="nova-stage" data-wide={wide ? "true" : undefined}>
+    <div className="nova-stage" data-wide={wide ? "true" : undefined} data-home={tab === "draw" ? "true" : undefined}>
       <header data-tauri-drag-region className="izk-drag nova-top">
         <div className="pointer-events-none nova-brand">
           {!wide && (
@@ -361,16 +371,33 @@ export function NovaStage({
           {/* One box on every page: say what to do, and it also finds any
               feature as you type. Ctrl+K still opens the full search. Talk
               has its own message box, so it gets no second one. */}
-          {/* Home opens with a greeting and one promise (the owner's mockups;
-              no orb, no glow). Every other page goes straight to the box. */}
+          {/* Home: one big statement, the real date and state, then one
+              underlined place to type. No orb, no glow, no card grid. */}
           {tab === "draw" && (
-            <div className="nova-hello">
-              <h1>Hello. What do you want done?</h1>
+            <div className="nova-hero">
+              <span className="nova-hero-line">
+                {new Date().toLocaleDateString(undefined, {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })}
+                <i aria-hidden="true" />
+                {state.word}
+              </span>
+              <h1>
+                <span>Hello.</span>
+                What do you want <em>done?</em>
+              </h1>
               <p>
                 Just tell Izuki. It reads, drafts and does the steps.
                 Anything that sends, pays or deletes asks you first.
               </p>
             </div>
+          )}
+          {tab === "draw" && (
+            <span className="nova-ask-label" aria-hidden="true">
+              Ask Izuki
+            </span>
           )}
           {tab !== "chat" && (
             <div className="izk-no-drag nova-ask">
@@ -412,8 +439,16 @@ export function NovaStage({
 
         {wide && (
           <aside className="nova-stage-col" aria-label="What Izuki is doing">
-            {/* Facts, not a glowing orb (the brief: no orb in the middle).
-                The small core by the name still shows listening and speaking. */}
+            {/* The state as a headline: one real word, one plain line.
+                Facts, not a glowing orb (the brief: no orb in the middle). */}
+            <header className="nova-live" data-tone={state.tone}>
+              <span className="nova-eyebrow">Live</span>
+              <p className="nova-live-word">
+                {state.word}
+                <i aria-hidden="true" />
+              </p>
+              <p className="nova-live-note">{STATE_NOTE[state.core]}</p>
+            </header>
             <Callouts missions={missions} status={status} word={state.word} />
             <div className="nova-now">
               {waiting.length > 0 ? (
