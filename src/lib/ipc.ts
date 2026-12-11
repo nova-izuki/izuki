@@ -341,6 +341,7 @@ export const MOCK_SETTINGS: Settings = {
   missions_when_away: false,
   study_log: false,
   writing_style: "",
+  learn_from_me: true,
   stripe_key: "",
   shopify_store: "",
   shopify_token: "",

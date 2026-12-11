@@ -537,7 +537,8 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     }
     // "Save the whole book to my notes": every page, in the background (bookcapture.rs). Asked in a long
     // breath too, so before the short-command limit; parse() has its own.
-    if let Some(ask) = crate::bookcapture::parse(&said) {
+    // "Every day at 8, save the whole book" is a routine (below), not now.
+    if let Some(ask) = crate::bookcapture::parse(&said).filter(|_| !crate::routines::scheduled(&said)) {
         return Some(match ask {
             crate::bookcapture::Ask::Start => crate::bookcapture::start(app.clone()),
             crate::bookcapture::Ask::Stop => crate::bookcapture::stop(),
@@ -713,8 +714,10 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if let Some(ask) = crate::empire::parse(&said) {
         return blocking(move || crate::empire::handle(ask)).await.ok();
     }
+    // "Every weekday at 9, set up my Work layout" is a routine (below), not now.
+    let scheduled = crate::routines::scheduled(&said);
     // "Check my connected accounts": every app, every account, really checked (accounts.rs).
-    if crate::accounts::asks(&said) {
+    if crate::accounts::asks(&said) && !scheduled {
         return blocking(|| {
             crate::accounts::health().map(|h| crate::accounts::report(&h)).unwrap_or_else(|e| {
                 eprintln!("[accounts] check failed: {e}");
@@ -728,8 +731,6 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     // "save my windows as Work", "set up my Work layout", "put Chrome on
     // the left" (arrange.rs). A "setup" that isn't one of your saved layouts,
     // or an app that isn't open, is left for the rest.
-    // "Every weekday at 9, set up my Work layout" is a routine (below), not now.
-    let scheduled = crate::routines::scheduled(&said);
     if let Some(ask) = crate::arrange::parse(&said).filter(|_| !scheduled) {
         // Whether it's ours looks at the open windows: off the async worker,
         // in the same background job as the move.

@@ -21,6 +21,8 @@
     stopped: ["⏹", "Stopped"], partial: ["⚠️", "Partly done"], blocked: ["🔒", "Blocked"], failed: ["⚠️", "Failed"], unverified: ["❔", "Not verified"],
   };
   const APPROVAL = { waiting: "Waiting for you", sending: "Sending…", sent: "✅ Sent", rejected: "Rejected", failed: "⚠️ Didn't go through", expired: "Expired" };
+  // A failure Izuki couldn't confirm either way (approvals.rs): it may have been sent.
+  const approvalLabel = (a) => (a.state === "failed" && /^I couldn't confirm/.test(a.result || "") ? "❔ Not sure it went through" : APPROVAL[a.state] || a.state);
 
   const css = `
   .izt{position:fixed;inset:0;z-index:2147482001;background:#0b0d16;color:#fff;display:flex;flex-direction:column;font:14px system-ui,-apple-system,Segoe UI,sans-serif;overflow:auto}
@@ -164,7 +166,7 @@
     for (const a of asks.slice(0, 8)) {
       const c = document.createElement("div");
       c.className = "card" + (a.state === "waiting" ? " ask" : "");
-      c.innerHTML = `<div><b>${esc(a.app)}</b> · <span class="muted">${esc(APPROVAL[a.state] || a.state)} · ${new Date(a.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div><div class="draft">${esc(a.draft)}</div>${a.result ? `<div class="muted">${esc(a.result)}</div>` : ""}`;
+      c.innerHTML = `<div><b>${esc(a.app)}</b> · <span class="muted">${esc(approvalLabel(a))} · ${new Date(a.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span></div><div class="draft">${esc(a.draft)}</div>${a.result ? `<div class="muted">${esc(a.result)}</div>` : ""}`;
       if (a.state === "waiting") {
         const row = document.createElement("div");
         row.className = "row";

@@ -1081,6 +1081,13 @@ pub struct BookPage {
     pub text: String,
     #[serde(rename = "signIn")]
     pub sign_in: bool,
+    /// The lesson frame's own heading ("Chapter 1: Cells"), kept apart from
+    /// the outer page's ("Biology") so the chapter isn't lost.
+    #[serde(skip)]
+    pub lesson: String,
+    /// The frames whose words are in `text`: Next is pressed only in these.
+    #[serde(skip)]
+    pub frames: Vec<u32>,
     /// The page had more words than are kept (60,000 characters): saved cut short.
     #[serde(default)]
     pub cut: bool,
@@ -1120,17 +1127,28 @@ pub fn book_page() -> Result<BookPage> {
     let w = window()?;
     settle(&w);
     let mut page: BookPage = serde_json::from_str(&run_top(&w, BOOK_JS)?).map_err(|_| anyhow!("couldn't read that page"))?;
-    for id in frame_ids(&w).into_iter().take(6) {
+    // Up to six frames with words in them (empty ones don't count), at most 16 asked.
+    for id in frame_ids(&w).into_iter().take(16) {
+        if page.frames.len() >= 6 {
+            break;
+        }
         let Some(f) = run_frame(&w, id, BOOK_JS, Duration::from_secs(4)).ok().and_then(|raw| serde_json::from_str::<BookPage>(&raw).ok()) else { continue };
-        if f.text.trim().len() > 40 && !page.text.contains(f.text.trim()) {
+        page.sign_in |= f.sign_in;
+        page.cut |= f.cut;
+        if f.text.trim().len() <= 40 {
+            continue;
+        }
+        if !page.text.contains(f.text.trim()) {
             page.text.push_str("\n\n");
             page.text.push_str(f.text.trim());
+        }
+        page.frames.push(id);
+        if page.lesson.is_empty() {
+            page.lesson = f.heading.clone();
         }
         if page.heading.is_empty() {
             page.heading = f.heading;
         }
-        page.sign_in |= f.sign_in;
-        page.cut |= f.cut;
     }
     Ok(page)
 }
@@ -1146,17 +1164,19 @@ pub enum Next {
     Moved,
 }
 
-/// Go to the next page of the book: the page's own Next, else one in a frame.
-/// Only on `saved_url`, the page just saved, and only while `still_mine()`
-/// (nobody else used the browser, it isn't in front, no stop was asked),
-/// checked under the browser lock right before each press: Izuki never
-/// presses on a page someone else went to or is using.
-pub fn book_next(saved_url: &str, still_mine: &dyn Fn() -> bool) -> Result<Next> {
+/// Go to the next page of the book: the page's own Next, else one in a frame
+/// whose words were saved (never past a lesson that wasn't read). Only on
+/// the page just saved, and only while `still_mine()` (nobody else used the
+/// browser, it isn't in front, no stop was asked), checked under the browser
+/// lock right before each press: Izuki never presses on a page someone else
+/// went to or is using.
+pub fn book_next(saved: &BookPage, still_mine: &dyn Fn() -> bool) -> Result<Next> {
     let _one = capture_busy("Saving the book");
     if !still_mine() {
         return Ok(Next::Moved);
     }
     let w = window()?;
+    let saved_url = saved.url.as_str();
     // Checked in the same script that presses, so the page can't change in between.
     let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
     match run_top(&w, &top)?.as_str() {
@@ -1167,7 +1187,9 @@ pub fn book_next(saved_url: &str, still_mine: &dyn Fn() -> bool) -> Result<Next>
     if current_url() != saved_url || !still_mine() {
         return Ok(Next::Moved);
     }
-    press_in_frames(frame_ids(&w), still_mine, |id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)))
+    let live = frame_ids(&w);
+    let ids = saved.frames.iter().copied().filter(|id| live.contains(id)).collect();
+    press_in_frames(ids, still_mine, |id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)))
 }
 
 /// Try each frame's Next in turn, checking `still_mine()` before every
@@ -1448,7 +1470,7 @@ mod tests {
     fn every_other_use_of_the_browser_is_marked_before_it_acts() {
         let before = touched();
         let _ = book_page();
-        let _ = book_next("https://book/1", &|| true);
+        let _ = book_next(&BookPage { url: "https://book/1".into(), ..Default::default() }, &|| true);
         let _ = open_quietly("https://book/1");
         assert_eq!(touched(), before, "book capture's own");
         let _ = browse("https://example.com");

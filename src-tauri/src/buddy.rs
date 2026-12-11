@@ -95,6 +95,12 @@ pub fn offer(app: &AppHandle, key: &str, text: &str, level: Level, request: &str
     }
 }
 
+/// True when `say` would keep a non-urgent line for later (away, busy with a
+/// request, focus mode): a question that needs an answer now isn't asked then.
+pub fn would_wait() -> bool {
+    idle_for() >= AWAY_AFTER || crate::hotkey::is_busy() || crate::focus::active()
+}
+
 /// Something Izuki might bring up. `key` stops repeats; `level` decides
 /// whether now is the moment. True only when it reached the user now —
 /// spoken, or sent to their phone — not when it was kept for later.

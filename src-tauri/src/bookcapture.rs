@@ -78,10 +78,18 @@ pub fn start(app: AppHandle) -> String {
     let from = crate::uia::foreground_web_address();
     std::thread::spawn(move || {
         CUT.store(0, Ordering::SeqCst);
-        let said = run(&app, from.as_deref()).unwrap_or_else(|e| format!("I stopped saving the book: {e}"));
-        let said = with_cut(said, CUT.load(Ordering::SeqCst));
+        let (said, status) = match run(&app, from.as_deref()) {
+            Ok(said) => {
+                let said = with_cut(said, CUT.load(Ordering::SeqCst));
+                (said.clone(), StatusEvent::success(said))
+            }
+            Err(e) => {
+                let said = with_cut(format!("I stopped saving the book: {e}"), CUT.load(Ordering::SeqCst));
+                (said.clone(), StatusEvent::error(said, e.to_string()))
+            }
+        };
         RUNNING.store(false, Ordering::SeqCst);
-        let _ = app.emit(crate::events::STATUS, StatusEvent::success(said.clone()));
+        let _ = app.emit(crate::events::STATUS, status);
         let _ = app.emit("izuki://notes-changed", ());
         crate::buddy::say(&app, &format!("book-saved-{}", crate::model::now_ms()), &said, crate::buddy::Level::Important);
     });
@@ -137,7 +145,8 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             book = book_name(&page.title, &page.heading);
         }
         let heading = if page.heading.is_empty() { crate::notes::tidy_title(&page.title) } else { page.heading.clone() };
-        let found = Context::infer(&heading, "").chapter;
+        // The lesson frame's chapter first: the outer page may only name the book.
+        let found = [&page.lesson, &heading].into_iter().map(|h| Context::infer(h, "").chapter).find(|c| !c.is_empty()).unwrap_or_default();
         if !found.is_empty() {
             chapter = found;
         }
@@ -157,14 +166,14 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             return Ok(summary(&format!("Stopped at {MAX_PAGES} pages, the most I save in one go. Ask again to carry on from here."), &book, saved, &notes));
         }
         // still_mine() is checked inside book_next, under the browser lock, right before each press.
-        match crate::browser::book_next(&page.url, &still_mine)? {
+        match crate::browser::book_next(&page, &still_mine)? {
             crate::browser::Next::Pressed => {}
             crate::browser::Next::End => break,
             crate::browser::Next::Moved if STOP.load(Ordering::SeqCst) => return Ok(summary("Stopped.", &book, saved, &notes)),
             crate::browser::Next::Moved => return Ok(summary(took_over_after, &book, saved, &notes)),
         }
         if !moved_on(&mark, &mut front) {
-            break;
+            return Ok(summary("Stopped: the next page never loaded, so the rest of the book isn't saved yet. Ask again to carry on from here.", &book, saved, &notes));
         }
     }
     Ok(summary("Done.", &book, saved, &notes))
