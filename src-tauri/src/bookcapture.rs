@@ -19,6 +19,8 @@ use crate::notes::Context;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
+/// Pages this run saved cut short (longer than a page keeps): said at the end.
+static CUT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// shortcut: a hard stop at 1,500 pages, so a page whose Next never ends can't run forever; raise it if a real book is longer.
 const MAX_PAGES: usize = 1500;
 
@@ -75,14 +77,17 @@ pub fn start(app: AppHandle) -> String {
     STOP.store(false, Ordering::SeqCst);
     let from = crate::uia::foreground_web_address();
     std::thread::spawn(move || {
+        CUT.store(0, Ordering::SeqCst);
         let (said, status) = match run(&app, from.as_deref()) {
-            Ok(said) => (said.clone(), StatusEvent::success(said)),
+            Ok(said) => {
+                let said = with_cut(said, CUT.load(Ordering::SeqCst));
+                (said.clone(), StatusEvent::success(said))
+            }
             Err(e) => {
-                let said = format!("I stopped saving the book: {e}");
+                let said = with_cut(format!("I stopped saving the book: {e}"), CUT.load(Ordering::SeqCst));
                 (said.clone(), StatusEvent::error(said, e.to_string()))
             }
         };
-        crate::browser::expect_own_page(false);
         RUNNING.store(false, Ordering::SeqCst);
         let _ = app.emit(crate::events::STATUS, status);
         let _ = app.emit("izuki://notes-changed", ());
@@ -94,6 +99,13 @@ pub fn start(app: AppHandle) -> String {
 }
 
 fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
+    // The browser as book capture found it, before it opens the book: any
+    // other use of it after this (the person, or Izuki doing something
+    // else), or the browser being in front, stops the capture before it
+    // saves or presses.
+    let start = crate::browser::capture_start();
+    let mut front = crate::browser::in_front();
+    let still_mine = || !STOP.load(Ordering::SeqCst) && !taken_over(start, crate::browser::touched(), crate::browser::in_front());
     // A book open in Chrome opens in the Izuki browser at the same page.
     // Sign-ins are separate there: one sign-in, and it remembers.
     if let Some(url) = from.filter(|u| u.starts_with("http")) {
@@ -103,11 +115,6 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     } else if !crate::browser::current_url().starts_with("http") {
         bail!("there's no book open. Open the first page you want saved in Chrome or in the Izuki browser, then ask again");
     }
-    // The browser as book capture found it, before the first page is read:
-    // anything else moving it after this (the person, mostly), or the
-    // browser being in front, stops the capture before it saves or presses.
-    let start = crate::browser::touched();
-    let mut front = crate::browser::in_front();
     let mut book = String::new();
     let mut chapter = String::new();
     let (mut saved, mut pages) = (0usize, 0usize);
@@ -122,8 +129,6 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             return Ok(summary("Stopped.", &book, saved, &notes));
         }
         let page = crate::browser::book_page()?;
-        // The page capture was waiting for is read: any page change from here is someone else's.
-        crate::browser::expect_own_page(false);
         if taken_over(start, crate::browser::touched(), front || crate::browser::in_front()) {
             return Ok(summary(took_over, &book, saved, &notes));
         }
@@ -147,6 +152,9 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
         }
         let context = Context { subject: book.clone(), chapter: chapter.clone(), topic: heading.clone() };
         let (note, new) = crate::notes::keep_page(context, &page.url, &page.text)?;
+        if page.cut {
+            CUT.fetch_add(1, Ordering::SeqCst);
+        }
         if new {
             saved += 1;
         }
@@ -154,10 +162,14 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
             notes.push(note.title.clone());
         }
         let _ = app.emit(crate::events::STATUS, StatusEvent::info(format!("Saving the book: page {pages}, {heading}")));
-        // Checked again inside book_next, right before it presses.
-        match crate::browser::book_next(&page, start)? {
+        if pages >= MAX_PAGES {
+            return Ok(summary(&format!("Stopped at {MAX_PAGES} pages, the most I save in one go. Ask again to carry on from here."), &book, saved, &notes));
+        }
+        // still_mine() is checked inside book_next, under the browser lock, right before each press.
+        match crate::browser::book_next(&page, &still_mine)? {
             crate::browser::Next::Pressed => {}
             crate::browser::Next::End => break,
+            crate::browser::Next::Moved if STOP.load(Ordering::SeqCst) => return Ok(summary("Stopped.", &book, saved, &notes)),
             crate::browser::Next::Moved => return Ok(summary(took_over_after, &book, saved, &notes)),
         }
         if !moved_on(&mark, &mut front) {
@@ -173,10 +185,12 @@ fn taken_over(start: u64, now: u64, in_front: bool) -> bool {
     now != start || in_front
 }
 
-/// Wait for the next page to show (up to 15 s): false if it never changed.
+/// Wait for the next page to show (15 s, plus at most the one page read in
+/// progress then): false if it never changed.
 fn moved_on(before: &str, front: &mut bool) -> bool {
     *front |= crate::browser::in_front();
-    for _ in 0..30 {
+    let until = std::time::Instant::now() + Duration::from_secs(15);
+    while std::time::Instant::now() < until {
         std::thread::sleep(Duration::from_millis(500));
         *front |= crate::browser::in_front();
         if STOP.load(Ordering::SeqCst) {
@@ -209,6 +223,15 @@ fn book_name(title: &str, heading: &str) -> String {
         .collect();
     let name = keep.iter().max_by_key(|p| p.len()).copied().unwrap_or(title.as_str());
     if name.is_empty() { "My book".into() } else { name.to_string() }
+}
+
+/// The result, saying plainly when pages were saved cut short.
+fn with_cut(said: String, cut: usize) -> String {
+    match cut {
+        0 => said,
+        1 => format!("{said} One very long page was saved cut short (only its first 60,000 characters); open it in the book to read the rest."),
+        n => format!("{said} {n} very long pages were saved cut short (only their first 60,000 characters each); open them in the book to read the rest."),
+    }
 }
 
 fn summary(how: &str, book: &str, saved: usize, notes: &[String]) -> String {
@@ -270,6 +293,13 @@ mod tests {
         assert_eq!(book_name("Lesson 3: Subnets | CompTIA Network+ - Google Chrome", "Lesson 3: Subnets"), "CompTIA Network+");
         assert_eq!(book_name("Chapter 2 - Biology 101", "Cells"), "Biology 101");
         assert_eq!(book_name("", ""), "My book");
+    }
+
+    #[test]
+    fn pages_saved_cut_short_are_said() {
+        assert_eq!(with_cut("Done.".into(), 0), "Done.");
+        assert!(with_cut("Done.".into(), 1).contains("One very long page was saved cut short"));
+        assert!(with_cut("Done.".into(), 3).contains("3 very long pages"));
     }
 
     #[test]

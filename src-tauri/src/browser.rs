@@ -67,11 +67,7 @@ fn window() -> Result<Webview> {
             // is out of the page's reach, so it's asked itself (add_frames).
             .initialization_script_for_all_frames(include_str!("browser-page.js"))
             .on_download(|_, event| on_download(event))
-            .on_page_load(|_, load| tell_bar("izuki://browser-url", load.url().as_str()))
-            .on_navigation(|_| {
-                navigating();
-                true
-            }),
+            .on_page_load(|_, load| tell_bar("izuki://browser-url", load.url().as_str())),
         LogicalPosition::new(0.0, BAR_H),
         LogicalSize::new(w, h - BAR_H),
     )?;
@@ -104,9 +100,26 @@ fn tell_bar(event: &str, text: &str) {
 }
 
 /// The one-page-at-a-time lock, with the bar saying what Izuki is doing
-/// while it holds it ("" again once it lets go).
+/// while it holds it ("" again once it lets go). Anything Izuki does in the
+/// browser takes it, so taking it also marks the browser as used by someone
+/// other than book capture (which takes it with `capture_busy`).
 struct Busy(#[allow(dead_code)] parking_lot::MutexGuard<'static, ()>);
 fn busy(doing: &str) -> Busy {
+    let held = capture_busy(doing);
+    // Marked while holding the lock: book capture takes its starting mark
+    // under the same lock (`capture_start`), so an action is either wholly
+    // before that mark or counted after it.
+    touch();
+    held
+}
+
+/// Book capture's starting mark, taken under the browser lock, so no other
+/// browser action is half done (marked but not yet acted) at that moment.
+pub fn capture_start() -> u64 {
+    let _held = BUSY.lock();
+    touched()
+}
+fn capture_busy(doing: &str) -> Busy {
     let held = BUSY.lock();
     tell_bar("izuki://browser-doing", doing);
     Busy(held)
@@ -117,21 +130,12 @@ impl Drop for Busy {
     }
 }
 
-/// Counts every time the browser is moved by anything but book capture's own
-/// Next: the bar, a click into the window, a page opened some other way.
-/// Book capture stops when it changes, so it never saves or presses on a page
-/// the person went to (bookcapture.rs).
+/// Counts every use of the browser by anything but book capture, marked
+/// before that use does anything: the bar's buttons, a page shown from
+/// elsewhere, anything Izuki does in it (`busy`), and the person clicking
+/// into the window. Book capture stops when it changes, so it never saves or
+/// presses on a page someone else went to (bookcapture.rs).
 static TOUCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Book capture is waiting for a page change it made itself (it opened the
-/// book or pressed Next, and hasn't read the new page yet). Page changes then
-/// are its own, redirects included; the person taking over meanwhile is seen
-/// by the bar, a click into the window, or the window being in front.
-static EXPECTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Book capture starts (true) or ends (false) waiting for its own page change.
-pub fn expect_own_page(on: bool) {
-    EXPECTING.store(on, std::sync::atomic::Ordering::SeqCst);
-}
 
 pub fn touched() -> u64 {
     TOUCHED.load(std::sync::atomic::Ordering::SeqCst)
@@ -147,21 +151,13 @@ fn touch() {
     TOUCHED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// A new page starting: book capture's own while it's expecting one, else
-/// someone else's.
-fn navigating() {
-    if !EXPECTING.load(std::sync::atomic::Ordering::SeqCst) {
-        touch();
-    }
-}
-
 /// The bar's buttons and address box. The person is taking over here, so
 /// these don't wait for Izuki's lock. Says the address open now.
 pub fn bar(action: &str, url: Option<&str>) -> Result<String> {
-    let w = window()?;
     if !matches!(action, "here" | "hide") {
         touch();
     }
+    let w = window()?;
     match action {
         "back" => w.eval("history.back()")?,
         "forward" => w.eval("history.forward()")?,
@@ -273,6 +269,7 @@ fn download_line(since: Instant) -> (String, Option<bool>) {
 
 /// Show it so the user can sign in (Apps tab → "Open the Izuki browser").
 pub fn show(url: Option<&str>) -> Result<()> {
+    touch();
     let w = window()?;
     if let Some(u) = url.filter(|u| !u.trim().is_empty()) {
         w.navigate(normalise(u).parse()?)?;
@@ -1091,11 +1088,15 @@ pub struct BookPage {
     /// The frames whose words are in `text`: Next is pressed only in these.
     #[serde(skip)]
     pub frames: Vec<u32>,
+    /// The page had more words than are kept (60,000 characters): saved cut short.
+    #[serde(default)]
+    pub cut: bool,
 }
 
 const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
     heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
     text: (document.body?.innerText || '').slice(0, 60000), \
+    cut: (document.body?.innerText || '').length > 60000, \
     signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : ((n) => { if (getComputedStyle(n).visibility !== 'visible') return false; for (; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || Number(s.opacity) === 0) return false; } return true; })(e))) })";
 
 /// Press the page's own Next (a `rel=next` link first), never anything that
@@ -1116,7 +1117,7 @@ const NEXT_JS: &str = r#"(() => {
 
 /// The page in the Izuki browser, all of it. Waits for it to stop changing first.
 pub fn book_page() -> Result<BookPage> {
-    let _one = busy("Saving the book");
+    let _one = capture_busy("Saving the book");
     let w = window()?;
     settle(&w);
     let mut page: BookPage = serde_json::from_str(&run_top(&w, BOOK_JS)?).map_err(|_| anyhow!("couldn't read that page"))?;
@@ -1158,35 +1159,57 @@ pub enum Next {
 
 /// Go to the next page of the book: the page's own Next, else one in a frame
 /// whose words were saved (never past a lesson that wasn't read). Only on
-/// the page just saved, and only while the browser is still capture's
-/// (`touched()` as it was at `start`, not in front): the person may have
-/// opened another page or be using it, and Izuki never presses there.
-pub fn book_next(saved: &BookPage, start: u64) -> Result<Next> {
-    let _one = busy("Saving the book");
-    if touched() != start || in_front() {
+/// the page just saved, and only while `still_mine()` (nobody else used the
+/// browser, it isn't in front, no stop was asked), checked under the browser
+/// lock right before each press: Izuki never presses on a page someone else
+/// went to or is using.
+pub fn book_next(saved: &BookPage, still_mine: &dyn Fn() -> bool) -> Result<Next> {
+    let _one = capture_busy("Saving the book");
+    if !still_mine() {
         return Ok(Next::Moved);
     }
     let w = window()?;
     let saved_url = saved.url.as_str();
     // Checked in the same script that presses, so the page can't change in between.
     let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
-    expect_own_page(true);
     match run_top(&w, &top)?.as_str() {
         "moved" => return Ok(Next::Moved),
         "" => {}
         _ => return Ok(Next::Pressed),
     }
-    if current_url() != saved_url {
+    if current_url() != saved_url || !still_mine() {
         return Ok(Next::Moved);
     }
     let live = frame_ids(&w);
-    Ok(if saved.frames.iter().filter(|id| live.contains(id)).any(|&id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)).is_ok_and(|s| !s.is_empty())) { Next::Pressed } else { Next::End })
+    let ids = saved.frames.iter().copied().filter(|id| live.contains(id)).collect();
+    press_in_frames(ids, still_mine, |id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)))
+}
+
+/// Try each frame's Next in turn, checking `still_mine()` before every
+/// attempt. Pressed once one presses; End only when every frame answered
+/// that it has no Next; an error when a frame couldn't be checked (it may or
+/// may not have pressed), so a missed Next is never taken for the end.
+fn press_in_frames(ids: Vec<u32>, still_mine: &dyn Fn() -> bool, mut press: impl FnMut(u32) -> Result<String>) -> Result<Next> {
+    let mut failed = None;
+    for id in ids {
+        if !still_mine() {
+            return Ok(Next::Moved);
+        }
+        match press(id) {
+            Ok(said) if !said.is_empty() => return Ok(Next::Pressed),
+            Ok(_) => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    match failed {
+        Some(e) => Err(e.context("a part of the page didn't answer when I looked for its Next, so I can't tell whether the book ended")),
+        None => Ok(Next::End),
+    }
 }
 
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.
 pub fn open_quietly(url: &str) -> Result<()> {
-    let _one = busy("Opening the book");
-    expect_own_page(true);
+    let _one = capture_busy("Opening the book");
     window()?.navigate(normalise(url).parse()?)?;
     std::thread::sleep(Duration::from_millis(400));
     Ok(())
@@ -1402,18 +1425,55 @@ fn devtools(_: &Webview, _: &str, _: &str) -> Result<String> {
 mod tests {
     use super::*;
 
-    /// Book capture's own page change (and a redirect after it, however
-    /// late) isn't someone else moving the browser; any other page change is.
+    /// Each frame's Next is pressed only while capture still has the browser.
     #[test]
-    fn only_book_captures_own_next_leaves_the_browser_untouched() {
-        expect_own_page(true);
+    fn frames_are_checked_one_by_one_and_a_silent_frame_is_not_the_end() {
+        use std::cell::Cell;
+        // A stop (or takeover) while the first frame is checked: the second isn't pressed.
+        let mine = Cell::new(true);
+        let mut pressed = Vec::new();
+        let next = press_in_frames(vec![1, 2], &|| mine.get(), |id| {
+            pressed.push(id);
+            mine.set(false);
+            Ok(String::new())
+        });
+        assert_eq!(next.unwrap(), Next::Moved);
+        assert_eq!(pressed, vec![1], "nothing pressed after the stop");
+        // A frame that didn't answer isn't "no Next".
+        assert!(press_in_frames(vec![1], &|| true, |_| Err(anyhow!("timed out"))).is_err());
+        assert_eq!(press_in_frames(vec![1, 2], &|| true, |id| Ok(if id == 2 { "Next".into() } else { String::new() })).unwrap(), Next::Pressed);
+        assert_eq!(press_in_frames(vec![1], &|| true, |_| Ok(String::new())).unwrap(), Next::End);
+    }
+
+    /// A browse from the chat while capture waits: capture's own check
+    /// (still_mine) turns false before it could save or press that page.
+    #[test]
+    fn a_browse_during_capture_ends_capture_ownership() {
+        let start = capture_start();
+        let still_mine = || touched() == start;
+        assert!(still_mine());
+        let _ = browse("https://example.com/unrelated");
+        assert!(!still_mine(), "capture won't save or press on the page the chat opened");
+    }
+
+    /// Every other use of the browser is marked before it does anything
+    /// (here it fails at once, with no window, and is still marked); book
+    /// capture's own reads and presses aren't.
+    #[test]
+    fn every_other_use_of_the_browser_is_marked_before_it_acts() {
         let before = touched();
-        navigating();
-        navigating();
-        assert_eq!(touched(), before, "its own Next, and a redirect after it");
-        expect_own_page(false);
-        navigating();
-        assert_eq!(touched(), before + 1, "a page opened some other way once the new page was read");
+        let _ = book_page();
+        let _ = book_next(&BookPage { url: "https://book/1".into(), ..Default::default() }, &|| true);
+        let _ = open_quietly("https://book/1");
+        assert_eq!(touched(), before, "book capture's own");
+        let _ = browse("https://example.com");
+        assert_eq!(touched(), before + 1, "a page opened from the chat");
+        let _ = bar("go", Some("https://example.com"));
+        assert_eq!(touched(), before + 2, "the address bar");
+        let _ = show(Some("https://example.com"));
+        assert_eq!(touched(), before + 3, "a page shown from elsewhere");
+        let _ = type_into(1, "hi", false);
+        assert_eq!(touched(), before + 4, "Izuki typing in the page");
     }
 
     /// A control is named for the record by page and name, never by number,
