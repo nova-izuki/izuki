@@ -85,9 +85,9 @@ const inputValue = () => evaluate(`document.querySelector('#draw-command-input')
     assert.equal(await text('.nova-ask-label'), 'Ask Izuki', 'the line is labelled');
     assert.equal(await text('.nova-live .nova-eyebrow'), 'Live', 'the stage names its live state');
     assert.ok((await text('.nova-live-word')).length > 0, 'the live word is real');
-    const submit = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.nova-ask button[type="submit"]')); return { bg: s.backgroundColor, fg: s.color }; })()`);
-    assert.equal(submit.bg, 'rgb(120, 232, 213)', 'one mint action colour');
-    assert.equal(submit.fg, 'rgb(6, 42, 37)', 'dark glyph on mint');
+    const submit = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.nova-ask button[type="submit"]')); return { img: s.backgroundImage, fg: s.color }; })()`);
+    assert.match(submit.img, /linear-gradient/, 'the one accent: the theme gradient');
+    assert.equal(submit.fg, 'rgb(255, 255, 255)', 'white glyph on the accent');
     assert.ok((await evaluate('document.documentElement.scrollWidth')) <= 1280, 'no sideways scroll at 1280');
 
     // --- every starter still starts its real sentence, and the lists open ---

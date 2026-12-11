@@ -1020,3 +1020,163 @@
 .nova-ask-nav button:hover:not(:disabled) { background: rgba(241, 245, 255, 0.08); }
 .nova-ask-nav button:focus-visible { outline: 2px solid var(--izk-accent); outline-offset: 1px; }
 .nova-ask-nav button:disabled { opacity: 0.35; }
+
+/* ======================================================================
+   Liquid glass (owner, 2026-12-11: "glassy, futuristic, one colour").
+   Replaces the flat pass above. Frosted glass with a lit rim over Izuki's
+   own light; ONE accent, taken from the theme (Settings → App colours), so
+   nothing is a stray green. The light under the glass is still (blobs
+   drifting behind blur lagged slow laptops); the live field moves only with
+   what Izuki is really doing (LiveField.tsx).
+   ====================================================================== */
+.izk-window[data-layout="stage"] {
+  --nova-mint: rgb(var(--izk-c));
+  --nova-glow: var(--izk-a);
+  --izk-accent: linear-gradient(120deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-c)) 62%, #8fd0ff 100%);
+  --glass-fill: linear-gradient(160deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 42%, rgba(255, 255, 255, 0.04) 100%);
+  --glass-blur: blur(26px) saturate(175%);
+  --glass-rim: rgba(255, 255, 255, 0.13);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
+    0 20px 60px rgba(3, 4, 14, 0.5);
+}
+
+/* The space under the glass: deep night, the theme's light pooling in. */
+.izk-window[data-layout="stage"] .izk-sheet {
+  background:
+    radial-gradient(70% 60% at 8% 0%, rgba(var(--izk-a), 0.3) 0%, transparent 62%),
+    radial-gradient(60% 55% at 100% 100%, rgba(var(--izk-c), 0.24) 0%, transparent 64%),
+    radial-gradient(40% 40% at 62% 38%, rgba(var(--izk-a), 0.08) 0%, transparent 70%),
+    #070915;
+}
+.izk-window[data-layout="stage"] .izk-aurora,
+.izk-window[data-layout="stage"] .izk-cosmic {
+  display: block;
+}
+.izk-window[data-layout="stage"] .izk-cosmic {
+  opacity: 0.55;
+}
+
+/* Glass: the dock, the stage column, cards, the ask line and the starters. */
+.izk-window[data-layout="stage"] .nova-dock,
+.izk-window[data-layout="stage"] .nova-stage-col,
+.izk-window[data-layout="stage"] .izk-card,
+.izk-window[data-layout="stage"] .izk-composer,
+.nova-stage[data-home] .nova-ask .izk-command-dock,
+.nova-stage[data-home] .nova-ask .izk-starters button {
+  border: 1px solid var(--glass-rim);
+  background: var(--glass-fill);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+}
+.izk-window[data-layout="stage"] .nova-stage-col {
+  border-radius: 24px;
+}
+/* A lit top edge, like light catching the rim of a pane. */
+.izk-window[data-layout="stage"] .nova-stage-col,
+.izk-window[data-layout="stage"] .izk-card {
+  position: relative;
+}
+.izk-window[data-layout="stage"] .nova-stage-col::after,
+.izk-window[data-layout="stage"] .izk-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.1) 0%, transparent 28%, transparent 72%, rgba(var(--izk-c), 0.07) 100%);
+}
+
+/* The ask line becomes a glass capsule. */
+.nova-stage[data-home] .nova-ask .izk-command-dock,
+.nova-stage[data-home] .nova-ask .izk-command-dock:focus-within {
+  padding: 0 8px 0 18px;
+  border-radius: 999px;
+}
+.nova-stage[data-home] .nova-ask .izk-command-dock::before {
+  content: none;
+}
+.nova-stage[data-home] .nova-ask .izk-command-dock:focus-within,
+.izk-window[data-layout="stage"] .izk-composer:focus-within {
+  border-color: rgba(var(--izk-c), 0.55);
+  box-shadow:
+    var(--glass-shadow),
+    0 0 0 4px rgba(var(--izk-a), 0.14),
+    0 0 40px rgba(var(--izk-a), 0.22);
+}
+
+/* The five starters: five glass tiles with room between them. */
+.nova-stage[data-home] .nova-ask .izk-starters {
+  gap: 10px;
+  border-top: 0;
+}
+.nova-stage[data-home] .nova-ask .izk-starters button,
+.nova-stage[data-home] .nova-ask .izk-starters button + button {
+  padding: 14px;
+  border: 1px solid var(--glass-rim);
+  border-radius: 18px;
+  transition: transform 220ms var(--nova-spring), border-color 180ms, box-shadow 180ms;
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:hover {
+  border-color: rgba(var(--izk-c), 0.45);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow), 0 0 30px rgba(var(--izk-a), 0.18);
+  transform: translateY(-2px);
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:hover b {
+  color: var(--nova-ink);
+}
+.nova-stage[data-home] .nova-ask .izk-starters svg {
+  color: rgb(var(--izk-c));
+}
+@container (max-width: 520px) {
+  .nova-stage[data-home] .nova-ask .izk-starters button,
+  .nova-stage[data-home] .nova-ask .izk-starters button:nth-child(even) {
+    padding: 12px;
+    border-top: 1px solid var(--glass-rim);
+  }
+}
+
+/* One accent: the theme's gradient, with a soft glow under it. */
+.izk-window[data-layout="stage"] .izk-btn-primary,
+.izk-window[data-layout="stage"] .izk-btn-primary:hover {
+  background: var(--izk-accent);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 8px 26px rgba(var(--izk-a), 0.42);
+}
+.izk-window[data-layout="stage"] .izk-btn-primary:hover {
+  filter: brightness(1.08);
+}
+.nova-hero h1 em {
+  background: var(--izk-accent);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.nova-hero-line i,
+.nova-dock-btn[aria-current="page"]::before {
+  background: var(--izk-accent);
+}
+.nova-dock-btn[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.nova-stage[data-home] .nova-ask button[type="submit"] {
+  background: var(--izk-accent);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(var(--izk-a), 0.45);
+}
+/* The live field glows through the glass a little more in the stage. */
+.izk-window[data-layout="stage"] .izk-live {
+  opacity: 0.7;
+}
+/* Status colours in the stage follow the one accent too: "ready" and "on"
+   badges were the last stray greens. Danger stays red. */
+.izk-window[data-layout="stage"] {
+  --color-izk-good: rgb(var(--izk-c));
+  --color-izk-teal: rgb(var(--izk-c));
+}

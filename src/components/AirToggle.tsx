@@ -229,7 +229,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
           <span className="flex min-w-0 items-center gap-2 text-[11.5px] font-semibold text-izk-ink">
             <span aria-hidden="true">{icon}</span>
             <span className="truncate">{lane} control</span>
-            <span className={cx("rounded-full px-1.5 py-0.5 text-[9px] font-bold tracking-wide", onNow ? "bg-cyan-400/20 text-cyan-200" : "bg-white/8 text-izk-muted")}>
+            <span className={cx("rounded-full px-1.5 py-0.5 text-[9px] font-bold tracking-wide", onNow ? "bg-sky-400/20 text-sky-200" : "bg-white/8 text-izk-muted")}>
               {onNow ? "ON" : "OFF"}
             </span>
           </span>
@@ -238,7 +238,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
             onClick={flip}
             className={cx(
               "izk-pill shrink-0 px-2.5 py-1 text-[10.5px] font-semibold",
-              onNow ? "border-cyan-300/40 text-cyan-100" : "text-izk-ink"
+              onNow ? "border-sky-300/40 text-sky-100" : "text-izk-ink"
             )}
           >
             {onNow ? "Turn off" : "Turn on"}
@@ -261,7 +261,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
                   disabled
                     ? "cursor-not-allowed border-white/6 text-izk-muted/40"
                     : selected
-                      ? "border-cyan-300/50 bg-cyan-400/12 text-cyan-100"
+                      ? "border-sky-300/50 bg-sky-400/12 text-sky-100"
                       : "border-white/8 text-izk-muted hover:bg-white/6 hover:text-izk-ink"
                 )}
               >
@@ -312,7 +312,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
           }}
           className={cx(
             "flex h-[24px] w-[24px] items-center justify-center rounded-full border text-[12px] shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-colors",
-            onNow ? "border-cyan-300/80 bg-cyan-500/35" : "border-white/15 bg-black/55 opacity-80 hover:opacity-100"
+            onNow ? "border-sky-300/80 bg-sky-500/35" : "border-white/15 bg-black/55 opacity-80 hover:opacity-100"
           )}
         >
           {icon}
@@ -339,7 +339,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
         }}
         className={cx(
           "izk-no-drag flex h-[34px] shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-semibold text-izk-ink transition-colors",
-          onNow ? "border-cyan-300/60 bg-cyan-400/20" : "border-white/10 bg-white/6 hover:bg-white/12"
+          onNow ? "border-sky-300/60 bg-sky-400/20" : "border-white/10 bg-white/6 hover:bg-white/12"
         )}
       >
         {icon} <span>{onNow ? `${lane} on` : lane}</span> <span aria-hidden="true" className="text-[8px] opacity-65">▾</span>
