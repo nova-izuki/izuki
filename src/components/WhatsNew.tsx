@@ -5,6 +5,7 @@ import { Sparkles, X } from "lucide-react";
 import pkg from "../../package.json";
 import { useIzuki, type TabId } from "../lib/store";
 import { sendChatCommand } from "./VoiceEngine";
+import { jumpTo } from "./JumpBar";
 
 /**
  * "What's new" — shown once after each update (and any time from the ✨
@@ -22,6 +23,39 @@ interface Item {
   try?: { label: string; say?: string; tab?: TabId; id?: string };
 }
 
+/**
+ * Newest release first. When releasing, add that version's group at the top;
+ * the pop-up shows the newest group and folds the rest under "Earlier updates".
+ */
+const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.239", items: [
+    { icon: "📴", title: "Offline AI on your own PC", how: "Check my PC reads your memory, graphics card and free space and picks the AI that runs fast here. One more tap installs Ollama (free) and downloads it. When the internet is down, Izuki thinks with it, and opens Ollama itself if it's closed.", try: { label: "Check my PC", tab: "settings", id: "settings-offline-ai" } },
+    { icon: "🧠", title: "Setting up an AI is one choice", how: "With no AI set up, the pop-up offers just two: a free online AI (Get my free key) or offline AI on this PC. Voice, apps, phone and TV wait under More to connect later." },
+    { icon: "📱", title: "Phone: Answer for me in one tap", how: "Settings → Android hands-free controls → Answer for me has an Auto button, and Undo puts your old choices back. It never turns on the microphone or screen reading." },
+  ] },
+  { v: "1.0.238", items: [
+    { icon: "📌", title: "Izuki keeps working when you minimise its app", how: "Use another app while Izuki works in one: it keeps that app behind your windows without taking your mouse or keyboard. Minimise it a second time to stop." },
+    { icon: "✍️", title: "Izuki learns how you write", how: "After about 20 messages, the emails and messages Izuki writes sound like you: length, capitals, emoji, your “pls”. Only counts are kept, on this PC. Settings → Apps → Learn from me turns it off." },
+    { icon: "⏰", title: "Routines wake your PC", how: "A routine that's on wakes a sleeping PC a minute early, runs, then lets it sleep. Anything that sends, posts or deletes still waits for your yes on the phone." },
+    { icon: "⚡", title: "Auto: recommended", how: "The busiest settings have one tap that sets the recommended choice and says what it chose; Undo puts yours back.", try: { label: "Open Settings", tab: "settings", id: "settings-execution" } },
+    { icon: "📸", title: "Phone: one screen picture when words aren't enough", how: "Turn on Settings → What Izuki can see → Pictures of the screen. Android asks each time." },
+  ] },
+  { v: "1.0.237", items: [
+    { icon: "📚", title: "Save a whole textbook to your Notes", how: "Izuki reads each page of an online book, saves it as chapters in Notes and presses Next only inside the book.", try: { label: "Open Notes", tab: "notes" } },
+    { icon: "🔁", title: "Izuki notices your habits", how: "Do the same thing a few times and Izuki offers to do it for you. It waits while you're busy and keeps only fingerprints, not your words." },
+  ] },
+  { v: "1.0.236", items: [
+    { icon: "🏠", title: "A new Home", how: "What needs you sits on the right, the panel is wider on big screens, and the Izuki browser has its own bar. Your n8n workflows now ask first." },
+  ] },
+  { v: "1.0.234", items: [
+    { icon: "👆", title: "Quick Touch", how: "A new way to talk to Izuki without the wake word. Missions keep working in the background, and a web page can't press Send, Pay or Delete for you.", try: { label: "Open Settings", tab: "settings", id: "settings-shortcuts" } },
+  ] },
+  { v: "1.0.233", items: [
+    { icon: "🆓", title: "The free AI works on your screen", how: "With no key, the built-in AI can do screen tasks and waits its turn. Tasks never do the same step twice, and every screen task has limits." },
+  ] },
+];
+
+/** Before 1.0.233, newest first. */
 const ITEMS: Item[] = [
   { icon: "✅", title: "One card before anything that matters", how: "Before Izuki sends, posts, pays, deletes or runs a command it wrote, it does the work first, then stops at that one step and shows you exactly what it will do. Yes does only that step; No keeps everything else. Stop cancels anything waiting. Choose Manual, Smart or Auto-Approve in Settings.", try: { label: "Open permissions", tab: "settings", id: "settings-permissions" } },
   { icon: "🤝", title: "Izuki asks other AIs for you", how: "Say “ask ChatGPT to outline my report and put it in Word” (or Gemini, Claude, Copilot, Perplexity…). Izuki asks in a browser tab of its own, waits for the whole answer, checks it and types it in where it belongs. Needs the browser extension 1.6.6." },
@@ -487,7 +521,7 @@ function goTo(setTab: (t: TabId) => void, tab: TabId, id?: string) {
   const look = () => {
     const el = document.getElementById(id);
     if (el) {
-      el.scrollIntoView({ block: "start", behavior: "smooth" });
+      jumpTo(id); // unfolds a closed section first
       return;
     }
     if (tries++ < 20) setTimeout(look, 100);
@@ -530,8 +564,30 @@ export function useWhatsNew(blocked: boolean) {
   return { open, show: () => setOpen(true), close };
 }
 
+function Row({ it, go }: { it: Item; go: (t: NonNullable<Item["try"]>) => void }) {
+  return (
+    <div className="flex items-start gap-3 rounded-[16px] border border-white/10 bg-white/[0.04] p-3">
+      <div className="text-[22px] leading-none">{it.icon}</div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-semibold text-izk-ink">{it.title}</div>
+        <div className="mt-0.5 text-[12px] leading-snug text-izk-muted">{it.how}</div>
+      </div>
+      {it.try && (
+        <button type="button" className="izk-btn-primary shrink-0 px-3 py-1.5 text-[11.5px]" onClick={() => go(it.try!)}>
+          {it.try.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function WhatsNew({ onClose }: { onClose: () => void }) {
   const setTab = useIzuki((s) => s.setTab);
+  const go = (t: NonNullable<Item["try"]>) => {
+    onClose();
+    if (t.say) void sendChatCommand(t.say);
+    else if (t.tab) goTo(setTab, t.tab, t.id);
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -560,29 +616,25 @@ export function WhatsNew({ onClose }: { onClose: () => void }) {
         <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-izk-teal">Izuki {pkg.version}</div>
         <h2 className="mt-1 text-[22px] font-bold tracking-[-0.02em] text-izk-ink">What's new — try it now</h2>
         <div className="mt-4 flex flex-col gap-2">
-          {ITEMS.map((it) => (
-            <div key={it.title} className="flex items-start gap-3 rounded-[16px] border border-white/10 bg-white/[0.04] p-3">
-              <div className="text-[22px] leading-none">{it.icon}</div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-semibold text-izk-ink">{it.title}</div>
-                <div className="mt-0.5 text-[12px] leading-snug text-izk-muted">{it.how}</div>
-              </div>
-              {it.try && (
-                <button
-                  type="button"
-                  className="izk-btn-primary shrink-0 px-3 py-1.5 text-[11.5px]"
-                  onClick={() => {
-                    onClose();
-                    if (it.try?.say) void sendChatCommand(it.try.say);
-                    else if (it.try?.tab) goTo(setTab, it.try.tab, it.try.id);
-                  }}
-                >
-                  {it.try.label}
-                </button>
-              )}
-            </div>
+          {RECENT[0].items.map((it) => (
+            <Row key={it.title} it={it} go={go} />
           ))}
         </div>
+        <details className="mt-3 rounded-[16px] border border-white/10 bg-white/[0.02] px-3 py-2">
+          <summary className="cursor-pointer text-[12.5px] font-semibold text-izk-muted hover:text-izk-ink">Earlier updates</summary>
+          {[...RECENT.slice(1), { v: "older", items: ITEMS }].map((g) => (
+            <div key={g.v} className="mt-3">
+              <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-izk-muted">
+                {g.v === "older" ? "Before 1.0.233" : `Izuki ${g.v}`}
+              </div>
+              <div className="flex flex-col gap-2">
+                {g.items.map((it) => (
+                  <Row key={it.title} it={it} go={go} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </details>
         <button type="button" onClick={onClose} className="izk-btn-primary mt-4 w-full py-2.5 text-[13px]">
           Got it
         </button>
