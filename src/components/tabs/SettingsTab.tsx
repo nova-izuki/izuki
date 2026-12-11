@@ -1,4 +1,5 @@
 import type { TabId } from "../../lib/store";
+import { OfflineAiCard } from "../OfflineAiCard";
 import { useState } from "react";
 import {
   Brain,
@@ -132,6 +133,7 @@ export function SettingsTab() {
     if (!q) return [];
     const all = [
       { label: "Brain & AI keys", id: "settings-brain", keywords: "model gemini groq ollama provider api" },
+      { label: "Offline AI on this PC", id: "settings-offline-ai", keywords: "offline local ollama no internet download model pc" },
       { label: "Shortcuts & hotkeys", id: "settings-shortcuts", keywords: "wake voice keyboard command" },
       { label: "Mouse, precision & screen control", id: "settings-execution", keywords: "jarvis click screen accuracy automation" },
       { label: "Orb, captions & appearance", id: "settings-look", keywords: "liquid ferrofluid water ripple constellation theme visual" },
@@ -454,6 +456,10 @@ export function SettingsTab() {
             );
           })}
         </div>
+
+        <div className="izk-divider my-3" />
+
+        <OfflineAiCard />
 
         <div className="izk-divider my-3" />
 

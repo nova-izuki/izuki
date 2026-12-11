@@ -87,6 +87,7 @@ pub mod coach;
 pub mod cite;
 pub mod lessons;
 pub mod hardware;
+pub mod localai;
 pub mod rescue;
 pub mod rescue_core;
 pub mod rescue_native;
@@ -379,6 +380,9 @@ pub fn run() {
             commands::add_memory,
             commands::delete_memory,
             commands::learned_style,
+            commands::local_ai_check,
+            commands::local_ai_setup,
+            commands::local_ai_cancel,
             commands::forget_learned_style,
             commands::forget_memories,
             commands::clear_memories,

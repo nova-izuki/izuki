@@ -1741,7 +1741,19 @@ pub fn brain_chain() -> Vec<crate::settings::ProviderConfig> {
     let mut chain = offline_only(brain_chain_inner());
     swap_local_text_model(&mut chain, tiny_describer, false, brain_mode());
     with_starter(&mut chain);
+    with_offline_local(&mut chain);
     chain
+}
+
+/// Offline, and every brain chosen is online-only (an online key is set, so
+/// the keyless local fallback never came in): the offline AI on this PC
+/// answers (Settings → Offline AI, localai.rs), started first if it's closed.
+fn with_offline_local(chain: &mut Vec<crate::settings::ProviderConfig>) {
+    if !chain.is_empty() || online() {
+        return;
+    }
+    crate::localai::wake();
+    chain.extend(local_free_brain());
 }
 
 /// No key at all: Izuki's free starter brain, so nobody has to set anything
@@ -1942,6 +1954,7 @@ pub fn chat_chain() -> Vec<crate::settings::ProviderConfig> {
         use_siblings_for_resting(&mut chain);
     }
     with_starter(&mut chain);
+    with_offline_local(&mut chain);
     chain
 }
 
