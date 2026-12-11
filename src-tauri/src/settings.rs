@@ -277,6 +277,10 @@ pub struct Settings {
     pub app_theme: String,
     #[serde(default)]
     pub app_theme_color: String,
+    /// How the panel is laid out: "stage" (the NOVA layout: conversation,
+    /// live task stage and a floating dock) or "classic" (the tab row).
+    #[serde(default = "default_panel_layout")]
+    pub panel_layout: String,
     /// The TV's address on the home Wi-Fi (found by itself; "" = look).
     #[serde(default)]
     pub tv_host: String,
@@ -950,6 +954,10 @@ fn default_app_theme() -> String {
     "nova".into()
 }
 
+fn default_panel_layout() -> String {
+    "stage".into()
+}
+
 fn default_flows_keep_days() -> u32 {
     1
 }
@@ -1381,6 +1389,7 @@ impl Default for Settings {
             linked_devices: Vec::new(),
             app_theme: default_app_theme(),
             app_theme_color: String::new(),
+            panel_layout: default_panel_layout(),
             flows_keep_days: default_flows_keep_days(),
             island_suggestions: true,
             island_always: false,

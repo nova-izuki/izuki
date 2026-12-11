@@ -237,6 +237,7 @@ export const MOCK_SETTINGS: Settings = {
   learn_city: false,
   app_theme: "nova",
   app_theme_color: "",
+  panel_layout: "stage",
   flows_keep_days: 1,
   wake_sensitivity: "normal",
   keep_reply: false,
@@ -1114,6 +1115,18 @@ export const api = {
       checked: [],
       failed: [],
       found: 0,
+      checked_at: 0,
+    })),
+  /** The digest already made in the last hour, or null (never reads mail). The preview shows a made-up one. */
+  inboxDigestCached: () =>
+    call<InboxDigest | null>("inbox_digest_cached", undefined, () => ({
+      summary: "",
+      items: [{ from: "Sam (sample)", subject: "Friday's meeting", kind: "reply", action: "Confirm the time for Friday", urgent: true }],
+      looked_at: 1,
+      skipped: 0,
+      checked: [],
+      failed: [],
+      found: 1,
       checked_at: 0,
     })),
   sentHistory: () => call<SentItem[]>("sent_history", undefined, () => []),

@@ -364,11 +364,12 @@ const MOODS = /^\s*\[(cheerful|excited|calm|serious|sympathetic|playful|curious)
  * exist: the first sentence on its own (so the voice starts at once), then
  * one or two sentences at a time — whole thoughts get more natural
  * intonation than sentence-by-sentence. `mood` comes from the tag the model
- * opens with. `expressive`: the voice can laugh/sigh (Orpheus).
+ * opens with. `filler`: a "one sec" line while it looks something up, not part
+ * of the answer. `expressive`: the voice can laugh/sigh (Orpheus).
  */
 export function chatLane(
   text: string,
-  onChunk: (chunk: string, last: boolean, mood: string | null) => void,
+  onChunk: (chunk: string, last: boolean, mood: string | null, filler?: boolean) => void,
   expressive = false
 ): Promise<LaneResult> {
   cancelChat();
@@ -401,7 +402,7 @@ export function chatLane(
       if (d.status) {
         if (!filler && !raw) {
           filler = true;
-          onChunk(d.status.includes("browser") ? "One sec, let me open that." : "One sec, let me check.", false, mood);
+          onChunk(d.status.includes("browser") ? "One sec, let me open that." : "One sec, let me check.", false, mood, true);
         }
         return;
       }

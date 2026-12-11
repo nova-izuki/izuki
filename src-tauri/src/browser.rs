@@ -16,9 +16,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewBuilder, WebviewUrl, WindowEvent};
 
 pub const LABEL: &str = "browser";
+/// The page itself, and Izuki's own bar above it (back, address, what it's doing).
+const PAGE: &str = "browser-page";
+const BAR: &str = "browser-bar";
+const BAR_H: f64 = 46.0;
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// One page at a time: the chat and the phone share this browser.
 static BUSY: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
@@ -31,28 +35,139 @@ fn app() -> Result<&'static AppHandle> {
     APP.get().ok_or_else(|| anyhow!("the Izuki browser isn't ready yet"))
 }
 
-/// The browser window, made (hidden) the first time it's needed.
-fn window() -> Result<WebviewWindow> {
+/// The page, in its window, made (hidden) the first time it's needed.
+fn window() -> Result<Webview> {
     let app = app()?;
-    if let Some(w) = app.get_webview_window(LABEL) {
+    if let Some(w) = app.get_webview(PAGE) {
         return Ok(w);
     }
-    // The first opening has a useful search page. Subsequent show(None) calls
-    // retain the existing tab and its signed-in context.
-    let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External("https://www.google.com/".parse().expect("url")))
-        // Must match every other Izuki window, or WebView2 refuses to start.
-        .additional_browser_args(crate::overlay::BROWSER_ARGS)
-        .title("Izuki browser — sign in here once, then close this window")
-        .inner_size(1180.0, 820.0)
+    let (w, h) = (1180.0, 820.0);
+    let win = tauri::window::WindowBuilder::new(app, LABEL)
+        .title("Izuki browser")
+        .inner_size(w, h)
+        .min_inner_size(520.0, 360.0)
         .visible(false)
         .focused(false)
-        // Every frame: one from another site (a course tool, a form, a player)
-        // is out of the page's reach, so it's asked itself (add_frames).
-        .initialization_script_for_all_frames(include_str!("browser-page.js"))
-        .on_download(|_, event| on_download(event))
         .build()?;
-    watch_frames(&w);
-    Ok(w)
+    // The bar is Izuki's own page: the only part of this window that can talk
+    // to Izuki (capabilities/browser-bar.json names it, and only it).
+    win.add_child(
+        WebviewBuilder::new(BAR, WebviewUrl::App("browserbar.html".into()))
+            // Must match every other Izuki window, or WebView2 refuses to start.
+            .additional_browser_args(crate::overlay::BROWSER_ARGS),
+        LogicalPosition::new(0.0, 0.0),
+        LogicalSize::new(w, BAR_H),
+    )?;
+    // The first opening has a useful search page. Later show(None) calls
+    // keep the existing tab and its signed-in context.
+    let page = win.add_child(
+        WebviewBuilder::new(PAGE, WebviewUrl::External("https://www.google.com/".parse().expect("url")))
+            .additional_browser_args(crate::overlay::BROWSER_ARGS)
+            // Every frame: one from another site (a course tool, a form, a player)
+            // is out of the page's reach, so it's asked itself (add_frames).
+            .initialization_script_for_all_frames(include_str!("browser-page.js"))
+            .on_download(|_, event| on_download(event))
+            .on_page_load(|_, load| tell_bar("izuki://browser-url", load.url().as_str())),
+        LogicalPosition::new(0.0, BAR_H),
+        LogicalSize::new(w, h - BAR_H),
+    )?;
+    // The bar keeps its height; the page takes the rest.
+    let resized = win.clone();
+    win.on_window_event(move |e| {
+        // Clicked into: the person is using it.
+        if let WindowEvent::Focused(true) = e {
+            touch();
+        }
+        if let WindowEvent::Resized(size) = e {
+            let logical = size.to_logical::<f64>(resized.scale_factor().unwrap_or(1.0));
+            if let Some(bar) = resized.get_webview(BAR) {
+                let _ = bar.set_size(LogicalSize::new(logical.width, BAR_H));
+            }
+            if let Some(page) = resized.get_webview(PAGE) {
+                let _ = page.set_size(LogicalSize::new(logical.width, (logical.height - BAR_H).max(0.0)));
+            }
+        }
+    });
+    watch_frames(&page);
+    Ok(page)
+}
+
+/// Something for the bar only (never the page, never the other windows).
+fn tell_bar(event: &str, text: &str) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit_to(tauri::EventTarget::webview(BAR), event, text);
+    }
+}
+
+/// The one-page-at-a-time lock, with the bar saying what Izuki is doing
+/// while it holds it ("" again once it lets go). Anything Izuki does in the
+/// browser takes it, so taking it also marks the browser as used by someone
+/// other than book capture (which takes it with `capture_busy`).
+struct Busy(#[allow(dead_code)] parking_lot::MutexGuard<'static, ()>);
+fn busy(doing: &str) -> Busy {
+    let held = capture_busy(doing);
+    // Marked while holding the lock: book capture takes its starting mark
+    // under the same lock (`capture_start`), so an action is either wholly
+    // before that mark or counted after it.
+    touch();
+    held
+}
+
+/// Book capture's starting mark, taken under the browser lock, so no other
+/// browser action is half done (marked but not yet acted) at that moment.
+pub fn capture_start() -> u64 {
+    let _held = BUSY.lock();
+    touched()
+}
+fn capture_busy(doing: &str) -> Busy {
+    let held = BUSY.lock();
+    tell_bar("izuki://browser-doing", doing);
+    Busy(held)
+}
+impl Drop for Busy {
+    fn drop(&mut self) {
+        tell_bar("izuki://browser-doing", "");
+    }
+}
+
+/// Counts every use of the browser by anything but book capture, marked
+/// before that use does anything: the bar's buttons, a page shown from
+/// elsewhere, anything Izuki does in it (`busy`), and the person clicking
+/// into the window. Book capture stops when it changes, so it never saves or
+/// presses on a page someone else went to (bookcapture.rs).
+static TOUCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn touched() -> u64 {
+    TOUCHED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The Izuki browser is the window in front: the person may be clicking in
+/// it, and a click there can't be told from Izuki's own Next.
+pub fn in_front() -> bool {
+    APP.get().and_then(|a| a.get_window(LABEL)).is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
+}
+
+fn touch() {
+    TOUCHED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The bar's buttons and address box. The person is taking over here, so
+/// these don't wait for Izuki's lock. Says the address open now.
+pub fn bar(action: &str, url: Option<&str>) -> Result<String> {
+    if !matches!(action, "here" | "hide") {
+        touch();
+    }
+    let w = window()?;
+    match action {
+        "back" => w.eval("history.back()")?,
+        "forward" => w.eval("history.forward()")?,
+        "reload" => w.eval("location.reload()")?,
+        "go" => w.navigate(normalise(url.unwrap_or_default()).parse()?)?,
+        "hide" => hide(),
+        "here" => {}
+        _ => return Err(anyhow!("unknown browser bar action")),
+    }
+    Ok(w.url().map(|u| u.to_string()).unwrap_or_default())
 }
 
 /// Item numbers from here up are inside a frame from another site: 1001 is
@@ -154,12 +269,15 @@ fn download_line(since: Instant) -> (String, Option<bool>) {
 
 /// Show it so the user can sign in (Apps tab → "Open the Izuki browser").
 pub fn show(url: Option<&str>) -> Result<()> {
+    touch();
     let w = window()?;
     if let Some(u) = url.filter(|u| !u.trim().is_empty()) {
         w.navigate(normalise(u).parse()?)?;
     }
-    w.show()?;
-    w.unminimize().ok();
+    let win = w.window();
+    win.show()?;
+    win.unminimize().ok();
+    win.set_focus().ok();
     w.set_focus().ok();
     Ok(())
 }
@@ -168,7 +286,7 @@ pub fn show(url: Option<&str>) -> Result<()> {
 /// (and taken over: sign in, fix a step). A hidden window is brought back as it
 /// was; a visible one is left exactly where the person put it.
 pub fn reveal() {
-    if let Some(w) = APP.get().and_then(|a| a.get_webview_window(LABEL)) {
+    if let Some(w) = APP.get().and_then(|a| a.get_window(LABEL)) {
         if !w.is_visible().unwrap_or(false) {
             let _ = w.show();
             let _ = w.unminimize();
@@ -178,26 +296,27 @@ pub fn reveal() {
 
 /// Closing it only hides it — the sign-ins and the page stay.
 pub fn hide() {
-    if let Some(w) = APP.get().and_then(|a| a.get_webview_window(LABEL)) {
+    if let Some(w) = APP.get().and_then(|a| a.get_window(LABEL)) {
         let _ = w.hide();
     }
 }
 
 /// No window creation or navigation: only adjust media in an existing page.
 pub fn duck_media(on: bool) {
-    if let Some(w) = APP.get().and_then(|a| a.get_webview_window(LABEL)) {
+    if let Some(w) = APP.get().and_then(|a| a.get_webview(PAGE)) {
         let _ = w.eval(format!("window.__izukiPage?.duckMedia({on})"));
     }
 }
 
 #[cfg(windows)]
 pub fn native_window() -> Option<isize> {
-    APP.get()?.get_webview_window(LABEL)?.hwnd().ok().map(|h| h.0 as isize)
+    APP.get()?.get_window(LABEL)?.hwnd().ok().map(|h| h.0 as isize)
 }
 
 fn normalise(u: &str) -> String {
     let u = u.trim().trim_matches(|c| c == '<' || c == '>');
-    if u.starts_with("http://") || u.starts_with("https://") {
+    let scheme = u.get(..8).unwrap_or(u).to_ascii_lowercase();
+    if scheme.starts_with("http://") || scheme.starts_with("https://") {
         u.to_string()
     } else {
         format!("https://{u}")
@@ -210,7 +329,7 @@ fn normalise(u: &str) -> String {
 
 /// Open a page and read it.
 pub fn browse(url: &str) -> Result<String> {
-    let _one = BUSY.lock();
+    let _one = busy("Reading the page");
     let w = window()?;
     // On screen, not just behind the chat: the page appearing is the answer to
     // "what is it doing?", and the person can take over at any step.
@@ -236,7 +355,7 @@ pub fn click(n: u32, said: &str, alive: &dyn Fn() -> bool) -> Result<String> {
 }
 
 fn press(n: u32, c: Cleared) -> Result<String> {
-    let _one = BUSY.lock();
+    let _one = busy("Clicking");
     // After the lock: a download an earlier step started while this one waited isn't this click's.
     let since = Instant::now();
     let w = window()?;
@@ -273,7 +392,7 @@ fn press(n: u32, c: Cleared) -> Result<String> {
 /// What the step changed, in words ("Now on the page: Boxes in this order: 2."),
 /// so a weak AI checks the result instead of misreading the page and doing
 /// it again (#228: a third box after a restart).
-fn change_line(w: &WebviewWindow) -> String {
+fn change_line(w: &Webview) -> String {
     match run(w, "window.__izukiPage.lastChange()") {
         Ok(c) if !c.trim().is_empty() => format!("\nNow on the page: {}", c.trim()),
         _ => String::new(),
@@ -295,7 +414,7 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
     let stamp = || std::fs::metadata(&file).ok().map(|m| (m.len(), m.modified().ok()));
     let shown = stamp();
     let size = shown.map_or(0, |(len, _)| len);
-    let action = |w: &WebviewWindow, what: &str| crate::approvals::Action {
+    let action = |w: &Webview, what: &str| crate::approvals::Action {
         kind: crate::approvals::Kind::Share,
         surface: "chat".into(),
         app: "Izuki browser".into(),
@@ -306,10 +425,10 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
         task: 0,
     };
     // The real input behind item n, as the page names it: approved, and checked again after the yes.
-    let input = |w: &WebviewWindow| run(w, &format!("window.__izukiPage.fileKey({n})")).unwrap_or_default();
+    let input = |w: &Webview| run(w, &format!("window.__izukiPage.fileKey({n})")).unwrap_or_default();
     // The card can wait a while: the browser isn't held meanwhile.
     let (asked, what, key) = {
-        let _one = BUSY.lock();
+        let _one = busy("Looking at the page");
         let w = window()?;
         let what = named(&w, n);
         (action(&w, &what), what, input(&w))
@@ -323,7 +442,7 @@ pub fn upload(n: u32, path: &str, alive: &dyn Fn() -> bool) -> Result<String> {
         crate::approvals::Answer::No => return Ok(format!("{DID}nothing: the person said no to uploading {name}.")),
         crate::approvals::Answer::Gone(why) => return Err(anyhow!("{why}")),
     }
-    let _one = BUSY.lock();
+    let _one = busy("Attaching a file");
     // Stopped while the card or the browser waited: nothing is attached.
     if !alive() {
         if let Some(id) = &id { crate::approvals::void(id); }
@@ -394,7 +513,7 @@ fn upload_file(path: &str, izuki_data: &std::path::Path) -> Result<std::path::Pa
 
 /// Hand item n's real file input its file through WebView2's own DevTools
 /// call (no debugging port is opened): find the input as an object, then set it.
-fn set_file(w: &WebviewWindow, n: u32, file: &std::path::Path) -> Result<()> {
+fn set_file(w: &Webview, n: u32, file: &std::path::Path) -> Result<()> {
     let found = devtools(w, "Runtime.evaluate", &serde_json::json!({ "expression": format!("window.__izukiPage.fileInput({n}, true)") }).to_string())?;
     let v: serde_json::Value = serde_json::from_str(&found)?;
     if let Some(e) = v["exceptionDetails"]["exception"]["description"].as_str() {
@@ -407,7 +526,7 @@ fn set_file(w: &WebviewWindow, n: u32, file: &std::path::Path) -> Result<()> {
 }
 
 /// Item n of the last snapshot by its name ("button “Add box”").
-fn named(w: &WebviewWindow, n: u32) -> String {
+fn named(w: &Webview, n: u32) -> String {
     run(w, &format!("window.__izukiPage.named({n})")).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("item {n}"))
 }
 
@@ -430,7 +549,7 @@ fn did_line(what: &str, outcome: &str) -> String {
 
 /// The page after a step was sent to it. Unreadable is not "the step didn't
 /// happen": the step's own line still says what was done.
-fn read_after(w: &WebviewWindow) -> String {
+fn read_after(w: &Webview) -> String {
     snapshot(w).unwrap_or_else(|_| "(Izuki couldn't read the page after this step. Read it again ([BROWSE: here]) before doing anything else.)".into())
 }
 
@@ -443,7 +562,7 @@ Read the page again ([BROWSE: here]) to see whether it happened; don't repeat it
 
 /// Did the step do what it does? The page's own answer; "unknown" when it
 /// couldn't be asked (a frame that went away): never taken as done.
-fn checked(w: &WebviewWindow) -> String {
+fn checked(w: &Webview) -> String {
     run(w, "window.__izukiPage.verify()").unwrap_or_else(|_| "unknown".into())
 }
 
@@ -455,7 +574,7 @@ const UNCHANGED: &str = "(Clicked it, but nothing on the page changed, so it may
 /// the words a place shows ("Done", a drop zone). Then check the page
 /// changed, as a click is.
 pub fn drag(n: u32, onto: &str) -> Result<String> {
-    let _one = BUSY.lock();
+    let _one = busy("Dragging");
     let w = window()?;
     if let Some(no) = gate(&w, n, true) {
         return Err(anyhow!("{no}"));
@@ -480,7 +599,7 @@ pub fn drag(n: u32, onto: &str) -> Result<String> {
         result = match run(&w, "window.__izukiPage.dragOn()") {
             Ok(r) => r,
             Err(e) => {
-                // Not left mid-gesture: the button let go, Izuki's toolbar back.
+                // Not left mid-gesture: the button let go.
                 let _ = run(&w, "window.__izukiPage.dragCancel()");
                 return Err(e);
             }
@@ -520,7 +639,7 @@ pub fn click_with(n: u32, how: &str, said: &str, alive: &dyn Fn() -> bool) -> Re
 }
 
 fn press_with(n: u32, how: &str, c: Cleared) -> Result<String> {
-    let _one = BUSY.lock();
+    let _one = busy("Clicking");
     let w = window()?;
     still_judged(&w, n, c)?;
     reveal();
@@ -549,7 +668,7 @@ fn press_with(n: u32, how: &str, c: Cleared) -> Result<String> {
 /// Select text on the page: `text` inside thing `n`, or anywhere with n = 0.
 /// Says what is selected now, read back from the page.
 pub fn select(n: u32, text: &str) -> Result<String> {
-    let _one = BUSY.lock();
+    let _one = busy("Selecting text");
     let w = window()?;
     if let Some(no) = gate(&w, n, true) {
         return Err(anyhow!("{no}"));
@@ -572,7 +691,7 @@ pub fn select(n: u32, text: &str) -> Result<String> {
 
 /// Type into the exact field from the last snapshot.
 pub fn type_into(n: u32, text: &str, submit: bool) -> Result<String> {
-    let _one = BUSY.lock();
+    let _one = busy("Typing");
     let w = window()?;
     if let Some(no) = gate(&w, n, true) {
         return Err(anyhow!("{no}"));
@@ -608,9 +727,9 @@ pub fn video_checked(action: &str, show_window: bool, expected_video: Option<&st
     if !["read", "pause", "play", "slow", "normal"].contains(&action) {
         return Err(anyhow!("unknown video action"));
     }
-    let _one = BUSY.lock();
+    let _one = busy("Working the video");
     let w = window()?;
-    if show_window { w.show()?; w.unminimize().ok(); w.set_focus().ok(); }
+    if show_window { let win = w.window(); win.show()?; win.unminimize().ok(); win.set_focus().ok(); }
     let encoded = serde_json::to_string(action)?;
     let expected = serde_json::to_string(&expected_video)?;
     let raw = run(&w, &format!("window.__izukiPage.video({encoded}, {expected})"))?;
@@ -621,8 +740,11 @@ pub fn video_checked(action: &str, show_window: bool, expected_video: Option<&st
         value = serde_json::from_str(&run(&w, "window.__izukiPage.video('read')")?)?;
         if value["paused"] == true { return Err(anyhow!("Tap Play in the video once; this site needs a user gesture.")); }
     }
-    value["focused"] = serde_json::json!(w.is_focused().unwrap_or(false));
-    if let Ok(origin) = w.inner_position() {
+    value["focused"] = serde_json::json!(w.window().is_focused().unwrap_or(false));
+    // The page sits under Izuki's bar: its corner is the window's plus its own offset.
+    if let (Ok(mut origin), Ok(at)) = (w.window().inner_position(), w.position()) {
+        origin.x += at.x;
+        origin.y += at.y;
         let bounds = &value["bounds"];
         let scale = bounds["scale"].as_f64().unwrap_or(1.0).clamp(0.5, 8.0);
         let rect = crate::model::Rect {
@@ -637,7 +759,7 @@ pub fn video_checked(action: &str, show_window: bool, expected_video: Option<&st
 }
 
 /// Wait for two stable page readings, bounded to avoid needless delays.
-fn settle(w: &WebviewWindow) {
+fn settle(w: &Webview) {
     let start = Instant::now();
     let mut previous = String::new();
     let mut calm = 0;
@@ -705,13 +827,13 @@ struct Head {
 /// controls the chat saw (CodeRabbit on #245).
 /// `answering`: typing, dragging or selecting, which answer a question
 /// whatever control they touch (an ordering question is answered by dragging).
-fn gate(w: &WebviewWindow, n: u32, answering: bool) -> Option<&'static str> {
+fn gate(w: &Webview, n: u32, answering: bool) -> Option<&'static str> {
     quiz_refusal(&now_read(w)?, n, answering)
 }
 
 /// The page as it is right now, for judging a step: its title, address and
 /// words (frames' too) read again, its numbered things still the chat's look.
-fn now_read(w: &WebviewWindow) -> Option<Snap> {
+fn now_read(w: &Webview) -> Option<Snap> {
     let last = LAST.lock().clone()?;
     let head = |r: String| serde_json::from_str::<Head>(&r).ok();
     let now = run_top(w, HEAD_JS).ok().and_then(head);
@@ -761,7 +883,7 @@ fn approved(n: u32, said: &str, alive: &dyn Fn() -> bool, act: impl FnOnce(Clear
     };
     // What the yes covers: the page, and what's filled in on it (who it goes to, the message).
     let (site, prepared) = {
-        let _one = BUSY.lock();
+        let _one = busy("Looking at the page");
         let w = window()?;
         (run_top(&w, "location.href").unwrap_or_default(), filled(&w).unwrap_or_default())
     };
@@ -803,7 +925,7 @@ struct Cleared<'a> {
 /// quiz refuses; a press that now needs a yes it wasn't judged to need (a
 /// question that appeared, a Send that became a Pay) presses nothing, and the
 /// chat reads the page again, which asks properly.
-fn still_judged(w: &WebviewWindow, n: u32, c: Cleared) -> Result<()> {
+fn still_judged(w: &Webview, n: u32, c: Cleared) -> Result<()> {
     // Under the lock, so a Stop pressed while this press waited for it counts.
     if !(c.alive)() {
         return Err(anyhow!("The task was stopped, so nothing was pressed."));
@@ -830,7 +952,7 @@ fn still_judged(w: &WebviewWindow, n: u32, c: Cleared) -> Result<()> {
 /// message, the choices): what a yes to pressing Send covers. Read without
 /// renumbering anything.
 /// shortcut: each field's first 160 characters (browser-page.js valueOf); a change past them isn't seen.
-fn filled(w: &WebviewWindow) -> Result<String> {
+fn filled(w: &Webview) -> Result<String> {
     const FILLED_JS: &str = "window.__izukiPage ? window.__izukiPage.filled() : ''";
     let mut all = run_top(w, FILLED_JS)?;
     for id in FRAMES_SEEN.lock().clone() {
@@ -842,7 +964,7 @@ fn filled(w: &WebviewWindow) -> Result<String> {
 }
 
 /// Right before an approved press: still the page, control and filled-in content said yes to.
-fn still_yes(w: &WebviewWindow, what: &str, yes: Option<(&str, &crate::approvals::Action)>) -> Result<()> {
+fn still_yes(w: &Webview, what: &str, yes: Option<(&str, &crate::approvals::Action)>) -> Result<()> {
     let Some((id, action)) = yes else { return Ok(()) };
     let prepared = filled(w).map_err(|_| anyhow!("Izuki couldn't read the page again to check what the yes covered, so nothing was pressed. Read it again."))?;
     let now = crate::approvals::Action { site: run_top(w, "location.href").unwrap_or_default(), prepared, ..action.clone() };
@@ -884,7 +1006,7 @@ fn quiz_refusal(snap: &Snap, n: u32, answering: bool) -> Option<&'static str> {
 }
 
 /// The page as the chat reads it: what it says, then everything it can use.
-fn snapshot(w: &WebviewWindow) -> Result<String> {
+fn snapshot(w: &Webview) -> Result<String> {
     let raw = run_top(w, SNAPSHOT_JS)?;
     let mut snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
     add_frames(w, &mut snap);
@@ -914,7 +1036,7 @@ const HEAD_JS: &str = "JSON.stringify({ title: document.title || '', url: locati
 /// Frames from other sites (a course tool, a form, a player) are out of the
 /// page's reach: each is asked itself, and what it has joins the look, its
 /// things numbered from 1001, 2001… (enter() takes a step back there).
-fn add_frames(w: &WebviewWindow, snap: &mut Snap) {
+fn add_frames(w: &Webview, snap: &mut Snap) {
     let mut seen = Vec::new();
     let began = Instant::now();
     for id in frame_ids(w) {
@@ -946,11 +1068,149 @@ fn add_frames(w: &WebviewWindow, snap: &mut Snap) {
 }
 
 // ---------------------------------------------------------------------------
+// Saving a whole book, page after page (bookcapture.rs)
+// ---------------------------------------------------------------------------
+
+/// One page of a book as it stands: its own heading, address and every word
+/// (its frames' too, where readers like uCertify put the lesson).
+#[derive(Deserialize, Default, Clone)]
+pub struct BookPage {
+    pub title: String,
+    pub url: String,
+    pub heading: String,
+    pub text: String,
+    #[serde(rename = "signIn")]
+    pub sign_in: bool,
+    /// The page had more words than are kept (60,000 characters): saved cut short.
+    #[serde(default)]
+    pub cut: bool,
+}
+
+const BOOK_JS: &str = "JSON.stringify({ title: document.title || '', url: location.href, \
+    heading: ((document.querySelector('main h1, article h1, h1, main h2, article h2, h2') || {}).innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120), \
+    text: (document.body?.innerText || '').slice(0, 60000), \
+    cut: (document.body?.innerText || '').length > 60000, \
+    signIn: [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0 && (e.checkVisibility ? e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : ((n) => { if (getComputedStyle(n).visibility !== 'visible') return false; for (; n; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || Number(s.opacity) === 0) return false; } return true; })(e))) })";
+
+/// Press the page's own Next (a `rel=next` link first), never anything that
+/// hands work in: a `rel=next` link goes through the same filter (its name and
+/// address) and must be visible, unless it's the page's head hint.
+/// Says what it pressed, or "" when there's no next page.
+const NEXT_JS: &str = r#"(() => {
+  const bad = /submit|finish|turn in|hand in|end (test|exam|quiz|attempt)|grade|check (my )?answer|sign out|log ?out|delete|remove|start (quiz|test|exam|attempt)|buy|pay/i;
+  const good = /^(next|next page|next section|next lesson|next chapter|next topic|next unit|next module|continue|forward|›|»|→|>|>>)$/i;
+  const name = (e) => (e.getAttribute('aria-label') || e.innerText || e.value || e.title || '').trim().replace(/\s+/g, ' ');
+  const usable = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled && e.getAttribute('aria-disabled') !== 'true'; };
+  // A link's address read as words ('/quiz/start-quiz?x=submit' -> 'quiz start quiz x submit'); '' for a button.
+  const path = (e) => { let u = typeof e.href === 'string' ? e.href : ''; try { const a = new URL(u); u = decodeURIComponent(a.pathname + ' ' + a.search); } catch {} return u.replace(/[-_\/+.=&?]+/g, ' '); };
+  const safe = (e) => !bad.test(name(e)) && !bad.test(path(e));
+  const rel = [...document.querySelectorAll('a[rel~=next][href], link[rel~=next][href]')]
+    .find((e) => e.href && !/^javascript:/i.test(e.href) && safe(e) && (e.tagName === 'LINK' || usable(e)));
+  if (rel) { location.href = rel.href; return 'next'; }
+  const all = [...document.querySelectorAll('a[href], button, [role=button], [role=link], input[type=button]')].filter(usable).filter(safe);
+  const pick = all.find((e) => good.test(name(e))) || all.find((e) => /^next\b/i.test(name(e)) && name(e).length < 40);
+  if (!pick) return '';
+  pick.click();
+  return name(pick).slice(0, 40) || 'next';
+})()"#;
+
+/// The page in the Izuki browser, all of it. Waits for it to stop changing first.
+pub fn book_page() -> Result<BookPage> {
+    let _one = capture_busy("Saving the book");
+    let w = window()?;
+    settle(&w);
+    let mut page: BookPage = serde_json::from_str(&run_top(&w, BOOK_JS)?).map_err(|_| anyhow!("couldn't read that page"))?;
+    for id in frame_ids(&w).into_iter().take(6) {
+        let Some(f) = run_frame(&w, id, BOOK_JS, Duration::from_secs(4)).ok().and_then(|raw| serde_json::from_str::<BookPage>(&raw).ok()) else { continue };
+        if f.text.trim().len() > 40 && !page.text.contains(f.text.trim()) {
+            page.text.push_str("\n\n");
+            page.text.push_str(f.text.trim());
+        }
+        if page.heading.is_empty() {
+            page.heading = f.heading;
+        }
+        page.sign_in |= f.sign_in;
+        page.cut |= f.cut;
+    }
+    Ok(page)
+}
+
+/// What `book_next` did.
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    Pressed,
+    /// No next page.
+    End,
+    /// The browser no longer shows the page just saved, or the person is
+    /// using it: nothing was pressed.
+    Moved,
+}
+
+/// Go to the next page of the book: the page's own Next, else one in a frame.
+/// Only on `saved_url`, the page just saved, and only while `still_mine()`
+/// (nobody else used the browser, it isn't in front, no stop was asked),
+/// checked under the browser lock right before each press: Izuki never
+/// presses on a page someone else went to or is using.
+pub fn book_next(saved_url: &str, still_mine: &dyn Fn() -> bool) -> Result<Next> {
+    let _one = capture_busy("Saving the book");
+    if !still_mine() {
+        return Ok(Next::Moved);
+    }
+    let w = window()?;
+    // Checked in the same script that presses, so the page can't change in between.
+    let top = format!("(location.href === {} ? {NEXT_JS} : 'moved')", serde_json::to_string(saved_url)?);
+    match run_top(&w, &top)?.as_str() {
+        "moved" => return Ok(Next::Moved),
+        "" => {}
+        _ => return Ok(Next::Pressed),
+    }
+    if current_url() != saved_url || !still_mine() {
+        return Ok(Next::Moved);
+    }
+    press_in_frames(frame_ids(&w), still_mine, |id| run_frame(&w, id, NEXT_JS, Duration::from_secs(4)))
+}
+
+/// Try each frame's Next in turn, checking `still_mine()` before every
+/// attempt. Pressed once one presses; End only when every frame answered
+/// that it has no Next; an error when a frame couldn't be checked (it may or
+/// may not have pressed), so a missed Next is never taken for the end.
+fn press_in_frames(ids: Vec<u32>, still_mine: &dyn Fn() -> bool, mut press: impl FnMut(u32) -> Result<String>) -> Result<Next> {
+    let mut failed = None;
+    for id in ids {
+        if !still_mine() {
+            return Ok(Next::Moved);
+        }
+        match press(id) {
+            Ok(said) if !said.is_empty() => return Ok(Next::Pressed),
+            Ok(_) => {}
+            Err(e) => failed = Some(e),
+        }
+    }
+    match failed {
+        Some(e) => Err(e.context("a part of the page didn't answer when I looked for its Next, so I can't tell whether the book ended")),
+        None => Ok(Next::End),
+    }
+}
+
+/// Open `url` in the Izuki browser without showing it or taking the keyboard.
+pub fn open_quietly(url: &str) -> Result<()> {
+    let _one = capture_busy("Opening the book");
+    window()?.navigate(normalise(url).parse()?)?;
+    std::thread::sleep(Duration::from_millis(400));
+    Ok(())
+}
+
+/// What the Izuki browser has open now ("" for nothing yet).
+pub fn current_url() -> String {
+    APP.get().and_then(|a| a.get_webview(PAGE)).and_then(|w| w.url().ok()).map(|u| u.to_string()).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
 // Running a script in the page and getting its answer back
 // ---------------------------------------------------------------------------
 
 /// Run `script` where the step is working: the frame it entered, else the page.
-fn run(w: &WebviewWindow, script: &str) -> Result<String> {
+fn run(w: &Webview, script: &str) -> Result<String> {
     match *IN_FRAME.lock() {
         Some(id) => run_frame(w, id, script, Duration::from_secs(15)),
         None => run_top(w, script),
@@ -959,7 +1219,7 @@ fn run(w: &WebviewWindow, script: &str) -> Result<String> {
 
 /// Run `script` in the page itself; its value, as text.
 #[cfg(windows)]
-fn run_top(w: &WebviewWindow, script: &str) -> Result<String> {
+fn run_top(w: &Webview, script: &str) -> Result<String> {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
     let script = script.to_string();
@@ -991,7 +1251,7 @@ fn run_top(w: &WebviewWindow, script: &str) -> Result<String> {
 }
 
 #[cfg(not(windows))]
-fn run_top(_: &WebviewWindow, _: &str) -> Result<String> {
+fn run_top(_: &Webview, _: &str) -> Result<String> {
     Err(anyhow!("the Izuki browser needs Windows"))
 }
 
@@ -1004,7 +1264,7 @@ thread_local! {
 
 /// Note every frame the browser makes, nested ones too.
 #[cfg(windows)]
-fn watch_frames(w: &WebviewWindow) {
+fn watch_frames(w: &Webview) {
     let _ = w.with_webview(|pw| unsafe {
         use webview2_com::{FrameCreatedEventHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2_4};
         use wv2_core::Interface;
@@ -1055,7 +1315,7 @@ fn frame_gone(f: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Fr
 
 /// The frames there are now, oldest first.
 #[cfg(windows)]
-fn frame_ids(w: &WebviewWindow) -> Vec<u32> {
+fn frame_ids(w: &Webview) -> Vec<u32> {
     let (tx, rx) = std::sync::mpsc::channel();
     let asked = w.with_webview(move |_| {
         let _ = tx.send(FRAMES.with(|all| {
@@ -1072,7 +1332,7 @@ fn frame_ids(w: &WebviewWindow) -> Vec<u32> {
 
 /// Run `script` in frame `id`; its value, as text.
 #[cfg(windows)]
-fn run_frame(w: &WebviewWindow, id: u32, script: &str, wait: Duration) -> Result<String> {
+fn run_frame(w: &Webview, id: u32, script: &str, wait: Duration) -> Result<String> {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
     let script = script.to_string();
@@ -1097,15 +1357,15 @@ fn run_frame(w: &WebviewWindow, id: u32, script: &str, wait: Duration) -> Result
 }
 
 #[cfg(not(windows))]
-fn watch_frames(_: &WebviewWindow) {}
+fn watch_frames(_: &Webview) {}
 
 #[cfg(not(windows))]
-fn frame_ids(_: &WebviewWindow) -> Vec<u32> {
+fn frame_ids(_: &Webview) -> Vec<u32> {
     Vec::new()
 }
 
 #[cfg(not(windows))]
-fn run_frame(_: &WebviewWindow, _: u32, _: &str, _: Duration) -> Result<String> {
+fn run_frame(_: &Webview, _: u32, _: &str, _: Duration) -> Result<String> {
     Err(anyhow!("the Izuki browser needs Windows"))
 }
 
@@ -1113,7 +1373,7 @@ fn run_frame(_: &WebviewWindow, _: u32, _: &str, _: Duration) -> Result<String> 
 /// what a page script can't do, like handing a file input its file. The
 /// answer is the call's JSON.
 #[cfg(windows)]
-fn devtools(w: &WebviewWindow, method: &str, params: &str) -> Result<String> {
+fn devtools(w: &Webview, method: &str, params: &str) -> Result<String> {
     use std::sync::mpsc;
     let (tx, rx) = mpsc::channel::<std::result::Result<String, String>>();
     let (method, params) = (method.to_string(), params.to_string());
@@ -1142,13 +1402,64 @@ fn devtools(w: &WebviewWindow, method: &str, params: &str) -> Result<String> {
 }
 
 #[cfg(not(windows))]
-fn devtools(_: &WebviewWindow, _: &str, _: &str) -> Result<String> {
+fn devtools(_: &Webview, _: &str, _: &str) -> Result<String> {
     Err(anyhow!("the Izuki browser needs Windows"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each frame's Next is pressed only while capture still has the browser.
+    #[test]
+    fn frames_are_checked_one_by_one_and_a_silent_frame_is_not_the_end() {
+        use std::cell::Cell;
+        // A stop (or takeover) while the first frame is checked: the second isn't pressed.
+        let mine = Cell::new(true);
+        let mut pressed = Vec::new();
+        let next = press_in_frames(vec![1, 2], &|| mine.get(), |id| {
+            pressed.push(id);
+            mine.set(false);
+            Ok(String::new())
+        });
+        assert_eq!(next.unwrap(), Next::Moved);
+        assert_eq!(pressed, vec![1], "nothing pressed after the stop");
+        // A frame that didn't answer isn't "no Next".
+        assert!(press_in_frames(vec![1], &|| true, |_| Err(anyhow!("timed out"))).is_err());
+        assert_eq!(press_in_frames(vec![1, 2], &|| true, |id| Ok(if id == 2 { "Next".into() } else { String::new() })).unwrap(), Next::Pressed);
+        assert_eq!(press_in_frames(vec![1], &|| true, |_| Ok(String::new())).unwrap(), Next::End);
+    }
+
+    /// A browse from the chat while capture waits: capture's own check
+    /// (still_mine) turns false before it could save or press that page.
+    #[test]
+    fn a_browse_during_capture_ends_capture_ownership() {
+        let start = capture_start();
+        let still_mine = || touched() == start;
+        assert!(still_mine());
+        let _ = browse("https://example.com/unrelated");
+        assert!(!still_mine(), "capture won't save or press on the page the chat opened");
+    }
+
+    /// Every other use of the browser is marked before it does anything
+    /// (here it fails at once, with no window, and is still marked); book
+    /// capture's own reads and presses aren't.
+    #[test]
+    fn every_other_use_of_the_browser_is_marked_before_it_acts() {
+        let before = touched();
+        let _ = book_page();
+        let _ = book_next("https://book/1", &|| true);
+        let _ = open_quietly("https://book/1");
+        assert_eq!(touched(), before, "book capture's own");
+        let _ = browse("https://example.com");
+        assert_eq!(touched(), before + 1, "a page opened from the chat");
+        let _ = bar("go", Some("https://example.com"));
+        assert_eq!(touched(), before + 2, "the address bar");
+        let _ = show(Some("https://example.com"));
+        assert_eq!(touched(), before + 3, "a page shown from elsewhere");
+        let _ = type_into(1, "hi", false);
+        assert_eq!(touched(), before + 4, "Izuki typing in the page");
+    }
 
     /// A control is named for the record by page and name, never by number,
     /// state or value: the same control after a restart is the same thing.

@@ -1,0 +1,103 @@
+/* NOVA Glass: the shared tokens and a few base pieces for the layout concepts.
+   Glass is used sparingly: floating controls only. Content sits on the page itself. */
+:root {
+  --nova-obsidian: #090D15;
+  --nova-glass: #202D40;
+  --nova-mint: #78E8D5;
+  --nova-aurora: #9D99F5;
+  --nova-pearl: #F1F5FF;
+
+  --ink: var(--nova-pearl);
+  --ink-2: rgba(241, 245, 255, 0.66);
+  --ink-3: rgba(241, 245, 255, 0.40);
+  --page: var(--nova-obsidian);
+  --surface: rgba(32, 45, 64, 0.50);
+  --surface-solid: #111826;
+  --hairline: rgba(241, 245, 255, 0.09);
+  --pressed: rgba(241, 245, 255, 0.08);
+  --accent: var(--nova-mint);
+  --accent-ink: #062A25;
+  --warn: #FFB4A6;
+
+  --font: "Segoe UI Variable Display", "SF Pro Display", "Inter", system-ui, sans-serif;
+  --font-text: "Segoe UI Variable Text", "SF Pro Text", "Inter", system-ui, sans-serif;
+  --mono: "Cascadia Code", "SF Mono", ui-monospace, monospace;
+
+  /* Type scale: editorial display, quiet body. */
+  --t-display: clamp(34px, 4.2vw, 56px);
+  --t-title: 22px;
+  --t-body: 15px;
+  --t-small: 12.5px;
+
+  --r-pill: 999px;
+  --r-sheet: 28px;
+  --r-control: 14px;
+  --spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --quick: 180ms;
+  --calm: 520ms;
+  color-scheme: dark;
+}
+html[data-theme="light"] {
+  --ink: #0B1220;
+  --ink-2: rgba(11, 18, 32, 0.66);
+  --ink-3: rgba(11, 18, 32, 0.42);
+  --page: #EEF2FA;
+  --surface: rgba(255, 255, 255, 0.66);
+  --surface-solid: #FFFFFF;
+  --hairline: rgba(11, 18, 32, 0.08);
+  --pressed: rgba(11, 18, 32, 0.06);
+  --accent: #0C8F7C;
+  --accent-ink: #FFFFFF;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--hairline) transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--page); color: var(--ink);
+  font: var(--t-body)/1.55 var(--font-text);
+  -webkit-font-smoothing: antialiased; overflow: hidden;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
+
+/* A floating control surface. */
+.glass {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(22px) saturate(1.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+html[data-theme="light"] .glass { box-shadow: 0 24px 60px rgba(30, 45, 80, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+
+.icon { width: 20px; height: 20px; flex: none; }
+.ghost {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: var(--r-pill); color: var(--ink-2);
+  transition: background var(--quick) var(--spring), color var(--quick) var(--spring);
+}
+.ghost:hover { color: var(--ink); background: var(--pressed); }
+.ghost[aria-pressed="true"], .ghost[aria-current="page"] { color: var(--ink); background: var(--pressed); }
+.primary {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 9px 16px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-ink); font-weight: 600;
+  transition: transform var(--quick) var(--spring), filter var(--quick);
+}
+.primary:hover { filter: brightness(1.07); }
+.primary:active { transform: scale(0.97); }
+
+.eyebrow { font: 600 11px/1 var(--font); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-3); }
+.display { font: 300 var(--t-display)/1.04 var(--font); letter-spacing: -0.025em; margin: 0; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+
+/* The preview label: these are design concepts with sample content. */
+.preview-tag {
+  position: fixed; right: 18px; bottom: 16px; z-index: 50; font: 500 11px/1 var(--font); letter-spacing: 0.06em;
+  color: var(--ink-3); padding: 7px 10px; border-radius: var(--r-pill); border: 1px solid var(--hairline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; }
+}
