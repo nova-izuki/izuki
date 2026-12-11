@@ -1214,23 +1214,59 @@ fn press_in_frames(ids: Vec<u32>, still_mine: &dyn Fn() -> bool, mut press: impl
     }
 }
 
-/// Every link on the page in the Izuki browser, its frames' too: (words, address).
-pub fn page_links() -> Result<Vec<(String, String)>> {
+/// Every link on the page in the Izuki browser, its frames' too: (words,
+/// address, what's around it), for semester.rs to judge what each is for.
+pub fn page_links() -> Result<Vec<crate::semester::Link>> {
     let _one = capture_busy("Looking for your books");
     let w = window()?;
     settle(&w);
-    let mut all: Vec<(String, String)> = serde_json::from_str(&run_top(&w, LINKS_JS)?).unwrap_or_default();
+    let mut all: Vec<crate::semester::Link> = serde_json::from_str(&run_top(&w, LINKS_JS)?).unwrap_or_default();
     for id in frame_ids(&w).into_iter().take(16) {
         if let Ok(raw) = run_frame(&w, id, LINKS_JS, Duration::from_secs(4)) {
-            all.extend(serde_json::from_str::<Vec<(String, String)>>(&raw).unwrap_or_default());
+            all.extend(serde_json::from_str::<Vec<crate::semester::Link>>(&raw).unwrap_or_default());
         }
     }
     Ok(all)
 }
 
-const LINKS_JS: &str = r#"JSON.stringify([...document.querySelectorAll('a[href]')].slice(0, 800)
-  .map((a) => [(a.getAttribute('aria-label') || a.innerText || a.title || '').trim().replace(/\s+/g, ' ').slice(0, 120), a.href])
-  .filter(([, h]) => /^https?:/i.test(h)))"#;
+/// Each link as [words, address, evidence]: the evidence is the page's own
+/// title and main heading, the link's row (the list item or table row around
+/// it: "Due Friday", "10 points", its item type), the link's own classes and
+/// icon labels, the heading above it, and the menus and labelled regions it's
+/// in, lowercased.
+const LINKS_JS: &str = r#"JSON.stringify((() => {
+  const clean = (s, n) => String(s || '').trim().replace(/\s+/g, ' ').slice(0, n);
+  const page = 'page: ' + clean(document.title, 80) + ' ' + clean((document.querySelector('h1') || {}).innerText, 80);
+  const headingBefore = (a) => {
+    let budget = 40;
+    for (let n = a; n && n !== document.body && budget > 0; n = n.parentElement) {
+      for (let p = n.previousElementSibling; p && budget > 0; p = p.previousElementSibling, budget--) {
+        if (/^H[1-6]$/.test(p.tagName) || p.getAttribute('role') === 'heading') return p.innerText;
+        const hs = p.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]');
+        if (hs.length) return hs[hs.length - 1].innerText;
+      }
+    }
+    return '';
+  };
+  return [...document.querySelectorAll('a[href]')].slice(0, 800).filter((a) => /^https?:/i.test(a.href)).map((a) => {
+    const bits = [page];
+    const row = a.parentElement && (a.parentElement.closest('li,tr,[role=listitem],[role=row],article') || a.parentElement.closest('[class*=item],[class*=card]'));
+    if (row) {
+      const words = clean(row.innerText, 400);
+      // A whole list isn't a row: its other items' words aren't this link's.
+      bits.push('row: ' + (words.length < 400 ? words : '') + ' ' + clean(row.className, 100) + ' ' + clean(row.getAttribute('aria-label'), 80) + ' ' + clean(row.getAttribute('data-type') || row.getAttribute('data-item-type'), 40));
+    }
+    bits.push('link: ' + clean(a.className, 80) + ' ' + [...a.querySelectorAll('img[alt],[aria-label],[title]')].map((i) => i.getAttribute('alt') || i.getAttribute('aria-label') || i.getAttribute('title')).join(' ').slice(0, 80));
+    bits.push('heading: ' + clean(headingBefore(a), 80));
+    for (let n = a.parentElement; n && n !== document.body; n = n.parentElement) {
+      const role = n.getAttribute('role') || '';
+      const label = n.getAttribute('aria-label') || '';
+      if (n.tagName === 'NAV' || /navigation|menu|tablist/.test(role)) bits.push('nav: ' + clean(label, 60));
+      else if (label) bits.push('in: ' + clean(label, 60));
+    }
+    return [clean(a.getAttribute('aria-label') || a.innerText || a.title, 120), a.href, bits.join(' | ').toLowerCase().slice(0, 900)];
+  });
+})())"#;
 
 /// Open `url` in the Izuki browser without showing it or taking the keyboard.
 pub fn open_quietly(url: &str) -> Result<()> {
