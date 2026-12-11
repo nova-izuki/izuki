@@ -1,4 +1,5 @@
 import { ShowMeOnce } from "../ShowMeOnce";
+import { MySkills } from "../MySkills";
 import { rank } from "../../lib/search";
 import { InboxCard } from "../InboxCard";
 import { AccountHealthCard } from "../AccountHealthCard";
@@ -283,6 +284,7 @@ export function AppsTab() {
         { label: "🏢 Empire", id: "apps-empire" },
         { label: "💰 Money", id: "apps-money" },
         { label: "✍️ Writing style", id: "apps-style" },
+        { label: "✨ My Skills", id: "apps-skills" },
         { label: "🔔 Heads-ups", id: "apps-headsups" },
         { label: "⚡ Automations", id: "apps-n8n" },
       ]} />
@@ -549,6 +551,7 @@ export function AppsTab() {
         <div className="izk-divider" />
         <ShowMeOnce />
       </Section>
+      <MySkills />
 
       {/* ------------------------------------------------ heads-ups */}
       <Section

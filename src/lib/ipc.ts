@@ -58,6 +58,28 @@ async function core() {
 
 /** Invoke a Rust command, or fall back to `whenMocked` outside Tauri. */
 /** A textbook or lab Save my semester found (semester.rs). */
+/** A learned skill (recipes.rs), with its real record. */
+export type Skill = {
+  id: number;
+  task: string;
+  app: string;
+  steps: string[];
+  /** When it last worked, checked (ms); 0 = taught, not tried yet. */
+  at: number;
+  version: number;
+  wins: number;
+  fails: number;
+  /** Runs where the person stepped in (stopped it or fixed a step). */
+  helped: number;
+  last_fail: number;
+  fail_note: string;
+  older: string[][];
+};
+const MOCK_SKILLS: Skill[] = [
+  { id: 1, task: "save my notepad list as a file (sample)", app: "notepad.exe", steps: ["click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button"], at: Date.now() - 3600e3, version: 2, wins: 9, fails: 1, helped: 1, last_fail: Date.now() - 86400e3, fail_note: "after step 2: clicked the \"Save as\" menu item", older: [["press ctrl+s"]] },
+  { id: 2, task: "open my course page (sample)", app: "izuki browser", steps: ["open school.example.edu", "click \"Courses\""], at: 0, version: 1, wins: 0, fails: 0, helped: 0, last_fail: 0, fail_note: "", older: [] },
+];
+
 export type SemesterBook = { name: string; url: string; course: string };
 
 export type LocalAiCheck = {
@@ -927,6 +949,11 @@ export const api = {
   watchStart: () => call<void>("watch_start", {}, () => undefined),
   watchStop: () => call<string[]>("watch_stop", {}, () => ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button"]),
   watchSave: (task: string, appName: string, steps: string[]) => call<void>("watch_save", { task, appName, steps }, () => undefined),
+  skillsList: () => call<Skill[]>("skills_list", {}, () => MOCK_SKILLS),
+  skillEdit: (id: number, task: string, steps: string[]) => call<Skill>("skill_edit", { id, task, steps }, () => ({ ...MOCK_SKILLS[0], id, task, steps, version: MOCK_SKILLS[0].version + 1 })),
+  skillUndo: (id: number) => call<Skill>("skill_undo", { id }, () => ({ ...MOCK_SKILLS[0], id })),
+  skillForget: (id: number | null) => call<void>("skill_forget", { id }, () => undefined),
+  skillsExport: () => call<string>("skills_export", {}, () => "C:\Users\you\Downloads\Izuki skills (sample).json"),
   forgetLearnedStyle: () => call<void>("forget_learned_style", {}, () => undefined),
   /** Drop every memory mentioning `about`; resolves to how many went. */
   forgetMemories: (about: string) => call<number>("forget_memories", { about }, () => 0),

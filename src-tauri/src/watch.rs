@@ -109,7 +109,7 @@ pub fn save(task: &str, app: &str, steps: &[String]) -> anyhow::Result<()> {
     if task.is_empty() || steps.is_empty() {
         anyhow::bail!("Say what the task is and keep at least one step.");
     }
-    crate::recipes::remember(task, app, steps);
+    crate::recipes::teach(task, app, steps);
     Ok(())
 }
 

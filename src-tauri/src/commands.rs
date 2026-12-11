@@ -1312,6 +1312,36 @@ pub fn watch_save(task: String, app_name: String, steps: Vec<String>) -> R<()> {
     crate::watch::save(&task, &app_name, &steps).map_err(err)
 }
 
+/// My Skills (recipes.rs): every skill with its real record, newest first.
+#[tauri::command]
+pub fn skills_list() -> Vec<crate::recipes::Recipe> {
+    crate::recipes::list()
+}
+
+/// Change a skill's name or steps (a new version; the old steps kept for undo).
+#[tauri::command]
+pub fn skill_edit(id: i64, task: String, steps: Vec<String>) -> R<crate::recipes::Recipe> {
+    crate::recipes::edit(id, &task, &steps).map_err(err)
+}
+
+/// Put back a skill's steps from before its last change.
+#[tauri::command]
+pub fn skill_undo(id: i64) -> R<crate::recipes::Recipe> {
+    crate::recipes::undo(id).map_err(err)
+}
+
+/// Delete one skill, or all of them (no id).
+#[tauri::command]
+pub fn skill_forget(id: Option<i64>) {
+    crate::recipes::forget(id)
+}
+
+/// Every skill saved as a file in Downloads; its path.
+#[tauri::command]
+pub fn skills_export() -> R<String> {
+    crate::recipes::export().map(|p| p.display().to_string()).map_err(err)
+}
+
 /// How you write, as Izuki learned it (style.rs): the sentence (None until
 /// there's enough) and how many messages it's from.
 #[tauri::command]

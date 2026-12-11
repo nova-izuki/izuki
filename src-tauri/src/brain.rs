@@ -5172,13 +5172,21 @@ fn run_task(
     // Did it finish (and see that it's done)? Then how it did it is kept.
     let mut completed = false;
     // Done something like this before? Say how it went.
-    let experience = crate::recipes::recall(&prompt).map(|r| {
-        eprintln!("[agent] recalled how \"{}\" was done last time", r.task);
-        format!(
-            "\nLast time a task like this (\"{}\") worked like this: {}. Take the same route if this screen allows it.",
-            r.task,
-            r.steps.join("; ")
-        )
+    // Skills that fit the request or its parts (several parts: several
+    // skills, combined). Their record is updated when this run ends.
+    let skills = crate::recipes::recall_all(&prompt);
+    let used_skills: Vec<i64> = skills.iter().map(|r| r.id).collect();
+    let experience = (!skills.is_empty()).then(|| {
+        eprintln!("[agent] using {} skill(s): {:?}", skills.len(), skills.iter().map(|r| &r.task).collect::<Vec<_>>());
+        let mut e = String::from("\nSkills that worked before (steps are words, not positions: find each control by its name on THIS screen):");
+        for r in &skills {
+            e.push_str(&format!("\n- \"{}\": {}.", r.task, r.steps.join("; ")));
+            if !r.fail_note.is_empty() {
+                e.push_str(&format!(" Last time it went wrong {}: take extra care there.", r.fail_note));
+            }
+        }
+        e.push_str(if skills.len() > 1 { "\nCombine them in the order the request asks." } else { "\nTake the same route if this screen allows it." });
+        e
     });
 
     // "What are you doing?" is answered from this, while the task runs.
@@ -6274,8 +6282,15 @@ fn run_task(
         let _ = overlay::hide_overlay(app);
     }
 
-    // It worked: keep how, for next time.
-    if completed && alive() && !done_so_far.is_empty() {
+    // It worked and was checked (its own list finished too): keep how, for
+    // next time. Not checked: the skills it used get the failure, and where
+    // (a person's Stop counts as stepping in; a newer task replacing it, neither).
+    let checked = completed && alive() && todo.iter().all(|(_, d)| *d);
+    if !checked && !used_skills.is_empty() && (alive() || automation::aborted()) {
+        let at = done_so_far.last().map(|l| format!("after step {}: {}", done_so_far.len(), l)).unwrap_or_else(|| "before its first step".into());
+        crate::recipes::failed(&used_skills, automation::aborted(), &at);
+    }
+    if checked && !done_so_far.is_empty() {
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
         let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
