@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, Brain, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, Sparkles, AudioLines, Tv, Workflow, X } from "lucide-react";
+import { Brain, Cloud, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, Sparkles, AudioLines, Tv, Workflow, X } from "lucide-react";
 import { cx } from "./ui";
 import { useIzuki } from "../lib/store";
 import { applyKey, brainReady, getKey } from "../lib/setup";
 import { api } from "../lib/ipc";
+import { OfflineAiCard } from "./OfflineAiCard";
 
 /**
  * "Get Izuki connected" — everything Izuki can hook into, on one screen,
@@ -80,69 +81,9 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
     }
   };
 
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      // The dim edge around the card still moves the window, like the title bar.
-      data-tauri-drag-region
-      className="absolute inset-0 z-[60] flex flex-col rounded-[inherit] bg-black/60 p-4 backdrop-blur-md"
-    >
-      <div className="izk-no-drag izk-setup-sheet relative mx-auto flex min-h-0 max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-[22px] border border-white/12 bg-[#11131f]/95 shadow-[0_24px_70px_rgba(0,0,0,0.6)]">
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex items-center gap-1.5 px-4 pt-3 text-[12px] font-semibold text-izk-muted transition hover:text-izk-ink"
-        >
-          <ArrowLeft size={14} /> Back
-        </button>
-        <div className="flex items-start gap-3 border-b border-white/8 p-4 pt-2">
-          <span className="izk-setup-mark flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[13px] bg-gradient-to-br from-izk-violet/60 to-izk-teal/50">
-            <Sparkles size={18} className="relative z-10 text-white" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-[16px] font-bold text-izk-ink">Get Izuki connected</h2>
-            <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">
-              All free. Tap a button, copy the key on the page that opens, and come back — Izuki picks it up by itself.
-            </p>
-            <div className="mt-2 flex items-center gap-2">
-              <div className="izk-setup-progress h-[6px] flex-1 overflow-hidden rounded-full bg-white/8">
-                <div className="izk-setup-progress-fill h-full rounded-full bg-gradient-to-r from-izk-violet to-izk-teal transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
-              </div>
-              <span className="shrink-0 text-[10.5px] font-semibold text-izk-muted">{doneCount} of {steps.length} ready</span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/6 text-izk-muted hover:text-izk-ink"
-          >
-            <X size={14} />
-          </button>
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-          <Step
-            icon={<Brain size={16} />}
-            title="A brain"
-            need
-            done={brain}
-            doneText={`Thinking with ${brainName}`}
-            text="What Izuki thinks with. Google's Gemini is free — sign in with Google and press “Create API key”."
-          >
-            {brain ? (
-              <button type="button" onClick={() => go("settings")} className="izk-pill h-[30px] px-3 text-[11.5px]">
-                Change brain
-              </button>
-            ) : (
-              <button type="button" onClick={() => getKey("gemini")} className="izk-btn-primary inline-flex h-[34px] items-center gap-1.5 px-4 text-[12.5px]">
-                <ExternalLink size={13} /> Get my free brain
-              </button>
-            )}
-          </Step>
-
+  /** Everything after the AI: optional, one tap each. */
+  const others = (
+    <>
           {brain && (
             <Step
               icon={<Brain size={16} />}
@@ -324,6 +265,9 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             Weather, web search, reading pages and your files work already — no keys needed.
           </p>
 
+    </>
+  );
+  const pasteBox = (
           <div className="mt-1 rounded-[14px] border border-white/8 bg-white/4 p-2.5">
             <span className="mb-1.5 block text-[11px] font-semibold text-izk-muted">Or paste any key here</span>
             <div className="flex gap-1.5">
@@ -345,6 +289,99 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
               <p className={cx("mt-1.5 text-[11px] leading-snug", pasteMsg.ok ? "text-izk-good" : "text-izk-danger")}>{pasteMsg.text}</p>
             )}
           </div>
+  );
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      // The dim edge around the card still moves the window, like the title bar.
+      data-tauri-drag-region
+      className="absolute inset-0 z-[60] flex flex-col rounded-[inherit] bg-black/60 p-4 backdrop-blur-md"
+    >
+      <div className="izk-no-drag izk-setup-sheet relative mx-auto flex min-h-0 max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-[22px] border border-white/12 bg-[#11131f]/95 shadow-[0_24px_70px_rgba(0,0,0,0.6)]">
+        <div className="flex items-start gap-3 border-b border-white/8 p-4">
+          <span className="izk-setup-mark flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[13px] bg-gradient-to-br from-izk-violet/60 to-izk-teal/50">
+            <Sparkles size={18} className="relative z-10 text-white" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[16px] font-bold text-izk-ink">{brain ? "Get Izuki connected" : "How should Izuki think?"}</h2>
+            <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">
+              {brain ? "All free. Tap a button, copy the key on the page that opens, and come back. Izuki picks it up by itself." : "Izuki needs an AI to think with. Pick one; both are free."}
+            </p>
+            {brain && <div className="mt-2 flex items-center gap-2">
+              <div className="izk-setup-progress h-[6px] flex-1 overflow-hidden rounded-full bg-white/8">
+                <div className="izk-setup-progress-fill h-full rounded-full bg-gradient-to-r from-izk-violet to-izk-teal transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+              </div>
+              <span className="shrink-0 text-[10.5px] font-semibold text-izk-muted">{doneCount} of {steps.length} ready</span>
+            </div>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/6 text-izk-muted hover:text-izk-ink"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+          {brain ? (
+            <>
+          <Step
+            icon={<Brain size={16} />}
+            title="A brain"
+            need
+            done={brain}
+            doneText={`Thinking with ${brainName}`}
+            text="What Izuki thinks with. Google's Gemini is free — sign in with Google and press “Create API key”."
+          >
+            {brain ? (
+              <button type="button" onClick={() => go("settings")} className="izk-pill h-[30px] px-3 text-[11.5px]">
+                Change brain
+              </button>
+            ) : (
+              <button type="button" onClick={() => getKey("gemini")} className="izk-btn-primary inline-flex h-[34px] items-center gap-1.5 px-4 text-[12.5px]">
+                <ExternalLink size={13} /> Get my free brain
+              </button>
+            )}
+          </Step>
+
+          {others}
+          {pasteBox}
+            </>
+          ) : (
+            <>
+              <div className="izk-setup-choice rounded-[16px] border border-izk-violet/40 bg-izk-violet/10 p-3">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[10px] border border-white/10 text-izk-violet">
+                    <Cloud size={16} aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-izk-ink">
+                      Free online AI
+                      <span className="rounded-full bg-izk-violet/25 px-1.5 py-[1px] text-[9.5px] font-bold uppercase tracking-wide text-izk-violet">recommended</span>
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">The fastest and smartest. Google's page opens: sign in, press “Create API key”, copy it and come back. Izuki does the rest.</p>
+                    <button type="button" onClick={() => getKey("gemini")} className="izk-btn-primary izk-no-drag mt-2 inline-flex h-[34px] items-center gap-1.5 px-4 text-[12.5px]">
+                      <ExternalLink size={13} /> Get my free key
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <OfflineAiCard compact />
+          {pasteBox}
+              <details className="izk-setup-more rounded-[14px] border border-white/8 bg-white/[0.02] px-3 py-2">
+                <summary className="cursor-pointer text-[11.5px] font-semibold text-izk-muted hover:text-izk-ink">More to connect later (voice, apps, phone, TV…)</summary>
+                <div className="mt-2 flex flex-col gap-2">
+
+          {others}
+                </div>
+              </details>
+            </>
+          )}
         </div>
       </div>
     </motion.div>

@@ -1258,6 +1258,24 @@ pub fn delete_memory(id: String) {
 }
 
 /// How you write, as Izuki learned it (style.rs): the sentence (None until
+/// Offline AI: this PC, the model that suits it, and whether Ollama is set up.
+#[tauri::command]
+pub async fn local_ai_check() -> R<crate::localai::Check> {
+    blocking(crate::localai::check).await
+}
+
+/// Install Ollama if needed and download `model` for offline use; progress
+/// goes out as `izuki://local-ai`.
+#[tauri::command]
+pub async fn local_ai_setup(app: AppHandle, model: String) -> R<String> {
+    blocking(move || crate::localai::setup(&model, &|p| { let _ = app.emit("izuki://local-ai", p); }).map_err(err)).await?
+}
+
+#[tauri::command]
+pub fn local_ai_cancel() {
+    crate::localai::cancel();
+}
+
 /// there's enough) and how many messages it's from.
 #[tauri::command]
 pub fn learned_style() -> (Option<String>, u32) {

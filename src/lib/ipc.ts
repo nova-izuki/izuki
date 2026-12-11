@@ -57,6 +57,28 @@ async function core() {
 }
 
 /** Invoke a Rust command, or fall back to `whenMocked` outside Tauri. */
+export type LocalAiCheck = {
+  pc: { ram_gb: number; gpu: string; vram_gb: number; free_disk_gb: number };
+  pick: { model: string; size_gb: number; why: string } | null;
+  online: boolean;
+  ollama_installed: boolean;
+  ollama_running: boolean;
+  has_pick: boolean;
+  ready_model: string | null;
+  problem: string | null;
+};
+export type LocalAiProgress = { stage: "ollama" | "install" | "model"; text: string; done: number; total: number };
+const MOCK_LOCAL_AI: LocalAiCheck = {
+  pc: { ram_gb: 15.8, gpu: "NVIDIA GeForce RTX 3060", vram_gb: 12, free_disk_gb: 240 },
+  pick: { model: "gemma4:12b", size_gb: 8, why: "Your NVIDIA GeForce RTX 3060 has 12 GB of its own memory, so gemma4:12b (8.0 GB) fits on it and answers quickly." },
+  online: true,
+  ollama_installed: false,
+  ollama_running: false,
+  has_pick: false,
+  ready_model: null,
+  problem: null,
+};
+
 export async function call<T>(
   cmd: string,
   args: Record<string, unknown> | undefined,
@@ -887,6 +909,11 @@ export const api = {
   deleteMemory: (id: string) => call<void>("delete_memory", { id }, () => undefined),
   /** How you write, as Izuki learned it: the sentence (null until enough messages) and the message count. */
   learnedStyle: () => call<[string | null, number]>("learned_style", {}, () => [null, 0]),
+  /** Offline AI: this PC, the model that suits it, and Ollama's state (reads only). */
+  localAiCheck: () => call<LocalAiCheck>("local_ai_check", {}, () => MOCK_LOCAL_AI),
+  /** Install Ollama if needed and download `model`; progress comes as "izuki://local-ai". */
+  localAiSetup: (model: string) => call<string>("local_ai_setup", { model }, () => `Offline AI is ready: ${model}.`),
+  localAiCancel: () => call<void>("local_ai_cancel", {}, () => undefined),
   forgetLearnedStyle: () => call<void>("forget_learned_style", {}, () => undefined),
   /** Drop every memory mentioning `about`; resolves to how many went. */
   forgetMemories: (about: string) => call<number>("forget_memories", { about }, () => 0),
