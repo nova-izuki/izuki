@@ -106,6 +106,22 @@ const noSideways = async (width) => {
     await pause(400);
     await shot('chat-760-bottom.png');
 
+    // The smallest panel: the tools wrap above the box, but Send must stay on
+    // the box's row, not drift to a line of its own.
+    await size(460, 560);
+    await pause(900);
+    await shot('chat-460.png');
+    await noSideways(460);
+    const narrowField = await box('.izk-chat-composer textarea');
+    const narrowSend = await box('.izk-chat-composer button[aria-label="Send"]');
+    assert(narrowField && narrowSend, 'Talk has its box and Send at 460');
+    assert.ok(Math.abs(narrowSend.y - narrowField.y) <= 10, `460: Send sits on the box's row (field ${Math.round(narrowField.y)}, send ${Math.round(narrowSend.y)})`);
+    await evaluate(`(() => { const c = document.querySelector('.nova-content'); c.scrollTop = c.scrollHeight; })()`);
+    await pause(400);
+    const sendAt460 = await box('.izk-chat-composer button[aria-label="Send"]');
+    assert.ok(sendAt460.bottom <= 560, `460: Send is inside the window after scrolling (bottom ${Math.round(sendAt460.bottom)})`);
+    await shot('chat-460-bottom.png');
+
     // --- Settings ---
     await size(1280, 900);
     await pause(900);
@@ -124,7 +140,14 @@ const noSideways = async (width) => {
     await shot('settings-760.png');
     await noSideways(760);
 
-    console.log('pages-check: Talk and Settings pass at 1280 and 760; the stage readout steps down off Home; Send stays on its row');
+    await size(460, 560);
+    await pause(900);
+    await shot('settings-460.png');
+    await noSideways(460);
+    const ask460 = await box('.nova-ask button[type="submit"]');
+    assert(ask460 && ask460.right <= 460 && ask460.bottom <= 560, 'the Settings command bar fits the 460 window');
+
+    console.log('pages-check: Talk and Settings pass at 1280, 760 and 460; the stage readout steps down off Home; Send stays on its row');
     console.log(`shots in ${out}`);
   } finally {
     try { ws?.close(); } catch { }
