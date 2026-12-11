@@ -1067,6 +1067,12 @@
           <option value="chat">Show me the answer here</option>
         </select>
         <p class="note" id="answer-for-me-note" style="margin-top:4px"></p>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap;align-items:center;gap:8px">
+          <button class="btn ghost" id="answer-auto" type="button" aria-label="Set the recommended Answer for me setup">Auto: recommended</button>
+          <span class="note" id="answer-auto-said" role="status" hidden style="margin:0"></span>
+          <button class="chip" id="answer-auto-undo" type="button" hidden>Undo</button>
+        </div>
+        <p class="note" style="margin-top:6px">Recommended: show the answer here, and ask which screen each time. It never taps or types, and never turns on the microphone or screen reading.</p>
       </div>
       <p class="note">The floating glass orb also uses Android Accessibility, so it does <b>not</b> need the “Appear on top” permission and Izuki is deliberately not listed there. If the orb is off, turn Android control on here.</p>
       <p class="note">New: swipe down twice and add <b>Ask Izuki</b> to Android Quick Settings for a one-tap wake from any app.</p>
@@ -6941,8 +6947,13 @@
   function loadScreenPanel() {
     const pick = $("screen-source"), info = $("screen-source-note");
     if (!pick || !info) return;
-    pick.value = screenSource;
     const allowToggle = $("screen-allow");
+    const answerPick = $("answer-for-me"), answerNote = $("answer-for-me-note");
+    const autoBtn = $("answer-auto"), autoSaid = $("answer-auto-said"), autoUndo = $("answer-auto-undo");
+    // "Auto" keeps the setup it replaced, so one tap puts both choices back.
+    // It never touches the microphone, a key or the screen permission.
+    let setAside = null;
+    pick.value = screenSource;
     if (allowToggle) allowToggle.checked = store.get("screenOk", false) === true;
     const say = () => {
       const allowed = store.get("screenOk", false) === true;
@@ -6954,10 +6965,27 @@
         : "Izuki reads this phone's screen only when you ask about it.";
     };
     say();
+    const sayAnswer = () => {
+      if (!answerPick || !answerNote) return;
+      answerNote.textContent = answerPick.value === "chat"
+          ? "Reads the question on your screen and answers it here, at the detail you picked with Quick, Normal or Deep. Nothing is tapped, typed or sent."
+          : "Off. Say “answer this question” and Izuki explains what's on the screen; it never touches the app.";
+    };
+    const paintAuto = () => {
+      if (!autoSaid || !autoUndo) return;
+      autoSaid.hidden = !setAside;
+      autoUndo.hidden = !setAside;
+      if (setAside) autoSaid.textContent = setAside.said;
+    };
+    const clearAuto = () => {
+      setAside = null;
+      paintAuto();
+    };
     pick.onchange = () => {
       screenSource = pick.value;
       store.set("screenSource", screenSource);
       say();
+      clearAuto();
     };
     // The same yes the chat asks for, reachable when there is no chat to tap
     // (a voice turn over another app, or Izuki in the background).
@@ -6984,17 +7012,43 @@
         pics.disabled = true;
       }
     }
-    // Answering for me: the two power levels. Off by default, like the rest.
-    const answerPick = $("answer-for-me"), answerNote = $("answer-for-me-note");
+    // Answering for me: off, or the answer here. Off by default, like the rest.
     if (answerPick && answerNote) {
       answerPick.value = autoAnswer();
-      const sayAnswer = () => {
-        answerNote.textContent = answerPick.value === "chat"
-            ? "Reads the question on your screen and answers it here, at the detail you picked with Quick, Normal or Deep. Nothing is tapped, typed or sent."
-            : "Off. Say “answer this question” and Izuki explains what's on the screen; it never touches the app.";
-      };
-      answerPick.onchange = () => { store.set("autoAnswer", answerPick.value); sayAnswer(); };
       sayAnswer();
+      answerPick.onchange = () => { store.set("autoAnswer", answerPick.value); sayAnswer(); clearAuto(); };
+      if (autoBtn) {
+        autoBtn.onclick = () => {
+          setAside = {
+            answer: answerPick.value,
+            source: screenSource,
+            said: "Set to show the answer here, and to ask which screen each time. Nothing is tapped or typed.",
+          };
+          screenSource = "ask";
+          store.set("screenSource", "ask");
+          pick.value = "ask";
+          say();
+          store.set("autoAnswer", "chat");
+          answerPick.value = "chat";
+          sayAnswer();
+          paintAuto();
+        };
+      }
+      if (autoUndo) {
+        autoUndo.onclick = () => {
+          if (!setAside) return;
+          const before = setAside;
+          store.set("autoAnswer", before.answer);
+          screenSource = before.source;
+          store.set("screenSource", screenSource);
+          pick.value = screenSource;
+          say();
+          answerPick.value = before.answer;
+          sayAnswer();
+          clearAuto();
+        };
+      }
+      paintAuto();
     }
   }
 
