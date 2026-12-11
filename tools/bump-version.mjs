@@ -283,5 +283,5 @@ if (isMain) {
   }
   for (const p of changed) fs.writeFileSync(path.join(ROOT, p), result.sources[p], 'utf8');
   console.log(`Bumped ${result.previous} -> ${result.version} (build ${result.build}) in ${changed.length} files, with notes in ${result.notesFile}.`);
-  console.log(`Next: npm run test:versions, then node tools/check-versions.mjs --release --after <latest published>.`);
+  console.log(`Next: npm run test:versions, then node tools/check-versions.mjs --release --after <latest published>. Add this version's group at the top of RECENT in src/components/WhatsNew.tsx.`);
 }
