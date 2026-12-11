@@ -330,7 +330,7 @@ export function NotesTab() {
 
   return (
     <>
-      <JumpBar topId="notes-top" jumps={[{ label: "📦 Save my semester", id: "notes-semester" }, { label: "🎓 Campus", id: "notes-campus" }, { label: "✍️ Take notes", id: "notes-capture" }, { label: "📚 Your notes", id: "notes-list" }]} />
+      <JumpBar topId="notes-top" jumps={[{ label: "📦 Save my books", id: "notes-semester" }, { label: "🎓 Campus", id: "notes-campus" }, { label: "✍️ Take notes", id: "notes-capture" }, { label: "📚 Your notes", id: "notes-list" }]} />
       <SaveSemester />
       <CampusHub
         onNote={(id) => {
