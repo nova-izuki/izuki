@@ -12,9 +12,6 @@ permissions:
   contents: read
   issues: write
   pull-requests: write
-concurrency:
-  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
 jobs:
   review:
     # No bots, and comment commands only from the owner and project members
@@ -25,6 +22,11 @@ jobs:
         (github.event.issue.pull_request && startsWith(github.event.comment.body, '/') &&
          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
       )
+    # On the job, not the workflow: a skipped run (PR-Agent's own
+    # "Preparing review..." comment) used to cancel the real review.
+    concurrency:
+      group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - name: PR-Agent
