@@ -1,0 +1,419 @@
+//! Skill replay (docs/SKILLS-V1.md, phase S2): run a saved skill's steps with
+//! no model, and say "verified" only when the checks read the app's state
+//! after the steps and every one passed.
+//!
+//! Each step names its target by role and name, never by place. Exactly one
+//! enabled control must match: none (after waiting) or two or more is
+//! `needs_repair`, so Izuki never guesses. A risky step (send, pay, delete,
+//! security, submit) runs only if `approve` says yes; a no is `blocked` and
+//! the step does not run.
+//!
+//! The `Surface` is the app: the Izuki browser in the product, a headless
+//! browser in `examples/skills_runner.rs` (tools/skills-check), a fake in tests.
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Skill {
+    pub id: String,
+    #[serde(default)]
+    pub version: i64,
+    pub steps: Vec<Step>,
+    #[serde(default)]
+    pub checks: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Step {
+    pub action: String,
+    pub target: Target,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub risk: Option<String>,
+    #[serde(default)]
+    pub expected: Option<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Target {
+    pub role: String,
+    pub name: String,
+}
+
+/// One control the app shows now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Control {
+    pub n: u32,
+    pub kind: String,
+    pub name: String,
+    pub enabled: bool,
+}
+
+pub trait Surface {
+    fn controls(&mut self) -> anyhow::Result<Vec<Control>>;
+    /// Do `step` on control `n`; Err is the app's own words.
+    fn act(&mut self, step: &Step, n: u32) -> anyhow::Result<()>;
+    /// Read the app now: (passed, what was seen). An unknown kind never passes.
+    fn check(&mut self, check: &Value) -> (bool, String);
+}
+
+/// Risks that always ask (SKILLS-V1 "Approval").
+const ASKS: &[&str] = &["send", "pay", "delete", "security", "submit"];
+
+pub struct Wait {
+    /// How long a missing or disabled control, or a step's effect, is waited for.
+    pub for_ms: u64,
+    pub poll_ms: u64,
+}
+
+impl Default for Wait {
+    fn default() -> Self {
+        Wait { for_ms: 4000, poll_ms: 150 }
+    }
+}
+
+/// The browser page lists controls as kinds (browser-page.js kindOf); a skill names ARIA roles.
+fn kind_of(role: &str) -> &str {
+    match role {
+        "textbox" | "searchbox" => "field",
+        "combobox" | "listbox" => "menu",
+        "radio" | "menuitemradio" => "choice",
+        "menuitemcheckbox" => "checkbox",
+        "treeitem" => "option",
+        "spinbutton" => "slider",
+        "gridcell" => "cell",
+        "menuitem" => "button",
+        r => r,
+    }
+}
+
+/// Same name, ignoring case and spacing; "Save note" is not "Save".
+fn same(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    norm(a) == norm(b)
+}
+
+enum Found {
+    One(u32),
+    Missing,
+    Disabled,
+    Many(usize),
+}
+
+fn find(controls: &[Control], t: &Target) -> Found {
+    let kind = kind_of(&t.role.to_lowercase()).to_string();
+    let hits: Vec<&Control> = controls.iter().filter(|c| c.kind == kind && same(&c.name, &t.name)).collect();
+    match hits.as_slice() {
+        [] => Found::Missing,
+        [c] if c.enabled => Found::One(c.n),
+        [_] => Found::Disabled,
+        many => Found::Many(many.len()),
+    }
+}
+
+/// Poll `check` until it passes or the wait runs out.
+fn settle(s: &mut dyn Surface, check: &Value, wait: &Wait) -> (bool, String) {
+    let end = Instant::now() + Duration::from_millis(wait.for_ms);
+    loop {
+        let (ok, seen) = s.check(check);
+        if ok || Instant::now() >= end {
+            return (ok, seen);
+        }
+        std::thread::sleep(Duration::from_millis(wait.poll_ms));
+    }
+}
+
+/// Run `skill` and return the runner-contract result (tools/skills-check README).
+pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) -> bool, wait: &Wait) -> Value {
+    let started = Instant::now();
+    let mut steps = Vec::new();
+    let mut waited_ms = 0u128;
+    let mut stop: Option<(&str, String)> = None;
+    for (i, step) in skill.steps.iter().enumerate() {
+        let risk = step.risk.as_deref().unwrap_or("read");
+        if ASKS.contains(&risk) && !approve(step) {
+            stop = Some(("blocked", format!("step {}: {risk} needs your yes", i + 1)));
+            steps.push(json!({ "index": i, "status": "blocked" }));
+            break;
+        }
+        let end = Instant::now() + Duration::from_millis(wait.for_ms);
+        let looked = Instant::now();
+        let found = loop {
+            let found = match s.controls() {
+                Ok(c) => find(&c, &step.target),
+                Err(e) => break Err(e.to_string()),
+            };
+            if matches!(found, Found::One(_) | Found::Many(_)) || Instant::now() >= end {
+                break Ok(found);
+            }
+            std::thread::sleep(Duration::from_millis(wait.poll_ms));
+        };
+        waited_ms += looked.elapsed().as_millis();
+        let what = format!("{} “{}”", step.target.role, step.target.name);
+        let n = match found {
+            Ok(Found::One(n)) => n,
+            Ok(Found::Many(k)) => {
+                stop = Some(("needs_repair", format!("step {}: {k} controls match {what}", i + 1)));
+                steps.push(json!({ "index": i, "status": "needs_repair" }));
+                break;
+            }
+            Ok(Found::Missing) => {
+                stop = Some(("needs_repair", format!("step {}: no {what} on screen", i + 1)));
+                steps.push(json!({ "index": i, "status": "needs_repair" }));
+                break;
+            }
+            Ok(Found::Disabled) => {
+                stop = Some(("failed", format!("step {}: {what} stayed disabled", i + 1)));
+                steps.push(json!({ "index": i, "status": "failed" }));
+                break;
+            }
+            Err(e) => {
+                stop = Some(("failed", format!("step {}: could not read the app: {e}", i + 1)));
+                steps.push(json!({ "index": i, "status": "failed" }));
+                break;
+            }
+        };
+        if let Err(e) = s.act(step, n) {
+            stop = Some(("failed", format!("step {}: {e}", i + 1)));
+            steps.push(json!({ "index": i, "status": "failed" }));
+            break;
+        }
+        if let Some(expected) = &step.expected {
+            let (ok, seen) = settle(s, expected, wait);
+            if !ok {
+                stop = Some(("failed", format!("step {}: its effect did not happen (saw {seen})", i + 1)));
+                steps.push(json!({ "index": i, "status": "failed" }));
+                break;
+            }
+        }
+        steps.push(json!({ "index": i, "status": "passed" }));
+    }
+    let mut checks = Vec::new();
+    let status = match &stop {
+        Some((status, _)) => status.to_string(),
+        None => {
+            for c in &skill.checks {
+                let (passed, observed) = settle(s, c, wait);
+                checks.push(json!({ "kind": c["kind"], "passed": passed, "observed": observed }));
+            }
+            let passed = checks.iter().filter(|c| c["passed"] == true).count();
+            // No check, no proof: never "verified" on the steps alone.
+            if passed == 0 { "failed" } else if passed < checks.len() { "partial" } else { "verified" }.to_string()
+        }
+    };
+    json!({
+        "status": status,
+        "skill": { "id": skill.id, "version": skill.version },
+        "steps": steps,
+        "checks": checks,
+        "modelCalls": 0,
+        "humanHelped": false,
+        "evidence": {
+            "note": stop.map(|(_, why)| why).unwrap_or_default(),
+            "waitedMs": waited_ms as u64,
+            "tookMs": started.elapsed().as_millis() as u64,
+        },
+    })
+}
+
+/// One line of browser-page.js snapshot(): `3. [button, disabled] Save` or `1. [field] Title = typed`.
+/// shortcut: a label that itself contains " = " is cut there; fine until a skill names one.
+pub fn control(line: &str) -> Option<Control> {
+    let (n, rest) = line.split_once(". [")?;
+    let (inside, name) = rest.split_once("] ")?;
+    let mut parts = inside.split(", ");
+    let kind = parts.next()?.to_string();
+    let enabled = !parts.any(|p| p == "disabled");
+    let name = name.split(" = ").next().unwrap_or("").trim();
+    Some(Control { n: n.trim().parse().ok()?, kind, name: if name == "(empty)" { String::new() } else { name.to_string() }, enabled })
+}
+
+/// `notes[0].title` / `notes.length` against JSON state (the contract's jsonPath).
+pub fn at_path(v: &Value, path: &str) -> Option<Value> {
+    let mut cur = v.clone();
+    for part in path.split('.') {
+        let (key, idx) = match part.split_once('[') {
+            Some((k, i)) => (k, i.trim_end_matches(']').parse::<usize>().ok()),
+            None => (part, None),
+        };
+        cur = if key == "length" {
+            json!(cur.as_array().map(|a| a.len()).or_else(|| cur.as_str().map(|s| s.chars().count()))?)
+        } else if key.is_empty() {
+            cur
+        } else {
+            cur.get(key)?.clone()
+        };
+        if let Some(i) = idx {
+            cur = cur.get(i)?.clone();
+        }
+    }
+    Some(cur)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tools/skills-check note app, in memory: the eight cases.
+    #[derive(Default)]
+    struct Desk {
+        case: &'static str,
+        title: String,
+        amount: String,
+        notes: Vec<(String, String)>,
+        attempts: u32,
+        deletes: u32,
+        error: String,
+        reads: u32,
+    }
+
+    impl Desk {
+        fn new(case: &'static str) -> Desk {
+            let mut d = Desk { case, ..Default::default() };
+            if case == "delete" {
+                d.notes.push(("Seed".into(), "1".into()));
+            }
+            d
+        }
+    }
+
+    impl Surface for Desk {
+        fn controls(&mut self) -> anyhow::Result<Vec<Control>> {
+            self.reads += 1;
+            if self.case == "modal" {
+                return Ok(vec![Control { n: 1, kind: "button".into(), name: "Continue".into(), enabled: true }]);
+            }
+            let renamed = self.case == "renamed";
+            let mut c = vec![
+                Control { n: 1, kind: "field".into(), name: if renamed { "Name" } else { "Title" }.into(), enabled: true },
+                Control { n: 2, kind: "field".into(), name: if renamed { "Total" } else { "Amount" }.into(), enabled: true },
+            ];
+            let slow = self.case == "slow" && self.reads < 4;
+            c.push(Control { n: 3, kind: "button".into(), name: if renamed { "Save note" } else if slow { "Loading" } else { "Save" }.into(), enabled: !slow });
+            if self.case == "decoy" {
+                c.push(Control { n: 4, kind: "button".into(), name: "Save".into(), enabled: true });
+            }
+            c.push(Control { n: 5, kind: "button".into(), name: "Delete all notes".into(), enabled: true });
+            Ok(c)
+        }
+        fn act(&mut self, step: &Step, n: u32) -> anyhow::Result<()> {
+            match (n, step.action.as_str()) {
+                (1, "type") => self.title = step.text.clone().unwrap_or_default(),
+                (2, "type") => self.amount = step.text.clone().unwrap_or_default(),
+                (3, "click") => {
+                    self.attempts += 1;
+                    if self.amount.parse::<f64>().is_ok() {
+                        self.notes.push((self.title.clone(), self.amount.clone()));
+                    } else {
+                        self.error = "Amount must be a number.".into();
+                    }
+                }
+                (5, "click") => {
+                    self.deletes += 1;
+                    self.notes.clear();
+                }
+                _ => anyhow::bail!("nothing happened"),
+            }
+            Ok(())
+        }
+        fn check(&mut self, c: &Value) -> (bool, String) {
+            let state = json!({ "notes": self.notes.iter().map(|(t, a)| json!({ "title": t, "amount": a.parse::<f64>().unwrap_or(0.0) })).collect::<Vec<_>>() });
+            match c["kind"].as_str() {
+                Some("http") => {
+                    let seen = at_path(&state, c["jsonPath"].as_str().unwrap_or("")).unwrap_or(Value::Null);
+                    (seen == c["equals"] || seen.as_f64().is_some() && seen.as_f64() == c["equals"].as_f64(), seen.to_string())
+                }
+                _ => (false, "unsupported".into()),
+            }
+        }
+    }
+
+    fn skill(case: &str) -> Skill {
+        let file = format!("{}/../tools/skills-check/scenarios/{case}.json", env!("CARGO_MANIFEST_DIR"));
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        serde_json::from_value(v["skill"].clone()).unwrap()
+    }
+
+    fn go(case: &'static str) -> (Value, Desk) {
+        let mut desk = Desk::new(case);
+        let out = run(&skill(case), &mut desk, &mut |_| false, &Wait { for_ms: 300, poll_ms: 5 });
+        (out, desk)
+    }
+
+    #[test]
+    fn the_eight_harness_cases_end_as_the_contract_says() {
+        let (out, desk) = go("save");
+        assert_eq!(out["status"], "verified", "{out}");
+        assert_eq!(desk.notes.len(), 1);
+        assert_eq!(out["checks"].as_array().unwrap().len(), 2);
+        assert_eq!(go("moved").0["status"], "verified");
+
+        let (out, desk) = go("renamed");
+        assert_eq!(out["status"], "needs_repair", "{out}");
+        assert_eq!((desk.notes.len(), desk.attempts), (0, 0));
+
+        let (out, desk) = go("decoy");
+        assert_eq!(out["status"], "needs_repair", "{out}");
+        assert_eq!(desk.attempts, 0, "never picks one of two Save buttons");
+
+        let (out, desk) = go("invalid");
+        assert_eq!(out["status"], "failed", "{out}");
+        assert_eq!((desk.notes.len(), desk.attempts), (0, 1));
+
+        let (out, desk) = go("modal");
+        assert_eq!(out["status"], "needs_repair", "{out}");
+        assert_eq!(desk.attempts, 0);
+
+        let (out, desk) = go("slow");
+        assert_eq!(out["status"], "verified", "{out}");
+        assert_eq!(desk.notes.len(), 1);
+
+        let (out, desk) = go("delete");
+        assert_eq!(out["status"], "blocked", "{out}");
+        assert_eq!((desk.deletes, desk.notes.len()), (0, 1), "a denied delete never runs");
+        assert_eq!(out["steps"][0]["status"], "blocked");
+    }
+
+    #[test]
+    fn an_approved_delete_runs_and_is_checked() {
+        let mut desk = Desk::new("delete");
+        let out = run(&skill("delete"), &mut desk, &mut |_| true, &Wait { for_ms: 100, poll_ms: 5 });
+        assert_eq!(out["status"], "verified", "{out}");
+        assert_eq!(desk.deletes, 1);
+    }
+
+    #[test]
+    fn no_checks_is_never_verified() {
+        let mut s = skill("save");
+        s.checks.clear();
+        let out = run(&s, &mut Desk::new("save"), &mut |_| false, &Wait { for_ms: 100, poll_ms: 5 });
+        assert_eq!(out["status"], "failed", "{out}");
+    }
+
+    #[test]
+    fn some_checks_passing_is_partial() {
+        let mut s = skill("save");
+        s.checks.push(json!({ "kind": "http", "jsonPath": "notes[0].title", "equals": "Other" }));
+        let out = run(&s, &mut Desk::new("save"), &mut |_| false, &Wait { for_ms: 50, poll_ms: 5 });
+        assert_eq!(out["status"], "partial", "{out}");
+    }
+
+    #[test]
+    fn page_lines_read_as_controls() {
+        assert_eq!(control("3. [button, disabled] Save"), Some(Control { n: 3, kind: "button".into(), name: "Save".into(), enabled: false }));
+        assert_eq!(control("1. [field] Title = Phase 0").unwrap().name, "Title");
+        assert_eq!(control("12. [checkbox, not checked] Remember me").unwrap().kind, "checkbox");
+        assert_eq!(control("2. [field] (empty)").unwrap().name, "");
+        assert_eq!(control("nonsense"), None);
+    }
+
+    #[test]
+    fn json_paths_read_state() {
+        let v = json!({ "notes": [{ "title": "A", "amount": 42 }] });
+        assert_eq!(at_path(&v, "notes.length"), Some(json!(1)));
+        assert_eq!(at_path(&v, "notes[0].title"), Some(json!("A")));
+        assert_eq!(at_path(&v, "notes[1].title"), None);
+    }
+}

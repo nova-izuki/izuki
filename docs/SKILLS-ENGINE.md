@@ -70,6 +70,17 @@ cloud model. Skills that pass replay cost no AI calls. Acceptance: on the
 #236 bench, replayed skills complete with 0 model calls when the UI is
 unchanged and fall back correctly when it changed.
 
+Status: the replay engine is `src-tauri/src/replay.rs`, built to the
+contract in `docs/SKILLS-V1.md`. Each step's target must match exactly one
+enabled control by role and name (none after waiting, or two or more, is
+`needs_repair`). Risky steps need a yes, or the result is `blocked`. Each
+step's `expected` effect is polled. The result is `verified` only when every
+end check passes. `src-tauri/examples/skills_runner.rs` runs it in a headless
+Edge with Izuki's own `browser-page.js` for `tools/skills-check`: 8/8 pass,
+0 false successes, 0 model calls. Next: wire it into the agent before the
+model (Izuki browser, then UI Automation), and store structured steps in
+`recipes.rs`.
+
 **S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`
 with skill-transfer cases: record a skill on page A, replay on changed
 versions: moved, restyled, renamed to a synonym, a decoy button nearby, an
