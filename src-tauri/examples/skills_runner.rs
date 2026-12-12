@@ -103,7 +103,7 @@ impl Surface for Page {
                     // visible: false wants it hidden; contains is checked only when shown.
                     let shown = !v.is_null();
                     shown == c["visible"].as_bool().unwrap_or(true)
-                        && c["contains"].as_str().is_none_or(|w| v.as_str().unwrap_or("").to_lowercase().contains(&w.to_lowercase()))
+                        && (!shown || c["contains"].as_str().is_none_or(|w| v.as_str().unwrap_or("").to_lowercase().contains(&w.to_lowercase())))
                 } else {
                     v == c["equals"] || (v.as_f64().is_some() && v.as_f64() == c["equals"].as_f64())
                 };

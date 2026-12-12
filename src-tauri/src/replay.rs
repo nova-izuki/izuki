@@ -59,8 +59,9 @@ pub trait Surface {
     fn check(&mut self, check: &Value) -> (bool, String);
 }
 
-/// Risks that always ask (SKILLS-V1 "Approval").
-const ASKS: &[&str] = &["send", "pay", "delete", "security", "submit"];
+/// Risks that never ask; every other one (send, pay, delete, security,
+/// submit, an unknown word, or none given) needs a yes (SKILLS-V1 "Approval").
+const SAFE: &[&str] = &["read", "write"];
 
 pub struct Wait {
     /// How long a missing or disabled control, or a step's effect, is waited for.
@@ -132,8 +133,8 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
     let mut waited_ms = 0u128;
     let mut stop: Option<(&str, String)> = None;
     for (i, step) in skill.steps.iter().enumerate() {
-        let risk = step.risk.as_deref().unwrap_or("read");
-        if ASKS.contains(&risk) && !approve(step) {
+        let risk = step.risk.as_deref().unwrap_or("unknown");
+        if !SAFE.contains(&risk) && !approve(step) {
             stop = Some(("blocked", format!("step {}: {risk} needs your yes", i + 1)));
             steps.push(json!({ "index": i, "status": "blocked" }));
             break;
@@ -398,6 +399,18 @@ mod tests {
         s.checks.push(json!({ "kind": "http", "jsonPath": "notes[0].title", "equals": "Other" }));
         let out = run(&s, &mut Desk::new("save"), &mut |_| false, &Wait { for_ms: 50, poll_ms: 5 });
         assert_eq!(out["status"], "partial", "{out}");
+    }
+
+    #[test]
+    fn an_unknown_or_missing_risk_asks() {
+        for risk in [Some("publish"), None] {
+            let mut s = skill("delete");
+            s.steps[0].risk = risk.map(String::from);
+            let mut desk = Desk::new("delete");
+            let out = run(&s, &mut desk, &mut |_| false, &Wait { for_ms: 50, poll_ms: 5 });
+            assert_eq!(out["status"], "blocked", "{risk:?}: {out}");
+            assert_eq!(desk.deletes, 0);
+        }
     }
 
     #[test]
