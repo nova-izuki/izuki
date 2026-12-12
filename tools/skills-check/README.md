@@ -4,8 +4,14 @@ A test-only contract and fixture set for reusable skills. It uses a local fake
 note app. It does not start Izuki, call a model, use a provider key or touch
 user data.
 
-The product side starts in Phase 1. Claude Code adds the runner. This tool
-defines what the runner must do.
+The product runner is `src-tauri/examples/skills_runner.rs`. It runs Izuki's
+replay engine (`src-tauri/src/replay.rs`) with Izuki's own page script. This
+tool defines what any runner must do.
+
+```bash
+cd src-tauri && cargo build --example skills_runner && cd ..
+node tools/skills-check/run.cjs --runner "<cargo target>/debug/examples/skills_runner.exe"
+```
 
 ## Commands
 

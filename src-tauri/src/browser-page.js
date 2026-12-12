@@ -10,7 +10,14 @@
   // and taking the pointer. A hover-only button (opacity 0, no pointer)
   // used to be listed and "clicked" while nobody could see it.
   const actionable = (el) => visible(el) && getComputedStyle(el).pointerEvents !== 'none'
-    && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+    && (!el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) && !shut(el);
+  // Inert, or behind an open modal dialog: a person can't reach it, but
+  // el.click() still could (a welcome dialog once let a save go through behind it).
+  const shut = (el) => {
+    if (el.closest('[inert]')) return true;
+    // shortcut: inside any open modal counts, so a lower one of two stacked modals still does; top-layer order isn't readable.
+    try { const m = [...el.ownerDocument.querySelectorAll('dialog:modal')]; return m.length > 0 && !m.some((d) => d.contains(el)); } catch { return false; }
+  };
   const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=listbox],[role=option],[role=slider],[role=spinbutton],[role=gridcell],[role=treeitem],[role=textbox],[role=searchbox],[contenteditable=true],canvas,[role=application]';
   // Every control, also inside open shadow parts and same-site frames. A
   // cross-site frame can't be read from the page; the screen view still has it.
