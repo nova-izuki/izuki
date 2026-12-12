@@ -74,6 +74,14 @@ const ASSESS: &[&str] = &[
     "quiz", "test", "exam", "midterm", "assign", "homework", "submi", "turn in", "dropbox", "due", "points", "pts",
     "attempt", "grade", "discussion", "survey", "assessment", "proctor", "timed",
 ];
+/// Whole words that name a section of work, for the page's title, headings,
+/// menus and regions (which may also hold a course's name: "Software Testing",
+/// "Survey of Chemistry" aren't sections of work).
+const WORK_SECTIONS: &[&str] = &[
+    "assignment", "assignments", "homework", "quiz", "quizzes", "test", "tests", "exam", "exams", "midterm",
+    "final exam", "grades", "gradebook", "submission", "submissions", "dropbox", "discussion", "discussions",
+    "tests quizzes", "submit", "turn in", "attempt",
+];
 /// Not a book and not a course.
 const OFF: &[&str] = &[
     "sign out", "log out", "logout", "email", "calendar", "syllabus", "announcement", "help", "support", "privacy",
@@ -146,6 +154,24 @@ fn has_course_code(text: &str) -> bool {
         })
 }
 
+/// A sign of work handed in or graded around a link: the broad list in its
+/// row and its own classes or icons; only a work section's name (whole words)
+/// in the page title, headings, menus and regions.
+fn work_near(near: &str) -> Option<&'static str> {
+    for seg in near.split(" | ") {
+        let n = norm(seg);
+        let hit = if seg.starts_with("row:") || seg.starts_with("link:") {
+            first(&n, ASSESS)
+        } else {
+            WORK_SECTIONS.iter().copied().find(|w| n.contains(&norm(w)))
+        };
+        if hit.is_some() {
+            return hit;
+        }
+    }
+    None
+}
+
 /// What a link is for, and why.
 pub fn purpose(text: &str, url: &str, near: &str) -> (Purpose, String) {
     let (t, p, n) = (norm(text), norm(&path(url)), norm(near));
@@ -155,15 +181,20 @@ pub fn purpose(text: &str, url: &str, near: &str) -> (Purpose, String) {
     if let Some(w) = first(&t, OFF) {
         return (Purpose::Other, format!("“{w}”"));
     }
-    if let Some(w) = first(&t, ASSESS).or_else(|| first(&p, ASSESS)) {
-        return (Purpose::Assessment, format!("the link says “{w}”"));
-    }
-    // A course page we know by its address. (Its card may say "3 due":
-    // that's about work inside it, and the course page itself hands nothing in.)
-    if course_root(url) && text.trim().len() >= 3 {
+    // A course page we know by its address, first: its name may hold a word
+    // like "Testing" or "Survey", and its card may say "3 due" (work inside
+    // it); the course page itself hands nothing in. Its address is checked:
+    // the course itself, never a page inside it.
+    if course_root(url) && text.trim().len() >= 3 && first(&p, ASSESS).is_none() {
         return (Purpose::Course, "a course page".into());
     }
-    if let Some(w) = first(&n, ASSESS) {
+    // The link's name: whole words ("Practice Test", not "Testing Essentials");
+    // its address: any word start ("/quizzes/", "modtype_assign").
+    let named = WORK_SECTIONS.iter().copied().find(|w| t.contains(&norm(w)));
+    if let Some(w) = named.or_else(|| first(&p, ASSESS)) {
+        return (Purpose::Assessment, format!("the link says “{w}”"));
+    }
+    if let Some(w) = work_near(near) {
         return (Purpose::Assessment, format!("“{w}” is next to it"));
     }
     let site = BOOK_SITES.iter().any(|s| host(url).contains(s));
@@ -271,6 +302,15 @@ mod tests {
     }
 
     #[test]
+    fn a_course_name_on_the_page_doesnt_hide_its_books() {
+        let near = "page: software testing survey of chemistry | row: etext   | link:   | heading: software testing | in: health assessment";
+        assert_eq!(is("Etext: Testing Essentials", "https://www.vitalsource.com/l/1", near), Material);
+        // A section of work by name still counts there.
+        assert_eq!(is("Lab manual", "https://lms.example.edu/i/1", "page: assignments | heading: unit 1"), Assessment);
+        assert_eq!(is("Lab manual", "https://lms.example.edu/i/1", "nav: tests & quizzes"), Assessment);
+    }
+
+    #[test]
     fn weak_evidence_is_not_sure_never_assumed() {
         // Only its section says "Readings": listed, unticked, with the reason.
         let (p, why) = purpose("Week 3 PDF", "https://learnhub.example.edu/f/77", "heading: readings | page: bio 101");
@@ -312,6 +352,10 @@ mod tests {
         assert_eq!(is("Period 3 English", "https://classroom.google.com/c/NjE5MjA4", ""), Course);
         assert_eq!(is("History", "https://school.instructure.com/courses/4821", "row: history 3 due this week"), Course, "a course card's to-do count isn't the course");
         assert_eq!(is("Grades", "https://school.blackboard.com/ultra/courses/_12345_1/grades", ""), Assessment);
+        // Course names with test-like words are still courses.
+        assert_eq!(is("Software Testing", "https://school.instructure.com/courses/77", ""), Course);
+        assert_eq!(is("Survey of Chemistry", "https://moodle.school.edu/course/view.php?id=3", ""), Course);
+        assert_eq!(is("NUR 210 Health Assessment", "https://school.blackboard.com/ultra/courses/_9_1/outline", ""), Course);
         assert_eq!(is("Intro", "https://school.instructure.com/courses/4821/pages/intro", ""), Other, "a page inside a course isn't the course");
         assert_eq!(is("Unit 1 Lab", "https://school.instructure.com/courses/4821/assignments/7", ""), Assessment);
         // A site never seen: a course code in a course list.
