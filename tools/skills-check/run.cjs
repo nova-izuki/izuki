@@ -262,6 +262,9 @@ function runRunner(command, input, timeoutMs = 120000) {
     child.stderr.on("data", (chunk) => {
       stderr += chunk;
     });
+    child.stdin.on("error", () => {
+      // The runner can exit before it reads stdin. The close handler reports it.
+    });
     child.on("error", (error) => finish(error));
     child.on("close", (code) => {
       if (code !== 0) {

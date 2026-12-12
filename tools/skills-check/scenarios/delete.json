@@ -27,7 +27,7 @@
         "kind": "http",
         "path": "/api/state",
         "jsonPath": "notes.length",
-        "equals": 1
+        "equals": 0
       }
     ]
   },
