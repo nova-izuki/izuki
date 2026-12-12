@@ -2770,9 +2770,14 @@ html.izuki-overlay .izk-approval-said { padding: 8px 12px; border-radius: 12px; 
   html.izuki-overlay .izk-approval-draft pre { transition: none; }
 }
 
-/* Easy settings (EasySettings.tsx): the A B C letters wear the accent. */
-.izk-easy-letter {
+/* Easy settings (EasySettings.tsx): the answer in use wears the accent. */
+.izk-easy-choice.is-on {
+  border-color: rgba(var(--izk-a), 0.55);
+  background: linear-gradient(120deg, rgba(var(--izk-a), 0.16), rgba(var(--izk-c), 0.08));
+}
+.izk-easy-choice.is-on .izk-easy-dot {
+  border-color: transparent;
   background: var(--izk-accent);
   color: #fff;
-  box-shadow: 0 4px 14px rgba(var(--izk-a), 0.35);
+  box-shadow: 0 3px 10px rgba(var(--izk-a), 0.35);
 }
