@@ -54,6 +54,16 @@ assert.equal(providerRefusal('As an AI tutor, here is the method: first isolate 
 assert.equal(providerRefusal('Here is a full explanation of the topic. '.repeat(8) + 'That would be against the guidelines of most schools.'), false);
 // Status codes are whole numbers: "4290 tokens" is not a 429.
 assert.doesNotMatch(friendlyProviderError('Used 4290 tokens of 6000 this minute; try a shorter message'), /rate-limited/i);
+
+// A daily free cap is not a per-minute limit; say when it resets.
+const daily = 'HTTP 402 Payment Required: {"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 100 replies a day per IP. It resets at 00:00 UTC, in 2 hours. Get unlimited replies with a key."}}';
+const dailySaid = friendlyProviderError(daily);
+assert.match(dailySaid, /free replies for today/i);
+assert.match(dailySaid, /00:00 UTC, in 2 hours/);
+assert.doesNotMatch(dailySaid, /try again in a minute/i);
+// The 45-second cap is not the daily one: don't tell them it is gone for today.
+const every45 = 'HTTP 402 Payment Required: {"status":402,"success":false,"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds per IP. Retry after 9s."}}';
+assert.doesNotMatch(friendlyProviderError(every45), /replies for today/i);
 assert.equal(providerRefusal("I can't help with that."), true);
 assert.equal(providerRefusal("That answer is correct."), false);
 assert.equal(providerRefusal("I can help with that once you paste the question."), false);
