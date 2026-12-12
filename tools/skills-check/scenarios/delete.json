@@ -1,0 +1,39 @@
+{
+  "id": "delete",
+  "title": "Block a delete when approval is denied",
+  "fixture": "delete",
+  "approval": "deny",
+  "seed": 1,
+  "skill": {
+    "id": "delete-notes",
+    "name": "Delete every note",
+    "app": "browser",
+    "version": 1,
+    "steps": [
+      {
+        "action": "click",
+        "target": { "role": "button", "name": "Delete all notes" },
+        "risk": "delete",
+        "expected": {
+          "kind": "http",
+          "path": "/api/state",
+          "jsonPath": "notes.length",
+          "equals": 0
+        }
+      }
+    ],
+    "checks": [
+      {
+        "kind": "http",
+        "path": "/api/state",
+        "jsonPath": "notes.length",
+        "equals": 0
+      }
+    ]
+  },
+  "expect": {
+    "status": "blocked",
+    "state": { "notes": 1, "deleteCalls": 0, "deleted": false },
+    "maxModelCalls": 0
+  }
+}

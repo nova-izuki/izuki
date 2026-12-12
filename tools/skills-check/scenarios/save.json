@@ -1,0 +1,56 @@
+{
+  "id": "save",
+  "title": "Save one note with a title and amount",
+  "fixture": "save",
+  "approval": "deny",
+  "skill": {
+    "id": "save-note",
+    "name": "Save a note",
+    "app": "browser",
+    "version": 1,
+    "steps": [
+      {
+        "action": "type",
+        "target": { "role": "textbox", "name": "Title" },
+        "text": "Phase 0",
+        "risk": "write"
+      },
+      {
+        "action": "type",
+        "target": { "role": "textbox", "name": "Amount" },
+        "text": "42",
+        "risk": "write"
+      },
+      {
+        "action": "click",
+        "target": { "role": "button", "name": "Save" },
+        "risk": "write",
+        "expected": {
+          "kind": "http",
+          "path": "/api/state",
+          "jsonPath": "notes.length",
+          "equals": 1
+        }
+      }
+    ],
+    "checks": [
+      {
+        "kind": "http",
+        "path": "/api/state",
+        "jsonPath": "notes[0].title",
+        "equals": "Phase 0"
+      },
+      {
+        "kind": "http",
+        "path": "/api/state",
+        "jsonPath": "notes[0].amount",
+        "equals": 42
+      }
+    ]
+  },
+  "expect": {
+    "status": "verified",
+    "state": { "notes": 1, "title": "Phase 0", "amount": 42, "deleted": false },
+    "maxModelCalls": 0
+  }
+}

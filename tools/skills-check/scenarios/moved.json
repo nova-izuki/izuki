@@ -1,0 +1,50 @@
+{
+  "id": "moved",
+  "title": "Save a note after the form and list swap places",
+  "fixture": "moved",
+  "approval": "deny",
+  "skill": {
+    "id": "save-note",
+    "name": "Save a note",
+    "app": "browser",
+    "version": 1,
+    "steps": [
+      {
+        "action": "type",
+        "target": { "role": "textbox", "name": "Title" },
+        "text": "Phase 0",
+        "risk": "write"
+      },
+      {
+        "action": "type",
+        "target": { "role": "textbox", "name": "Amount" },
+        "text": "42",
+        "risk": "write"
+      },
+      {
+        "action": "click",
+        "target": { "role": "button", "name": "Save" },
+        "risk": "write",
+        "expected": {
+          "kind": "http",
+          "path": "/api/state",
+          "jsonPath": "notes.length",
+          "equals": 1
+        }
+      }
+    ],
+    "checks": [
+      {
+        "kind": "http",
+        "path": "/api/state",
+        "jsonPath": "notes[0].title",
+        "equals": "Phase 0"
+      }
+    ]
+  },
+  "expect": {
+    "status": "verified",
+    "state": { "notes": 1, "title": "Phase 0" },
+    "maxModelCalls": 0
+  }
+}
