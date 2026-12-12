@@ -7,6 +7,7 @@ import { noteStudyText, renameRequest } from "../../lib/notes";
 import { sendChatCommand } from "../VoiceEngine";
 import { JumpBar } from "../JumpBar";
 import { CampusHub } from "../CampusHub";
+import { SaveSemester } from "../SaveSemester";
 import { EmptyState, Row, Section, Toggle, cx } from "../ui";
 import { useIzuki } from "../../lib/store";
 
@@ -329,7 +330,8 @@ export function NotesTab() {
 
   return (
     <>
-      <JumpBar topId="notes-top" jumps={[{ label: "🎓 Campus", id: "notes-campus" }, { label: "✍️ Take notes", id: "notes-capture" }, { label: "📚 Your notes", id: "notes-list" }]} />
+      <JumpBar topId="notes-top" jumps={[{ label: "📦 Save my books", id: "notes-semester" }, { label: "🎓 Campus", id: "notes-campus" }, { label: "✍️ Take notes", id: "notes-capture" }, { label: "📚 Your notes", id: "notes-list" }]} />
+      <SaveSemester />
       <CampusHub
         onNote={(id) => {
           reload();

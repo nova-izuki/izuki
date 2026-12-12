@@ -23,6 +23,8 @@ static STOP: AtomicBool = AtomicBool::new(false);
 static CUT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// shortcut: a hard stop at 1,500 pages, so a page whose Next never ends can't run forever; raise it if a real book is longer.
 const MAX_PAGES: usize = 1500;
+/// Said when the book leads into a graded quiz or test.
+const GRADED_STOP: &str = "Stopped at a page that looks like a graded quiz or test, so I didn't save it or press anything there. To go on, open the next chapter in the Izuki browser and press Save the book open now.";
 
 #[derive(Debug, PartialEq)]
 pub enum Ask {
@@ -98,6 +100,20 @@ pub fn start(app: AppHandle) -> String {
         .into()
 }
 
+/// Save the book at `url` (or the page open in the Izuki browser, for None)
+/// and wait until it's done: Save my semester, one book after another.
+pub fn save_now(app: &AppHandle, url: Option<&str>) -> Result<String> {
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        bail!("I'm already saving a book. Stop that one first.");
+    }
+    STOP.store(false, Ordering::SeqCst);
+    CUT.store(0, Ordering::SeqCst);
+    let out = run(app, url).map(|said| with_cut(said, CUT.load(Ordering::SeqCst)));
+    RUNNING.store(false, Ordering::SeqCst);
+    let _ = app.emit("izuki://notes-changed", ());
+    out
+}
+
 fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
     // The browser as book capture found it, before it opens the book: any
     // other use of it after this (the person, or Izuki doing something
@@ -135,6 +151,11 @@ fn run(app: &AppHandle, from: Option<&str>) -> Result<String> {
         if page.sign_in {
             crate::browser::reveal();
             bail!("the book wants you to sign in first. I opened the Izuki browser: sign in there once (I never type passwords), then ask me again");
+        }
+        // What the page IS, from its own content (any address): a graded quiz
+        // or test is never saved, and nothing on it is pressed (not even Next).
+        if crate::assess::kind(&page.title, &page.url, &page.text) == crate::assess::Kind::Graded {
+            return Ok(summary(GRADED_STOP, &book, saved, &notes));
         }
         let mark = fingerprint(&page);
         if !seen.insert(mark.clone()) {
@@ -300,6 +321,21 @@ mod tests {
         assert_eq!(with_cut("Done.".into(), 0), "Done.");
         assert!(with_cut("Done.".into(), 1).contains("One very long page was saved cut short"));
         assert!(with_cut("Done.".into(), 3).contains("3 very long pages"));
+    }
+
+    #[test]
+    fn a_graded_page_stops_whatever_its_address() {
+        // Unusual addresses: the page's own content decides.
+        let quiz = "Week 4 check-in
+Question 1 of 10 (2 points)
+Which of the following is a mitochondrion?
+A. ...
+Submit";
+        assert_eq!(crate::assess::kind("Week 4 check-in", "https://lms.example.edu/x/9f3a", quiz), crate::assess::Kind::Graded);
+        let book = "Chapter 4: Cells
+The mitochondrion is the powerhouse of the cell. Cells divide by mitosis.";
+        assert_eq!(crate::assess::kind("Chapter 4: Cells", "https://lms.example.edu/x/quizzical", book), crate::assess::Kind::NotAQuiz);
+        assert!(GRADED_STOP.contains("didn't save"));
     }
 
     #[test]
