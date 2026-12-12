@@ -1,0 +1,115 @@
+# Skills: learning, reusing and repairing computer workflows
+
+Owner request, 2026-12-11: Izuki should learn, remember, reuse, repair and
+verify computer workflows across applications, and need fewer paid AI calls
+over time, without training a model. This is a slice of #228 (universal
+interaction). Measurement belongs to #311 (scorecard) and #236
+(`tools/interface-bench`). Claude builds; Freebuff tests on its own.
+
+## What already exists (reuse; don't rebuild)
+
+| Need | Already there | Where |
+| --- | --- | --- |
+| Remember what worked | recipes: task → steps in words, matched by shared words | `recipes.rs`, used by `brain.rs` and `chat.rs` (`keep_route`) |
+| Learn by demonstration | Show me once: clicks (UI Automation names) and box contents, never passwords | `watch.rs`, `ShowMeOnce.tsx` |
+| Learn from failure | per-app tips ("press by name here") | `lessons.rs` |
+| Expert app knowledge | per-app shortcuts and methods | `playbooks.rs`, `skills.rs` (`SKILL.md`) |
+| Act on any interface | one method chooser: Izuki's abilities → page (extension) → UI Automation → mouse, with fallback | `brain.rs`, `uia.rs`, `automation.rs` (#228 phases) |
+| Check results | UIA presses verified by state or window fingerprint; typing read back; final Verified/Unverified outcome | `uia.rs`, `brain.rs` `finalize_execution` |
+| Recover | "no effect" rescue, circle detection, early stop after the same failure 3× | `brain.rs` |
+| Resume | what a task already did, on disk | `ledger.rs`, `mission_journal.rs` |
+| Cheap first | everyday commands with no AI; Izuki's own abilities | `instant.rs`, `direct.rs` |
+| Model routing | provider chain, per-model free allowances, offline local AI | `brain_chain`, `freebrains.rs`, `budget.rs`, `localai.rs` |
+| Safety | one approval engine (irreversible actions always ask) | `approvals.rs` |
+| Unfamiliar-UI tests | fresh pages, injected failures, JSON scores | `tools/interface-bench` (#236) |
+
+## Gaps this work closes
+
+1. A skill had no record: no success count, no failures, no "you had to step
+   in", no version, no way to see, fix, export or delete it.
+2. A recipe was kept when the agent saw it finish, even if its own to-do
+   list still had open items.
+3. One recipe per task: skills couldn't combine.
+4. Every run still asks the AI each step, even for a skill that has worked 20
+   times.
+
+## Phases
+
+Each phase ships on its own, with tests, behind no new setting.
+
+**S1. Skill record + My Skills (built, this PR).**
+- `Recipe` gains `id`, `version`, `wins`, `fails`, `helped`, `last_fail`,
+  `fail_note` (the step it went wrong after) and `older` (3 previous step
+  lists, for undo). Old `recipes.json` files load: each counts as one win.
+- A skill is kept or promoted only when the run is **checked**: the agent
+  saw it finish and its own to-do list is complete. A run that used skills and
+  didn't finish counts as a failure, with where; the person pressing Stop
+  counts as stepping in. A newer task replacing it counts as neither.
+- Show me once keeps a skill as **taught, not tried yet** (0 wins) until a
+  checked run.
+- **Composition:** a request is split into parts ("rename it, then move it
+  and email it"); the best skill for the whole and for each part is handed to
+  the agent (max 3), with "combine them in the order asked". The agent still
+  reads the current screen; steps are words, not positions, so moved or
+  restyled controls still match.
+- **Teach by exception:** the last failure's step is shown in My Skills;
+  the person fixes that one step, saves (new version), and presses Test. The
+  agent is also told where it went wrong last time.
+- My Skills (Apps → My Skills): totals (skills, real success rate, need a
+  look), search, per-skill record, edit name and steps, Test (a real run with
+  normal approvals), undo last change, delete, export all to Downloads,
+  delete all. Data stays in the user's data folder.
+
+**S2. Local replay first (no AI for known steps).** For a skill whose steps
+are structured (Show me once already writes `click the "Save" button`,
+`type "…" into "File name"`), run each step through UI Automation by name,
+verify each one (the existing UIA press check), and hand over to the AI agent,
+with the skill as a hint, at the first step that doesn't match. Router order
+becomes: instant command → skill replay → small or local model → stronger
+cloud model. Skills that pass replay cost no AI calls. Acceptance: on the
+#236 bench, replayed skills complete with 0 model calls when the UI is
+unchanged and fall back correctly when it changed.
+
+**S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`
+with skill-transfer cases: record a skill on page A, replay on changed
+versions: moved, restyled, renamed to a synonym, a decoy button nearby, an
+unexpected dialog, slow load, a disabled control. Score completion, verified
+completion, model calls, steps, time, and whether it stopped safely. Report
+per skill into the #311 scorecard. Success rates shown in My Skills stay the
+real run counts; lab results are a separate "lab" score, never mixed in.
+
+**S4. Patterns across apps.** Once S3 shows where skills don't transfer:
+lift common sub-steps (Save-as dialog, file picker, sign-in wait, export
+menu) into shared patterns that apply in apps never seen. Built only if the
+lab shows it pays off.
+
+**S5. Small local models.** Only if the scorecard shows a specific step
+(e.g. "which control is the Save button") is the main cost or failure, try a
+small local model for that step through the existing offline AI. No training
+of large models. No paid infrastructure.
+
+## Rules every phase keeps
+
+- Never "done" without a check of the actual result (`TaskOutcome::Verified`).
+- Irreversible actions always go through `approvals.rs`; a skill never
+  carries an approval forward. Replay stops before any step the approval
+  engine would ask about.
+- Passwords are never recorded or typed; graded quiz rules unchanged.
+- Skills stay on the PC by default. Export and delete are the user's.
+- Unverified or unsafe runs never become trusted skills.
+
+## Costs
+
+None. No new services, subscriptions or dependencies. AI calls go down as
+skills replay locally (S2). The optional local model in S5 uses the existing
+offline AI the user already chooses to install.
+
+## Acceptance (end state)
+
+- A real task done once (by Izuki and checked, or shown by the person) is
+  done again on a changed screen, checked, without the person repeating it.
+- A request with parts nobody taught together is done by combining skills.
+- A broken step is fixed alone and the skill passes Test afterwards.
+- My Skills' numbers equal what the run log shows.
+- Freebuff's lab reports, per release: skill completion on changed UIs, model
+  calls per task, and recovery, against the previous release.
