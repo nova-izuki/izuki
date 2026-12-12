@@ -9,7 +9,7 @@
 use anyhow::{anyhow, Result};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use rand::Rng;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,9 @@ use crate::uia;
 /// a newer one between two atomics.
 static ABORT_STATE: AtomicU64 = AtomicU64::new(0);
 const ABORT_ACTIVE: u64 = 1 << 63;
+/// A person asked to stop. A lock screen also ends the task, but it is nobody's
+/// Stop: it must not count as the person stepping in.
+static STOP_BY_PERSON: AtomicBool = AtomicBool::new(false);
 static ABORT_CLOCK: OnceLock<Instant> = OnceLock::new();
 
 fn stop_clock_ms() -> u64 {
@@ -35,12 +38,24 @@ fn mark_aborted() {
 }
 
 pub fn request_abort() {
+    STOP_BY_PERSON.store(true, Ordering::SeqCst);
     mark_aborted();
 }
 
 /// Emergency escape cannot wait behind an input worker's bookkeeping lock.
 pub fn emergency_abort() {
+    STOP_BY_PERSON.store(true, Ordering::SeqCst);
     mark_aborted();
+}
+
+/// The PC locked mid-task: stop acting, but this is not a person's Stop.
+pub fn lock_abort() {
+    mark_aborted();
+}
+
+/// Was the last stop a person's (Stop key, Esc, ✕, "stop")?
+pub fn stopped_by_person() -> bool {
+    STOP_BY_PERSON.load(Ordering::SeqCst)
 }
 
 /// Forget a stop that's older than `age` — for work nobody is watching
@@ -55,12 +70,15 @@ pub fn clear_stale_abort(age: Duration) {
     if at == 0 || stop_clock_ms().saturating_sub(at) > age.as_millis() as u64 {
         // Only clear the exact stop we judged stale. A newer press changes
         // the word first, so this fails and that stop survives.
-        let _ = ABORT_STATE.compare_exchange(state, 0, Ordering::SeqCst, Ordering::SeqCst);
+        if ABORT_STATE.compare_exchange(state, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            STOP_BY_PERSON.store(false, Ordering::SeqCst);
+        }
     }
 }
 
 pub fn clear_abort() {
     ABORT_STATE.store(0, Ordering::SeqCst);
+    STOP_BY_PERSON.store(false, Ordering::SeqCst);
 }
 
 pub fn aborted() -> bool {
@@ -742,7 +760,7 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
     // Never act on the lock screen: a keystroke there goes into the PIN or
     // password box.
     if crate::uia::screen_locked() {
-        request_abort();
+        lock_abort();
         return Err(anyhow!("your PC is locked"));
     }
     if aborted() {
@@ -956,7 +974,7 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
                 }
                 // The window moved to the front: check everything again before acting.
                 if uia::screen_locked() {
-                    request_abort();
+                    lock_abort();
                     return Err(anyhow!("your PC is locked"));
                 }
                 match uia::check_target(x, y, name) {
