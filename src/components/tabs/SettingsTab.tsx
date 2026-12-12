@@ -135,7 +135,7 @@ export function SettingsTab() {
     const all = [
       { label: "Brain & AI keys", id: "settings-brain", keywords: "model gemini groq ollama provider api" },
       { label: "Offline AI on this PC", id: "settings-offline-ai", keywords: "offline local ollama no internet download model pc" },
-      { label: "Easy settings", id: "settings-easy", keywords: "easy simple auto recommended set it all up lazy quick" },
+      { label: "Easy settings", id: "settings-easy", keywords: "easy simple auto recommended make izuki yours permission voice learn lazy quick" },
       { label: "Shortcuts & hotkeys", id: "settings-shortcuts", keywords: "wake voice keyboard command" },
       { label: "Mouse, precision & screen control", id: "settings-execution", keywords: "jarvis click screen accuracy automation" },
       { label: "Orb, captions & appearance", id: "settings-look", keywords: "liquid ferrofluid water ripple constellation theme visual" },
@@ -192,6 +192,7 @@ export function SettingsTab() {
     <CollapsibleSections>
       <JumpBar jumps={JUMPS} topId="settings-top" />
       <EasySettings />
+      <div className="mt-2 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-izk-muted">Advanced settings</div>
       <button
         type="button"
         onClick={() => setSetupOpen(true)}
