@@ -28,6 +28,12 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.242", items: [
+    { icon: "📚", title: "Save my books", how: "Anytime in the semester: Izuki finds every textbook and lab in your courses and saves them to Notes, chapter by chapter, asking before each one. It never opens quizzes, tests or assignments, and running it again adds only new pages.", try: { label: "Open Save my books", tab: "notes", id: "notes-semester" } },
+    { icon: "👀", title: "Show me once", how: "Do a task yourself while Izuki watches. Check the steps, name it, and next time Izuki does it your way. Never a password, no keystrokes.", try: { label: "Watch me", tab: "apps", id: "apps-show-me" } },
+    { icon: "✨", title: "My Skills", how: "See what Izuki has learned and how it really went. Fix just the broken step, test it, export or delete. Several skills now combine for a request with several parts.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
+    { icon: "🪄", title: "Easy settings, simpler", how: "Make Izuki yours: one Use recommended settings button and three plain questions with the answers spelled out. The rest is under Advanced settings.", try: { label: "Open Easy settings", tab: "settings", id: "settings-easy" } },
+  ] },
   { v: "1.0.241", items: [
     { icon: "🔮", title: "A glassy, futuristic look", how: "Frosted glass panels over Izuki's own violet and blue light, one colour everywhere, and a light field that moves with what Izuki is really doing." },
     { icon: "🪄", title: "Easy settings", how: "One tap, Set it all up for me, picks the recommended setup with Undo. Or answer three plain questions: how careful Izuki is, how you call it, and whether it learns from you.", try: { label: "Open Easy settings", tab: "settings", id: "settings-easy" } },
