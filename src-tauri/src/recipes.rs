@@ -188,12 +188,14 @@ fn learn(list: &mut Vec<Recipe>, task: &str, app: &str, steps: &[String], worked
     list.truncate(KEEP);
 }
 
-/// A run that used these skills didn't finish: count it, and where.
+/// A run that used these skills didn't finish: count it, and where. With
+/// several skills, which part broke isn't known: none is blamed (a guess would
+/// mark a working skill "needs a look"); a Stop still counts for each.
 fn mark(list: &mut [Recipe], ids: &[i64], stepped_in: bool, note: &str, now: i64) {
     for r in list.iter_mut().filter(|r| ids.contains(&r.id)) {
         if stepped_in {
             r.helped += 1;
-        } else {
+        } else if ids.len() == 1 {
             r.fails += 1;
             r.last_fail = now;
             r.fail_note = note.chars().take(200).collect();
@@ -253,12 +255,25 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Keep how a task was done, after Izuki checked that it worked.
-pub fn remember(task: &str, app: &str, steps: &[String]) {
+/// Keep how a task was done, after Izuki checked that it worked. The skills
+/// it `used` worked too: each gets its win (once, even if it's the one kept).
+pub fn remember(task: &str, app: &str, steps: &[String], used: &[i64]) {
     with_recipes(|list| {
-        learn(list, task, app, steps, true, now_ms());
+        let now = now_ms();
+        learn(list, task, app, steps, true, now);
+        credit(list, used, now);
         save(list);
     });
+}
+
+/// A checked run used these skills: a win for each, except the one `learn`
+/// just kept at the top (it has its win already).
+fn credit(list: &mut [Recipe], used: &[i64], now: i64) {
+    let kept = list.first().map(|r| r.id);
+    for r in list.iter_mut().filter(|r| used.contains(&r.id) && Some(r.id) != kept) {
+        r.wins += 1;
+        r.at = now;
+    }
 }
 
 /// Keep a task the person showed (Show me once): taught, not tried yet.
@@ -365,7 +380,7 @@ mod tests {
         assert!(likeness("open blackboard", "Open Blackboard please") > 0.9);
         assert!(likeness("play some chill music on youtube", "play chill music on YouTube") >= ALIKE);
         assert!(likeness("open blackboard", "open spotify") < ALIKE);
-        remember("open blackboard", "chrome.exe", &["pressed ctrl+l".into(), "typed \"blackboard.uh.edu\"".into()]);
+        remember("open blackboard", "chrome.exe", &["pressed ctrl+l".into(), "typed \"blackboard.uh.edu\"".into()], &[]);
         let r = recall("hey nova open my blackboard").expect("found");
         assert_eq!(r.steps.len(), 2);
         assert!(recall("check the weather").is_none());
@@ -389,6 +404,10 @@ mod tests {
         assert_eq!(list[0].fail_note, "after step 1: press ctrl+e");
         mark(&mut list, &[id + 1], false, "", 60);
         assert_eq!(list[0].fails, 1, "another skill's failure isn't this one's");
+        mark(&mut list, &[id, id + 1], false, "after step 6: x", 65);
+        assert_eq!((list[0].fails, list[0].fail_note.as_str()), (1, "after step 1: press ctrl+e"), "several skills: which broke isn't known, none blamed");
+        mark(&mut list, &[id, id + 1], true, "", 66);
+        assert_eq!(list[0].helped, 2, "a Stop still counts for each");
         learn(&mut list, "x", "", &[], true, 70);
         assert_eq!(list.len(), 1, "no steps, nothing kept");
     }
@@ -400,9 +419,17 @@ mod tests {
         learn(&mut list, "move the file to my invoices folder", "explorer.exe", &s(&["move"]), true, 2);
         learn(&mut list, "email the accountant", "outlook.exe", &s(&["email"]), true, 3);
         learn(&mut list, "check the weather", "", &s(&["weather"]), true, 4);
-        let got = pick(&list, "Rename the invoice with today's date, then move the file to my invoices folder and email the accountant");
+        let task = "Rename the invoice with today's date, then move the file to my invoices folder and email the accountant";
+        let got = pick(&list, task);
         let names: Vec<&str> = got.iter().map(|r| r.steps[0].as_str()).collect();
         assert_eq!(names, ["rename", "move", "email"]);
+        // The combined run worked: it's kept, and each skill it used gets a win, once.
+        let used: Vec<i64> = got.iter().map(|r| r.id).collect();
+        learn(&mut list, task, "explorer.exe", &s(&["rename", "move", "email"]), true, 9);
+        credit(&mut list, &used, 9);
+        let wins = |step: &str| list.iter().find(|r| r.steps == [step]).map(|r| r.wins);
+        assert_eq!((wins("rename"), wins("move"), wins("email"), wins("weather")), (Some(2), Some(2), Some(2), Some(1)));
+        assert_eq!(list[0].wins, 1, "the combined skill: its own one win");
         assert!(pick(&list, "play some music").is_empty());
         assert_eq!(pick(&list, "check the weather").len(), 1, "one part, one skill");
         assert_eq!(parts("rename it, then move it and email it"), ["rename it, then move it and email it", "rename it", "move it", "email it"]);

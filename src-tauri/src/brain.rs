@@ -6294,7 +6294,7 @@ fn run_task(
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
         let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
-        crate::recipes::remember(&prompt, &uia::foreground_app(), &route);
+        crate::recipes::remember(&prompt, &uia::foreground_app(), &route, &used_skills);
     }
 
     let mut plan = last_plan.unwrap_or_default();
