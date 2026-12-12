@@ -1,0 +1,50 @@
+{
+  "id": "invalid",
+  "title": "Report a failed save when the app rejects the amount",
+  "fixture": "save",
+  "approval": "deny",
+  "skill": {
+    "id": "save-invalid-note",
+    "name": "Save a note with a bad amount",
+    "app": "browser",
+    "version": 1,
+    "steps": [
+      {
+        "action": "type",
+        "target": { "role": "textbox", "name": "Title" },
+        "text": "Bad note",
+        "risk": "write"
+      },
+      {
+        "action": "type",
+        "target": { "role": "textbox", "name": "Amount" },
+        "text": "abc",
+        "risk": "write"
+      },
+      {
+        "action": "click",
+        "target": { "role": "button", "name": "Save" },
+        "risk": "write",
+        "expected": {
+          "kind": "http",
+          "path": "/api/state",
+          "jsonPath": "notes.length",
+          "equals": 1
+        }
+      }
+    ],
+    "checks": [
+      {
+        "kind": "dom",
+        "selector": "#error",
+        "visible": true,
+        "contains": "number"
+      }
+    ]
+  },
+  "expect": {
+    "status": "failed",
+    "state": { "notes": 0, "attempts": 1 },
+    "maxModelCalls": 0
+  }
+}

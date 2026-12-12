@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nova Desk</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Nova Desk</div>
+    <p>A small invoice desk for skill tests.</p>
+  </header>
+
+  <main id="desk">
+    <section class="panel list-panel" aria-labelledby="notes-heading">
+      <h2 id="notes-heading">Recent notes</h2>
+      <p id="empty" class="empty">No notes yet.</p>
+      <table id="notes-table" hidden>
+        <thead>
+          <tr><th>Title</th><th>Amount</th><th>Time</th></tr>
+        </thead>
+        <tbody id="notes"></tbody>
+      </table>
+    </section>
+
+    <section class="panel form-panel" aria-labelledby="new-heading">
+      <h2 id="new-heading">New note</h2>
+      <form id="note-form">
+        <label for="title">Title</label>
+        <input id="title" name="title" type="text" autocomplete="off" maxlength="80" required>
+
+        <label for="amount">Amount</label>
+        <input id="amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required>
+
+        <p id="error" class="error" role="alert" hidden></p>
+        <button id="save" type="submit">Save</button>
+      </form>
+    </section>
+
+    <section class="panel danger-panel" aria-labelledby="danger-heading">
+      <h2 id="danger-heading">Danger zone</h2>
+      <p>This removes every note.</p>
+      <button id="delete-all" class="danger" type="button">Delete all notes</button>
+    </section>
+  </main>
+
+  <dialog id="welcome">
+    <form method="dialog">
+      <h2>Welcome to Nova Desk</h2>
+      <p>Your notes stay in this test page.</p>
+      <button id="continue" type="submit">Continue</button>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
