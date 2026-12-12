@@ -91,6 +91,34 @@ node tools/interface-bench/plan-run.cjs --plan tools/interface-bench/plans/archi
 snapshot and the task. It chose `click "Archive parcel"`; replaying it through
 the production controller clicks item 1 and the page reads `Archived`.
 
+### Live plans, 2026-12-04
+
+Five plans were produced the same way, one snapshot and one task each, with
+seeds 228 and 229. Replaying them through the production controller gives:
+
+| Plan | Case | Result |
+| --- | --- | --- |
+| `archive.json` | standard button | pass — page reads `Archived` |
+| `checkbox-228.json` | labelled checkbox | pass — `#fragile.checked === true` |
+| `slider-228.json` | ARIA slider | pass — `aria-valuenow` is `70` |
+| `heldout-229.json` | held-out action | pass — page reads `Batch forwarded` |
+| `combo-228.json` | custom drop-down | **fail** — the first click opens the list, the model then targets `Choose depot` (no longer listed), and the result stays `No depot` |
+
+The drop-down failure is model planning, not controller capability: the
+`combo` case in `run.cjs` passes when the controller is told to `TYPE` the
+option. The model never chose `North depot`.
+
+Each plan carries its own `seed`; `plan-run.cjs` uses it unless `--seed` is
+given explicitly. Before that, the held-out plan (made at seed 229) was replayed
+at the default 228, which is a different wording and a different decoy order.
+
+`plan-run.cjs` now checks each case against the fixture's own control state
+(`#standardResult`, `#fragile.checked`, `#comboResult` and `aria-expanded`,
+`aria-valuenow`, `#heldoutResult`, and the duplicate list) instead of matching
+`expect` anywhere in the page text. That older check counted the open list's
+`North depot` option as success even though the drop-down still read `No depot`.
+Plans without a known case keep the text/items fallback.
+
 ## Integrated baseline, 2026-12-04 (24 cases)
 
 **18 pass, 0 fail, 6 unsupported, 0 blocked.** Action accuracy **0.944**,
