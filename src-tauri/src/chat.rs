@@ -1908,7 +1908,7 @@ fn keep_route(asked: &str, ran: &[(Tool, String)], answer: &str) {
         Tool::Type(_, text, _) if !text.trim().is_empty() => task.replace(text.trim(), "\u{2026}"),
         _ => task,
     });
-    crate::recipes::remember(&task, ROUTE_APP, &steps);
+    crate::recipes::remember(&task, ROUTE_APP, &steps, &[]);
 }
 
 /// A task like one that went well before: its route, as a hint. The pages are
