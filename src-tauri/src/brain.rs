@@ -5175,7 +5175,6 @@ fn run_task(
     // Skills that fit the request or its parts (several parts: several
     // skills, combined). Their record is updated when this run ends.
     let skills = crate::recipes::recall_all(&prompt);
-    let used_skills: Vec<i64> = skills.iter().map(|r| r.id).collect();
     let experience = (!skills.is_empty()).then(|| {
         eprintln!("[agent] using {} skill(s): {:?}", skills.len(), skills.iter().map(|r| &r.task).collect::<Vec<_>>());
         let mut e = String::from("\nSkills that worked before (steps are words, not positions: find each control by its name on THIS screen):");
@@ -6286,15 +6285,21 @@ fn run_task(
     // next time. Not checked: the skills it used get the failure, and where
     // (a person's Stop counts as stepping in; a newer task replacing it, neither).
     let checked = completed && alive() && todo.iter().all(|(_, d)| *d);
-    if !checked && !used_skills.is_empty() && (alive() || automation::aborted()) {
+    // Only a skill the run actually followed counts. A skill recalled for a
+    // near request that the run did not take was offered, not used; and a run
+    // that did no step (no key, offline, a model error) followed none, so it
+    // blames none. A lock screen ends the task too, but it is nobody's Stop.
+    let stopped = automation::stopped_by_person();
+    let followed: Vec<i64> = skills.iter().filter(|r| crate::recipes::followed(r, &done_so_far)).map(|r| r.id).collect();
+    if !checked && !followed.is_empty() && (alive() || stopped) {
         let at = done_so_far.last().map(|l| format!("after step {}: {}", done_so_far.len(), l)).unwrap_or_else(|| "before its first step".into());
-        crate::recipes::failed(&used_skills, automation::aborted(), &at);
+        crate::recipes::failed(&followed, stopped, &at);
     }
     if checked && !done_so_far.is_empty() {
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
         let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
-        crate::recipes::remember(&prompt, &uia::foreground_app(), &route, &used_skills);
+        crate::recipes::remember(&prompt, &uia::foreground_app(), &route, &followed);
     }
 
     let mut plan = last_plan.unwrap_or_default();

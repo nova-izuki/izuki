@@ -40,11 +40,16 @@ Each phase ships on its own, with tests, behind no new setting.
 **S1. Skill record + My Skills (built, this PR).**
 - `Recipe` gains `id`, `version`, `wins`, `fails`, `helped`, `last_fail`,
   `fail_note` (the step it went wrong after) and `older` (3 previous step
-  lists, for undo). Old `recipes.json` files load: each counts as one win.
+  lists, for undo). Old `recipes.json` files load with a version but no win:
+  those runs were never checked, so a win would be invented.
 - A skill is kept or promoted only when the run is **checked**: the agent
-  saw it finish and its own to-do list is complete. A run that used skills and
-  didn't finish counts as a failure, with where; the person pressing Stop
-  counts as stepping in. A newer task replacing it counts as neither.
+  saw it finish and its own to-do list is complete. A win or a failure goes
+  only to a skill the run actually **followed** (its steps are in the route):
+  being recalled for a similar request is not a use, and a run that did no
+  step (no key, offline, a model error) blames no skill. A run that followed a
+  skill and didn't finish counts as a failure, with where; the person pressing
+  Stop counts as stepping in (a lock screen does not). A newer task replacing
+  it counts as neither.
 - Show me once keeps a skill as **taught, not tried yet** (0 wins) until a
   checked run.
 - **Composition:** a request is split into parts ("rename it, then move it

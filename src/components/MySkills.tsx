@@ -15,13 +15,12 @@ const runs = (s: Skill) => s.wins + s.fails + s.helped;
 const TRUST = 3;
 const broken = (s: Skill) => !!s.fail_note && s.last_fail > s.at;
 const trusted = (s: Skill) => s.wins >= TRUST && s.wins / runs(s) >= 0.8 && !broken(s);
-const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
 
-function health(s: Skill): { tone: "good" | "warn" | "new"; text: string } {
+function health(s: Skill): { tone: "good" | "warn" | "new"; text: string; note?: string } {
   if (!runs(s)) return { tone: "new", text: "Taught, not tried yet" };
-  if (broken(s)) return { tone: "warn", text: `Needs a look: went wrong ${s.fail_note}` };
-  if (trusted(s)) return { tone: "good", text: `Trusted: worked ${s.wins} of ${times(runs(s))}` };
-  return { tone: "new", text: `Learning: worked ${s.wins} of ${times(runs(s))}` };
+  if (broken(s)) return { tone: "warn", text: "Needs a look", note: `Went wrong ${s.fail_note}` };
+  if (trusted(s)) return { tone: "good", text: `Trusted: worked ${s.wins} of ${runs(s)}` };
+  return { tone: "new", text: `Learning: worked ${s.wins} of ${runs(s)}` };
 }
 
 /** A no-AI test run in plain words. Doing every step is not proof it worked. */
@@ -88,7 +87,7 @@ export function MySkills() {
     <Section
       id="apps-skills"
       title="My Skills"
-      hint="What Izuki has learned to do on this PC, and how it really went. Fix one step without redoing the whole thing. Kept on this PC only."
+      hint="Learned on this PC. Fix one step, test it, undo or delete."
       right={<Sparkles size={14} className="text-izk-muted" />}
     >
       <div className="mb-3 grid grid-cols-3 gap-2">
@@ -96,18 +95,19 @@ export function MySkills() {
           { n: `${skills.filter(trusted).length} of ${skills.length}`, l: `trusted (worked ${TRUST}+ times, checked)` },
           // A percentage of two runs says nothing: show the count until there are five.
           { n: all >= 5 ? `${Math.round((wins / all) * 100)}%` : all ? `${wins} of ${all}` : "–", l: all ? "checked runs that worked" : "no runs yet" },
-          { n: String(look), l: "need a look" },
+          { n: String(look), l: look === 1 ? "needs a look" : "need a look" },
         ].map((t) => (
-          <div key={t.l} className="rounded-[14px] border border-white/10 bg-white/[0.04] px-3 py-2">
+          <div key={t.l} className="min-w-0 rounded-[14px] border border-white/10 bg-white/[0.04] px-3 py-2">
             <div className="text-[18px] font-semibold leading-tight text-izk-ink">{t.n}</div>
-            <div className="text-[10.5px] text-izk-muted">{t.l}</div>
+            <div className="truncate text-[10.5px] leading-snug text-izk-muted">{t.l}</div>
           </div>
         ))}
       </div>
+      {all > 0 && <p className="-mt-1.5 mb-2 text-[10.5px] leading-snug text-izk-muted">{wins} of {all} checked {all === 1 ? "run" : "runs"} worked.</p>}
 
       {skills.length === 0 ? (
         <p className="text-[11.5px] leading-snug text-izk-muted">
-          No skills yet. Izuki keeps one each time it finishes a task and checks that it worked, or when you use Watch me above.
+          No skills yet. Izuki keeps one when it finishes a task and checks that it worked, or when you use Watch me above.
         </p>
       ) : (
         <>
@@ -131,11 +131,12 @@ export function MySkills() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[12.5px] font-semibold text-izk-ink">{s.task}</div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-izk-muted">
-                        <span className={`rounded-full px-2 py-[1px] ${TONE[h.tone]}`}>{h.text}</span>
+                        <span className={`whitespace-nowrap rounded-full px-2 py-[1px] ${TONE[h.tone]}`}>{h.text}</span>
                         {s.app && <span>{s.app.replace(/\.exe$/i, "")}</span>}
                         {s.at > 0 && <span>· last worked {timeAgo(s.at).toLowerCase()}</span>}
                         {s.version > 1 && <span>· v{s.version}</span>}
                       </div>
+                      {h.note && <div className="mt-1 truncate text-[10.5px] leading-snug text-amber-200/80" title={h.note}>{h.note}</div>}
                     </div>
                     <span className="text-[10.5px] text-izk-muted">{s.steps.length} steps</span>
                   </button>
