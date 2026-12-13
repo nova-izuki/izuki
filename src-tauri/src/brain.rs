@@ -2624,6 +2624,9 @@ fn goal_words(summary: &str) -> Vec<String> {
 /// With no step attached, the task isn't over: the step is still to come.
 fn promises_action(summary: &str) -> bool {
     let s = summary.to_lowercase().replace('\u{2019}', "'");
+    // Quoted words are the screen's ("it's asking \"What do you want to do right
+    // now?\""), not Izuki's own promise.
+    let s = unquoted(&s);
     // "Done — saved it, now checking…" reports a finish, not a promise.
     let first = s.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).unwrap_or("");
     if ["done", "finished", "saved", "sent", "completed"].contains(&first) || s.starts_with("all set") || s.starts_with("all done") {
@@ -2634,7 +2637,9 @@ fn promises_action(summary: &str) -> bool {
     // promise ("I didn't type it, gonna run it now"), and so can a plain
     // promise after the refusal in the same clause ("I couldn't find it so
     // let me scroll down").
-    const REFUSES: &[&str] = &["can't", "cannot", "can not", "unable", "won't", "not able", "isn't possible", "not possible", "don't have access", "couldn't", "could not", "didn't", "did not", "wasn't"];
+    // Something already done speaks for its clause the same way ("I've
+    // already cleared the temp files", "the folder is already open").
+    const REFUSES: &[&str] = &["can't", "cannot", "can not", "unable", "won't", "not able", "isn't possible", "not possible", "don't have access", "couldn't", "could not", "didn't", "did not", "wasn't", "already", "i've", "i have"];
     const STRONG: &[&str] = &["let me", "i'll", "i will", "i'm going to", "gonna", "finna", "about to", "imma", "i'ma"];
     let s = s.replace("let me know", "");
     let s = s
@@ -2651,7 +2656,9 @@ fn promises_action(summary: &str) -> bool {
         "right now", "right away", "i got you", "i gotchu", "gotchu", "imma", "i'ma", "fixing to",
         "handling that", "handling this", "taking care of", "working on it", "working on that",
     ];
-    if DOING.iter().any(|p| s.contains(p)) {
+    // Whole words: "on it" isn't inside "button it" or "question it".
+    let padded = format!(" {} ", s.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    if DOING.iter().any(|p| padded.contains(&format!(" {p} "))) {
         return true;
     }
     let words: Vec<&str> = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -2676,6 +2683,21 @@ fn promises_action(summary: &str) -> bool {
     // Windows 11", "Windows was updating").
     let state = |i: usize| i > 0 && ["is", "are", "was", "were", "been", "be", "keeps", "keep", "s", "re"].contains(&words[i - 1]);
     words.iter().take(12).enumerate().any(|(i, w)| VERBS.contains(w) && !state(i))
+}
+
+/// `s` without what's inside quotes ("…", “…”).
+fn unquoted(s: &str) -> String {
+    let (mut out, mut inside) = (String::new(), false);
+    for c in s.chars() {
+        match c {
+            '"' => inside = !inside,
+            '\u{201C}' => inside = true,
+            '\u{201D}' => inside = false,
+            _ if !inside => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Empty rounds in a row (no step, not done) allowed while a task is waiting
@@ -7717,6 +7739,8 @@ mod speed_tests {
             "Say less, I'm on it — Chrome, here we go.",
             "Right, handling that for you now, Solomon.",
             "I'm taking care of that now.",
+            "I've opened Chrome — let me click Sign in now.",
+            "I already opened it, gonna click Continue.",
         ] {
             assert!(promises_action(s), "{s}");
         }
@@ -7728,6 +7752,11 @@ mod speed_tests {
             "That's a photo of a sunset over the ocean.",
             "Done — the file is saved to your Desktop.",
             "",
+            // Real finishes Izuki once refused as promises (its log, Oct to Dec 2026).
+            "Freebuff is open and it's showing its main dashboard — it's asking \"What do you want to build right now?\"",
+            "I've already cleared the temp files and closed the Settings window.",
+            "The Downloads folder is already open in File Explorer behind your editor.",
+            "Your notes app is open with the button it showed earlier.",
         ] {
             assert!(!promises_action(s), "{s}");
         }
