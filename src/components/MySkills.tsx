@@ -11,11 +11,17 @@ import { Section } from "./ui";
  * Search, fix one step, test, undo, export or delete. Kept on this PC only.
  */
 const runs = (s: Skill) => s.wins + s.fails + s.helped;
+/** Checked wins before a skill is trusted: one lucky run proves little. */
+const TRUST = 3;
+const broken = (s: Skill) => !!s.fail_note && s.last_fail > s.at;
+const trusted = (s: Skill) => s.wins >= TRUST && s.wins / runs(s) >= 0.8 && !broken(s);
+const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
 
 function health(s: Skill): { tone: "good" | "warn" | "new"; text: string } {
   if (!runs(s)) return { tone: "new", text: "Taught, not tried yet" };
-  if (s.fail_note && s.last_fail > s.at) return { tone: "warn", text: `Needs a look: went wrong ${s.fail_note}` };
-  return { tone: "good", text: `Worked ${s.wins} of ${runs(s)} ${runs(s) === 1 ? "time" : "times"}` };
+  if (broken(s)) return { tone: "warn", text: `Needs a look: went wrong ${s.fail_note}` };
+  if (trusted(s)) return { tone: "good", text: `Trusted: worked ${s.wins} of ${times(runs(s))}` };
+  return { tone: "new", text: `Learning: worked ${s.wins} of ${times(runs(s))}` };
 }
 
 /** A no-AI test run in plain words. Doing every step is not proof it worked. */
@@ -87,8 +93,9 @@ export function MySkills() {
     >
       <div className="mb-3 grid grid-cols-3 gap-2">
         {[
-          { n: String(skills.length), l: skills.length === 1 ? "skill" : "skills" },
-          { n: all ? `${Math.round((wins / all) * 100)}%` : "–", l: all ? `worked (${wins} of ${all} runs)` : "no runs yet" },
+          { n: `${skills.filter(trusted).length} of ${skills.length}`, l: `trusted (worked ${TRUST}+ times, checked)` },
+          // A percentage of two runs says nothing: show the count until there are five.
+          { n: all >= 5 ? `${Math.round((wins / all) * 100)}%` : all ? `${wins} of ${all}` : "–", l: all ? "checked runs that worked" : "no runs yet" },
           { n: String(look), l: "need a look" },
         ].map((t) => (
           <div key={t.l} className="rounded-[14px] border border-white/10 bg-white/[0.04] px-3 py-2">
