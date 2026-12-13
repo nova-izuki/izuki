@@ -116,12 +116,12 @@ fn with_recipes<T>(f: impl FnOnce(&mut Vec<Recipe>) -> T) -> T {
     f(list)
 }
 
-/// Recipes kept before skills had a record: each worked once, when it was kept.
+/// Recipes kept before skills had a record: they get a version, but no win —
+/// nobody checked those runs, so a win for them would be invented.
 fn upgrade(list: &mut [Recipe]) {
     for (i, r) in list.iter_mut().enumerate() {
         if r.version == 0 {
             r.version = 1;
-            r.wins = r.wins.max(1);
         }
         if r.id == 0 {
             r.id = r.at - i as i64;
@@ -166,9 +166,13 @@ pub fn likeness(a: &str, b: &str) -> f32 {
 /// Keep a skill: `worked` = Izuki did it and checked the result; otherwise
 /// the person showed it (taught, not tried yet). An alike skill is updated.
 fn learn(list: &mut Vec<Recipe>, task: &str, app: &str, steps: &[String], worked: bool, now: i64) {
-    let fresh = Recipe::new(task, app, steps, now);
+    let mut fresh = Recipe::new(task, app, steps, now);
     if fresh.steps.is_empty() || fresh.task.is_empty() {
         return;
+    }
+    // Two skills kept in the same millisecond still get different ids.
+    while list.iter().any(|r| r.id == fresh.id) {
+        fresh.id -= 1;
     }
     let mut r = match list.iter().position(|r| likeness(&r.task, &fresh.task) >= SAME) {
         Some(i) => {
@@ -246,6 +250,29 @@ fn pick(list: &[Recipe], task: &str) -> Vec<Recipe> {
         }
     }
     out
+}
+
+/// The words of a step or a run, for matching: lower case, letters, digits
+/// and single spaces (quotes and punctuation dropped).
+fn plain(s: &str) -> String {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Did this run follow the skill? At least one step, and at least half of
+/// them, appear in what the run did. A skill that was only offered (recalled
+/// for a similar request, then not taken) is not a use.
+pub fn followed(r: &Recipe, route: &[String]) -> bool {
+    let run = plain(&route.join(" "));
+    let steps: Vec<String> = r.steps.iter().map(|s| plain(s)).filter(|s| !s.is_empty()).collect();
+    if steps.is_empty() {
+        return false;
+    }
+    let found = steps.iter().filter(|s| run.contains(s.as_str())).count();
+    found > 0 && found * 2 >= steps.len()
 }
 
 fn now_ms() -> i64 {
@@ -436,10 +463,26 @@ mod tests {
     }
 
     #[test]
-    fn old_recipes_load_as_skills_that_worked_once() {
+    fn old_recipes_load_without_an_invented_win() {
         let raw = r#"[{"task":"open blackboard","app":"chrome.exe","steps":["pressed ctrl+l"],"at":5}]"#;
         let mut list: Vec<Recipe> = serde_json::from_str(raw).unwrap();
         upgrade(&mut list);
-        assert_eq!((list[0].version, list[0].wins, list[0].id), (1, 1, 5));
+        assert_eq!((list[0].version, list[0].wins, list[0].id), (1, 0, 5), "those runs were never checked");
+    }
+
+    #[test]
+    fn only_a_followed_skill_is_a_use() {
+        let mut list = Vec::new();
+        learn(&mut list, "email the accountant", "outlook.exe", &s(&["clicked \"New\"", "typed \"hi\"", "clicked \"Send\""]), true, 1);
+        learn(&mut list, "check the weather", "", &s(&["clicked \"Weather\""]), true, 2);
+        let email = list.iter().find(|r| r.task.contains("email")).unwrap().clone();
+        let weather = list.iter().find(|r| r.task.contains("weather")).unwrap().clone();
+        let route = s(&["clicked \"New\"", "typed \"hi\"", "clicked \"Send\""]);
+        assert!(followed(&email, &route), "the email skill was followed");
+        assert!(!followed(&weather, &route), "the weather skill was only offered");
+        assert!(!followed(&email, &[]), "a run that did nothing followed nothing");
+        credit(&mut list, &[email.id], 9);
+        let wins = |id: i64| list.iter().find(|r| r.id == id).map(|r| r.wins);
+        assert_eq!((wins(email.id), wins(weather.id)), (Some(2), Some(1)), "only the skill the run followed gains a win");
     }
 }

@@ -392,6 +392,7 @@ pub fn run() {
             commands::skills_list,
             commands::skill_edit,
             commands::skill_undo,
+            commands::skill_replay,
             commands::skill_forget,
             commands::skills_export,
             commands::semester_find,

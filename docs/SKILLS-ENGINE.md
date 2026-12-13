@@ -40,11 +40,16 @@ Each phase ships on its own, with tests, behind no new setting.
 **S1. Skill record + My Skills (built, this PR).**
 - `Recipe` gains `id`, `version`, `wins`, `fails`, `helped`, `last_fail`,
   `fail_note` (the step it went wrong after) and `older` (3 previous step
-  lists, for undo). Old `recipes.json` files load: each counts as one win.
+  lists, for undo). Old `recipes.json` files load with a version but no win:
+  those runs were never checked, so a win would be invented.
 - A skill is kept or promoted only when the run is **checked**: the agent
-  saw it finish and its own to-do list is complete. A run that used skills and
-  didn't finish counts as a failure, with where; the person pressing Stop
-  counts as stepping in. A newer task replacing it counts as neither.
+  saw it finish and its own to-do list is complete. A win or a failure goes
+  only to a skill the run actually **followed** (its steps are in the route):
+  being recalled for a similar request is not a use, and a run that did no
+  step (no key, offline, a model error) blames no skill. A run that followed a
+  skill and didn't finish counts as a failure, with where; the person pressing
+  Stop counts as stepping in (a lock screen does not). A newer task replacing
+  it counts as neither.
 - Show me once keeps a skill as **taught, not tried yet** (0 wins) until a
   checked run.
 - **Composition:** a request is split into parts ("rename it, then move it
@@ -77,9 +82,20 @@ enabled control by role and name (none after waiting, or two or more, is
 step's `expected` effect is polled. The result is `verified` only when every
 end check passes. `src-tauri/examples/skills_runner.rs` runs it in a headless
 Edge with Izuki's own `browser-page.js` for `tools/skills-check`: 8/8 pass,
-0 false successes, 0 model calls. Next: wire it into the agent before the
-model (Izuki browser, then UI Automation), and store structured steps in
-`recipes.rs`.
+0 false successes, 0 model calls.
+
+In the app: My Skills' Test replays a "Show me once" skill with no model
+(`replay::run_saved`). Its `click the "X" button` and `type "v" into "F"`
+steps run in the app the person is using, through UI Automation: the app's
+own press first, so the pointer stays put. A step whose button name is
+consequential (Send, Delete, Pay…) goes through `approvals::check` and its
+card. If any step isn't by name, the agent does it as before. These skills
+have no recorded check yet, so a full replay says "did all the steps", never
+"worked", and changes no stats.
+
+Next: record a `window` or `uia` check when Show me once saves, so a replay
+can be verified. Then put verified skills before the model in the router, and
+add the Izuki browser surface.
 
 **S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`
 with skill-transfer cases: record a skill on page A, replay on changed

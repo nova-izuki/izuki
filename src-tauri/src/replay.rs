@@ -222,6 +222,118 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
     })
 }
 
+/// A "Show me once" step (watch.rs `click_step` / `typed_step`) as a replay
+/// step. None when it can't be replayed by name (`type "x"` with no field).
+pub fn from_text(s: &str) -> Option<Step> {
+    let quoted = |s: &str| -> Option<(String, String)> {
+        let (v, rest) = s.strip_prefix('"')?.split_once('"')?;
+        Some((v.to_string(), rest.to_string()))
+    };
+    if let Some(rest) = s.strip_prefix("click the ") {
+        let (name, what) = quoted(rest)?;
+        let role = match what.trim() {
+            "button" => "button",
+            "link" => "link",
+            "menu item" => "menuitem",
+            "tab" => "tab",
+            "item" => "option",
+            "checkbox" => "checkbox",
+            "option" => "radio",
+            "drop-down" => "combobox",
+            _ => return None,
+        };
+        // A Send, Delete or Pay button goes through approvals; plain clicks don't ask.
+        let risk = if crate::approvals::kind_of_control(&name, crate::approvals::Place::Ordinary).is_some() { "ask" } else { "write" };
+        return Some(Step { action: "click".into(), target: Target { role: role.into(), name }, text: None, risk: Some(risk.into()), expected: None });
+    }
+    let (text, rest) = quoted(s.strip_prefix("type ")?)?;
+    let (field, end) = quoted(rest.strip_prefix(" into ")?)?;
+    if !end.is_empty() {
+        return None;
+    }
+    Some(Step { action: "type".into(), target: Target { role: "textbox".into(), name: field }, text: Some(text), risk: Some("write".into()), expected: None })
+}
+
+/// UI Automation control types (uia.rs) in the page's kind words.
+fn desktop_kind(k: &str) -> &'static str {
+    match k {
+        "Button" | "SplitButton" | "MenuItem" => "button",
+        "Hyperlink" => "link",
+        "TabItem" => "tab",
+        "ListItem" | "TreeItem" | "DataItem" => "option",
+        "CheckBox" => "checkbox",
+        "RadioButton" => "choice",
+        "ComboBox" => "menu",
+        "Edit" | "Document" => "field",
+        _ => "",
+    }
+}
+
+/// The app the person works in, through UI Automation: where "Show me once" recorded.
+#[derive(Default)]
+pub struct Desktop {
+    seen: Vec<crate::uia::Control>,
+}
+
+impl Surface for Desktop {
+    fn controls(&mut self) -> anyhow::Result<Vec<Control>> {
+        if crate::automation::aborted() {
+            anyhow::bail!("Stopped.");
+        }
+        self.seen = crate::uia::list_controls(120);
+        // shortcut: UIA IsEnabled isn't read, so a disabled control counts as ready; read it when a skill trips on one.
+        Ok(self.seen.iter().map(|c| Control { n: c.id, kind: desktop_kind(&c.kind).into(), name: c.name.clone(), enabled: true }).collect())
+    }
+
+    fn act(&mut self, step: &Step, n: u32) -> anyhow::Result<()> {
+        if crate::automation::aborted() {
+            anyhow::bail!("Stopped.");
+        }
+        let id = self.seen.iter().find(|c| c.id == n).and_then(|c| c.identity.clone()).ok_or_else(|| anyhow::anyhow!("the app gave that control no stable identity"))?;
+        let done = match step.action.as_str() {
+            // The app's own press first, so the person's pointer stays where it is.
+            "click" => crate::uia::invoke_grounded(&id)? || crate::uia::click_grounded(&id, false)?,
+            "type" => crate::uia::set_text_grounded(&id, step.text.as_deref().unwrap_or(""))?,
+            other => anyhow::bail!("can't {other} yet"),
+        };
+        if done { Ok(()) } else { anyhow::bail!("the app didn't take it") }
+    }
+
+    fn check(&mut self, _: &Value) -> (bool, String) {
+        (false, "no app checks yet".into())
+    }
+}
+
+/// My Skills' Test: replay saved skill `id` in the app the person works in,
+/// with no AI. `unsupported` when a step isn't by name (the AI does it then).
+pub fn run_saved(id: i64) -> Result<Value, String> {
+    use crate::approvals::{self, Action, Answer, Place};
+    let r = crate::recipes::list().into_iter().find(|r| r.id == id).ok_or("That skill is gone.")?;
+    let Some(steps) = r.steps.iter().map(|s| from_text(s)).collect::<Option<Vec<_>>>() else {
+        return Ok(json!({ "status": "unsupported" }));
+    };
+    let skill = Skill { id: id.to_string(), version: r.version as i64, steps, checks: Vec::new() };
+    let mut asked: Vec<(usize, String)> = Vec::new();
+    let mut approve = |step: &Step| {
+        let Some(kind) = approvals::kind_of_control(&step.target.name, Place::Ordinary) else { return true };
+        let a = Action { kind, surface: "apps".into(), app: r.app.clone(), target: step.target.name.clone(), ..Default::default() };
+        match approvals::check(&a, &|| !crate::automation::aborted()) {
+            (Answer::Yes, id) => {
+                let at = skill.steps.iter().position(|s| std::ptr::eq(s, step)).unwrap_or(0);
+                asked.extend(id.map(|id| (at, id)));
+                true
+            }
+            _ => false,
+        }
+    };
+    let out = run(&skill, &mut Desktop::default(), &mut approve, &Wait::default());
+    for (at, id) in asked {
+        let ran = out["steps"][at]["status"] == "passed";
+        approvals::finish(&id, ran, if ran { "done by a skill replay" } else { "the skill replay stopped" });
+    }
+    Ok(out)
+}
+
 /// One line of browser-page.js snapshot(): `3. [button, disabled] Save` or `1. [field] Title = typed`.
 /// shortcut: a label that itself contains " = " is cut there; fine until a skill names one.
 pub fn control(line: &str) -> Option<Control> {
@@ -440,6 +552,20 @@ mod tests {
         assert_eq!(control("12. [checkbox, not checked] Remember me").unwrap().kind, "checkbox");
         assert_eq!(control("2. [field] (empty)").unwrap().name, "");
         assert_eq!(control("nonsense"), None);
+    }
+
+    #[test]
+    fn taught_steps_become_replay_steps() {
+        let s = from_text("click the \"Save\" button").unwrap();
+        assert_eq!((s.action.as_str(), s.target.role.as_str(), s.target.name.as_str(), s.risk.as_deref()), ("click", "button", "Save", Some("write")));
+        assert_eq!(from_text("click the \"Send\" button").unwrap().risk.as_deref(), Some("ask"), "a Send asks");
+        assert_eq!(from_text("click the \"Delete account\" link").unwrap().risk.as_deref(), Some("ask"));
+        let t = from_text("type \"weekly report\" into \"Search\"").unwrap();
+        assert_eq!((t.action.as_str(), t.target.name.as_str(), t.text.as_deref()), ("type", "Search", Some("weekly report")));
+        assert_eq!(kind_of(&from_text("click the \"Bold\" option").unwrap().target.role), "choice");
+        assert!(from_text("type \"hello\"").is_none(), "no field: not by name");
+        assert!(from_text("type \"a\"b\" into \"F\"").is_none(), "a quote inside never guesses");
+        assert!(from_text("clicked at 300,200").is_none());
     }
 
     #[test]
