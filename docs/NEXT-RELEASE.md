@@ -5,3 +5,4 @@ words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - Izuki no longer types into or clicks things hidden behind a pop-up dialog in its browser; it sees only what you could reach. Found by Freebuff's skills check. (Claude)
+- My Skills: Test now replays a skill you taught with Show me once by itself, with no AI. If a button was renamed or there are two with the same name, it stops at that step and tells you which one to fix. Send, Delete and Pay buttons still ask first. (Claude)
