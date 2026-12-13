@@ -84,6 +84,7 @@ export type Skill = {
 };
 const MOCK_SKILLS: Skill[] = [
   { id: 1, task: "save my notepad list as a file (sample)", app: "notepad.exe", steps: ["click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button"], at: Date.now() - 3600e3, version: 2, wins: 9, fails: 1, helped: 1, last_fail: Date.now() - 86400e3, fail_note: "after step 2: clicked the \"Save as\" menu item", older: [["press ctrl+s"]] },
+  { id: 3, task: "rename my latest download (sample)", app: "explorer.exe", steps: ["click the \"Downloads\" item", "click the \"Rename\" button"], at: Date.now() - 7200e3, version: 1, wins: 1, fails: 0, helped: 0, last_fail: 0, fail_note: "", older: [] },
   { id: 2, task: "open my course page (sample)", app: "izuki browser", steps: ["open school.example.edu", "click \"Courses\""], at: 0, version: 1, wins: 0, fails: 0, helped: 0, last_fail: 0, fail_note: "", older: [] },
 ];
 
