@@ -59,6 +59,13 @@ async function core() {
 /** Invoke a Rust command, or fall back to `whenMocked` outside Tauri. */
 /** A textbook or lab Save my semester found (semester.rs). */
 /** A learned skill (recipes.rs), with its real record. */
+/** A skill replayed with no AI (replay.rs; the skills-check runner contract). */
+export type SkillReplay = {
+  status: "verified" | "failed" | "partial" | "blocked" | "needs_repair" | "unsupported";
+  steps?: { index: number; status: string }[];
+  evidence?: { note?: string };
+};
+
 export type Skill = {
   id: number;
   task: string;
@@ -953,6 +960,8 @@ export const api = {
   watchSave: (task: string, appName: string, steps: string[]) => call<void>("watch_save", { task, appName, steps }, () => undefined),
   skillsList: () => call<Skill[]>("skills_list", {}, () => MOCK_SKILLS),
   skillEdit: (id: number, task: string, steps: string[]) => call<Skill>("skill_edit", { id, task, steps }, () => ({ ...MOCK_SKILLS[0], id, task, steps, version: MOCK_SKILLS[0].version + 1 })),
+  skillReplay: (id: number) =>
+    call<SkillReplay>("skill_replay", { id }, () => ({ status: "needs_repair", steps: [{ index: 0, status: "passed" }, { index: 1, status: "needs_repair" }], evidence: { note: "step 2: no button “Save” on screen" } })),
   skillUndo: (id: number) => call<Skill>("skill_undo", { id }, () => ({ ...MOCK_SKILLS[0], id })),
   skillForget: (id: number | null) => call<void>("skill_forget", { id }, () => undefined),
   skillsExport: () => call<string>("skills_export", {}, () => "C:\Users\you\Downloads\Izuki skills (sample).json"),

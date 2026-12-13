@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Download, Play, Search, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { api, type Skill } from "../lib/ipc";
+import { api, type Skill, type SkillReplay } from "../lib/ipc";
 import { timeAgo } from "../lib/chatHistory";
 import { sendChatCommand } from "./VoiceEngine";
 import { Section } from "./ui";
@@ -16,6 +16,18 @@ function health(s: Skill): { tone: "good" | "warn" | "new"; text: string } {
   if (!runs(s)) return { tone: "new", text: "Taught, not tried yet" };
   if (s.fail_note && s.last_fail > s.at) return { tone: "warn", text: `Needs a look: went wrong ${s.fail_note}` };
   return { tone: "good", text: `Worked ${s.wins} of ${runs(s)} ${runs(s) === 1 ? "time" : "times"}` };
+}
+
+/** A no-AI test run in plain words. Doing every step is not proof it worked. */
+function replayLine(r: SkillReplay, steps: number): string {
+  const note = r.evidence?.note ?? "";
+  const said = note ? note.charAt(0).toUpperCase() + note.slice(1) : "";
+  if (r.status === "verified") return "Worked, and the check passed. No AI used.";
+  if (r.status === "needs_repair") return `${said}. Fix that step above, save, then press Test again.`;
+  if (r.status === "blocked") return `${said || "You said no"}. Nothing after that ran.`;
+  if (r.steps?.length === steps && r.steps.every((x) => x.status === "passed"))
+    return `Did all ${steps} steps with no AI. Izuki has nothing to check the result against yet, so it doesn't count as worked.`;
+  return said || "It didn't work.";
 }
 
 const TONE = {
@@ -158,7 +170,14 @@ export function MySkills() {
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => void sendChatCommand(s.task)}
+                          onClick={() =>
+                            void act(async () => {
+                              const r = await api.skillReplay(s.id);
+                              if (r.status !== "unsupported") return setSaid(replayLine(r, s.steps.length));
+                              await sendChatCommand(s.task);
+                              setSaid("Some steps don't name a control, so Izuki is doing this one with the AI.");
+                            }, "")
+                          }
                           className="izk-btn-primary izk-no-drag inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-semibold"
                         >
                           <Play size={13} /> Test
@@ -201,7 +220,7 @@ export function MySkills() {
                         </button>
                       </div>
                       <p className="mt-1.5 text-[10.5px] leading-snug text-izk-muted">
-                        Test runs it for real, with your usual approvals. It only counts as worked once Izuki checks the result.
+                        Test runs it for real in the app you're using, with your usual approvals. Steps that name a control run with no AI. It only counts as worked once Izuki checks the result.
                       </p>
                     </div>
                   )}

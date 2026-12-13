@@ -1324,6 +1324,12 @@ pub fn skill_edit(id: i64, task: String, steps: Vec<String>) -> R<crate::recipes
     crate::recipes::edit(id, &task, &steps).map_err(err)
 }
 
+/// Test a taught skill here with no AI (replay.rs); risky steps ask as usual.
+#[tauri::command]
+pub async fn skill_replay(id: i64) -> R<serde_json::Value> {
+    blocking(move || crate::replay::run_saved(id)).await?
+}
+
 /// Put back a skill's steps from before its last change.
 #[tauri::command]
 pub fn skill_undo(id: i64) -> R<crate::recipes::Recipe> {
