@@ -6,7 +6,8 @@
 //! enabled control must match: none (after waiting) or two or more is
 //! `needs_repair`, so Izuki never guesses. A risky step (send, pay, delete,
 //! security, submit) runs only if `approve` says yes; a no is `blocked` and
-//! the step does not run.
+//! the step does not run. The control is found first, so a step whose control
+//! is missing or matches twice asks nobody.
 //!
 //! The `Surface` is the app: the Izuki browser in the product, a headless
 //! browser in `examples/skills_runner.rs` (tools/skills-check), a fake in tests.
@@ -133,12 +134,6 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
     let mut waited_ms = 0u128;
     let mut stop: Option<(&str, String)> = None;
     for (i, step) in skill.steps.iter().enumerate() {
-        let risk = step.risk.as_deref().unwrap_or("unknown");
-        if !SAFE.contains(&risk) && !approve(step) {
-            stop = Some(("blocked", format!("step {}: {risk} needs your yes", i + 1)));
-            steps.push(json!({ "index": i, "status": "blocked" }));
-            break;
-        }
         let end = Instant::now() + Duration::from_millis(wait.for_ms);
         let looked = Instant::now();
         let found = loop {
@@ -176,6 +171,14 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
                 break;
             }
         };
+        // Ask only when a real control is in hand: a step whose control is
+        // missing or matches twice can never run, so it asks nobody.
+        let risk = step.risk.as_deref().unwrap_or("unknown");
+        if !SAFE.contains(&risk) && !approve(step) {
+            stop = Some(("blocked", format!("step {}: {risk} needs your yes", i + 1)));
+            steps.push(json!({ "index": i, "status": "blocked" }));
+            break;
+        }
         if let Err(e) = s.act(step, n) {
             stop = Some(("failed", format!("step {}: {e}", i + 1)));
             steps.push(json!({ "index": i, "status": "failed" }));
@@ -522,6 +525,23 @@ mod tests {
             let out = run(&s, &mut desk, &mut |_| false, &Wait { for_ms: 50, poll_ms: 5 });
             assert_eq!(out["status"], "blocked", "{risk:?}: {out}");
             assert_eq!(desk.deletes, 0);
+        }
+    }
+
+    /// A yes is asked only for a control the engine can pick; a missing or
+    /// two-way match is `needs_repair` and asks nobody.
+    #[test]
+    fn nobody_is_asked_when_the_control_is_missing_or_ambiguous() {
+        for (case, name) in [("delete", "Delete everything"), ("decoy", "Save")] {
+            let mut asks = 0;
+            let mut s = skill("delete");
+            s.steps[0].target.name = name.into();
+            let out = run(&s, &mut Desk::new(case), &mut |_| {
+                asks += 1;
+                false
+            }, &Wait { for_ms: 50, poll_ms: 5 });
+            assert_eq!(out["status"], "needs_repair", "{case}: {out}");
+            assert_eq!(asks, 0, "{case}: asked for a yes on a control it could not pick");
         }
     }
 
