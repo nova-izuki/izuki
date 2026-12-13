@@ -100,7 +100,19 @@ pub fn stop() -> Vec<String> {
     if let Some(tx) = TX.lock().take() {
         let _ = tx.send(Msg::Stop);
     }
-    DONE.lock().take().and_then(|rx| rx.recv_timeout(std::time::Duration::from_secs(5)).ok()).unwrap_or_default()
+    let mut steps: Vec<String> = DONE.lock().take().and_then(|rx| rx.recv_timeout(std::time::Duration::from_secs(5)).ok()).unwrap_or_default();
+    // Where it ended up is how a replay can tell it worked; the person can delete the line.
+    if steps.iter().any(|s| !s.starts_with("in ")) {
+        steps.extend(check_step(&crate::uia::foreground_title()));
+    }
+    steps
+}
+
+/// The window's title when the person pressed Done, as the skill's check
+/// (replay.rs `plan`). None for no title, Izuki's own, or one with a quote.
+pub fn check_step(title: &str) -> Option<String> {
+    let t = title.trim();
+    (!t.is_empty() && t.chars().count() <= 120 && !t.contains('"') && !t.to_lowercase().contains("izuki")).then(|| format!("then the window says \"{t}\""))
 }
 
 /// Keep the steps the person read, as a recipe for this task.
@@ -239,6 +251,14 @@ unsafe extern "system" fn mouse_hook(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_end_window_becomes_a_check() {
+        assert_eq!(super::check_step(" list - Notepad ").as_deref(), Some("then the window says \"list - Notepad\""));
+        assert!(super::check_step("").is_none());
+        assert!(super::check_step("Izuki").is_none());
+        assert!(super::check_step("a \"quoted\" name").is_none());
+    }
+
     use super::*;
 
     #[test]

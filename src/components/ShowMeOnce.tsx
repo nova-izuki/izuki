@@ -94,6 +94,11 @@ export function ShowMeOnce() {
               ))}
             </ol>
           )}
+          {steps.some((s) => s.startsWith("then the window says")) && (
+            <div className="text-[11px] leading-snug text-izk-muted">
+              The last line is how Izuki checks it worked: the window&apos;s name at the end. If that name changes every time, remove it.
+            </div>
+          )}
           <input
             value={task}
             onChange={(e) => setTask(e.target.value.slice(0, 120))}
