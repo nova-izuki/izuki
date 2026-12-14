@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.246", items: [
+    { icon: "🛠️", title: "Skills fix themselves", how: "If an app renames a button your skill uses, Izuki takes one quick AI look, finds the new one and checks the result. A fix that passes is saved as a new version; Undo brings the old one back.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
+    { icon: "🫥", title: "Skills work behind you", how: "A skill now runs even when its app isn't in front, like while you type in the chat. Izuki works in that window from behind and leaves your mouse, keyboard and window alone." },
+    { icon: "🏷️", title: "Skills named by what you asked", how: "Skills Izuki learns in a chat are named after your request, not the whole conversation, and the buttons it pressed are kept by name so they can run with no AI." },
+  ] },
   { v: "1.0.245", items: [
     { icon: "💬", title: "Skills work mid-chat", how: "A trusted skill now runs by itself even right after you've been chatting. It's matched on what you asked, and words on a web page can never start one.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
     { icon: "🏠", title: "Home shows what Izuki has learned", how: "\u201CIzuki can now do 3 of your 5 tasks\u201D, counting only skills that worked, checked, 3 or more times. Tap it to open My Skills." },
