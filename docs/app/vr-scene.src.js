@@ -327,11 +327,17 @@ export async function start({ mode, session, api, tint }) {
   halo.renderOrder = 1;
   const ringMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
   const ring = new Mesh(track(new TorusGeometry(0.118, 0.003, 8, 120, Math.PI * 1.4)), ringMat);
+  // The call's own hairline ring: a full circle that shows the mic is open
+  // for you. It is not drawn at all while the call is idle.
+  const listenMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
+  const listenRing = new Mesh(track(new TorusGeometry(0.112, 0.0022, 8, 128)), listenMat);
+  listenRing.visible = false;
+  listenRing.renderOrder = 2;
   // The entrance's own ring: whole and hairline thin, it opens once and is gone.
   const bloomMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
   const bloom = new Mesh(track(new TorusGeometry(0.1, 0.0016, 8, 160)), bloomMat);
   bloom.visible = false;
-  rig.add(halo, orb, ring, bloom);
+  rig.add(halo, orb, ring, listenRing, bloom);
 
   // ---- the live field: real-time light behind the orb -------------------------------
   // The same fragment shader the PC panel draws (live-field.js): it drifts at
@@ -2995,6 +3001,19 @@ export async function start({ mode, session, api, tint }) {
     ringMat.color.setHex(HALO[view.state] || 0x5eead4);
     ring.rotation.z -= dt * (view.state === "thinking" ? 4 : 0.8);
     ring.scale.setScalar(1 + (view.state === "listening" ? view.mic * 0.25 : 0));
+    // A steady circle while the call listens for you, brighter and a little
+    // wider with your voice. Hidden means no draw call, not a clear mesh.
+    const listenOn = view.state === "listening";
+    if (listenOn || listenMat.opacity > 0.004) {
+      listenRing.visible = true;
+      if (listenOn) listenMat.color.setHex(HALO.listening);
+      listenMat.opacity += ((listenOn ? 0.58 + view.mic * 0.22 : 0) - listenMat.opacity) * Math.min(1, dt * 7);
+      listenRing.scale.setScalar(1 + (calm ? 0 : Math.sin(t * 2.2) * 0.008 + view.mic * 0.16));
+      if (!listenOn && listenMat.opacity <= 0.004) {
+        listenMat.opacity = 0;
+        listenRing.visible = false;
+      }
+    }
     voiceBarsTick(dt, t);
   }
 
