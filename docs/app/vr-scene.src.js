@@ -20,7 +20,7 @@
 // On a normal screen ("flat") the same room is a 3D preview you drive with
 // the mouse: click to tap, drag to look around, the wheel scrolls the PC.
 import {
-  AdditiveBlending, BackSide, BoxGeometry, CatmullRomCurve3, ConeGeometry, CurvePath, LineCurve3, TubeGeometry, DirectionalLight, DodecahedronGeometry, HemisphereLight, MeshLambertMaterial, NormalBlending, OctahedronGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, TextureLoader,
+  AdditiveBlending, BackSide, BoxGeometry, CapsuleGeometry, CatmullRomCurve3, ConeGeometry, CurvePath, LineCurve3, TubeGeometry, DirectionalLight, DodecahedronGeometry, HemisphereLight, MeshLambertMaterial, NormalBlending, OctahedronGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, TextureLoader,
   Float32BufferAttribute, Group, IcosahedronGeometry, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Quaternion, Raycaster, RingGeometry, Scene, ShaderMaterial,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
@@ -1574,6 +1574,19 @@ export async function start({ mode, session, api, tint }) {
   const holoGlow = track(glowTexture());
   const holoSphere = track(new SphereGeometry(1, 32, 24));
   const holoBox = track(new BoxGeometry(1, 1, 1));
+  // One geometry per part shape, shared by every hologram: never one per part.
+  const holoShapeGeo = {
+    sphere: holoSphere,
+    box: track(new BoxGeometry(2, 2, 2)),
+    cylinder: track(new CylinderGeometry(1, 1, 2, 24)),
+    cone: track(new ConeGeometry(1, 2, 24)),
+    ring: track(new TorusGeometry(0.82, 0.16, 10, 64)),
+    capsule: track(new CapsuleGeometry(0.55, 0.9, 4, 16)),
+    wing: track(new CapsuleGeometry(0.35, 1.4, 4, 16)),
+    wheel: track(new TorusGeometry(0.82, 0.16, 10, 64)),
+    plate: track(new CylinderGeometry(1, 1, 0.16, 32)),
+  };
+  const holoSpokeGeo = track(new BoxGeometry(1.64, 0.1, 0.1));
   // A wire cage that turns round each part: the "projected" look.
   const holoShell = (() => { const ico = new IcosahedronGeometry(1, 1); const w = track(new WireframeGeometry(ico)); ico.dispose(); return w; })();
   const holoTime = { value: 0 };
@@ -1743,8 +1756,19 @@ export async function start({ mode, session, api, tint }) {
       r = 0.04;
     } else {
       r = kind === "model" ? 0.022 + it.size * 0.016 : kind === "map" && i === 0 ? 0.055 : 0.03;
-      body = new Mesh(holoSphere, mat);
+      const shape = it.shape || "sphere";
+      body = new Mesh(holoShapeGeo[shape] || holoSphere, mat);
       body.scale.setScalar(r);
+      // A wing lies flat; a plate faces you; a wheel gets its crossing spokes.
+      if (shape === "wing") body.rotation.z = Math.PI / 2;
+      if (shape === "plate") body.rotation.x = Math.PI / 2;
+      if (shape === "wheel") {
+        for (const a of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+          const spoke = new Mesh(holoSpokeGeo, mat);
+          spoke.rotation.z = a;
+          body.add(spoke);
+        }
+      }
     }
     const glow = new Sprite(new SpriteMaterial({ map: holoGlow, color, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false }));
     glow.scale.setScalar(r * (kind === "chart" ? 3 : 5.5));
@@ -1771,7 +1795,7 @@ export async function start({ mode, session, api, tint }) {
     let shell = null;
     if (kind !== "chart") {
       shell = new LineSegments(holoShell, new LineBasicMaterial({ color, transparent: true, opacity: 0.3, blending: AdditiveBlending, depthWrite: false }));
-      shell.scale.setScalar(r * 1.45);
+      shell.scale.setScalar(r * (it.shape && it.shape !== "sphere" ? 1.8 : 1.45));
       shell.rotation.set(i * 0.7, i * 1.3, 0);
       g.add(shell);
     }

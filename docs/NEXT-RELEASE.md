@@ -14,3 +14,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - Skills now chain: ask "rename my latest download, then move it to invoices" and Izuki runs your two saved skills one after the other, checking each. If the second one goes wrong, it tells you what it already did instead of starting over.
 - Home now says how many tasks Izuki can do on its own, using the real trusted count from your skills. One tap opens My Skills. (Freebuff)
 - My Skills and Easy settings now wear the same liquid glass: the trust tiles show a real fill from your record, and the checked result settles in without a bounce. Reduced motion is respected. (Freebuff)
+- VR: hologram parts now have their real shapes, not a ball for everything: box, cylinder, cone, ring, capsule, wing, wheel and plate. Each shape uses one shared geometry, so more parts do not cost more memory. (Freebuff)
