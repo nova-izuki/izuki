@@ -115,6 +115,11 @@ agent does the whole request. Once a skill in the chain has finished, a later
 one going wrong stops the task and says what was done and where it stopped:
 handing over then could redo the finished part (a second email).
 
+Live-tested on 2026-12-14 with `tools/skills-check/live-router.mjs` on a test
+copy, on the real desktop. "add milk to my test list" after a chat replayed in
+about 0.4 s, and the two-skill chain in about 0.7 s. Both had 0 AI calls, both
+checks were read from the window, and the wins were counted.
+
 Next: the Izuki browser surface, so browser skills replay too.
 
 **S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`

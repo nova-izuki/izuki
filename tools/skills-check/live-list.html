@@ -1,0 +1,8 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Test list</title></head>
+<body style="font:16px system-ui;padding:24px">
+<h1>Made-up shopping list (Izuki router check)</h1>
+<label>Shopping item <input id="item" aria-label="Shopping item"></label>
+<button onclick="document.title = 'List: ' + (document.getElementById('item').value || 'nothing')">Add to list</button>
+<button onclick="document.title = 'List: new'; document.getElementById('item').value = ''">New list</button>
+</body></html>
