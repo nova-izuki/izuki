@@ -28,6 +28,12 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.244", items: [
+    { icon: "🧠", title: "Taught tasks run on their own", how: "A skill that has worked, checked, 3 times is Trusted. Ask for it again and Izuki does it straight from your steps: no AI, faster, offline too, and it checks the result. Send, Delete and Pay still ask first.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
+    { icon: "🔗", title: "Skills chain together", how: "\u201CRename my latest download, then move it to invoices\u201D runs your two saved skills one after the other, checking each. If one goes wrong, Izuki says what it already did instead of starting over." },
+    { icon: "🪟", title: "Bring an app to the front", how: "\u201CSwitch to Chrome\u201D, \u201Cpull up Spotify\u201D: an open app comes forward at once, with no AI and no guessing." },
+    { icon: "✅", title: "Settings that say they saved", how: "Use recommended settings now checks your settings were really saved and shows a green Saved and checked box.", try: { label: "Open Easy settings", tab: "settings", id: "settings-easy" } },
+  ] },
   { v: "1.0.243", items: [
     { icon: "✅", title: "Fewer \u201CI stopped before I could verify\u201D", how: "Izuki no longer mistakes a finished answer (\u201CFreebuff is open\u201D, \u201CI've already cleared the temp files\u201D) for a promise and goes round again into the free AI's per-minute limit." },
     { icon: "▶️", title: "Test a skill with no AI", how: "In My Skills, Test now does a Show me once skill itself, in the app you're using, with your mouse left alone. It names the step to fix if a button changed, and asks first for Send, Delete and Pay.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
