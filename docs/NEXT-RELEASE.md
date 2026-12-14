@@ -5,6 +5,7 @@ words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - "Bring Freebuff to the front", "switch to Chrome", "pull up Spotify": Izuki now brings an open app forward at once, with no AI and no guessing. It used to take the AI several tries. (Claude)
-- Pressing **Use recommended settings** now saves right away, reads the settings back to check them, and shows a green "Saved and checked" box. If something did not save, it says so in amber instead.
 - Skills now have a repeatable lab: the same saved skill is replayed on changed screens (moved, restyled, resized, renamed, a decoy, a dialog, a slow button) and scored for real completion, safe stops, AI calls and time. All 10 cases pass with 0 false successes and 0 AI calls. (Freebuff)
 - The skills lab now writes a visual report: score cards, the change from the previous run, and one card per case, with filters and a Print button. (Freebuff)
+- Pressing **Use recommended settings** now saves right away, reads the settings back to check them, and shows a green "Saved and checked" box. If something didn't save, it says so in amber instead.
+- A task you've taught Izuki and that has worked 3+ times (checked) now runs straight from your saved steps when you ask for it again: no AI, faster, and it works offline. Izuki still checks the result, and asks before Send, Delete or Pay.

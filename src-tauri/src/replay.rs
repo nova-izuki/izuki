@@ -337,17 +337,32 @@ impl Surface for Desktop {
 /// My Skills' Test: replay saved skill `id` in the app the person works in,
 /// with no AI. `unsupported` when a step isn't by name (the AI does it then).
 pub fn run_saved(id: i64) -> Result<Value, String> {
-    use crate::approvals::{self, Action, Answer, Place};
     let r = crate::recipes::list().into_iter().find(|r| r.id == id).ok_or("That skill is gone.")?;
+    Ok(match prepared(&r, "press Test") {
+        Ok(skill) => replay(&r, &skill),
+        Err(out) => out,
+    })
+}
+
+/// A saved skill as replay steps, if every step is by name and its app is in
+/// front. Otherwise the result to show: `unsupported`, or `blocked` saying
+/// which app to open (then `then`).
+fn prepared(r: &crate::recipes::Recipe, then: &str) -> Result<Skill, Value> {
     let Some((app, steps, checks)) = plan(&r.steps) else {
-        return Ok(json!({ "status": "unsupported" }));
+        return Err(json!({ "status": "unsupported" }));
     };
     let now = crate::uia::foreground_app();
     if let Some(app) = app.filter(|a| !a.eq_ignore_ascii_case(&now)) {
-        let note = format!("open {app} and have it in front, then press Test (it's in {} now)", if now.is_empty() { "nothing" } else { &now });
-        return Ok(json!({ "status": "blocked", "steps": [], "checks": [], "evidence": { "note": note } }));
+        let note = format!("open {app} and have it in front, then {then} (it's in {} now)", if now.is_empty() { "nothing" } else { &now });
+        return Err(json!({ "status": "blocked", "steps": [], "checks": [], "evidence": { "note": note } }));
     }
-    let skill = Skill { id: id.to_string(), version: r.version as i64, steps, checks };
+    Ok(Skill { id: r.id.to_string(), version: r.version as i64, steps, checks })
+}
+
+/// Run a prepared skill on the desktop. Consequential buttons go through the
+/// approval engine and its card, exactly as the agent's own presses do.
+fn replay(r: &crate::recipes::Recipe, skill: &Skill) -> Value {
+    use crate::approvals::{self, Action, Answer, Place};
     let mut asked: Vec<(usize, String)> = Vec::new();
     let mut approve = |step: &Step| {
         let Some(kind) = approvals::kind_of_control(&step.target.name, Place::Ordinary) else { return true };
@@ -361,12 +376,63 @@ pub fn run_saved(id: i64) -> Result<Value, String> {
             _ => false,
         }
     };
-    let out = run(&skill, &mut Desktop { before: crate::uia::foreground_title(), ..Default::default() }, &mut approve, &Wait::default());
+    let out = run(skill, &mut Desktop { before: crate::uia::foreground_title(), ..Default::default() }, &mut approve, &Wait::default());
     for (at, id) in asked {
         let ran = out["steps"][at]["status"] == "passed";
         approvals::finish(&id, ran, if ran { "done by a skill replay" } else { "the skill replay stopped" });
     }
-    Ok(out)
+    out
+}
+
+/// Checked wins before a skill runs by itself: the same rule as My Skills'
+/// "Trusted" (MySkills.tsx `trusted`). One lucky run proves little.
+const TRUST: u32 = 3;
+/// How alike a request and a skill's name must be for the skill to run with
+/// no AI. High on purpose: a different file name or recipient is a different
+/// request, and then the agent does it (with the skill as a hint).
+const SAME: f32 = 0.8;
+
+fn trusted(r: &crate::recipes::Recipe) -> bool {
+    let runs = r.wins + r.fails + r.helped;
+    let broken = !r.fail_note.is_empty() && r.last_fail > r.at;
+    r.wins >= TRUST && r.wins as f32 >= 0.8 * runs as f32 && !broken
+}
+
+/// The one trusted skill a request asks for. Two or more saved skills that
+/// close to it: none, so Izuki never guesses between them (SKILLS-V1 §6).
+pub fn routed(list: &[crate::recipes::Recipe], ask: &str) -> Option<crate::recipes::Recipe> {
+    let close: Vec<&crate::recipes::Recipe> = list.iter().filter(|r| crate::recipes::likeness(&r.task, ask) >= SAME).collect();
+    match close[..] {
+        [r] if trusted(r) => Some(r.clone()),
+        _ => None,
+    }
+}
+
+/// The router (SKILLS-V1 §6): a request a trusted skill does is replayed with
+/// no AI. `Some` = finished: verified (a win is kept), or stopped because the
+/// person said no to a step. `None` = the agent does it as before; a replay
+/// that did some steps and then went wrong is kept as the skill's failure,
+/// so My Skills shows the step to fix.
+pub fn route(ask: &str, starting: impl FnOnce()) -> Option<(crate::recipes::Recipe, Value)> {
+    let r = routed(&crate::recipes::list(), ask)?;
+    let skill = prepared(&r, "ask again").ok()?;
+    starting();
+    eprintln!("[router] replaying skill {} \"{}\" with no AI", r.id, r.task);
+    let out = replay(&r, &skill);
+    match out["status"].as_str() {
+        Some("verified") => crate::recipes::won(r.id),
+        Some("blocked") => {}
+        _ => {
+            let done = out["steps"].as_array().map_or(0, |s| s.iter().filter(|s| s["status"] == "passed").count());
+            if done > 0 {
+                let why = out["evidence"]["note"].as_str().filter(|n| !n.is_empty()).unwrap_or("its check didn't pass");
+                crate::recipes::failed(&[r.id], false, &format!("at step {}: {why}", done + 1));
+            }
+            eprintln!("[router] skill {} ended {}; the agent takes over", r.id, out["status"]);
+            return None;
+        }
+    }
+    Some((r, out))
 }
 
 /// One line of browser-page.js snapshot(): `3. [button, disabled] Save` or `1. [field] Title = typed`.
@@ -601,6 +667,24 @@ mod tests {
         assert!(from_text("type \"hello\"").is_none(), "no field: not by name");
         assert!(from_text("type \"a\"b\" into \"F\"").is_none(), "a quote inside never guesses");
         assert!(from_text("clicked at 300,200").is_none());
+    }
+
+    #[test]
+    fn only_one_trusted_close_skill_runs_without_ai() {
+        let skill = |id: i64, task: &str, wins: u32, fails: u32| -> crate::recipes::Recipe {
+            serde_json::from_value(json!({ "id": id, "task": task, "app": "notepad.exe", "steps": ["click the \"Save\" button"], "wins": wins, "fails": fails, "at": 10 })).unwrap()
+        };
+        let save = skill(1, "save my shopping list", 3, 0);
+        let pick = |list: &[crate::recipes::Recipe], ask: &str| routed(list, ask).map(|r| r.id);
+        assert_eq!(pick(&[save.clone()], "save my shopping list"), Some(1));
+        assert_eq!(pick(&[save.clone()], "Save my shopping list."), Some(1), "case and punctuation don't matter");
+        assert_eq!(pick(&[save.clone()], "save my essay to the cloud"), None, "a different request goes to the agent");
+        assert_eq!(pick(&[skill(1, "save my shopping list", 2, 0)], "save my shopping list"), None, "two wins isn't trusted yet");
+        assert_eq!(pick(&[skill(1, "save my shopping list", 3, 2)], "save my shopping list"), None, "3 of 5 is under 80%");
+        let mut broke = save.clone();
+        (broke.fail_note, broke.last_fail) = ("at step 2: no Save button".into(), 20);
+        assert_eq!(pick(&[broke], "save my shopping list"), None, "a skill whose last run failed waits for a fix");
+        assert_eq!(pick(&[save.clone(), skill(2, "shopping list: save it", 5, 0)], "save my shopping list"), None, "two close skills: never guess");
     }
 
     #[test]
