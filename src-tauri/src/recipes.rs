@@ -412,7 +412,7 @@ pub fn export() -> anyhow::Result<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests {
     #[test]
     fn a_skill_named_with_the_chat_keeps_only_the_request() {
         let mut list = vec![Recipe::new("save my list\n\n(The conversation just before, oldest first \u{2014} use it\nUser: hi", "notepad.exe", &["click the \"Save\" button".to_string()], 5)];
