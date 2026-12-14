@@ -126,7 +126,9 @@ For each item, record pass/fail and the exact gesture used.
 - [ ] Repeat activation 20 times from different apps. Count accidental opens
       (target: 0) and normal right-click regressions (target: 0).
 - [ ] Enable the optional floating button, click it, quit/restart, and verify
-      it appears only when enabled. Turn it off and verify it disappears.
+      it appears only when enabled. It sits above the taskbar, not on the
+      clock, and its 44 px target is easy to tap. Turn it off and verify it
+      disappears.
 - [ ] Check Escape and the global Stop close the capsule immediately and
       release the wake-word pause (say "Hey Nova" again after Stop).
 
