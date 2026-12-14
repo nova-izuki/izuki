@@ -98,8 +98,17 @@ which app to open. A skill that moves between apps goes to the agent. Without
 a check line, a full replay says "did all the steps", never "worked". Test
 runs change no stats.
 
-Next: put skills whose replay verified ahead of the model in the router, and
-add the Izuki browser surface.
+Router (`replay::route`, called from `brain::run_task` after instant commands
+and named clicks, before any AI): a request runs a saved skill with no model
+only when exactly one saved skill is that close to it (word likeness 0.8 or
+more), that skill is trusted (3+ checked wins, 80% or better, last run not
+failed), every step is by name, and its app is in front. Two close skills:
+the agent, never a guess. Verified adds a win. A "no" to a step stops the
+task. A replay that did some steps and then went wrong is kept as the
+skill's failure ("at step N: …", shown in My Skills), and the agent carries
+on from the screen as it is. Works offline.
+
+Next: the Izuki browser surface, so browser skills replay too.
 
 **S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`
 with skill-transfer cases: record a skill on page A, replay on changed
