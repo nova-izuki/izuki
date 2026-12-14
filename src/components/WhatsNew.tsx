@@ -28,6 +28,12 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.245", items: [
+    { icon: "💬", title: "Skills work mid-chat", how: "A trusted skill now runs by itself even right after you've been chatting. It's matched on what you asked, and words on a web page can never start one.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
+    { icon: "🏠", title: "Home shows what Izuki has learned", how: "\u201CIzuki can now do 3 of your 5 tasks\u201D, counting only skills that worked, checked, 3 or more times. Tap it to open My Skills." },
+    { icon: "💧", title: "Liquid glass", how: "My Skills and Easy settings got a liquid-glass look: trust tiles fill up from your real record. Reduced motion is respected.", try: { label: "Open Easy settings", tab: "settings", id: "settings-easy" } },
+    { icon: "🎯", title: "Quick Touch above the taskbar", how: "The floating button stays clear of the clock and is easier to tap." },
+  ] },
   { v: "1.0.244", items: [
     { icon: "🧠", title: "Taught tasks run on their own", how: "A skill that has worked, checked, 3 times is Trusted. Ask for it again and Izuki does it straight from your steps: no AI, faster, offline too, and it checks the result. Send, Delete and Pay still ask first.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
     { icon: "🔗", title: "Skills chain together", how: "\u201CRename my latest download, then move it to invoices\u201D runs your two saved skills one after the other, checking each. If one goes wrong, Izuki says what it already did instead of starting over." },
