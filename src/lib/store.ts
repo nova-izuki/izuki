@@ -97,6 +97,7 @@ export const useIzuki = create<IzukiState>((set, get) => ({
     clearTimeout(saveTimer);
     saveTimer = null;
     await api.saveSettings(get().settings);
+    emit(EV.settingsChanged);
   },
 
   flows: [],
