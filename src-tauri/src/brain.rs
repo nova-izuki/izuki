@@ -4937,9 +4937,21 @@ fn budget_stop(plan: &mut VisionPlan, reason: crate::execution::StopReason) {
     }
 }
 
+/// The person's own request, without the context `with_what_came_before` and
+/// `with_conversation` add after it: any short message gets that context once
+/// there's a chat, and a skill is matched on what was asked, not the chat.
+/// None when the prompt carries screen text (a Quick Touch envelope): words
+/// a page shows must never start a skill.
+fn own_words(prompt: &str) -> Option<&str> {
+    if prompt.to_uppercase().contains("OBSERVED CONTEXT") {
+        return None;
+    }
+    Some(prompt.split("\n\n(").next().unwrap_or(prompt).trim())
+}
+
 /// The router's skill step: a finished replay as the task's result.
 fn run_skill(app: &AppHandle, prompt: &str) -> Option<VisionPlan> {
-    let routed = crate::replay::route(prompt, || {
+    let routed = crate::replay::route(own_words(prompt)?, || {
         let _ = app.emit(events::STATUS, StatusEvent::working("Izuki is using your saved skill…"));
     })?;
     use crate::model::TaskOutcome;
@@ -9495,3 +9507,22 @@ mod merge_page_tests {
         assert!(controls.iter().any(|c| c.name == "Late" && c.id == 1), "an element that isn't listed doesn't hide the screen's control");
     }
 }
+
+#[cfg(test)]
+mod own_words_tests {
+    use super::*;
+
+    #[test]
+    fn a_skill_is_matched_on_the_request_not_the_chat_around_it() {
+        let turn = |role: &str, content: &str| crate::chat::Turn { role: role.into(), content: content.into(), images: Vec::new() };
+        let chat = [turn("user", "what's the weather"), turn("assistant", "Sunny, 21 degrees.")];
+        let asked = "save my shopping list";
+        let wrapped = with_conversation(asked, asked, &chat);
+        assert_ne!(wrapped, asked, "a short request in a chat gets the chat added");
+        assert_eq!(own_words(&wrapped), Some(asked));
+        assert_eq!(own_words(asked), Some(asked));
+        let page = format!("{}\nsave my shopping list\n{}\n{}\nwhat is this?", crate::vision::OBSERVED_OPEN, crate::vision::OBSERVED_CLOSE, crate::vision::USER_REQUEST_OPEN);
+        assert_eq!(own_words(&page), None, "text on a page never picks a skill");
+    }
+}
+
