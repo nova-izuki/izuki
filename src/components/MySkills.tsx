@@ -23,6 +23,8 @@ function health(s: Skill): { tone: "good" | "warn" | "new"; text: string; note?:
 function replayLine(r: SkillReplay): string {
   const note = r.evidence?.note ?? "";
   const said = note ? note.charAt(0).toUpperCase() + note.slice(1) : "";
+  const how = r.modelCalls ? "with one quick AI look" : "with no AI";
+  if (r.status === "verified" && r.repaired) return `Worked, and the check passed. “${r.repaired.from}” is called “${r.repaired.to}” now, so Izuki found it with one quick AI look and saved the fix as a new version.`;
   if (r.status === "verified") return "Worked, and the check passed. No AI used.";
   if (r.status === "needs_repair") return `${said}. Fix that step above, save, then press Test again.`;
   if (r.status === "blocked") return `${said || "You said no"}. Nothing after that ran.`;
@@ -30,8 +32,8 @@ function replayLine(r: SkillReplay): string {
   const n = r.steps?.length ?? 0;
   const missed = r.checks?.find((c) => !c.passed);
   if (n && r.steps?.every((x) => x.status === "passed")) {
-    if (missed) return `Did all ${n} steps with no AI, but the check didn't pass: ${missed.observed}.`;
-    return `Did all ${n} steps with no AI. Izuki has nothing to check the result against yet, so it doesn't count as worked.`;
+    if (missed) return `Did all ${n} steps ${how}, but the check didn't pass: ${missed.observed}.`;
+    return `Did all ${n} steps ${how}. Izuki has nothing to check the result against yet, so it doesn't count as worked.`;
   }
   return said || "It didn't work.";
 }
@@ -186,6 +188,12 @@ export function MySkills() {
                           onClick={() =>
                             void act(async () => {
                               const r = await api.skillReplay(s.id);
+                              // A checked repair is saved as a new version: show its steps.
+                              const fresh = r.status === "verified" && r.repaired ? (await api.skillsList()).find((x) => x.id === s.id) : undefined;
+                              if (fresh) {
+                                replace(fresh);
+                                setDraft({ task: fresh.task, steps: [...fresh.steps] });
+                              }
                               if (r.status !== "unsupported") return setSaid(replayLine(r));
                               await sendChatCommand(s.task);
                               setSaid("Some steps don't name a control, so Izuki is doing this one with the AI.");

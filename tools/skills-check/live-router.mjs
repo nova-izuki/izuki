@@ -5,7 +5,9 @@
 //
 // Everything is made up and thrown away afterwards:
 // - a TEST COPY of Izuki (IZUKI_INSTANCE=routercheck): its own data, never the installed app;
-// - two seeded trusted skills in that copy's own, fresh data folder;
+// - three seeded trusted skills in that copy's own, fresh data folder; one names
+//   a button the page doesn't have ("Add to the list"), as if the app renamed it;
+// - a scripted AI reply for that one pick (chat.rs `scripted`), never the real AI;
 // - a Chrome app window with a throwaway profile (Chrome doesn't sign in by itself;
 //   a fresh Edge profile signs in with the Windows account, so it isn't used);
 // - tools/skills-check/live-list.html, a local page with a box and two buttons.
@@ -41,11 +43,14 @@ const skill = (id, task, steps) => ({ id, task, app: 'chrome.exe', steps, at: 10
 fs.writeFileSync(path.join(dataDirs[0], 'recipes.json'), JSON.stringify([
   skill(2, 'add milk to my test list', ['in chrome.exe', 'type "milk" into "Shopping item"', 'click the "Add to list" button', 'then the window says "List: milk"']),
   skill(1, 'start a new test list', ['in chrome.exe', 'click the "New list" button', 'then the window says "List: new"']),
+  skill(3, 'add bread to my test list', ['in chrome.exe', 'type "bread" into "Shopping item"', 'click the "Add to the list" button', 'then the window says "List: bread"']),
 ]));
+const replies = path.join(work, 'replies.json');
+fs.writeFileSync(replies, JSON.stringify([{ if: 'named \u201CAdd to the list\u201D', say: 'Add to list' }]));
 
 const browser = spawn(chrome, [`--user-data-dir=${path.join(work, 'chrome')}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--force-renderer-accessibility', `--app=${page}`, '--window-size=700,400', '--window-position=80,80'], { stdio: 'ignore' });
 const port = 9300 + Math.floor(Math.random() * 600);
-const app = spawn(exe, [], { env: { ...process.env, IZUKI_INSTANCE: name, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+const app = spawn(exe, [], { env: { ...process.env, IZUKI_INSTANCE: name, IZUKI_TEST_REPLIES: replies, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 const log = path.join(work, 'copy.log');
 const sink = fs.createWriteStream(log); app.stdout.pipe(sink); app.stderr.pipe(sink);
 
@@ -91,9 +96,15 @@ try {
   const two = await ask('start a new test list, then add milk to my test list');
   assert.equal(two.model, 'skill-replay', 'two parts, two skills: chained, no AI');
   assert.match(two.summary, /List: new.*List: milk/);
-  const wins = Object.fromEntries((await invoke('skills_list', {})).map((s) => [s.task, s.wins]));
-  assert.deepEqual(wins, { 'add milk to my test list': 5, 'start a new test list': 4 }, 'each checked run is a win');
-  console.log('live router check: passed (2 requests, 3 skill runs, 0 AI calls)');
+  const three = await ask('add bread to my test list');
+  assert.equal(three.model, 'skill-replay', 'a renamed button: one AI pick, then the replay goes on');
+  assert.match(three.summary, /List: bread.*\u201CAdd to the list\u201D is called \u201CAdd to list\u201D now, so I updated your skill/);
+  const skills = await invoke('skills_list', {});
+  const wins = Object.fromEntries(skills.map((s) => [s.task, s.wins]));
+  assert.deepEqual(wins, { 'add milk to my test list': 5, 'start a new test list': 4, 'add bread to my test list': 4 }, 'each checked run is a win');
+  const bread = skills.find((s) => s.id === 3);
+  assert.deepEqual([bread.version, bread.steps[2], bread.older[0]?.[2]], [2, 'click the "Add to list" button', 'click the "Add to the list" button'], 'the checked fix is the next version; the old one stays for undo');
+  console.log('live router check: passed (3 requests, 4 skill runs, 1 AI pick for a renamed button)');
 } catch (e) {
   failed = true;
   console.error('live router check FAILED:', e.message, `\n(test copy log: ${log})`);

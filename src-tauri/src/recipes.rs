@@ -315,6 +315,18 @@ pub fn won(id: i64) {
     });
 }
 
+/// A replay re-aimed a renamed control with one AI pick and every check
+/// passed: the fixed steps are the next version (the old ones stay for undo).
+pub fn repaired(id: i64, steps: Vec<String>) {
+    with_recipes(|list| {
+        if let Some(r) = list.iter_mut().find(|r| r.id == id) {
+            r.set_steps(steps);
+            r.fail_note.clear();
+        }
+        save(list);
+    });
+}
+
 /// Keep a task the person showed (Show me once): taught, not tried yet.
 pub fn teach(task: &str, app: &str, steps: &[String]) {
     with_recipes(|list| {

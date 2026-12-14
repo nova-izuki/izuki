@@ -115,6 +115,15 @@ agent does the whole request. Once a skill in the chain has finished, a later
 one going wrong stops the task and says what was done and where it stopped:
 handing over then could redo the finished part (a second email).
 
+Renamed controls (SKILLS-V1 §6.6): when a step's control is gone after the
+wait, one short text-only AI call gets the step and the names of the controls
+of that kind on screen now, and may pick the one that took its place. One pick
+per run; a second gone control stops as `needs_repair`. A pick whose name is
+consequential (Delete, Send…) goes through approvals like any risky step. The
+checks still decide: only a `verified` run saves the fix, as the skill's next
+version (the old steps stay for undo), and the result says `modelCalls: 1`
+and what was renamed. No AI set up, or no clear match: it stops as before.
+
 Live-tested on 2026-12-14 with `tools/skills-check/live-router.mjs` on a test
 copy, on the real desktop. "add milk to my test list" after a chat replayed in
 about 0.4 s, and the two-skill chain in about 0.7 s. Both had 0 AI calls, both

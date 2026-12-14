@@ -169,10 +169,10 @@ Cases are selected with `?case=`. The safe default is `save`.
 `node tools/skills-check/live-router.mjs <izuki.exe>` checks the router end to end. It needs a test-copy build with the pages inside (`npm run build`, then `cargo build --features tauri/custom-protocol`).
 
 What it does:
-- Seeds two made-up trusted skills into a fresh test copy (`IZUKI_INSTANCE=routercheck`).
+- Seeds three made-up trusted skills into a fresh test copy (`IZUKI_INSTANCE=routercheck`). One names a button the page doesn't have, as if the app renamed it.
 - Opens `live-list.html` in a Chrome app window with a throwaway profile.
-- Sends two requests through the real chat command, after a short chat: one skill, then two chained.
-- Passes only if both are replayed with no AI, each check sees the page's new title, and each run adds a win.
+- Sends three requests through the real chat command, after a short chat: one skill, two chained, then the renamed one. Its one AI pick is a scripted reply (`IZUKI_TEST_REPLIES`), never the real AI.
+- Passes only if each check sees the page's new title, each run adds a win, the first two use no AI, and the renamed one is saved as the next version with the old steps kept for undo.
 - Removes the copy's data and the profile afterwards.
 
 It types into that window, so run it on a PC nobody is using. It never touches the installed app. Edge isn't used, because a fresh Edge profile signs in with the Windows account.
