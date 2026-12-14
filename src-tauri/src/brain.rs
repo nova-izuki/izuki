@@ -4939,19 +4939,17 @@ fn budget_stop(plan: &mut VisionPlan, reason: crate::execution::StopReason) {
 
 /// The router's skill step: a finished replay as the task's result.
 fn run_skill(app: &AppHandle, prompt: &str) -> Option<VisionPlan> {
-    let (r, out) = crate::replay::route(prompt, || {
+    let routed = crate::replay::route(prompt, || {
         let _ = app.emit(events::STATUS, StatusEvent::working("Izuki is using your saved skill…"));
     })?;
-    let verified = out["status"] == "verified";
-    let summary = if verified {
-        let seen: Vec<&str> = out["checks"].as_array().into_iter().flatten().filter_map(|c| c["observed"].as_str()).collect();
-        format!("Done, with your saved skill \u{201C}{}\u{201D}. I checked it: {}.", r.task, seen.join("; "))
-    } else {
-        let why = out["evidence"]["note"].as_str().filter(|n| !n.is_empty()).unwrap_or("you said no, so I stopped there");
-        format!("I didn't finish \u{201C}{}\u{201D}: {why}.", r.task)
+    use crate::model::TaskOutcome;
+    let outcome = match &routed.stopped {
+        None => TaskOutcome::Verified,
+        Some(_) if !routed.done.is_empty() => TaskOutcome::Partial,
+        Some(_) => TaskOutcome::Blocked,
     };
-    let outcome = if verified { crate::model::TaskOutcome::Verified } else { crate::model::TaskOutcome::Blocked };
-    Some(VisionPlan { summary, provider: "local".into(), model: "skill-replay".into(), outcome, done: verified, ..Default::default() })
+    let done = routed.stopped.is_none();
+    Some(VisionPlan { summary: routed.words(), provider: "local".into(), model: "skill-replay".into(), outcome, done, ..Default::default() })
 }
 
 fn run_task(
