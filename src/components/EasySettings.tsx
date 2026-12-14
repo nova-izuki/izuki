@@ -70,7 +70,7 @@ export function EasySettings() {
   };
 
   return (
-    <div className="izk-card izk-easy flex flex-col gap-4 p-4" id="settings-easy">
+    <div className="izk-card izk-easy izk-liquid flex flex-col gap-4 p-4" id="settings-easy">
       <div>
         <div className="text-[16px] font-semibold tracking-[-0.01em] text-izk-ink">Make Izuki yours</div>
         <div className="mt-0.5 text-[12px] leading-snug text-izk-muted">Three simple choices. Izuki handles the rest.</div>
@@ -84,7 +84,7 @@ export function EasySettings() {
         <Sparkles size={15} /> {saving ? "Saving…" : "Use recommended settings"}
       </button>
       {done && (
-        <div role="status" className={`izk-easy-done -mt-1 flex items-start gap-2 rounded-[12px] border px-3 py-2 text-[12px] leading-snug ${done.ok ? "is-ok" : "is-bad"}`}>
+        <div role="status" className={`izk-easy-done izk-settle -mt-1 flex items-start gap-2 rounded-[12px] border px-3 py-2 text-[12px] leading-snug ${done.ok ? "is-ok" : "is-bad"}`}>
           {done.ok ? <Check size={14} strokeWidth={3} className="mt-[1px] flex-none" /> : <AlertTriangle size={14} className="mt-[1px] flex-none" />}
           <span>{done.text}</span>
         </div>
