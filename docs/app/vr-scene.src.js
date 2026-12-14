@@ -20,7 +20,7 @@
 // On a normal screen ("flat") the same room is a 3D preview you drive with
 // the mouse: click to tap, drag to look around, the wheel scrolls the PC.
 import {
-  AdditiveBlending, BackSide, BoxGeometry, CatmullRomCurve3, ConeGeometry, CurvePath, LineCurve3, TubeGeometry, DirectionalLight, DodecahedronGeometry, HemisphereLight, MeshLambertMaterial, NormalBlending, OctahedronGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, TextureLoader,
+  AdditiveBlending, BackSide, BoxGeometry, CapsuleGeometry, CatmullRomCurve3, ConeGeometry, CurvePath, LineCurve3, TubeGeometry, DirectionalLight, DodecahedronGeometry, HemisphereLight, MeshLambertMaterial, NormalBlending, OctahedronGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, TextureLoader,
   Float32BufferAttribute, Group, IcosahedronGeometry, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Quaternion, Raycaster, RingGeometry, Scene, ShaderMaterial,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
@@ -327,11 +327,17 @@ export async function start({ mode, session, api, tint }) {
   halo.renderOrder = 1;
   const ringMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
   const ring = new Mesh(track(new TorusGeometry(0.118, 0.003, 8, 120, Math.PI * 1.4)), ringMat);
+  // The call's own hairline ring: a full circle that shows the mic is open
+  // for you. It is not drawn at all while the call is idle.
+  const listenMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
+  const listenRing = new Mesh(track(new TorusGeometry(0.112, 0.0022, 8, 128)), listenMat);
+  listenRing.visible = false;
+  listenRing.renderOrder = 2;
   // The entrance's own ring: whole and hairline thin, it opens once and is gone.
   const bloomMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
   const bloom = new Mesh(track(new TorusGeometry(0.1, 0.0016, 8, 160)), bloomMat);
   bloom.visible = false;
-  rig.add(halo, orb, ring, bloom);
+  rig.add(halo, orb, ring, listenRing, bloom);
 
   // ---- the live field: real-time light behind the orb -------------------------------
   // The same fragment shader the PC panel draws (live-field.js): it drifts at
@@ -1574,6 +1580,19 @@ export async function start({ mode, session, api, tint }) {
   const holoGlow = track(glowTexture());
   const holoSphere = track(new SphereGeometry(1, 32, 24));
   const holoBox = track(new BoxGeometry(1, 1, 1));
+  // One geometry per part shape, shared by every hologram: never one per part.
+  const holoShapeGeo = {
+    sphere: holoSphere,
+    box: track(new BoxGeometry(2, 2, 2)),
+    cylinder: track(new CylinderGeometry(1, 1, 2, 24)),
+    cone: track(new ConeGeometry(1, 2, 24)),
+    ring: track(new TorusGeometry(0.82, 0.16, 10, 64)),
+    capsule: track(new CapsuleGeometry(0.55, 0.9, 4, 16)),
+    wing: track(new CapsuleGeometry(0.35, 1.4, 4, 16)),
+    wheel: track(new TorusGeometry(0.82, 0.16, 10, 64)),
+    plate: track(new CylinderGeometry(1, 1, 0.16, 32)),
+  };
+  const holoSpokeGeo = track(new BoxGeometry(1.64, 0.1, 0.1));
   // A wire cage that turns round each part: the "projected" look.
   const holoShell = (() => { const ico = new IcosahedronGeometry(1, 1); const w = track(new WireframeGeometry(ico)); ico.dispose(); return w; })();
   const holoTime = { value: 0 };
@@ -1743,8 +1762,19 @@ export async function start({ mode, session, api, tint }) {
       r = 0.04;
     } else {
       r = kind === "model" ? 0.022 + it.size * 0.016 : kind === "map" && i === 0 ? 0.055 : 0.03;
-      body = new Mesh(holoSphere, mat);
+      const shape = it.shape || "sphere";
+      body = new Mesh(holoShapeGeo[shape] || holoSphere, mat);
       body.scale.setScalar(r);
+      // A wing lies flat; a plate faces you; a wheel gets its crossing spokes.
+      if (shape === "wing") body.rotation.z = Math.PI / 2;
+      if (shape === "plate") body.rotation.x = Math.PI / 2;
+      if (shape === "wheel") {
+        for (const a of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+          const spoke = new Mesh(holoSpokeGeo, mat);
+          spoke.rotation.z = a;
+          body.add(spoke);
+        }
+      }
     }
     const glow = new Sprite(new SpriteMaterial({ map: holoGlow, color, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false }));
     glow.scale.setScalar(r * (kind === "chart" ? 3 : 5.5));
@@ -1771,7 +1801,7 @@ export async function start({ mode, session, api, tint }) {
     let shell = null;
     if (kind !== "chart") {
       shell = new LineSegments(holoShell, new LineBasicMaterial({ color, transparent: true, opacity: 0.3, blending: AdditiveBlending, depthWrite: false }));
-      shell.scale.setScalar(r * 1.45);
+      shell.scale.setScalar(r * (it.shape && it.shape !== "sphere" ? 1.8 : 1.45));
       shell.rotation.set(i * 0.7, i * 1.3, 0);
       g.add(shell);
     }
@@ -2995,6 +3025,19 @@ export async function start({ mode, session, api, tint }) {
     ringMat.color.setHex(HALO[view.state] || 0x5eead4);
     ring.rotation.z -= dt * (view.state === "thinking" ? 4 : 0.8);
     ring.scale.setScalar(1 + (view.state === "listening" ? view.mic * 0.25 : 0));
+    // A steady circle while the call listens for you, brighter and a little
+    // wider with your voice. Hidden means no draw call, not a clear mesh.
+    const listenOn = view.state === "listening";
+    if (listenOn || listenMat.opacity > 0.004) {
+      listenRing.visible = true;
+      if (listenOn) listenMat.color.setHex(HALO.listening);
+      listenMat.opacity += ((listenOn ? 0.58 + view.mic * 0.22 : 0) - listenMat.opacity) * Math.min(1, dt * 7);
+      listenRing.scale.setScalar(1 + (calm ? 0 : Math.sin(t * 2.2) * 0.008 + view.mic * 0.16));
+      if (!listenOn && listenMat.opacity <= 0.004) {
+        listenMat.opacity = 0;
+        listenRing.visible = false;
+      }
+    }
     voiceBarsTick(dt, t);
   }
 

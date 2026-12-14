@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Play, Search, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { api, type Skill, type SkillReplay } from "../lib/ipc";
 import { timeAgo } from "../lib/chatHistory";
+import { TRUST, skillBroken as broken, skillRuns as runs, skillTrusted as trusted } from "../lib/skills";
 import { sendChatCommand } from "./VoiceEngine";
 import { Section } from "./ui";
 
@@ -10,11 +11,6 @@ import { Section } from "./ui";
  * real record (checked successes, failures and where, times you stepped in).
  * Search, fix one step, test, undo, export or delete. Kept on this PC only.
  */
-const runs = (s: Skill) => s.wins + s.fails + s.helped;
-/** Checked wins before a skill is trusted: one lucky run proves little. */
-const TRUST = 3;
-const broken = (s: Skill) => !!s.fail_note && s.last_fail > s.at;
-const trusted = (s: Skill) => s.wins >= TRUST && s.wins / runs(s) >= 0.8 && !broken(s);
 
 function health(s: Skill): { tone: "good" | "warn" | "new"; text: string; note?: string } {
   if (!runs(s)) return { tone: "new", text: "Taught, not tried yet" };
@@ -71,6 +67,8 @@ export function MySkills() {
   const wins = tried.reduce((n, s) => n + s.wins, 0);
   const all = tried.reduce((n, s) => n + runs(s), 0);
   const look = skills.filter((s) => health(s).tone === "warn").length;
+  const trustedN = skills.filter(trusted).length;
+  const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
   const pick = (s: Skill) => {
     setSaid(null);
@@ -91,20 +89,22 @@ export function MySkills() {
   return (
     <Section
       id="apps-skills"
+      className="izk-liquid"
       title="My Skills"
       hint="Learned on this PC. Fix one step, test it, undo or delete."
       right={<Sparkles size={14} className="text-izk-muted" />}
     >
       <div className="mb-3 grid grid-cols-3 gap-2">
         {[
-          { n: `${skills.filter(trusted).length} of ${skills.length}`, l: `trusted (worked ${TRUST}+ times, checked)` },
+          { n: `${trustedN} of ${skills.length}`, l: `trusted (worked ${TRUST}+ times, checked)`, level: pct(trustedN, skills.length), tone: "good" },
           // A percentage of two runs says nothing: show the count until there are five.
-          { n: all >= 5 ? `${Math.round((wins / all) * 100)}%` : all ? `${wins} of ${all}` : "–", l: all ? "checked runs that worked" : "no runs yet" },
-          { n: String(look), l: look === 1 ? "needs a look" : "need a look" },
+          { n: all >= 5 ? `${Math.round((wins / all) * 100)}%` : all ? `${wins} of ${all}` : "–", l: all ? "checked runs that worked" : "no runs yet", level: pct(wins, all), tone: "good" },
+          { n: String(look), l: look === 1 ? "needs a look" : "need a look", level: pct(look, skills.length), tone: "warn" },
         ].map((t) => (
-          <div key={t.l} className="min-w-0 rounded-[14px] border border-white/10 bg-white/[0.04] px-3 py-2">
-            <div className="text-[18px] font-semibold leading-tight text-izk-ink">{t.n}</div>
-            <div className="truncate text-[10.5px] leading-snug text-izk-muted">{t.l}</div>
+          <div key={t.l} data-tone={t.tone} className="izk-liquid-tile min-w-0 rounded-[14px] border border-white/10 px-3 py-2">
+            <span aria-hidden className="izk-liquid-fill" style={{ height: `${t.level}%` }} />
+            <div className="relative text-[18px] font-semibold leading-tight text-izk-ink">{t.n}</div>
+            <div className="relative truncate text-[10.5px] leading-snug text-izk-muted">{t.l}</div>
           </div>
         ))}
       </div>
