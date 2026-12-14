@@ -428,6 +428,29 @@
   font: 400 14px/1.55 var(--nova-text);
   color: var(--nova-ink-2);
 }
+/* The learned count sits beside the copy where there is room, so the
+   command bar stays high. On a phone it drops below the copy. */
+.nova-hero-copy {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.nova-hero-copy > p {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.nova-learned {
+  flex: 0 1 200px;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .nova-hero-copy {
+    display: block;
+  }
+  .nova-learned {
+    margin-top: 14px;
+  }
+}
 .nova-ask-label {
   display: block;
   margin: 16px 2px 9px;

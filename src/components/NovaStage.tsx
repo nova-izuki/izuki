@@ -410,31 +410,33 @@ export function NovaStage({
                 <span>Hello.</span>
                 What do you want <em>done?</em>
               </h1>
-              <p>
-                Just tell Izuki. It reads, drafts and does the steps.
-                Anything that sends, pays or deletes asks you first.
-              </p>
-              {skills && (
-                <button
-                  type="button"
-                  className="nova-learned mt-4 inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-left text-[11px] leading-snug text-izk-muted transition hover:border-white/20 hover:bg-white/[0.07] hover:text-izk-ink"
-                  onClick={() => openSkills(skills.length ? "apps-skills" : "apps-show-me")}
-                >
-                  <Sparkles size={12} aria-hidden className="shrink-0" />
-                  {skills.length === 0 ? (
-                    "Show Izuki a task once and it learns it"
-                  ) : trustedCount > 0 ? (
-                    <span>
-                      Izuki can now do{" "}
-                      <strong className="font-semibold text-izk-ink">
-                        {trustedCount} of your {skills.length} {skills.length === 1 ? "task" : "tasks"}
-                      </strong>
-                    </span>
-                  ) : (
-                    <span>Izuki is learning your {skills.length} {skills.length === 1 ? "task" : "tasks"}</span>
-                  )}
-                </button>
-              )}
+              <div className="nova-hero-copy">
+                <p>
+                  Just tell Izuki. It reads, drafts and does the steps.
+                  Anything that sends, pays or deletes asks you first.
+                </p>
+                {skills && (
+                  <button
+                    type="button"
+                    className="nova-learned inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-left text-[11px] leading-snug text-izk-muted transition hover:border-white/20 hover:bg-white/[0.07] hover:text-izk-ink"
+                    onClick={() => openSkills(skills.length ? "apps-skills" : "apps-show-me")}
+                  >
+                    <Sparkles size={12} aria-hidden className="shrink-0" />
+                    {skills.length === 0 ? (
+                      "Show Izuki a task once and it learns it"
+                    ) : trustedCount > 0 ? (
+                      <span>
+                        Izuki can now do{" "}
+                        <strong className="font-semibold text-izk-ink">
+                          {trustedCount} of your {skills.length} {skills.length === 1 ? "task" : "tasks"}
+                        </strong>
+                      </span>
+                    ) : (
+                      <span>Izuki is learning your {skills.length} {skills.length === 1 ? "task" : "tasks"}</span>
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {tab === "draw" && (
