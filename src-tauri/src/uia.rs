@@ -540,7 +540,10 @@ pub fn set_text_grounded(identity: &ControlIdentity, text: &str) -> anyhow::Resu
     if p.is_readonly().unwrap_or(true) {
         return Ok(false);
     }
-    let _ = el.set_focus();
+    // Focus would pull a window Izuki works in from behind to the front.
+    if working_behind().is_none() {
+        let _ = el.set_focus();
+    }
     p.set_value(text)?;
     Ok(true)
 }
@@ -585,6 +588,17 @@ pub fn hold_window(hwnd: Option<isize>) {
     }
     #[cfg(not(windows))]
     let _ = (before, tucked);
+}
+
+/// The window in front right now, Izuki's own included (0: none).
+#[cfg(windows)]
+pub fn front_window() -> isize {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+}
+
+#[cfg(not(windows))]
+pub fn front_window() -> isize {
+    0
 }
 
 /// The held window, while it still exists. Minimised, it draws nothing, so

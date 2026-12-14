@@ -102,7 +102,11 @@ Router (`replay::route`, called from `brain::run_task` after instant commands
 and named clicks, before any AI): a request runs a saved skill with no model
 only when exactly one saved skill is that close to it (word likeness 0.8 or
 more), that skill is trusted (3+ checked wins, 80% or better, last run not
-failed), every step is by name, and its app is in front. Two close skills:
+failed), every step is by name, and its app is in front, or open in exactly
+one window. Then the run works in that window from behind (`uia::hold_window`,
+UI Automation only, no focus taken), and whatever was in front is put back if
+a press brought the app forward. Two windows of the app: the agent, never a
+guess. Two close skills:
 the agent, never a guess. Verified adds a win. A "no" to a step stops the
 task. A replay that did some steps and then went wrong is kept as the
 skill's failure ("at step N: …", shown in My Skills), and the agent carries
@@ -114,6 +118,15 @@ part, in the request's order, up to 3. Every part needs exactly one, or the
 agent does the whole request. Once a skill in the chain has finished, a later
 one going wrong stops the task and says what was done and where it stopped:
 handing over then could redo the finished part (a second email).
+
+Renamed controls (SKILLS-V1 §6.6): when a step's control is gone after the
+wait, one short text-only AI call gets the step and the names of the controls
+of that kind on screen now, and may pick the one that took its place. One pick
+per run; a second gone control stops as `needs_repair`. A pick whose name is
+consequential (Delete, Send…) goes through approvals like any risky step. The
+checks still decide: only a `verified` run saves the fix, as the skill's next
+version (the old steps stay for undo), and the result says `modelCalls: 1`
+and what was renamed. No AI set up, or no clear match: it stops as before.
 
 Live-tested on 2026-12-14 with `tools/skills-check/live-router.mjs` on a test
 copy, on the real desktop. "add milk to my test list" after a chat replayed in

@@ -65,6 +65,10 @@ export type SkillReplay = {
   steps?: { index: number; status: string }[];
   checks?: { passed: boolean; observed: string }[];
   evidence?: { note?: string };
+  /** AI calls the run used: 0, or 1 when a renamed control was re-picked. */
+  modelCalls?: number;
+  /** The step the AI re-aimed at a renamed control (saved only when verified). */
+  repaired?: { index: number; from: string; to: string } | null;
 };
 
 export type Skill = {

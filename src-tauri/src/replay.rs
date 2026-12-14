@@ -58,6 +58,33 @@ pub trait Surface {
     fn act(&mut self, step: &Step, n: u32) -> anyhow::Result<()>;
     /// Read the app now: (passed, what was seen). An unknown kind never passes.
     fn check(&mut self, check: &Value) -> (bool, String);
+    /// A step's control is gone, maybe renamed: one cheap AI call may say
+    /// which of `like` (its kind, on screen now) took its place.
+    /// `None`: no AI here. `Some(None)`: the AI saw no clear match.
+    fn repick(&mut self, _step: &Step, _like: &[Control]) -> Option<Option<u32>> {
+        None
+    }
+}
+
+/// SKILLS-V1 §6.6: the one AI pick a run may use, for a step whose control
+/// is gone. (asked the AI, the control and the step re-aimed at it). A pick
+/// that names a Send/Delete/Pay control is a risky step and asks.
+fn repick(s: &mut dyn Surface, step: &Step, seen: &[Control]) -> (bool, Option<(u32, Step)>) {
+    let kind = kind_of(&step.target.role.to_lowercase()).to_string();
+    let like: Vec<Control> = seen.iter().filter(|c| c.kind == kind && c.enabled && !c.name.trim().is_empty()).take(60).cloned().collect();
+    let Some(pick) = (!like.is_empty()).then(|| s.repick(step, &like)).flatten() else {
+        return (false, None);
+    };
+    // A name two controls share is still a guess.
+    let Some(c) = pick.and_then(|n| like.iter().find(|c| c.n == n)).filter(|c| like.iter().filter(|o| same(&o.name, &c.name)).count() == 1) else {
+        return (true, None);
+    };
+    let mut to = step.clone();
+    to.target.name = c.name.clone();
+    if crate::approvals::kind_of_control(&c.name, crate::approvals::Place::Ordinary).is_some() {
+        to.risk = Some("ask".into());
+    }
+    (true, Some((c.n, to)))
 }
 
 /// Risks that never ask; every other one (send, pay, delete, security,
@@ -133,12 +160,18 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
     let mut steps = Vec::new();
     let mut waited_ms = 0u128;
     let mut stop: Option<(&str, String)> = None;
+    let (mut model_calls, mut repaired) = (0u32, Value::Null);
     for (i, step) in skill.steps.iter().enumerate() {
         let end = Instant::now() + Duration::from_millis(wait.for_ms);
         let looked = Instant::now();
+        let mut seen = Vec::new();
         let found = loop {
             let found = match s.controls() {
-                Ok(c) => find(&c, &step.target),
+                Ok(c) => {
+                    let f = find(&c, &step.target);
+                    seen = c;
+                    f
+                }
                 Err(e) => break Err(e.to_string()),
             };
             if matches!(found, Found::One(_) | Found::Many(_)) || Instant::now() >= end {
@@ -148,6 +181,19 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
         };
         waited_ms += looked.elapsed().as_millis();
         let what = format!("{} “{}”", step.target.role, step.target.name);
+        // One AI pick per run at most (SKILLS-V1 §6): a second gone control stops.
+        let (asked, fixed) = match found {
+            Ok(Found::Missing) if model_calls == 0 => repick(s, step, &seen),
+            _ => (false, None),
+        };
+        model_calls += asked as u32;
+        let (found, step) = match &fixed {
+            Some((n, to)) => {
+                repaired = json!({ "index": i, "from": step.target.name, "to": to.target.name });
+                (Ok(Found::One(*n)), to)
+            }
+            None => (found, step),
+        };
         let n = match found {
             Ok(Found::One(n)) => n,
             Ok(Found::Many(k)) => {
@@ -212,7 +258,8 @@ pub fn run(skill: &Skill, s: &mut dyn Surface, approve: &mut dyn FnMut(&Step) ->
         "skill": { "id": skill.id, "version": skill.version },
         "steps": steps,
         "checks": checks,
-        "modelCalls": 0,
+        "modelCalls": model_calls,
+        "repaired": repaired,
         "humanHelped": false,
         "evidence": {
             "note": stop.map(|(_, why)| why).unwrap_or_default(),
@@ -332,6 +379,43 @@ impl Surface for Desktop {
         let now = crate::uia::foreground_title();
         (now == want, format!("the window says \u{201C}{now}\u{201D}"))
     }
+
+    /// A short text-only ask (control names, no picture), so it's cheap.
+    fn repick(&mut self, step: &Step, like: &[Control]) -> Option<Option<u32>> {
+        if crate::automation::aborted() {
+            return None;
+        }
+        let on_screen = like.iter().map(|c| format!("{}. {}", c.n, c.name)).collect::<Vec<_>>().join("\n");
+        let ask = [
+            json!({ "role": "system", "content": "A saved step can't find its control: the app may have renamed it. Reply with only the number of the control that does the same job, or 0 if none clearly does. Never pick one that does something else (delete, send, close, a different item)." }),
+            json!({ "role": "user", "content": format!("The step: {} the {} named \u{201C}{}\u{201D}.\nThe {}s on screen now:\n{on_screen}", step.action, step.target.role, step.target.name, kind_of(&step.target.role.to_lowercase())) }),
+        ];
+        let said = crate::chat::complete(&ask).map_err(|e| eprintln!("[replay] no AI for the repick: {e}")).ok()?;
+        // The number asked for, or a reply that is exactly one control's name.
+        let said = said.trim().trim_matches(|c: char| "\"'\u{201C}\u{201D}.".contains(c));
+        let by_name = like.iter().find(|c| same(&c.name, said)).map(|c| c.n);
+        Some(by_name.or_else(|| said.split(|c: char| !c.is_ascii_digit()).find(|d| !d.is_empty())?.parse().ok()).filter(|&n| n != 0))
+    }
+}
+
+/// A saved step line with its control's name changed (the last quoted name:
+/// `type "x" into "Field"` names the field last).
+fn renamed(line: &str, from: &str, to: &str) -> String {
+    let q = format!("\"{from}\"");
+    match line.rfind(&q) {
+        Some(i) => format!("{}\"{to}\"{}", &line[..i], &line[i + q.len()..]),
+        None => line.to_string(),
+    }
+}
+
+/// The saved lines with replay step `index` re-aimed (lines also hold `in app`
+/// and `then the window says` lines, which aren't steps).
+fn with_repair(lines: &[String], fix: &Value) -> Option<Vec<String>> {
+    let (i, from, to) = (fix["index"].as_u64()? as usize, fix["from"].as_str()?, fix["to"].as_str()?);
+    let at = lines.iter().enumerate().filter(|(_, l)| !l.starts_with("in ") && !l.starts_with("then the window says ")).nth(i)?.0;
+    let mut out = lines.to_vec();
+    out[at] = renamed(&lines[at], from, to);
+    Some(out)
 }
 
 /// My Skills' Test: replay saved skill `id` in the app the person works in,
@@ -345,39 +429,81 @@ pub fn run_saved(id: i64) -> Result<Value, String> {
 }
 
 /// A saved skill as replay steps, if every step is by name and its app is in
-/// front. Otherwise the result to show: `unsupported`, or `blocked` saying
-/// which app to open (then `then`).
+/// front, or open in exactly one window (`Behind`). Otherwise the result to
+/// show: `unsupported`, or `blocked` saying which app to open (then `then`).
 fn prepared(r: &crate::recipes::Recipe, then: &str) -> Result<Skill, Value> {
     let Some((app, steps, checks)) = plan(&r.steps) else {
         return Err(json!({ "status": "unsupported" }));
     };
     let now = crate::uia::foreground_app();
-    if let Some(app) = app.filter(|a| !a.eq_ignore_ascii_case(&now)) {
+    if let Some(app) = app.filter(|a| !a.eq_ignore_ascii_case(&now) && crate::arrange::sole_window(a).is_none()) {
         let note = format!("open {app} and have it in front, then {then} (it's in {} now)", if now.is_empty() { "nothing" } else { &now });
         return Err(json!({ "status": "blocked", "steps": [], "checks": [], "evidence": { "note": note } }));
     }
     Ok(Skill { id: r.id.to_string(), version: r.version as i64, steps, checks })
 }
 
+/// Its app open but not in front (you're in the chat, say): the run works in
+/// that app's one window from behind (uia::hold_window), through UI
+/// Automation, never the mouse or keys. Some apps still come forward when
+/// pressed (a plain Windows button takes a press as a click), so the window
+/// that was in front is put back. Lets go when dropped.
+struct Behind(Option<(isize, isize)>);
+
+impl Behind {
+    fn hold(r: &crate::recipes::Recipe) -> Behind {
+        let now = crate::uia::foreground_app();
+        let window = plan(&r.steps)
+            .and_then(|(app, ..)| app)
+            .filter(|a| !a.eq_ignore_ascii_case(&now) && crate::uia::held_window().is_none())
+            .and_then(|a| crate::arrange::sole_window(&a));
+        if let Some(w) = window {
+            eprintln!("[router] skill {} runs in its app's window from behind", r.id);
+            crate::uia::hold_window(Some(w));
+        }
+        Behind(window.map(|w| (w, crate::uia::front_window())))
+    }
+}
+
+impl Drop for Behind {
+    fn drop(&mut self) {
+        if let Some((held, front)) = self.0 {
+            crate::uia::hold_window(None);
+            if front != 0 && crate::uia::front_window() == held {
+                crate::uia::raise_window(front);
+            }
+        }
+    }
+}
+
 /// Run a prepared skill on the desktop. Consequential buttons go through the
 /// approval engine and its card, exactly as the agent's own presses do.
 fn replay(r: &crate::recipes::Recipe, skill: &Skill) -> Value {
     use crate::approvals::{self, Action, Answer, Place};
-    let mut asked: Vec<(usize, String)> = Vec::new();
+    let mut asked: Vec<(Option<usize>, String)> = Vec::new();
     let mut approve = |step: &Step| {
         let Some(kind) = approvals::kind_of_control(&step.target.name, Place::Ordinary) else { return true };
         let a = Action { kind, surface: "apps".into(), app: r.app.clone(), target: step.target.name.clone(), ..Default::default() };
         match approvals::check(&a, &|| !crate::automation::aborted()) {
             (Answer::Yes, id) => {
-                let at = skill.steps.iter().position(|s| std::ptr::eq(s, step)).unwrap_or(0);
+                let at = skill.steps.iter().position(|s| std::ptr::eq(s, step));
                 asked.extend(id.map(|id| (at, id)));
                 true
             }
             _ => false,
         }
     };
+    let _behind = Behind::hold(r);
     let out = run(skill, &mut Desktop { before: crate::uia::foreground_title(), ..Default::default() }, &mut approve, &Wait::default());
+    // Checked, so the AI's pick was right: keep it as the next version (undo keeps the old one).
+    if out["status"] == "verified" {
+        if let Some(lines) = with_repair(&r.steps, &out["repaired"]) {
+            crate::recipes::repaired(r.id, lines);
+        }
+    }
     for (at, id) in asked {
+        // Not one of the skill's own steps: the one the AI re-aimed.
+        let at = at.or(out["repaired"]["index"].as_u64().map(|i| i as usize)).unwrap_or(0);
         let ran = out["steps"][at]["status"] == "passed";
         approvals::finish(&id, ran, if ran { "done by a skill replay" } else { "the skill replay stopped" });
     }
@@ -476,7 +602,10 @@ pub fn route(ask: &str, starting: impl FnOnce()) -> Option<Routed> {
         let out = replay(r, &skill);
         if out["status"] == "verified" {
             crate::recipes::won(r.id);
-            let seen = out["checks"].as_array().into_iter().flatten().filter_map(|c| c["observed"].as_str().map(str::to_string)).collect();
+            let mut seen: Vec<String> = out["checks"].as_array().into_iter().flatten().filter_map(|c| c["observed"].as_str().map(str::to_string)).collect();
+            if let (Some(from), Some(to)) = (out["repaired"]["from"].as_str(), out["repaired"]["to"].as_str()) {
+                seen.push(format!("\u{201C}{from}\u{201D} is called \u{201C}{to}\u{201D} now, so I updated your skill"));
+            }
             done.push((r.task.clone(), seen));
             continue;
         }
@@ -548,6 +677,9 @@ mod tests {
         deletes: u32,
         error: String,
         reads: u32,
+        /// The AI's pick for a gone control: None = no AI, Some(0) = no match.
+        ai: Option<u32>,
+        asked: u32,
     }
 
     impl Desk {
@@ -572,7 +704,7 @@ mod tests {
                 Control { n: 2, kind: "field".into(), name: if renamed { "Total" } else { "Amount" }.into(), enabled: true },
             ];
             let slow = self.case == "slow" && self.reads < 4;
-            c.push(Control { n: 3, kind: "button".into(), name: if renamed { "Save note" } else if slow { "Loading" } else { "Save" }.into(), enabled: !slow });
+            c.push(Control { n: 3, kind: "button".into(), name: if renamed || self.case == "save-renamed" { "Save note" } else if slow { "Loading" } else { "Save" }.into(), enabled: !slow });
             if self.case == "decoy" {
                 c.push(Control { n: 4, kind: "button".into(), name: "Save".into(), enabled: true });
             }
@@ -608,6 +740,10 @@ mod tests {
                 }
                 _ => (false, "unsupported".into()),
             }
+        }
+        fn repick(&mut self, _: &Step, _: &[Control]) -> Option<Option<u32>> {
+            self.asked += 1;
+            self.ai.map(|n| (n != 0).then_some(n))
         }
     }
 
@@ -691,6 +827,44 @@ mod tests {
             assert_eq!(out["status"], "blocked", "{risk:?}: {out}");
             assert_eq!(desk.deletes, 0);
         }
+    }
+
+    /// SKILLS-V1 §6.6: a renamed control gets one AI pick; the checks still decide.
+    #[test]
+    fn a_renamed_control_gets_one_ai_pick_and_the_checks_decide() {
+        let fixed = |ai: Option<u32>, case: &'static str| {
+            let mut desk = Desk { ai, ..Desk::new(case) };
+            let out = run(&skill("save"), &mut desk, &mut |_| false, &Wait { for_ms: 50, poll_ms: 5 });
+            (out, desk)
+        };
+        let (out, desk) = fixed(Some(3), "save-renamed");
+        assert_eq!(out["status"], "verified", "{out}");
+        assert_eq!((out["modelCalls"].as_u64(), desk.notes.len()), (Some(1), 1));
+        assert_eq!(out["repaired"], json!({ "index": 2, "from": "Save", "to": "Save note" }));
+
+        // No AI, or the AI sees no match: it stops, as before.
+        let (out, desk) = fixed(None, "save-renamed");
+        assert_eq!((out["status"].as_str(), out["modelCalls"].as_u64(), desk.attempts), (Some("needs_repair"), Some(0), 0));
+        let (out, desk) = fixed(Some(0), "save-renamed");
+        assert_eq!((out["status"].as_str(), out["modelCalls"].as_u64(), desk.attempts), (Some("needs_repair"), Some(1), 0));
+
+        // A pick that would delete asks first, and a no never runs it.
+        let (out, desk) = fixed(Some(5), "save-renamed");
+        assert_eq!((out["status"].as_str(), desk.deletes, desk.notes.len()), (Some("blocked"), 0, 0), "{out}");
+
+        // Three renamed controls: one pick in a run, then it stops.
+        let (out, desk) = fixed(Some(1), "renamed");
+        assert_eq!((out["status"].as_str(), desk.asked, desk.notes.len()), (Some("needs_repair"), 1, 0), "{out}");
+    }
+
+    #[test]
+    fn a_checked_repair_becomes_the_saved_step() {
+        let lines: Vec<String> = ["in chrome.exe", "type \"Add\" into \"Add\"", "click the \"Add to list\" button", "then the window says \"List: milk\""].map(String::from).to_vec();
+        let fix = json!({ "index": 1, "from": "Add to list", "to": "Add item" });
+        assert_eq!(with_repair(&lines, &fix).unwrap()[2], "click the \"Add item\" button");
+        let fix = json!({ "index": 0, "from": "Add", "to": "Item" });
+        assert_eq!(with_repair(&lines, &fix).unwrap()[1], "type \"Add\" into \"Item\"", "the field, not the typed words");
+        assert!(with_repair(&lines, &Value::Null).is_none());
     }
 
     /// A yes is asked only for a control the engine can pick; a missing or
