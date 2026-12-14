@@ -209,7 +209,7 @@ fn mark(list: &mut [Recipe], ids: &[i64], stepped_in: bool, note: &str, now: i64
 
 /// The parts of a request ("rename it, then move it to invoices and email
 /// it"), each looked up on its own as well as the whole.
-fn parts(task: &str) -> Vec<String> {
+pub fn parts(task: &str) -> Vec<String> {
     let lower = task.to_lowercase();
     let mut out = vec![lower.clone()];
     let mut rest = lower.as_str();
