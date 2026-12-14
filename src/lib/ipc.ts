@@ -905,7 +905,7 @@ export const api = {
   readChatAttachment: (name: string, data: string) => call<{ text: string; truncated: boolean; staged?: string | null }>("read_chat_attachment", { name, data }, () => { throw new Error("Reading PDF and Office files needs the Windows desktop app."); }),
   getSettings: () => call<Settings>("get_settings", undefined, () => MOCK_SETTINGS),
   saveSettings: (settings: Settings) =>
-    call<Settings>("save_settings", { settings }, () => settings),
+    call<Settings>("save_settings", { settings }, () => Object.assign(MOCK_SETTINGS, settings)),
 
   listFlows: () => call<Flow[]>("list_flows", undefined, () => []),
   runFlow: (id: string) => call<void>("run_flow", { id }, () => undefined),
