@@ -10,3 +10,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - Pressing **Use recommended settings** now saves right away, reads the settings back to check them, and shows a green "Saved and checked" box. If something didn't save, it says so in amber instead.
 - A task you've taught Izuki and that has worked 3+ times (checked) now runs straight from your saved steps when you ask for it again: no AI, faster, and it works offline. Izuki still checks the result, and asks before Send, Delete or Pay.
 - Skills now chain: ask "rename my latest download, then move it to invoices" and Izuki runs your two saved skills one after the other, checking each. If the second one goes wrong, it tells you what it already did instead of starting over.
+- My Skills and Easy settings now wear the same liquid glass: the trust tiles show a real fill from your record, and the checked result settles in without a bounce. Reduced motion is respected. (Freebuff)
