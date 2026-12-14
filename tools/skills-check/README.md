@@ -163,3 +163,16 @@ Cases are selected with `?case=`. The safe default is `save`.
 3. Add the direct action to the self-test.
 4. Run `--self-test` and the scenario command. Do not turn a missing check
    into a pass.
+
+## Live router check (real desktop)
+
+`node tools/skills-check/live-router.mjs <izuki.exe>` checks the router end to end. It needs a test-copy build with the pages inside (`npm run build`, then `cargo build --features tauri/custom-protocol`).
+
+What it does:
+- Seeds two made-up trusted skills into a fresh test copy (`IZUKI_INSTANCE=routercheck`).
+- Opens `live-list.html` in a Chrome app window with a throwaway profile.
+- Sends two requests through the real chat command, after a short chat: one skill, then two chained.
+- Passes only if both are replayed with no AI, each check sees the page's new title, and each run adds a win.
+- Removes the copy's data and the profile afterwards.
+
+It types into that window, so run it on a PC nobody is using. It never touches the installed app. Edge isn't used, because a fresh Edge profile signs in with the Windows account.
