@@ -5163,6 +5163,9 @@ fn run_task(
     // The app that was in front before this round's steps (see unexpected_app_note).
     let mut front_before = String::new();
     let mut done_so_far: Vec<String> = resumed;
+    // The same steps as a skill keeps them: by name where Windows named the
+    // control, so a skill learned here can later be replayed with no AI.
+    let mut learned: Vec<String> = done_so_far.clone();
     *PENDING_UNCONFIRMED.lock() = None;
     let _ledger = RunLedger::new(my_task);
     // Steps that brought up windows the task never mentioned.
@@ -6031,6 +6034,8 @@ fn run_task(
         places_seen.extend(places_now);
         done_so_far.extend(steps.iter().take(executed).map(describe_step));
         done_so_far.extend(people.iter().cloned());
+        learned.extend(steps.iter().take(executed).map(skill_step));
+        learned.extend(people.iter().cloned());
         checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
         // Another AI's answer typed in: read the box back, start and end (the
         // hands only check short text themselves).
@@ -6053,6 +6058,7 @@ fn run_task(
                     Ok(Gated::Ran) => {
                         all_steps.extend(g.steps.iter().cloned());
                         done_so_far.extend(g.steps.iter().map(describe_step));
+                        learned.extend(g.steps.iter().map(skill_step));
                         checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
                         told = Some(format!("The person approved “{}” and it was done. Check this fresh screen that it went through, then finish or carry on.", g.name));
                     }
@@ -6357,7 +6363,7 @@ fn run_task(
     // that did no step (no key, offline, a model error) followed none, so it
     // blames none. A lock screen ends the task too, but it is nobody's Stop.
     let stopped = automation::stopped_by_person();
-    let followed: Vec<i64> = skills.iter().filter(|r| crate::recipes::followed(r, &done_so_far)).map(|r| r.id).collect();
+    let followed: Vec<i64> = skills.iter().filter(|r| crate::recipes::followed(r, &done_so_far) || crate::recipes::followed(r, &learned)).map(|r| r.id).collect();
     if !checked && !followed.is_empty() && (alive() || stopped) {
         let at = done_so_far.last().map(|l| format!("after step {}: {}", done_so_far.len(), l)).unwrap_or_else(|| "before its first step".into());
         crate::recipes::failed(&followed, stopped, &at);
@@ -6365,7 +6371,7 @@ fn run_task(
     if checked && !done_so_far.is_empty() {
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
-        let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
+        let route: Vec<String> = learned.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
         crate::recipes::remember(request_words(&prompt), &uia::foreground_app(), &route, &followed);
     }
 
@@ -7572,6 +7578,20 @@ pub fn answer_help(answer: Option<DrawSession>) -> bool {
 }
 
 /// A step in a few words, for "already done" in the next round's prompt.
+/// A step as a skill keeps it. A click or typing on a control Windows named
+/// (the screen parser's grounding, never the model's word) is kept the way
+/// Show me once writes it, `click the "Save" button`, so replay can run it
+/// with no AI; anything else as `describe_step` says it.
+fn skill_step(s: &ActionStep) -> String {
+    let g = s.grounding.as_ref();
+    match s.action {
+        Intent::Click => g.and_then(|g| crate::watch::click_step(&g.kind, &g.name)),
+        Intent::Type => g.and_then(|g| crate::watch::typed_step(&g.name, s.text_to_type.as_deref().unwrap_or(""), false)),
+        _ => None,
+    }
+    .unwrap_or_else(|| describe_step(s))
+}
+
 fn describe_step(s: &ActionStep) -> String {
     let what = match s.action {
         Intent::Type => format!("typed \"{}\"", s.text_to_type.as_deref().unwrap_or("").chars().take(40).collect::<String>()),
@@ -9536,6 +9556,23 @@ mod own_words_tests {
         assert_eq!(own_words(&page), None, "text on a page never picks a skill");
         assert_eq!(request_words(&page), "what is this?", "a skill learned from it is named after the request");
         assert_eq!(request_words(&wrapped), asked, "not after the chat around it");
+    }
+
+    #[test]
+    fn steps_on_named_controls_are_learned_by_name_and_replay() {
+        let named = |kind: &str, name: &str| Some(crate::uia::ControlIdentity { runtime_id: vec![1], window: 1, rect: Rect::default(), kind: kind.into(), name: name.into() });
+        let step = |v: serde_json::Value| -> ActionStep { serde_json::from_value(v).unwrap() };
+        let mut click = step(serde_json::json!({ "action": "click", "x": 40, "y": 60, "reasoning": "save it" }));
+        click.grounding = named("Button", "Save");
+        let mut typed = step(serde_json::json!({ "action": "type", "x": 40, "y": 20, "text_to_type": "report", "reasoning": "name it" }));
+        typed.grounding = named("Edit", "File name");
+        let blind = step(serde_json::json!({ "action": "click", "x": 40, "y": 60, "reasoning": "save it" }));
+        assert_eq!(skill_step(&typed), "type \"report\" into \"File name\"");
+        assert_eq!(skill_step(&click), "click the \"Save\" button");
+        assert_eq!(skill_step(&blind), describe_step(&blind), "no name from Windows: as before, never a guessed name");
+        let lines = [skill_step(&typed), skill_step(&click)];
+        let (_, steps, _) = crate::replay::plan(&lines).expect("a skill the agent learned this way replays with no AI");
+        assert_eq!(steps.len(), 2);
     }
 }
 
