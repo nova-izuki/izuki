@@ -126,6 +126,11 @@ fn upgrade(list: &mut [Recipe]) {
         if r.id == 0 {
             r.id = r.at - i as i64;
         }
+        // Skills learned in a chat before 1.0.246 were named with the chat
+        // the agent was given after the request: keep only the request.
+        if let Some((asked, _)) = r.task.split_once("\n\n(") {
+            r.task = asked.trim().to_string();
+        }
     }
 }
 
@@ -420,6 +425,13 @@ pub fn export() -> anyhow::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_skill_named_with_the_chat_keeps_only_the_request() {
+        let mut list = vec![Recipe::new("save my list\n\n(The conversation just before, oldest first \u{2014} use it\nUser: hi", "notepad.exe", &["click the \"Save\" button".to_string()], 5)];
+        upgrade(&mut list);
+        assert_eq!(list[0].task, "save my list");
+    }
+
     use super::*;
 
     fn s(v: &[&str]) -> Vec<String> {
