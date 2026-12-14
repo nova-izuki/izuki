@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, Sparkles } from "lucide-react";
 import { api } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
 import { brainReady } from "../lib/setup";
@@ -30,15 +30,38 @@ export function EasySettings() {
   const setSetupOpen = useIzuki((s) => s.setSetupOpen);
   const setTab = useIzuki((s) => s.setTab);
   const [said, setSaid] = useState<string | null>(null);
+  // The recommended button's result: shown only after the saved settings were read back.
+  const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const useRecommended = () => {
+  const useRecommended = async () => {
+    setSaid(null);
+    setDone(null);
+    setSaving(true);
     patch(EASY_PICKS);
-    const brain = brainReady(settings);
-    setSaid(brain ? "Recommended settings are on. Change any answer below." : "Recommended settings are on. Last step: pick Izuki's AI.");
-    if (!brain) setSetupOpen(true);
+    try {
+      await useIzuki.getState().flushSettings();
+      const saved = await api.getSettings();
+      const missed = (Object.keys(EASY_PICKS) as (keyof Settings)[]).filter((k) => saved[k] !== EASY_PICKS[k]);
+      if (missed.length) {
+        setDone({ ok: false, text: `Some settings didn't stick (${missed.join(", ")}). Press the button again, or set them below.` });
+        return;
+      }
+      const brain = brainReady(saved);
+      setDone({
+        ok: true,
+        text: `Saved and checked. Izuki now asks only when it matters and learns how you work, on this PC only.${brain ? "" : " Last step: pick Izuki's AI."}`,
+      });
+      if (!brain) setSetupOpen(true);
+    } catch (e) {
+      setDone({ ok: false, text: `Couldn't confirm the save: ${String(e)}. Press the button again.` });
+    } finally {
+      setSaving(false);
+    }
   };
   const set = (p: Partial<Settings>) => {
     setSaid(null);
+    setDone(null);
     patch(p);
   };
   const seeMemory = () => {
@@ -52,9 +75,20 @@ export function EasySettings() {
         <div className="text-[16px] font-semibold tracking-[-0.01em] text-izk-ink">Make Izuki yours</div>
         <div className="mt-0.5 text-[12px] leading-snug text-izk-muted">Three simple choices. Izuki handles the rest.</div>
       </div>
-      <button type="button" onClick={useRecommended} className="izk-btn-primary izk-no-drag inline-flex h-[40px] items-center justify-center gap-2 px-4 text-[13px] font-semibold">
-        <Sparkles size={15} /> Use recommended settings
+      <button
+        type="button"
+        onClick={() => void useRecommended()}
+        disabled={saving}
+        className="izk-btn-primary izk-no-drag inline-flex h-[40px] items-center justify-center gap-2 px-4 text-[13px] font-semibold disabled:opacity-70"
+      >
+        <Sparkles size={15} /> {saving ? "Saving…" : "Use recommended settings"}
       </button>
+      {done && (
+        <div role="status" className={`izk-easy-done -mt-1 flex items-start gap-2 rounded-[12px] border px-3 py-2 text-[12px] leading-snug ${done.ok ? "is-ok" : "is-bad"}`}>
+          {done.ok ? <Check size={14} strokeWidth={3} className="mt-[1px] flex-none" /> : <AlertTriangle size={14} className="mt-[1px] flex-none" />}
+          <span>{done.text}</span>
+        </div>
+      )}
       {said && (
         <div role="status" className="-mt-2 text-[11.5px] text-izk-muted">
           {said}

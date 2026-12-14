@@ -2770,6 +2770,9 @@ html.izuki-overlay .izk-approval-said { padding: 8px 12px; border-radius: 12px; 
   html.izuki-overlay .izk-approval-draft pre { transition: none; }
 }
 
+/* The recommended button's checked result: green when read back, amber when not. */
+.izk-easy-done.is-ok { border-color: rgba(74, 222, 128, 0.4); background: rgba(74, 222, 128, 0.1); color: #d6f5e0; }
+.izk-easy-done.is-bad { border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.1); color: #fbe7b5; }
 /* Easy settings (EasySettings.tsx): the answer in use wears the accent. */
 .izk-easy-choice.is-on {
   border-color: rgba(var(--izk-a), 0.55);
