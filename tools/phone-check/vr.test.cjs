@@ -619,6 +619,29 @@ test("a hologram from the AI: checked and trimmed, never code, no loops", () => 
   assert.ok(!/[{}`*]/.test(parseHolo('{"say":"**Hi** `x`","items":[{"label":"A"},{"label":"B"}]}').say));
   assert.match(HOLO_SYSTEM, /never give the answer/);
   assert.match(HOLO_SYSTEM, /Never invent facts/);
+  assert.ok(HOLO_SYSTEM.includes('"shape": "sphere|box|cylinder|cone|ring|capsule|wing|wheel|plate"'), "the prompt names every real shape");
+});
+
+test("every hologram part can have its real shape, and an unknown one is a sphere", () => {
+  const shapes = ["sphere", "box", "cylinder", "cone", "ring", "capsule", "wing", "wheel", "plate"];
+  const one = (shape) => parseHolo(JSON.stringify({ kind: "model", say: "Here.", items: [
+    { label: "Part", shape }, { label: "Other" }, { label: "Third" },
+  ] }));
+  for (const shape of shapes) assert.equal(one(shape).items[0].shape, shape, shape + " is kept");
+  assert.equal(one("pyramid").items[0].shape, "sphere", "an unknown shape is a sphere");
+});
+
+test("hologram parts use one shared geometry per real shape", () => {
+  const scene = read("docs/app/vr-scene.src.js");
+  assert.match(scene, /const holoShapeGeo = \{/);
+  assert.match(scene, /CapsuleGeometry/);
+  for (const shape of ["box", "cylinder", "cone", "ring", "capsule", "wing", "wheel", "plate"]) {
+    assert.match(scene, new RegExp("\\b" + shape + ": (holoSphere|track\\()"), shape + " has a shared geometry");
+  }
+  assert.match(scene, /new Mesh\(holoShapeGeo\[shape\] \|\| holoSphere, mat\)/, "the part uses the shared shape");
+  assert.match(scene, /shape === "wing"/, "a wing lies flat");
+  assert.match(scene, /shape === "wheel"/, "a wheel gets spokes");
+  assert.match(scene, /it\.shape && it\.shape !== "sphere" \? 1\.8 : 1\.45/, "the cage clears a wider part");
 });
 
 test("search the web: the room's browser opens; with your PC up, the PC searches", async () => {

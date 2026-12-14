@@ -374,6 +374,7 @@
     return !SOCIAL.test(t) || REQUEST.test(t);
   }
   const HOLO_KINDS = ["model", "map", "steps", "timeline", "chart", "sketch"];
+  const HOLO_SHAPES = ["sphere", "box", "cylinder", "cone", "ring", "capsule", "wing", "wheel", "plate"];
   // "Draw it": the real shape of a thing, from simple 3D pieces (vr.js parseSketch, scene sketchShow).
   const SKETCH_TYPES = ["line", "curve", "arrow", "circle", "spiral", "wave", "sphere", "cone", "cylinder", "box"];
   // "Imagine a…": a place goes to dream mode, a thing gets drawn.
@@ -656,7 +657,7 @@
     "Use kind sketch whenever the thing has a real shape worth seeing (a volcano, a rocket, a heart, a cell, a bridge, DNA, an engine, a wave, the water cycle): draw it from shapes, not items, and teach it with steps.",
     'shapes (sketch only, 3 to 16, in a box from -1 to 1 on each axis; x right, y up, z towards the person; centre the thing): each {"type": "line|curve|arrow|circle|spiral|wave|sphere|cone|cylinder|box", "points": [[x,y,z], ...] (line, curve, arrow: 2 to 12 points), "center": [x,y,z], "radius": 0.05-1, "height": 0.05-2 (cone, cylinder, spiral), "size": [w,h,d] (box), "axis": "x|y|z" (circle, cylinder, cone, spiral), "turns": 1-6 (spiral), "color": "teal|sky|violet|rose|amber|lime|white", "label": "1 to 3 words or empty", "flow": true if something moves along it (lava up a pipe, blood, air, current), "spin": true to turn slowly, "pulse": true to glow in and out}. Cones point up their axis (a volcano is a cone with its tip at the top).',
     "kind: model = real things in space (planets round a star, an atom, the parts of an engine or a cell; use orbit to put one round another); map = one idea in the middle (item 0) and the ideas around it; steps = a process in order; timeline = events in time; chart = numbers to compare.",
-    'items: 3 to 8, each {"label": "1 to 3 words", "note": "up to 7 words", "size": 1-5, "color": "teal|sky|violet|rose|amber|lime|white", "orbit": index of the item it circles or -1, "link": [indexes it connects to], "when": "short date (timeline)", "value": number (chart)}.',
+    'items: 3 to 8, each {"label": "1 to 3 words", "note": "up to 7 words", "shape": "sphere|box|cylinder|cone|ring|capsule|wing|wheel|plate", "size": 1-5, "color": "teal|sky|violet|rose|amber|lime|white", "orbit": index of the item it circles or -1, "link": [indexes it connects to], "when": "short date (timeline)", "value": number (chart)}. Give each part the shape it really has: a wing is wing, a wheel is wheel, a plate is plate; sphere when you are unsure.',
     "say: what you say first, out loud: 2 to 3 short spoken sentences, plain words. title: up to 6 words. unit: the chart's unit, else empty.",
     'photo: the English Wikipedia article title whose photo shows the real thing (for example "Mount St. Helens", "Human heart", "Saturn V", "Golden Gate Bridge"), or "" when there\'s nothing real to show.',
     'steps: for a lesson or anything with stages, 2 to 5 steps, each {"say": "1 or 2 spoken sentences", "focus": [indexes of the items (or shapes) it is about]}; otherwise [].',
@@ -711,6 +712,7 @@
       return {
         label: words(x.label, 28),
         note: words(x.note, 60),
+        shape: HOLO_SHAPES.includes(x.shape) ? x.shape : "sphere",
         size: Math.max(1, Math.min(5, Math.round(Number(x.size) || 2))),
         color: HOLO_PALETTE.includes(x.color) ? x.color : HOLO_PALETTE[i % 6],
         // Only round one that comes earlier: no loops, and a moon can circle a planet.
