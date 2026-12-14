@@ -892,6 +892,16 @@ test("in a headset call you can talk over Izuki, and voice bars show it hears yo
   assert.match(scene, /const on = view\.state === "listening";/, "bars only while listening");
 });
 
+test("a thin listening ring shows after a tap and is not drawn when hidden", () => {
+  const scene = read("docs/app/vr-scene.src.js");
+  assert.match(scene, /const listenRing = new Mesh\(track\(new TorusGeometry\(0\.112, 0\.0022, 8, 128\)\)/, "a full hairline ring");
+  assert.match(scene, /listenRing\.visible = false/, "hidden at rest");
+  assert.match(scene, /const listenOn = view\.state === "listening";/, "only while the call listens");
+  assert.match(scene, /listenMat\.opacity \+= \(\(listenOn \? 0\.58 \+ view\.mic \* 0\.22 : 0\)/, "brightens with the mic");
+  assert.match(scene, /listenRing\.scale\.setScalar\(1 \+ \(calm \? 0 :/, "reduced motion keeps it still");
+  assert.match(scene, /if \(!listenOn && listenMat\.opacity <= 0\.004\)/, "fades out, then stops drawing");
+});
+
 test("a lesson plays by itself, moving step by step in time with the voice, with light flowing", () => {
   const { lessonTimes } = helpers;
   const h = { say: "one two three four five", steps: [{ say: "six seven eight" }, { say: "nine ten" }] };
