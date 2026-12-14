@@ -10,6 +10,7 @@ import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
 import type { DesktopBounds, Settings, StatusEvent } from "../lib/types";
 import { handOffMark } from "../lib/quickTouchBridge";
 import { lockHit, unlockHit } from "../lib/hitTest";
+import { workArea } from "../lib/floating";
 
 type Phase =
   | "listening"
@@ -89,6 +90,17 @@ export function QuickTouch({
   const [point, setPoint] = useState<TouchPoint>({ x: 0, y: 0 });
   const [placed, setPlaced] = useState<TouchPoint | null>(null);
   const [cardSize, setCardSize] = useState({ w: W, h: H });
+  // The overlay covers the whole desktop, taskbar included. Keep the
+  // floating button inside the work area so it is not on the clock, and
+  // give it a 44 px tap target: the old 36 px corner button was easy to
+  // miss with a finger.
+  const [desk, setDesk] = useState(() => workArea());
+  useEffect(() => {
+    const refit = () => setDesk(workArea());
+    refit();
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
+  }, []);
   const cardRef = useRef<HTMLDivElement>(null);
   const [context, setContext] = useState<TouchContext | null>(null);
   const [draft, setDraft] = useState("");
@@ -693,9 +705,13 @@ export function QuickTouch({
           onClick={() => void api.quickTouchShow().catch(() => undefined)}
           aria-label="Open Quick Touch"
           title="Quick Touch"
-          className="fixed bottom-5 right-5 z-[2147482350] grid h-9 w-9 place-items-center rounded-full border border-white/15 bg-[#090d14]/90 text-izk-teal shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-xl transition-transform hover:scale-105"
+          style={{
+            right: Math.max(16, window.innerWidth - desk.right + 24),
+            bottom: Math.max(16, window.innerHeight - desk.bottom + 24),
+          }}
+          className="fixed z-[2147482350] grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-[#090d14]/90 text-izk-teal shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-xl transition-transform hover:scale-105"
         >
-          <Mic size={15} strokeWidth={2.2} />
+          <Mic size={18} strokeWidth={2.2} />
         </button>
       )}
       <AnimatePresence>

@@ -65,7 +65,7 @@ owner at the machine.
 
 **Activation.** A global shortcut (default `Ctrl+Alt+Q`), a configurable
 pointer gesture, an explicit **Open Quick Touch** button in Settings, and an
-optional 36 px floating button at the bottom-right of the desktop (off by
+optional 44 px floating button above the taskbar at the bottom-right of the desktop (off by
 default). Gestures: Ctrl + right-click, an opt-in stationary right-button
 hold (a normal short right-click still opens its menu), middle-button hold,
 side button 1, side button 2, or off. A Ctrl+right drag is rejected by
