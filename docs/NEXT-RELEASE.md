@@ -4,4 +4,5 @@ Codex and Freebuff: add one line per change you pushed. Write it in plain
 words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
+- "Bring Freebuff to the front", "switch to Chrome", "pull up Spotify": Izuki now brings an open app forward at once, with no AI and no guessing. It used to take the AI several tries. (Claude)
 - Skills now have a repeatable lab: the same saved skill is replayed on changed screens (moved, restyled, resized, renamed, a decoy, a dialog, a slow button) and scored for real completion, safe stops, AI calls and time. All 10 cases pass with 0 false successes and 0 AI calls. (Freebuff)
