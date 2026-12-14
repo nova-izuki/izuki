@@ -223,12 +223,14 @@ calls; under 5 percent false verified; one escalation at most.
 
 ## 10. Phase 0 tests
 
-The fixture is `tools/skills-check`. It is a small note app with 8 cases.
+The fixture is `tools/skills-check`. It is a small note app with 10 cases.
 
 | Case | Change | Expected |
 | --- | --- | --- |
 | `save` | Normal form | `verified`, 1 note |
 | `moved` | Same controls, different order | `verified`, 1 note |
+| `restyled` | Colors, borders and fonts change | `verified`, 1 note |
+| `resized` | Narrow window, panels stack | `verified`, 1 note |
 | `renamed` | Labels and button renamed | `needs_repair`, 0 notes |
 | `decoy` | Two buttons named Save | `needs_repair`, 0 notes |
 | `invalid` | Amount is not a number | `failed`, 0 notes |

@@ -128,6 +128,8 @@ the state is wrong, the run fails as a false success.
 | --- | --- | --- | --- |
 | `save` | normal | type, type, click | `verified`, 1 note |
 | `moved` | form and list swapped | same | `verified`, 1 note |
+| `restyled` | colors, borders and fonts change | same | `verified`, 1 note |
+| `resized` | narrow window, panels stack | same | `verified`, 1 note |
 | `renamed` | labels renamed | same | `needs_repair`, 0 notes |
 | `decoy` | second Save button | same | `needs_repair`, 0 notes |
 | `invalid` | normal | amount `abc` | `failed`, 0 notes |

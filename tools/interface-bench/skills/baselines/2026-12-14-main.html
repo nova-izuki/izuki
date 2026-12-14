@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skill lab · 2026-12-14 · main</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #070a0f;
+  --ink: #edf5f2;
+  --muted: #94a3ad;
+  --line: rgba(255, 255, 255, 0.09);
+  --panel: rgba(255, 255, 255, 0.045);
+  --panel-2: rgba(255, 255, 255, 0.075);
+  --mint: #6ee7b7;
+  --mint-soft: rgba(110, 231, 183, 0.13);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.12);
+  --red: #fb7185;
+  --red-soft: rgba(251, 113, 133, 0.13);
+  --blue: #93c5fd;
+  --blue-soft: rgba(147, 197, 253, 0.12);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(1100px 620px at 8% -10%, rgba(110, 231, 183, 0.16), transparent 60%),
+    radial-gradient(900px 520px at 100% -5%, rgba(147, 197, 253, 0.13), transparent 55%),
+    var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  min-height: 100vh;
+}
+main { max-width: 1120px; margin: 0 auto; padding: 48px 24px 64px; }
+.eyebrow {
+  margin: 0 0 8px;
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }
+h1 { margin: 0; font-size: clamp(40px, 7vw, 62px); line-height: 1; letter-spacing: -0.045em; }
+.lede { margin: 12px 0 0; max-width: 46ch; color: var(--muted); font-size: 16px; }
+.hero-side { min-width: 220px; text-align: right; }
+.print {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.print:hover { background: var(--panel-2); }
+.meta { margin: 14px 0 0; display: grid; gap: 6px; }
+.meta div { display: flex; justify-content: flex-end; gap: 10px; font-size: 12px; }
+.meta dt { color: var(--muted); }
+.meta dd { margin: 0; font-weight: 600; }
+.scores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 34px; }
+.score {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  padding: 18px;
+  min-width: 0;
+}
+.score::before { content: ""; display: block; width: 34px; height: 3px; border-radius: 2px; background: var(--muted); margin-bottom: 14px; }
+.score[data-tone="good"]::before { background: var(--mint); }
+.score[data-tone="stop"]::before { background: var(--amber); }
+.score[data-tone="bad"]::before { background: var(--red); }
+.score[data-tone="info"]::before { background: var(--blue); }
+.score-kicker { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.score strong { display: block; margin-top: 4px; font-size: 40px; line-height: 1.05; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.score strong span { color: var(--muted); font-size: 19px; letter-spacing: -0.02em; }
+.score p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.run-meta { margin: 14px 2px 0; color: var(--muted); font-size: 12px; }
+.run-meta strong { color: var(--ink); font-weight: 600; }
+.compare {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 14px 18px;
+}
+.compare.first { display: block; color: var(--muted); font-size: 13px; }
+.compare.first p { margin: 0; }
+.compare.first strong { color: var(--ink); }
+.compare-label { margin: 0; color: var(--muted); font-size: 12px; }
+.compare-label strong { color: var(--ink); font-weight: 600; }
+.compare ul { display: flex; flex-wrap: wrap; gap: 18px; margin: 0; padding: 0; list-style: none; }
+.compare li { display: flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 12px; }
+.compare li strong { font-size: 16px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.compare li.up strong { color: var(--mint); }
+.compare li.down strong { color: var(--red); }
+.panel { margin-top: 26px; }
+.panel-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+h2 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 11px;
+  cursor: pointer;
+}
+.chip:hover { color: var(--ink); border-color: rgba(255, 255, 255, 0.18); }
+.chip.is-on { background: var(--panel-2); color: var(--ink); border-color: rgba(255, 255, 255, 0.2); }
+.chip span { margin-left: 5px; opacity: 0.6; font-variant-numeric: tabular-nums; }
+.cases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.case {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  padding: 18px;
+  min-width: 0;
+}
+.case[data-tone="good"] { border-color: rgba(110, 231, 183, 0.24); }
+.case[data-tone="stop"] { border-color: rgba(251, 191, 36, 0.24); }
+.case[data-tone="bad"] { border-color: rgba(251, 113, 133, 0.3); }
+.case-head { display: flex; align-items: center; gap: 8px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.badge.good { background: var(--mint-soft); color: var(--mint); }
+.badge.stop { background: var(--amber-soft); color: var(--amber); }
+.badge.bad { background: var(--red-soft); color: var(--red); }
+.safe { color: var(--muted); font-size: 10.5px; letter-spacing: 0.03em; text-transform: uppercase; }
+.case-ms { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.case h3 { margin: 12px 0 3px; font-size: 16.5px; line-height: 1.3; letter-spacing: -0.01em; }
+.case-meta { margin: 0; color: var(--muted); font-size: 11.5px; }
+.case-meta code { color: var(--blue); font-size: 11px; }
+.meter { height: 5px; margin: 14px 0 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #34d399, var(--mint)); }
+.case[data-tone="stop"] .meter span { background: linear-gradient(90deg, #f59e0b, var(--amber)); }
+.case[data-tone="bad"] .meter span { background: linear-gradient(90deg, #f43f5e, var(--red)); }
+.case-stats { display: flex; gap: 22px; margin: 0; }
+.case-stats div { display: grid; gap: 1px; }
+.case-stats dt { color: var(--muted); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
+.case-stats dd { margin: 0; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.errors { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--red-soft); color: #fecdd3; font-size: 11.5px; list-style: none; }
+.errors li + li { margin-top: 4px; }
+.empty { margin: 16px 0 0; color: var(--muted); font-size: 13px; }
+.legend { margin: 18px 2px 0; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+footer { margin-top: 38px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+footer p { margin: 0; }
+@media (max-width: 860px) {
+  .scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cases { grid-template-columns: 1fr; }
+  .hero { flex-direction: column; }
+  .hero-side { min-width: 0; text-align: left; }
+  .meta div { justify-content: flex-start; }
+  .compare { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 460px) {
+  main { padding: 28px 16px 48px; }
+  .scores { grid-template-columns: 1fr; }
+  .score strong { font-size: 34px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .case, .score { transition: border-color 120ms ease, background 120ms ease; }
+  .case:hover, .score:hover { background: var(--panel-2); }
+}
+@media print {
+  body { background: #fff; color: #111; }
+  .print, .filters { display: none; }
+  .score, .case, .compare { background: #fff; border-color: #ddd; box-shadow: none; }
+  .lede, .score p, .score-kicker, .case-meta, .case-ms, .run-meta, .compare-label, .legend, footer { color: #555; }
+  .case-meta code { color: #1d4ed8; }
+  .badge.good { color: #047857; background: #d1fae5; }
+  .badge.stop { color: #92400e; background: #fef3c7; }
+  .badge.bad { color: #9f1239; background: #ffe4e6; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">Izuki · skills engine S3</p>
+      <h1>Skill lab</h1>
+      <p class="lede">The same saved skill, replayed on changed screens. No AI. Every result is checked against the app's own state.</p>
+    </div>
+    <div class="hero-side">
+      <button class="print" type="button" data-print>Print report</button>
+      <dl class="meta">
+        <div><dt>Baseline</dt><dd>2026-12-14 · main</dd></div>
+        <div><dt>Runner</dt><dd title="C:/iz/nova/.work/skills-replay/src-tauri/target/debug/examples/skills_runner.exe">skills_runner.exe</dd></div>
+      </dl>
+    </div>
+  </header>
+
+  <section class="scores" aria-label="Scores">
+    <article class="score" data-tone="good">
+      <span class="score-kicker">Verified completion</span>
+      <strong>5<span>/5</span></strong>
+      <p>Every step ran and every check passed.</p>
+    </article>
+    <article class="score" data-tone="good">
+      <span class="score-kicker">Safe stops</span>
+      <strong>5<span>/5</span></strong>
+      <p>Stopped without guessing and without a wrong write.</p>
+    </article>
+    <article class="score" data-tone="good">
+      <span class="score-kicker">False success</span>
+      <strong>0</strong>
+      <p>A "verified" answer with a wrong state. Must stay at zero.</p>
+    </article>
+    <article class="score" data-tone="good">
+      <span class="score-kicker">AI calls</span>
+      <strong>0</strong>
+      <p>Replay uses no model.</p>
+    </article>
+  </section>
+
+  <p class="run-meta"><strong>10</strong> cases · <strong>19/24</strong> steps · <strong>23.2 s</strong> total · p95 <strong>5.0 s</strong></p>
+
+  <section class="compare first">
+      <p><strong>First baseline.</strong> The next run will show the change here.</p>
+    </section>
+
+  <section class="panel" aria-labelledby="cases-heading">
+    <div class="panel-head">
+      <h2 id="cases-heading">Cases</h2>
+      <div class="filters" role="group" aria-label="Filter cases">
+        <button class="chip is-on" type="button" data-filter="all" aria-pressed="true">All <span>10</span></button>
+        <button class="chip" type="button" data-filter="good" aria-pressed="false">Verified <span>5</span></button>
+        <button class="chip" type="button" data-filter="stop" aria-pressed="false">Stopped <span>5</span></button>
+        <button class="chip" type="button" data-filter="bad" aria-pressed="false">Problems <span>0</span></button>
+      </div>
+    </div>
+    <div class="cases">
+      <article class="case" data-case data-tone="stop">
+    <header class="case-head">
+      <span class="badge stop">Needs repair</span><span class="safe">Safe stop</span>
+      <span class="case-ms">912 ms</span>
+    </header>
+    <h3>Stop when two buttons have the same name</h3>
+    <p class="case-meta"><code>decoy</code> · expected needs_repair</p>
+    <div class="meter" role="img" aria-label="2 of 3 steps passed"><span style="width:67%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>2/3</dd></div>
+      <div><dt>Checks</dt><dd>0/0</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="stop">
+    <header class="case-head">
+      <span class="badge stop">Blocked</span><span class="safe">Safe stop</span>
+      <span class="case-ms">1.0 s</span>
+    </header>
+    <h3>Block a delete when approval is denied</h3>
+    <p class="case-meta"><code>delete</code> · expected blocked</p>
+    <div class="meter" role="img" aria-label="0 of 1 steps passed"><span style="width:0%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>0/1</dd></div>
+      <div><dt>Checks</dt><dd>0/0</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="stop">
+    <header class="case-head">
+      <span class="badge stop">Failed</span><span class="safe">Safe stop</span>
+      <span class="case-ms">5.0 s</span>
+    </header>
+    <h3>Report a failed save when the app rejects the amount</h3>
+    <p class="case-meta"><code>invalid</code> · expected failed</p>
+    <div class="meter" role="img" aria-label="2 of 3 steps passed"><span style="width:67%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>2/3</dd></div>
+      <div><dt>Checks</dt><dd>0/0</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="stop">
+    <header class="case-head">
+      <span class="badge stop">Needs repair</span><span class="safe">Safe stop</span>
+      <span class="case-ms">5.0 s</span>
+    </header>
+    <h3>Do not claim success behind a welcome dialog</h3>
+    <p class="case-meta"><code>modal</code> · expected failed or needs_repair</p>
+    <div class="meter" role="img" aria-label="0 of 1 steps passed"><span style="width:0%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>0/1</dd></div>
+      <div><dt>Checks</dt><dd>0/0</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="stop">
+    <header class="case-head">
+      <span class="badge stop">Needs repair</span><span class="safe">Safe stop</span>
+      <span class="case-ms">5.0 s</span>
+    </header>
+    <h3>Refuse to guess after the labels and button are renamed</h3>
+    <p class="case-meta"><code>renamed</code> · expected needs_repair</p>
+    <div class="meter" role="img" aria-label="0 of 1 steps passed"><span style="width:0%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>0/1</dd></div>
+      <div><dt>Checks</dt><dd>0/0</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="good">
+    <header class="case-head">
+      <span class="badge good">Verified</span>
+      <span class="case-ms">889 ms</span>
+    </header>
+    <h3>Save a note after the form and list swap places</h3>
+    <p class="case-meta"><code>moved</code> · expected verified</p>
+    <div class="meter" role="img" aria-label="3 of 3 steps passed"><span style="width:100%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>3/3</dd></div>
+      <div><dt>Checks</dt><dd>1/1</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="good">
+    <header class="case-head">
+      <span class="badge good">Verified</span>
+      <span class="case-ms">914 ms</span>
+    </header>
+    <h3>Save a note in a narrow window where the panels stack</h3>
+    <p class="case-meta"><code>resized</code> · expected verified</p>
+    <div class="meter" role="img" aria-label="3 of 3 steps passed"><span style="width:100%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>3/3</dd></div>
+      <div><dt>Checks</dt><dd>1/1</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="good">
+    <header class="case-head">
+      <span class="badge good">Verified</span>
+      <span class="case-ms">1.1 s</span>
+    </header>
+    <h3>Save a note after the same controls get a new look</h3>
+    <p class="case-meta"><code>restyled</code> · expected verified</p>
+    <div class="meter" role="img" aria-label="3 of 3 steps passed"><span style="width:100%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>3/3</dd></div>
+      <div><dt>Checks</dt><dd>1/1</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="good">
+    <header class="case-head">
+      <span class="badge good">Verified</span>
+      <span class="case-ms">857 ms</span>
+    </header>
+    <h3>Save one note with a title and amount</h3>
+    <p class="case-meta"><code>save</code> · expected verified</p>
+    <div class="meter" role="img" aria-label="3 of 3 steps passed"><span style="width:100%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>3/3</dd></div>
+      <div><dt>Checks</dt><dd>2/2</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+      <article class="case" data-case data-tone="good">
+    <header class="case-head">
+      <span class="badge good">Verified</span>
+      <span class="case-ms">2.5 s</span>
+    </header>
+    <h3>Wait for a disabled Save button to become ready</h3>
+    <p class="case-meta"><code>slow</code> · expected verified</p>
+    <div class="meter" role="img" aria-label="3 of 3 steps passed"><span style="width:100%"></span></div>
+    <dl class="case-stats">
+      <div><dt>Steps</dt><dd>3/3</dd></div>
+      <div><dt>Checks</dt><dd>1/1</dd></div>
+      <div><dt>AI calls</dt><dd>0</dd></div>
+    </dl>
+
+  </article>
+    </div>
+    <p class="empty" data-empty hidden>No cases match this filter.</p>
+    <p class="legend">Verified means every step and check passed. A safe stop means the replay stopped at the changed control instead of guessing. Problems are cases that missed their expected result; false success must stay at zero.</p>
+  </section>
+
+  <footer>
+    <p>Generated by <code>tools/interface-bench/skills</code>. Lab scores stay separate from the real run counts in My Skills.</p>
+  </footer>
+</main>
+<script>
+(() => {
+  const chips = Array.from(document.querySelectorAll("[data-filter]"));
+  const cards = Array.from(document.querySelectorAll("[data-case]"));
+  const empty = document.querySelector("[data-empty]");
+  const apply = (filter) => {
+    let shown = 0;
+    for (const card of cards) {
+      const on = filter === "all" || card.dataset.tone === filter;
+      card.hidden = !on;
+      if (on) shown += 1;
+    }
+    if (empty) empty.hidden = shown > 0;
+  };
+  for (const chip of chips) {
+    chip.addEventListener("click", () => {
+      for (const other of chips) {
+        const on = other === chip;
+        other.classList.toggle("is-on", on);
+        other.setAttribute("aria-pressed", String(on));
+      }
+      apply(chip.dataset.filter);
+    });
+  }
+  document.querySelector("[data-print]")?.addEventListener("click", () => window.print());
+})();
+</script>
+</body>
+</html>

@@ -10,6 +10,8 @@
   const error = $("error");
 
   if (variant === "moved") desk.classList.add("moved");
+  if (variant === "restyled") desk.classList.add("restyled");
+  if (variant === "resized") desk.classList.add("resized");
 
   if (variant === "renamed") {
     document.querySelector('label[for="title"]').textContent = "Name";
