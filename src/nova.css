@@ -388,7 +388,7 @@
 /* Home: one statement, one line to type on, one row of verbs. The only
    bright line on the page is the field you type into. */
 .nova-hero {
-  padding: 18px 2px 14px;
+  padding: 14px 2px 0;
 }
 .nova-hero-line {
   display: flex;
@@ -453,7 +453,7 @@
 }
 .nova-ask-label {
   display: block;
-  margin: 16px 2px 9px;
+  margin: 8px 2px 8px;
   font: 600 10.5px/1 var(--nova-display);
   letter-spacing: 0.17em;
   text-transform: uppercase;
