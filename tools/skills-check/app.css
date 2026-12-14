@@ -58,6 +58,47 @@ main.moved {
 .form-panel { grid-area: form; }
 .danger-panel { grid-area: danger; }
 
+/* Same controls, new look: colors, corners, borders and fonts change; every
+   role and name stays. A skill must still find them. */
+main.restyled {
+  gap: 28px;
+}
+
+main.restyled .panel {
+  border: 3px double #8a6d3b;
+  border-radius: 2px;
+  background: #fffaf0;
+  box-shadow: 6px 6px 0 #e4d6b8;
+}
+
+main.restyled h2 {
+  font-family: Georgia, serif;
+  font-size: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+main.restyled button {
+  border-radius: 999px;
+  background: #243b6b;
+}
+
+main.restyled input {
+  border-radius: 0;
+  border-width: 2px;
+}
+
+/* A narrow window: the panels stack. The names and order stay the same. */
+main.resized {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "form"
+    "list"
+    "danger";
+  max-width: 520px;
+  margin: 0 auto;
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);

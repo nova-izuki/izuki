@@ -19,14 +19,14 @@ const { startServer } = require("./server.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const SCENARIOS = path.join(__dirname, "scenarios");
-const OUT = path.join(ROOT, ".work", "skills-check", "last-run.json");
+const DEFAULT_OUT = path.join(ROOT, ".work", "skills-check", "last-run.json");
 const STATUSES = new Set(["verified", "failed", "partial", "blocked", "needs_repair"]);
 
 function usage() {
   console.log(`Usage:
   node tools/skills-check/run.cjs --self-test
   node tools/skills-check/run.cjs --list
-  node tools/skills-check/run.cjs --runner "<command>" [--scenario <id>]
+  node tools/skills-check/run.cjs --runner "<command>" [--scenario <id>] [--out <file>]
 
 The scenario command needs a Phase 1 skill runner. The runner reads one JSON
 object on stdin and writes one JSON object on stdout.`);
@@ -39,6 +39,7 @@ function parseArgs(argv) {
     help: false,
     runner: process.env.IZUKI_SKILLS_RUNNER || "",
     scenario: "",
+    out: process.env.IZUKI_SKILLS_OUT || "",
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -47,6 +48,7 @@ function parseArgs(argv) {
     else if (arg === "--help" || arg === "-h") out.help = true;
     else if (arg === "--runner") out.runner = argv[++i] || "";
     else if (arg === "--scenario") out.scenario = argv[++i] || "";
+    else if (arg === "--out") out.out = path.resolve(process.cwd(), argv[++i] || "");
     else throw new Error(`Unknown argument: ${arg}`);
   }
   return out;
@@ -150,6 +152,20 @@ async function selfTest() {
     await t("moved", async () => {
       await open(cdp, server.origin, "moved");
       assert.equal(await cdp.evaluate("document.getElementById('desk').classList.contains('moved')"), true);
+      await addNote(cdp);
+      await waitState(server, (s) => s.notes.length === 1);
+    });
+
+    await t("restyled", async () => {
+      await open(cdp, server.origin, "restyled");
+      assert.equal(await cdp.evaluate("document.getElementById('desk').classList.contains('restyled')"), true);
+      await addNote(cdp);
+      await waitState(server, (s) => s.notes.length === 1);
+    });
+
+    await t("resized", async () => {
+      await open(cdp, server.origin, "resized");
+      assert.equal(await cdp.evaluate("document.getElementById('desk').classList.contains('resized')"), true);
       await addNote(cdp);
       await waitState(server, (s) => s.notes.length === 1);
     });
@@ -403,6 +419,9 @@ async function runScenarios(args) {
           status: output.status,
           durationMs,
           modelCalls: output.modelCalls,
+          humanHelped: output.humanHelped === true,
+          steps: output.steps || [],
+          checks: output.checks || [],
           state: observed,
           errors,
         });
@@ -443,10 +462,11 @@ async function runScenarios(args) {
     summary,
     scenarios: results,
   };
-  fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, `${JSON.stringify(report, null, 2)}\n`);
+  const outFile = args.out || DEFAULT_OUT;
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  fs.writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
   console.log(`\n${summary.passed}/${summary.total} scenarios pass; false success: ${summary.falseSuccess}`);
-  console.log(`wrote ${OUT}`);
+  console.log(`wrote ${outFile}`);
   if (summary.failed > 0) process.exitCode = 1;
 }
 
