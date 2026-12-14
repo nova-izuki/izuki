@@ -155,6 +155,8 @@ pub enum Ask {
     /// every window of it ("close Chrome", "all the Chrome windows");
     /// `false`: one ("close the Chrome window").
     Close(String, bool),
+    /// "Bring Freebuff to the front", "switch to Chrome": that app's open window, in front.
+    Front(String),
 }
 
 /// Where one app goes.
@@ -373,6 +375,25 @@ fn parse_on_top(s: &str) -> Option<Ask> {
         return window_meant(&app, said_window).then_some(Ask::OnTop(app, true));
     }
     None
+}
+
+/// "Bring Freebuff to the front", "bring up Spotify", "switch to Chrome",
+/// "pull up Notepad". Claimed only when that app has a window open (claims()),
+/// so "switch to dark mode" is left for the rest of Izuki. A bare "bring X"
+/// needs "to the front", "forward" or "up": "bring me a joke" isn't a window.
+fn parse_front(s: &str) -> Option<Ask> {
+    // "Switch to my gaming layout" is a saved layout, not an app.
+    if s.contains(" layout") {
+        return None;
+    }
+    let leads = [" bring up ", " pull up ", " switch over to ", " switch to ", " go back to ", " bring "];
+    let lead = leads.iter().find(|l| s.starts_with(*l))?;
+    if *lead == " bring " && ![" to the front", " to front", " forward", " in front", " up "].iter().any(|w| s.contains(w)) {
+        return None;
+    }
+    let stops: &[&str] = &[" to the front", " to front", " forward ", " in front", " up ", " for me", " please", " so i ", " now "];
+    let (app, _) = app_between(s, &[lead], stops)?;
+    (!app.is_empty()).then_some(Ask::Front(app))
 }
 
 /// "Make Discord see-through", "make this window 50% transparent", "make
@@ -673,7 +694,7 @@ pub fn parse(said: &str) -> Option<Ask> {
         return None;
     }
     // These say "stop" and "don't" themselves ("stop keeping it on top").
-    if let Some(ask) = parse_dim(&s).or_else(|| parse_on_top(&s)).or_else(|| parse_see_through(&s)).or_else(|| parse_only_this(&s)) {
+    if let Some(ask) = parse_dim(&s).or_else(|| parse_on_top(&s)).or_else(|| parse_see_through(&s)).or_else(|| parse_only_this(&s)).or_else(|| parse_front(&s)) {
         return Some(ask);
     }
     if [" dont ", " do not ", " never ", " stop "].iter().any(|w| has(w)) {
@@ -744,6 +765,7 @@ pub fn claims(ask: &Ask, said: &str) -> bool {
         // "Put the chicken in the oven" names no window: not ours.
         Ask::Place(app, _) => app.is_empty() || window_for(app).is_some(),
         Ask::OnTop(app, true) | Ask::SeeThrough(app, Some(_)) | Ask::Close(app, _) => app.is_empty() || window_for(app).is_some(),
+        Ask::Front(app) => window_for(app).is_some(),
         // Letting go: a window that really is on top (one Izuki pinned, or
         // the app named); "stop keeping it on top" in a design app isn't ours.
         Ask::OnTop(app, false) => pinned_named(app).is_some() || top_window_named(app).is_some(),
@@ -767,6 +789,7 @@ pub fn handle(ask: Ask) -> String {
         Ask::Dim(None) => Ok(crate::haze::stop()),
         Ask::OnlyThis => only_this(),
         Ask::Close(app, all) => close_app(&app, all),
+        Ask::Front(app) => front(&app),
     };
     done.unwrap_or_else(|e| e.to_string())
 }
@@ -1678,6 +1701,23 @@ pub fn close_app(_app: &str, _all: bool) -> Result<String> {
     Err(anyhow!("Closing apps works on Windows."))
 }
 
+/// "Bring Freebuff to the front": its window, restored if minimised, in front.
+/// No model and no guessed click: on 13 Dec the agent spent four rounds on it.
+#[cfg(windows)]
+pub fn front(app: &str) -> Result<String> {
+    let (raw, shown) = window_asked(app)?;
+    if !crate::uia::raise_window(raw) {
+        return Err(anyhow!("{shown} is open, but Windows kept it behind. Click it on the taskbar."));
+    }
+    crate::actlog::record("apps", &format!("Brought {shown} to the front"));
+    Ok(format!("{shown} is in front."))
+}
+
+#[cfg(not(windows))]
+pub fn front(_app: &str) -> Result<String> {
+    Err(anyhow!("Bringing apps forward works on Windows."))
+}
+
 /// Izuki is quitting: every window it pinned or made see-through goes back
 /// to normal (a window left see-through after Izuki is gone would stay so
 /// until that app restarts).
@@ -2029,6 +2069,20 @@ mod tests {
         assert_eq!(p("don't move spotify to the other screen"), None);
         assert_eq!(p("turn left at the light"), None);
         assert_eq!(p("put the money in the middle drawer"), Some(Ask::Place("money".into(), Zone::Center)), "parsed, but no window is called that: claims() leaves it");
+    }
+
+    #[test]
+    fn bring_an_app_to_the_front_in_plain_words() {
+        let p = |s: &str| parse(s);
+        let front = |a: &str| Some(Ask::Front(a.into()));
+        assert_eq!(p("bring Freebuff to the front"), front("freebuff"));
+        assert_eq!(p("Hey Nova, bring up Spotify please"), front("spotify"));
+        assert_eq!(p("switch to Chrome"), front("chrome"));
+        assert_eq!(p("pull up notepad for me"), front("notepad"));
+        assert_eq!(p("bring the VS Code window forward"), front("vs code"));
+        assert_eq!(p("go back to Discord"), front("discord"));
+        assert_eq!(p("bring me a joke"), None, "a bare bring isn't a window");
+        assert_eq!(p("how do I switch to dark mode"), None);
     }
 
     #[test]
