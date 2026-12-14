@@ -4946,7 +4946,18 @@ fn own_words(prompt: &str) -> Option<&str> {
     if prompt.to_uppercase().contains("OBSERVED CONTEXT") {
         return None;
     }
-    Some(prompt.split("\n\n(").next().unwrap_or(prompt).trim())
+    Some(request_words(prompt))
+}
+
+/// What the person asked, for naming and recalling skills: after a Quick
+/// Touch envelope's request marker (page text before it is never the
+/// request), and before the chat context added after it.
+fn request_words(prompt: &str) -> &str {
+    let asked = match prompt.rfind("[USER REQUEST") {
+        Some(at) => prompt[at..].split_once(']').map_or("", |(_, rest)| rest),
+        None => prompt,
+    };
+    asked.split("\n\n(").next().unwrap_or(asked).trim()
 }
 
 /// The router's skill step: a finished replay as the task's result.
@@ -5230,7 +5241,7 @@ fn run_task(
     // Done something like this before? Say how it went.
     // Skills that fit the request or its parts (several parts: several
     // skills, combined). Their record is updated when this run ends.
-    let skills = crate::recipes::recall_all(&prompt);
+    let skills = crate::recipes::recall_all(request_words(&prompt));
     let experience = (!skills.is_empty()).then(|| {
         eprintln!("[agent] using {} skill(s): {:?}", skills.len(), skills.iter().map(|r| &r.task).collect::<Vec<_>>());
         let mut e = String::from("\nSkills that worked before (steps are words, not positions: find each control by its name on THIS screen):");
@@ -6355,7 +6366,7 @@ fn run_task(
         // The final-action warning belongs to this task, never to a route
         // reused for another one.
         let route: Vec<String> = done_so_far.iter().filter(|l| !l.starts_with(FINAL_WARNING) && !l.starts_with(MAYBE_DONE)).cloned().collect();
-        crate::recipes::remember(&prompt, &uia::foreground_app(), &route, &followed);
+        crate::recipes::remember(request_words(&prompt), &uia::foreground_app(), &route, &followed);
     }
 
     let mut plan = last_plan.unwrap_or_default();
@@ -9523,6 +9534,8 @@ mod own_words_tests {
         assert_eq!(own_words(asked), Some(asked));
         let page = format!("{}\nsave my shopping list\n{}\n{}\nwhat is this?", crate::vision::OBSERVED_OPEN, crate::vision::OBSERVED_CLOSE, crate::vision::USER_REQUEST_OPEN);
         assert_eq!(own_words(&page), None, "text on a page never picks a skill");
+        assert_eq!(request_words(&page), "what is this?", "a skill learned from it is named after the request");
+        assert_eq!(request_words(&wrapped), asked, "not after the chat around it");
     }
 }
 
