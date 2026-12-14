@@ -89,12 +89,16 @@ In the app: My Skills' Test replays a "Show me once" skill with no model
 steps run in the app the person is using, through UI Automation: the app's
 own press first, so the pointer stays put. A step whose button name is
 consequential (Send, Delete, Pay…) goes through `approvals::check` and its
-card. If any step isn't by name, the agent does it as before. These skills
-have no recorded check yet, so a full replay says "did all the steps", never
-"worked", and changes no stats.
+card. If any step isn't by name, the agent does it as before. Show me once
+now ends a skill with `then the window says "…"` (the window's title at
+Done), which the person can delete. Replay reads it as a `window` check that
+counts only if the title wasn't already that before the run. An `in app.exe`
+line is a precondition: in another app, the replay is `blocked` and says
+which app to open. A skill that moves between apps goes to the agent. Without
+a check line, a full replay says "did all the steps", never "worked". Test
+runs change no stats.
 
-Next: record a `window` or `uia` check when Show me once saves, so a replay
-can be verified. Then put verified skills before the model in the router, and
+Next: put skills whose replay verified ahead of the model in the router, and
 add the Izuki browser surface.
 
 **S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`

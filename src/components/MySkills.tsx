@@ -24,14 +24,19 @@ function health(s: Skill): { tone: "good" | "warn" | "new"; text: string; note?:
 }
 
 /** A no-AI test run in plain words. Doing every step is not proof it worked. */
-function replayLine(r: SkillReplay, steps: number): string {
+function replayLine(r: SkillReplay): string {
   const note = r.evidence?.note ?? "";
   const said = note ? note.charAt(0).toUpperCase() + note.slice(1) : "";
   if (r.status === "verified") return "Worked, and the check passed. No AI used.";
   if (r.status === "needs_repair") return `${said}. Fix that step above, save, then press Test again.`;
   if (r.status === "blocked") return `${said || "You said no"}. Nothing after that ran.`;
-  if (r.steps?.length === steps && r.steps.every((x) => x.status === "passed"))
-    return `Did all ${steps} steps with no AI. Izuki has nothing to check the result against yet, so it doesn't count as worked.`;
+  // A stop is always the last step listed, so all passed means every step ran.
+  const n = r.steps?.length ?? 0;
+  const missed = r.checks?.find((c) => !c.passed);
+  if (n && r.steps?.every((x) => x.status === "passed")) {
+    if (missed) return `Did all ${n} steps with no AI, but the check didn't pass: ${missed.observed}.`;
+    return `Did all ${n} steps with no AI. Izuki has nothing to check the result against yet, so it doesn't count as worked.`;
+  }
   return said || "It didn't work.";
 }
 
@@ -181,7 +186,7 @@ export function MySkills() {
                           onClick={() =>
                             void act(async () => {
                               const r = await api.skillReplay(s.id);
-                              if (r.status !== "unsupported") return setSaid(replayLine(r, s.steps.length));
+                              if (r.status !== "unsupported") return setSaid(replayLine(r));
                               await sendChatCommand(s.task);
                               setSaid("Some steps don't name a control, so Izuki is doing this one with the AI.");
                             }, "")

@@ -254,6 +254,26 @@ pub fn from_text(s: &str) -> Option<Step> {
     Some(Step { action: "type".into(), target: Target { role: "textbox".into(), name: field }, text: Some(text), risk: Some("write".into()), expected: None })
 }
 
+/// A taught skill's lines, split: the app it's done in (`in notepad.exe`),
+/// the steps, and its checks (`then the window says "…"`). None when a step
+/// isn't by name or it moves between apps (replay can't switch apps yet).
+pub fn plan(lines: &[String]) -> Option<(Option<String>, Vec<Step>, Vec<Value>)> {
+    let (mut app, mut steps, mut checks) = (None::<String>, Vec::new(), Vec::new());
+    for line in lines {
+        if let Some(a) = line.strip_prefix("in ") {
+            if app.as_deref().is_some_and(|was| !was.eq_ignore_ascii_case(a.trim())) {
+                return None;
+            }
+            app = Some(a.trim().to_string());
+        } else if let Some(t) = line.strip_prefix("then the window says \"").and_then(|t| t.strip_suffix('"')) {
+            checks.push(json!({ "kind": "window", "equals": t }));
+        } else {
+            steps.push(from_text(line)?);
+        }
+    }
+    (!steps.is_empty()).then_some((app, steps, checks))
+}
+
 /// UI Automation control types (uia.rs) in the page's kind words.
 fn desktop_kind(k: &str) -> &'static str {
     match k {
@@ -273,6 +293,8 @@ fn desktop_kind(k: &str) -> &'static str {
 #[derive(Default)]
 pub struct Desktop {
     seen: Vec<crate::uia::Control>,
+    /// The window's title before the run: a check it already met proves nothing.
+    before: String,
 }
 
 impl Surface for Desktop {
@@ -299,8 +321,16 @@ impl Surface for Desktop {
         if done { Ok(()) } else { anyhow::bail!("the app didn't take it") }
     }
 
-    fn check(&mut self, _: &Value) -> (bool, String) {
-        (false, "no app checks yet".into())
+    fn check(&mut self, c: &Value) -> (bool, String) {
+        let want = c["equals"].as_str().unwrap_or("");
+        if c["kind"] != "window" || want.is_empty() {
+            return (false, "Izuki can't read that kind of check here yet".into());
+        }
+        if self.before == want {
+            return (false, format!("the window already said \u{201C}{want}\u{201D} before the run, so that proves nothing"));
+        }
+        let now = crate::uia::foreground_title();
+        (now == want, format!("the window says \u{201C}{now}\u{201D}"))
     }
 }
 
@@ -309,10 +339,15 @@ impl Surface for Desktop {
 pub fn run_saved(id: i64) -> Result<Value, String> {
     use crate::approvals::{self, Action, Answer, Place};
     let r = crate::recipes::list().into_iter().find(|r| r.id == id).ok_or("That skill is gone.")?;
-    let Some(steps) = r.steps.iter().map(|s| from_text(s)).collect::<Option<Vec<_>>>() else {
+    let Some((app, steps, checks)) = plan(&r.steps) else {
         return Ok(json!({ "status": "unsupported" }));
     };
-    let skill = Skill { id: id.to_string(), version: r.version as i64, steps, checks: Vec::new() };
+    let now = crate::uia::foreground_app();
+    if let Some(app) = app.filter(|a| !a.eq_ignore_ascii_case(&now)) {
+        let note = format!("open {app} and have it in front, then press Test (it's in {} now)", if now.is_empty() { "nothing" } else { &now });
+        return Ok(json!({ "status": "blocked", "steps": [], "checks": [], "evidence": { "note": note } }));
+    }
+    let skill = Skill { id: id.to_string(), version: r.version as i64, steps, checks };
     let mut asked: Vec<(usize, String)> = Vec::new();
     let mut approve = |step: &Step| {
         let Some(kind) = approvals::kind_of_control(&step.target.name, Place::Ordinary) else { return true };
@@ -326,7 +361,7 @@ pub fn run_saved(id: i64) -> Result<Value, String> {
             _ => false,
         }
     };
-    let out = run(&skill, &mut Desktop::default(), &mut approve, &Wait::default());
+    let out = run(&skill, &mut Desktop { before: crate::uia::foreground_title(), ..Default::default() }, &mut approve, &Wait::default());
     for (at, id) in asked {
         let ran = out["steps"][at]["status"] == "passed";
         approvals::finish(&id, ran, if ran { "done by a skill replay" } else { "the skill replay stopped" });
@@ -566,6 +601,19 @@ mod tests {
         assert!(from_text("type \"hello\"").is_none(), "no field: not by name");
         assert!(from_text("type \"a\"b\" into \"F\"").is_none(), "a quote inside never guesses");
         assert!(from_text("clicked at 300,200").is_none());
+    }
+
+    #[test]
+    fn a_taught_skill_splits_into_app_steps_and_check() {
+        let lines: Vec<String> = ["in notepad.exe", "click the \"File\" menu item", "type \"list\" into \"File name\"", "then the window says \"list - Notepad\""].map(String::from).into();
+        let (app, steps, checks) = plan(&lines).unwrap();
+        assert_eq!(app.as_deref(), Some("notepad.exe"));
+        assert_eq!(steps.len(), 2);
+        assert_eq!(checks, vec![json!({ "kind": "window", "equals": "list - Notepad" })]);
+        let two_apps: Vec<String> = ["in notepad.exe", "click the \"File\" menu item", "in excel.exe", "click the \"Save\" button"].map(String::from).into();
+        assert!(plan(&two_apps).is_none(), "can't switch apps: the agent does it");
+        assert!(plan(&["in notepad.exe".to_string()]).is_none(), "no step, nothing to replay");
+        assert!(plan(&["clicked at 3,4".to_string()]).is_none());
     }
 
     #[test]

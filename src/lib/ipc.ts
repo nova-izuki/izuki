@@ -63,6 +63,7 @@ async function core() {
 export type SkillReplay = {
   status: "verified" | "failed" | "partial" | "blocked" | "needs_repair" | "unsupported";
   steps?: { index: number; status: string }[];
+  checks?: { passed: boolean; observed: string }[];
   evidence?: { note?: string };
 };
 
@@ -957,7 +958,7 @@ export const api = {
   bookSave: (url: string | null) => call<string>("book_save", { url }, () => "Done. Saved 12 pages of the sample book to your Notes."),
   bookStop: () => call<string>("book_stop", {}, () => "Stopping after this page."),
   watchStart: () => call<void>("watch_start", {}, () => undefined),
-  watchStop: () => call<string[]>("watch_stop", {}, () => ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button"]),
+  watchStop: () => call<string[]>("watch_stop", {}, () => ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button", "then the window says \"shopping list - Notepad\""]),
   watchSave: (task: string, appName: string, steps: string[]) => call<void>("watch_save", { task, appName, steps }, () => undefined),
   skillsList: () => call<Skill[]>("skills_list", {}, () => MOCK_SKILLS),
   skillEdit: (id: number, task: string, steps: string[]) => call<Skill>("skill_edit", { id, task, steps }, () => ({ ...MOCK_SKILLS[0], id, task, steps, version: MOCK_SKILLS[0].version + 1 })),
