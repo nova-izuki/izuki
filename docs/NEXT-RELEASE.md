@@ -11,3 +11,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - A task you've taught Izuki and that has worked 3+ times (checked) now runs straight from your saved steps when you ask for it again: no AI, faster, and it works offline. Izuki still checks the result, and asks before Send, Delete or Pay.
 - Skills now chain: ask "rename my latest download, then move it to invoices" and Izuki runs your two saved skills one after the other, checking each. If the second one goes wrong, it tells you what it already did instead of starting over.
 - Home now says how many tasks Izuki can do on its own, using the real trusted count from your skills. One tap opens My Skills. (Freebuff)
+- Quick Touch's floating button now sits above the taskbar, not on the clock, and its 44 px size is easier to tap. (Freebuff)
