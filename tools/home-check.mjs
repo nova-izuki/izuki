@@ -138,7 +138,14 @@ const inputValue = () => evaluate(`document.querySelector('#draw-command-input')
     assert.ok(grid.sameRow && grid.third, 'verbs wrap to two columns at 460');
     assert.ok((await rect('.nova-hero h1')).h < 120, 'the headline stays compact at 460');
 
-    console.log('home-check: 1280, 760 and 460 pass; five starter paths pass');
+    // The learned headline is real, and one tap opens My Skills.
+    await wait(`document.querySelector('.nova-learned')`);
+    assert.equal(await text('.nova-learned'), 'Izuki can now do 1 of your 3 tasks', 'the headline uses the real skill record');
+    await evaluate(`document.querySelector('.nova-learned')?.click()`);
+    await wait(`document.querySelector('#apps-skills')`);
+    assert.ok((await text('#apps-skills')).includes('My Skills'), 'the headline opens My Skills');
+
+    console.log('home-check: 1280, 760 and 460 pass; five starter paths pass; headline opens My Skills');
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }

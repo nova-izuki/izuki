@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Play, Search, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { api, type Skill, type SkillReplay } from "../lib/ipc";
 import { timeAgo } from "../lib/chatHistory";
+import { TRUST, skillBroken as broken, skillRuns as runs, skillTrusted as trusted } from "../lib/skills";
 import { sendChatCommand } from "./VoiceEngine";
 import { Section } from "./ui";
 
@@ -10,11 +11,6 @@ import { Section } from "./ui";
  * real record (checked successes, failures and where, times you stepped in).
  * Search, fix one step, test, undo, export or delete. Kept on this PC only.
  */
-const runs = (s: Skill) => s.wins + s.fails + s.helped;
-/** Checked wins before a skill is trusted: one lucky run proves little. */
-const TRUST = 3;
-const broken = (s: Skill) => !!s.fail_note && s.last_fail > s.at;
-const trusted = (s: Skill) => s.wins >= TRUST && s.wins / runs(s) >= 0.8 && !broken(s);
 
 function health(s: Skill): { tone: "good" | "warn" | "new"; text: string; note?: string } {
   if (!runs(s)) return { tone: "new", text: "Taught, not tried yet" };
