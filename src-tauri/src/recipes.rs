@@ -303,6 +303,18 @@ fn credit(list: &mut [Recipe], used: &[i64], now: i64) {
     }
 }
 
+/// The router replayed skill `id` and its checks passed: one more win.
+pub fn won(id: i64) {
+    with_recipes(|list| {
+        let now = now_ms();
+        if let Some(r) = list.iter_mut().find(|r| r.id == id) {
+            r.wins += 1;
+            r.at = now;
+        }
+        save(list);
+    });
+}
+
 /// Keep a task the person showed (Show me once): taught, not tried yet.
 pub fn teach(task: &str, app: &str, steps: &[String]) {
     with_recipes(|list| {
