@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.243", items: [
+    { icon: "✅", title: "Fewer \u201CI stopped before I could verify\u201D", how: "Izuki no longer mistakes a finished answer (\u201CFreebuff is open\u201D, \u201CI've already cleared the temp files\u201D) for a promise and goes round again into the free AI's per-minute limit." },
+    { icon: "▶️", title: "Test a skill with no AI", how: "In My Skills, Test now does a Show me once skill itself, in the app you're using, with your mouse left alone. It names the step to fix if a button changed, and asks first for Send, Delete and Pay.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
+    { icon: "🎯", title: "Skills that check themselves", how: "Show me once now keeps the window's name at the end as the check, so Test can say Worked for real. A skill is Trusted only after 3 checked wins; one lucky run says Learning." },
+  ] },
   { v: "1.0.242", items: [
     { icon: "📚", title: "Save my books", how: "Anytime in the semester: Izuki finds every textbook and lab in your courses and saves them to Notes, chapter by chapter, asking before each one. It never opens quizzes, tests or assignments, and running it again adds only new pages.", try: { label: "Open Save my books", tab: "notes", id: "notes-semester" } },
     { icon: "👀", title: "Show me once", how: "Do a task yourself while Izuki watches. Check the steps, name it, and next time Izuki does it your way. Never a password, no keystrokes.", try: { label: "Watch me", tab: "apps", id: "apps-show-me" } },
