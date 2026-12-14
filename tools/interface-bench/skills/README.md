@@ -27,12 +27,29 @@ Options:
 
 - `--label <name>`: name for the baseline file (default `local`).
 - `--out <file>`: write the baseline somewhere else.
+- `--html <file>`: write the HTML report there.
+- `--no-html`: do not write the HTML report.
 - `--compare <file>`: compare with this baseline.
 - `--no-compare`: do not compare with an older baseline.
 
 Without `--compare`, the lab compares with the newest baseline in the folder
 and prints the change in verified cases, safe stops, false success, model calls
 and time. A difference in time is expected; it is not a capability change.
+
+## HTML report
+
+Every run writes a designed, self-contained page next to the baseline, for
+example `baselines/2026-12-14-main.html`. Open it in a browser. It shows the
+scores, the change from the previous baseline, and one card per case. The page
+has filter chips and a Print button. It needs no server, network or outside
+fonts.
+
+To render an existing baseline again:
+
+```bash
+node tools/interface-bench/skills/report.cjs \
+  --baseline tools/interface-bench/skills/baselines/2026-12-14-main.json
+```
 
 ## Cases
 

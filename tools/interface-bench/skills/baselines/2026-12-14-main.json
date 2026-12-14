@@ -1,6 +1,6 @@
 {
   "schema": "izuki.skill-lab.v1",
-  "generatedAt": "2026-12-14T05:53:56.349Z",
+  "generatedAt": "2026-12-14T06:35:15.693Z",
   "label": "main",
   "runner": "C:/iz/nova/.work/skills-replay/src-tauri/target/debug/examples/skills_runner.exe",
   "source": {
@@ -20,9 +20,9 @@
     "modelCalls": 0,
     "stepsPassed": 19,
     "stepsTotal": 24,
-    "durationMs": 21498,
-    "p50Ms": 683,
-    "p95Ms": 4909
+    "durationMs": 23187,
+    "p50Ms": 1007,
+    "p95Ms": 5031
   },
   "cases": [
     {
@@ -39,7 +39,7 @@
       "stepsTotal": 3,
       "checksPassed": 0,
       "checksTotal": 0,
-      "durationMs": 2650,
+      "durationMs": 912,
       "errors": []
     },
     {
@@ -56,7 +56,7 @@
       "stepsTotal": 1,
       "checksPassed": 0,
       "checksTotal": 0,
-      "durationMs": 496,
+      "durationMs": 1007,
       "errors": []
     },
     {
@@ -73,7 +73,7 @@
       "stepsTotal": 3,
       "checksPassed": 0,
       "checksTotal": 0,
-      "durationMs": 4672,
+      "durationMs": 5031,
       "errors": []
     },
     {
@@ -93,7 +93,7 @@
       "stepsTotal": 1,
       "checksPassed": 0,
       "checksTotal": 0,
-      "durationMs": 4909,
+      "durationMs": 4969,
       "errors": []
     },
     {
@@ -110,7 +110,7 @@
       "stepsTotal": 3,
       "checksPassed": 1,
       "checksTotal": 1,
-      "durationMs": 683,
+      "durationMs": 889,
       "errors": []
     },
     {
@@ -127,7 +127,7 @@
       "stepsTotal": 1,
       "checksPassed": 0,
       "checksTotal": 0,
-      "durationMs": 4831,
+      "durationMs": 5003,
       "errors": []
     },
     {
@@ -144,7 +144,7 @@
       "stepsTotal": 3,
       "checksPassed": 1,
       "checksTotal": 1,
-      "durationMs": 507,
+      "durationMs": 914,
       "errors": []
     },
     {
@@ -161,7 +161,7 @@
       "stepsTotal": 3,
       "checksPassed": 1,
       "checksTotal": 1,
-      "durationMs": 549,
+      "durationMs": 1055,
       "errors": []
     },
     {
@@ -178,7 +178,7 @@
       "stepsTotal": 3,
       "checksPassed": 2,
       "checksTotal": 2,
-      "durationMs": 512,
+      "durationMs": 857,
       "errors": []
     },
     {
@@ -195,7 +195,7 @@
       "stepsTotal": 3,
       "checksPassed": 1,
       "checksTotal": 1,
-      "durationMs": 1689,
+      "durationMs": 2550,
       "errors": []
     }
   ]

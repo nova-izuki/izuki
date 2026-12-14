@@ -16,6 +16,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { renderReport } = require("./report.cjs");
 
 const ROOT = path.resolve(__dirname, "../../..");
 const HARNESS = path.join(ROOT, "tools", "skills-check", "run.cjs");
@@ -37,6 +38,8 @@ scored baseline. The runner is the same one tools/skills-check uses:
 Options:
   --label <name>     Name for the baseline file (default: local)
   --out <file>       Write the baseline here
+  --html <file>      Write the HTML report here (default: next to the baseline)
+  --no-html          Do not write the HTML report
   --compare <file>   Compare with this baseline (default: newest)
   --no-compare       Do not compare with an older baseline
   --help, -h         Show this text`);
@@ -47,6 +50,8 @@ function parseArgs(argv) {
     runner: process.env.IZUKI_SKILLS_RUNNER || "",
     label: "local",
     out: "",
+    html: "",
+    noHtml: false,
     compare: "",
     noCompare: false,
     help: false,
@@ -56,6 +61,8 @@ function parseArgs(argv) {
     if (arg === "--runner") out.runner = argv[++i] || "";
     else if (arg === "--label") out.label = (argv[++i] || "local").replace(/[^a-zA-Z0-9._-]+/g, "-");
     else if (arg === "--out") out.out = path.resolve(process.cwd(), argv[++i] || "");
+    else if (arg === "--html") out.html = path.resolve(process.cwd(), argv[++i] || "");
+    else if (arg === "--no-html") out.noHtml = true;
     else if (arg === "--compare") out.compare = path.resolve(process.cwd(), argv[++i] || "");
     else if (arg === "--no-compare") out.noCompare = true;
     else if (arg === "--help" || arg === "-h") out.help = true;
@@ -234,6 +241,15 @@ function main() {
       cases: scores.casesDetail,
     };
 
+    let previous = null;
+    if (!opts.noCompare) {
+      const previousFile = opts.compare || newestBaseline(outFile);
+      if (previousFile && fs.existsSync(previousFile)) {
+        previous = JSON.parse(fs.readFileSync(previousFile, "utf8"));
+        previous.file = path.basename(previousFile);
+      }
+    }
+
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, `${JSON.stringify(baseline, null, 2)}\n`);
 
@@ -247,20 +263,21 @@ function main() {
     );
     console.log(`wrote ${outFile}`);
 
-    if (!opts.noCompare) {
-      const previousFile = opts.compare || newestBaseline(outFile);
-      if (previousFile && fs.existsSync(previousFile)) {
-        const previous = JSON.parse(fs.readFileSync(previousFile, "utf8"));
-        previous.file = path.basename(previousFile);
-        const diff = compare(previous, baseline);
-        if (diff) {
-          const sign = (n) => (n > 0 ? `+${n}` : String(n));
-          console.log(
-            `against ${diff.file}: verified ${sign(diff.verified)}, ` +
-              `safe stops ${sign(diff.safeStops)}, false success ${sign(diff.falseSuccess)}, ` +
-              `model calls ${sign(diff.modelCalls)}, time ${sign(diff.durationMs)} ms.`,
-          );
-        }
+    if (!opts.noHtml) {
+      const htmlFile = opts.html || outFile.replace(/\.json$/i, ".html");
+      fs.writeFileSync(htmlFile, renderReport(baseline, previous));
+      console.log(`wrote ${htmlFile}`);
+    }
+
+    if (previous) {
+      const diff = compare(previous, baseline);
+      if (diff) {
+        const sign = (n) => (n > 0 ? `+${n}` : String(n));
+        console.log(
+          `against ${diff.file}: verified ${sign(diff.verified)}, ` +
+            `safe stops ${sign(diff.safeStops)}, false success ${sign(diff.falseSuccess)}, ` +
+            `model calls ${sign(diff.modelCalls)}, time ${sign(diff.durationMs)} ms.`,
+        );
       }
     }
 
