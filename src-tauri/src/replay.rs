@@ -408,31 +408,95 @@ pub fn routed(list: &[crate::recipes::Recipe], ask: &str) -> Option<crate::recip
     }
 }
 
-/// The router (SKILLS-V1 §6): a request a trusted skill does is replayed with
-/// no AI. `Some` = finished: verified (a win is kept), or stopped because the
-/// person said no to a step. `None` = the agent does it as before; a replay
-/// that did some steps and then went wrong is kept as the skill's failure,
-/// so My Skills shows the step to fix.
-pub fn route(ask: &str, starting: impl FnOnce()) -> Option<(crate::recipes::Recipe, Value)> {
-    let r = routed(&crate::recipes::list(), ask)?;
-    let skill = prepared(&r, "ask again").ok()?;
-    starting();
-    eprintln!("[router] replaying skill {} \"{}\" with no AI", r.id, r.task);
-    let out = replay(&r, &skill);
-    match out["status"].as_str() {
-        Some("verified") => crate::recipes::won(r.id),
-        Some("blocked") => {}
-        _ => {
-            let done = out["steps"].as_array().map_or(0, |s| s.iter().filter(|s| s["status"] == "passed").count());
-            if done > 0 {
-                let why = out["evidence"]["note"].as_str().filter(|n| !n.is_empty()).unwrap_or("its check didn't pass");
-                crate::recipes::failed(&[r.id], false, &format!("at step {}: {why}", done + 1));
-            }
-            eprintln!("[router] skill {} ended {}; the agent takes over", r.id, out["status"]);
-            return None;
+/// The most skills one request chains ("rename it, then move it, then email it").
+const MAX_CHAIN: usize = 3;
+
+/// The trusted, replayable skills a request asks for, in order: one for the
+/// whole request, or exactly one for each of its parts (skill composition).
+/// Any part without its one skill: none, and the agent does the request.
+pub fn composed(list: &[crate::recipes::Recipe], ask: &str) -> Option<Vec<crate::recipes::Recipe>> {
+    let replayable = |r: crate::recipes::Recipe| plan(&r.steps).is_some().then_some(r);
+    if let Some(r) = routed(list, ask) {
+        return replayable(r).map(|r| vec![r]);
+    }
+    let parts = crate::recipes::parts(ask);
+    // parts() is the whole request, then each part.
+    if parts.len() < 3 || parts.len() - 1 > MAX_CHAIN {
+        return None;
+    }
+    parts[1..].iter().map(|p| routed(list, p).and_then(replayable)).collect()
+}
+
+/// What the router did: the skills that finished and were checked (each with
+/// what its check saw), and where it stopped, if it did.
+#[derive(Debug, Default)]
+pub struct Routed {
+    pub done: Vec<(String, Vec<String>)>,
+    /// (skill, why, the person said no)
+    pub stopped: Option<(String, String, bool)>,
+}
+
+impl Routed {
+    /// In plain words, for the person.
+    pub fn words(&self) -> String {
+        let named = |t: &str| format!("\u{201C}{t}\u{201D}");
+        let names = self.done.iter().map(|(t, _)| named(t)).collect::<Vec<_>>().join(", then ");
+        let seen = self.done.iter().flat_map(|(_, s)| s.iter().map(String::as_str)).collect::<Vec<_>>().join("; ");
+        match &self.stopped {
+            None if self.done.len() == 1 => format!("Done, with your saved skill {names}. I checked it: {seen}."),
+            None => format!("Done, with your saved skills {names}. I checked each one: {seen}."),
+            Some((t, why, _)) if self.done.is_empty() => format!("I didn't finish {}: {why}.", named(t)),
+            Some((t, why, _)) => format!("I did {names} and checked it, then stopped at {}: {why}. Ask me to finish the rest when you're ready.", named(t)),
         }
     }
-    Some((r, out))
+}
+
+/// The router (SKILLS-V1 §6): a request that trusted skills do is replayed
+/// with no AI, one skill after another. Each verified skill gets its win.
+/// `None` = the agent does it as before (nothing was finished). A replay that
+/// did some steps and then went wrong is kept as that skill's failure, so My
+/// Skills shows the step to fix. Once a skill in a chain has finished, a later
+/// one going wrong stops the task and says so: the agent would redo the part
+/// already done (a second email). A "no" to a step always stops.
+pub fn route(ask: &str, starting: impl FnOnce()) -> Option<Routed> {
+    let skills = composed(&crate::recipes::list(), ask)?;
+    let first = prepared(&skills[0], "ask again").ok()?;
+    starting();
+    let mut done = Vec::new();
+    for (i, r) in skills.iter().enumerate() {
+        let skill = if i == 0 {
+            first.clone()
+        } else {
+            match prepared(r, "ask again") {
+                Ok(s) => s,
+                Err(out) => return Some(Routed { done, stopped: Some((r.task.clone(), note(&out, "it can't run here"), false)) }),
+            }
+        };
+        eprintln!("[router] replaying skill {} \"{}\" with no AI", r.id, r.task);
+        let out = replay(r, &skill);
+        if out["status"] == "verified" {
+            crate::recipes::won(r.id);
+            let seen = out["checks"].as_array().into_iter().flatten().filter_map(|c| c["observed"].as_str().map(str::to_string)).collect();
+            done.push((r.task.clone(), seen));
+            continue;
+        }
+        let said_no = out["status"] == "blocked";
+        let passed = out["steps"].as_array().map_or(0, |s| s.iter().filter(|s| s["status"] == "passed").count());
+        let why = note(&out, if said_no { "you said no, so I stopped there" } else { "its check didn't pass" });
+        if !said_no && passed > 0 {
+            crate::recipes::failed(&[r.id], false, &format!("at step {}: {why}", passed + 1));
+        }
+        eprintln!("[router] skill {} ended {}", r.id, out["status"]);
+        if done.is_empty() && !said_no {
+            return None;
+        }
+        return Some(Routed { done, stopped: Some((r.task.clone(), why, said_no)) });
+    }
+    Some(Routed { done, stopped: None })
+}
+
+fn note(out: &Value, or: &str) -> String {
+    out["evidence"]["note"].as_str().filter(|n| !n.is_empty()).unwrap_or(or).to_string()
 }
 
 /// One line of browser-page.js snapshot(): `3. [button, disabled] Save` or `1. [field] Title = typed`.
@@ -685,6 +749,35 @@ mod tests {
         (broke.fail_note, broke.last_fail) = ("at step 2: no Save button".into(), 20);
         assert_eq!(pick(&[broke], "save my shopping list"), None, "a skill whose last run failed waits for a fix");
         assert_eq!(pick(&[save.clone(), skill(2, "shopping list: save it", 5, 0)], "save my shopping list"), None, "two close skills: never guess");
+    }
+
+    #[test]
+    fn a_request_chains_one_trusted_skill_per_part() {
+        let skill = |id: i64, task: &str, step: &str| -> crate::recipes::Recipe {
+            serde_json::from_value(json!({ "id": id, "task": task, "steps": [step], "wins": 4, "at": 10 })).unwrap()
+        };
+        let list = [
+            skill(1, "rename my latest download", "click the \"Rename\" button"),
+            skill(2, "move it to invoices", "click the \"Move\" button"),
+            skill(3, "open the old ledger", "press ctrl+o"), // not by name: not replayable
+        ];
+        let ids = |ask: &str| composed(&list, ask).map(|v| v.iter().map(|r| r.id).collect::<Vec<_>>());
+        assert_eq!(ids("rename my latest download"), Some(vec![1]));
+        assert_eq!(ids("rename my latest download, then move it to invoices"), Some(vec![1, 2]), "two parts, two skills, in order");
+        assert_eq!(ids("rename my latest download and email it to sam"), None, "a part with no skill: the agent does it all");
+        assert_eq!(ids("open the old ledger"), None, "a skill that isn't by name isn't replayed");
+        assert_eq!(ids("move it to invoices, then rename my latest download"), Some(vec![2, 1]), "the request's order");
+    }
+
+    #[test]
+    fn the_router_says_what_it_did_and_where_it_stopped() {
+        let done = |t: &str, seen: &str| (t.to_string(), vec![seen.to_string()]);
+        let all = Routed { done: vec![done("rename it", "the window says \u{201C}a.pdf\u{201D}"), done("move it", "the window says \u{201C}Invoices\u{201D}")], stopped: None };
+        assert!(all.words().starts_with("Done, with your saved skills \u{201C}rename it\u{201D}, then \u{201C}move it\u{201D}."), "{}", all.words());
+        let half = Routed { done: vec![done("rename it", "ok")], stopped: Some(("email it".into(), "no Send button".into(), false)) };
+        assert!(half.words().contains("then stopped at \u{201C}email it\u{201D}: no Send button"), "{}", half.words());
+        let none = Routed { done: vec![], stopped: Some(("email it".into(), "you said no, so I stopped there".into(), true)) };
+        assert_eq!(none.words(), "I didn't finish \u{201C}email it\u{201D}: you said no, so I stopped there.");
     }
 
     #[test]

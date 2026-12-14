@@ -108,6 +108,13 @@ task. A replay that did some steps and then went wrong is kept as the
 skill's failure ("at step N: …", shown in My Skills), and the agent carries
 on from the screen as it is. Works offline.
 
+Skill composition (`replay::composed`): a request in parts ("rename my
+latest download, then move it to invoices") chains one trusted skill per
+part, in the request's order, up to 3. Every part needs exactly one, or the
+agent does the whole request. Once a skill in the chain has finished, a later
+one going wrong stops the task and says what was done and where it stopped:
+handing over then could redo the finished part (a second email).
+
 Next: the Izuki browser surface, so browser skills replay too.
 
 **S3. Skill lab (Freebuff, independent).** Extend `tools/interface-bench`
