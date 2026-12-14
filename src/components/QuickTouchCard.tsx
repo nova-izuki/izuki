@@ -149,7 +149,7 @@ export function QuickTouchCard() {
       <div className="izk-divider" />
       <Row
         label="Floating button"
-        hint="A small Quick Touch button at the bottom-right of the desktop. Off by default so the screen stays clear."
+        hint="A small Quick Touch button above the taskbar, at the bottom-right of the screen. Off by default so the screen stays clear."
       >
         <Toggle
           label="Floating Quick Touch button"
