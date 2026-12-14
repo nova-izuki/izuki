@@ -429,18 +429,51 @@ pub fn run_saved(id: i64) -> Result<Value, String> {
 }
 
 /// A saved skill as replay steps, if every step is by name and its app is in
-/// front. Otherwise the result to show: `unsupported`, or `blocked` saying
-/// which app to open (then `then`).
+/// front, or open in exactly one window (`Behind`). Otherwise the result to
+/// show: `unsupported`, or `blocked` saying which app to open (then `then`).
 fn prepared(r: &crate::recipes::Recipe, then: &str) -> Result<Skill, Value> {
     let Some((app, steps, checks)) = plan(&r.steps) else {
         return Err(json!({ "status": "unsupported" }));
     };
     let now = crate::uia::foreground_app();
-    if let Some(app) = app.filter(|a| !a.eq_ignore_ascii_case(&now)) {
+    if let Some(app) = app.filter(|a| !a.eq_ignore_ascii_case(&now) && crate::arrange::sole_window(a).is_none()) {
         let note = format!("open {app} and have it in front, then {then} (it's in {} now)", if now.is_empty() { "nothing" } else { &now });
         return Err(json!({ "status": "blocked", "steps": [], "checks": [], "evidence": { "note": note } }));
     }
     Ok(Skill { id: r.id.to_string(), version: r.version as i64, steps, checks })
+}
+
+/// Its app open but not in front (you're in the chat, say): the run works in
+/// that app's one window from behind (uia::hold_window), through UI
+/// Automation, never the mouse or keys. Some apps still come forward when
+/// pressed (a plain Windows button takes a press as a click), so the window
+/// that was in front is put back. Lets go when dropped.
+struct Behind(Option<(isize, isize)>);
+
+impl Behind {
+    fn hold(r: &crate::recipes::Recipe) -> Behind {
+        let now = crate::uia::foreground_app();
+        let window = plan(&r.steps)
+            .and_then(|(app, ..)| app)
+            .filter(|a| !a.eq_ignore_ascii_case(&now) && crate::uia::held_window().is_none())
+            .and_then(|a| crate::arrange::sole_window(&a));
+        if let Some(w) = window {
+            eprintln!("[router] skill {} runs in its app's window from behind", r.id);
+            crate::uia::hold_window(Some(w));
+        }
+        Behind(window.map(|w| (w, crate::uia::front_window())))
+    }
+}
+
+impl Drop for Behind {
+    fn drop(&mut self) {
+        if let Some((held, front)) = self.0 {
+            crate::uia::hold_window(None);
+            if front != 0 && crate::uia::front_window() == held {
+                crate::uia::raise_window(front);
+            }
+        }
+    }
 }
 
 /// Run a prepared skill on the desktop. Consequential buttons go through the
@@ -460,6 +493,7 @@ fn replay(r: &crate::recipes::Recipe, skill: &Skill) -> Value {
             _ => false,
         }
     };
+    let _behind = Behind::hold(r);
     let out = run(skill, &mut Desktop { before: crate::uia::foreground_title(), ..Default::default() }, &mut approve, &Wait::default());
     // Checked, so the AI's pick was right: keep it as the next version (undo keeps the old one).
     if out["status"] == "verified" {

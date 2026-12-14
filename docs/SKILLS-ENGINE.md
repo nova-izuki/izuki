@@ -102,7 +102,11 @@ Router (`replay::route`, called from `brain::run_task` after instant commands
 and named clicks, before any AI): a request runs a saved skill with no model
 only when exactly one saved skill is that close to it (word likeness 0.8 or
 more), that skill is trusted (3+ checked wins, 80% or better, last run not
-failed), every step is by name, and its app is in front. Two close skills:
+failed), every step is by name, and its app is in front, or open in exactly
+one window. Then the run works in that window from behind (`uia::hold_window`,
+UI Automation only, no focus taken), and whatever was in front is put back if
+a press brought the app forward. Two windows of the app: the agent, never a
+guess. Two close skills:
 the agent, never a guess. Verified adds a win. A "no" to a step stops the
 task. A replay that did some steps and then went wrong is kept as the
 skill's failure ("at step N: …", shown in My Skills), and the agent carries

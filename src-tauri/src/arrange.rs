@@ -1749,6 +1749,22 @@ fn window_for(_app: &str) -> Option<isize> {
     None
 }
 
+/// The one window program `exe` ("chrome.exe") has open, minimised ones
+/// included. None with none or several: which one was meant is a guess.
+#[cfg(windows)]
+pub fn sole_window(exe: &str) -> Option<isize> {
+    let mine = |raw: isize| std::path::Path::new(&win::exe_of(raw)).file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(exe.trim()));
+    match win::app_windows(true).into_iter().filter(|&r| mine(r)).collect::<Vec<_>>()[..] {
+        [raw] => Some(raw),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn sole_window(_exe: &str) -> Option<isize> {
+    None
+}
+
 /// Where a window lands on another screen: the same place and size,
 /// relative to each screen's work area, kept inside the new one.
 fn onto(rect: Area, from: Area, to: Area) -> Area {
