@@ -1,7 +1,10 @@
 // Browser integration test against the real ChatTab (ChatTab.tsx).
 // Dummy text only: stream a long reply, scroll 2+ screens up while it is
 // still streaming, and check that the reading position is held, a Jump to
-// latest control appears, and autoscroll resumes only at the bottom.
+// latest control appears, and autoscroll resumes only at the bottom. Also
+// check switching chats while scrolled up (the other chat opens at its
+// bottom) and a new message arriving while scrolled away (position is held,
+// Jump to latest appears, and jumping reaches the new message).
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -106,6 +109,17 @@ let browser, ws, profile, server, cacheDir;
     };
   })()`);
 
+  const scrollUpByWheel = async (screens = 2) => {
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 360 });
+    for (let i = 0; i < 24; i++) {
+      await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 500, y: 360, deltaX: 0, deltaY: -260 });
+      await pause(60);
+      const now = await metrics();
+      if (now.dist >= now.client * (screens + 0.15)) break;
+    }
+    await pause(150);
+  };
+
   // Seed a few dummy turns so this is a normal ongoing chat, not a blank welcome screen.
   const seed = [];
   for (let i = 1; i <= 4; i++) {
@@ -150,14 +164,7 @@ let browser, ws, profile, server, cacheDir;
   const following = await metrics();
 
   // Scroll up at least 2 full screens with real wheel input while the reply is still streaming.
-  await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 360 });
-  for (let i = 0; i < 20; i++) {
-    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 500, y: 360, deltaX: 0, deltaY: -260 });
-    await pause(60);
-    const now = await metrics();
-    if (now.dist >= now.client * 2.15) break;
-  }
-  await pause(150);
+  await scrollUpByWheel(2);
   const before = await metrics();
   assert(before.dist >= before.client * 2, `wheel did not move at least 2 screens up: ${JSON.stringify(before)}`);
 
@@ -209,8 +216,103 @@ let browser, ws, profile, server, cacheDir;
   await wait(`!document.querySelector('.izk-chat-card button[aria-label="Stop"]')`);
   await wait(`document.body.innerText.includes("Dummy reply complete.")`);
   await shot('3-jumped-resumed-done.png');
+
+  // --- Switching chats while scrolled up ---
+  // Leaving a chat scrolled 2+ screens up must open the other saved chat at
+  // its latest message, with no Jump control left over from the old chat.
+  await scrollUpByWheel(2);
+  const activeScrolledUp = await metrics();
+  assert(
+    activeScrolledUp.dist >= activeScrolledUp.client * 2,
+    `active chat did not scroll 2+ screens up before switching: ${JSON.stringify(activeScrolledUp)}`
+  );
+  await evaluate(`(() => {
+    const btn = document.querySelector('button[aria-label="Recent chats"]');
+    if (!btn) throw new Error('Recent chats button missing');
+    btn.click();
+  })()`);
+  await wait(`!!document.querySelector('#izuki-recent-chats')`);
+  await wait(`[...document.querySelectorAll('#izuki-recent-chats button')].some((b) => (b.textContent || '').includes('Saved other chat (dummy)'))`);
+  await evaluate(`(() => {
+    const btn = [...document.querySelectorAll('#izuki-recent-chats button')].find((b) => (b.textContent || '').includes('Saved other chat (dummy)'));
+    if (!btn) throw new Error('Other saved chat button missing');
+    btn.click();
+  })()`);
+  await wait(`document.body.innerText.includes('Other saved answer 6 line 24')`);
+  await wait(`localStorage.getItem('izuki.chat.active.v1') === 'qa-other-chat'`);
+  await pause(700);
+  const switchedChat = await metrics();
+  console.log('CHAT_SWITCH_EVIDENCE ' + JSON.stringify({ leftAt: activeScrolledUp, openedAt: switchedChat }));
+  await shot('4-switched-chat-bottom.png');
+  assert(
+    switchedChat.max > activeScrolledUp.top && switchedChat.max > switchedChat.client * 2,
+    `switched-to chat should be long enough that a stale scroll position would leave it away from the bottom: ${JSON.stringify({ leftAt: activeScrolledUp, openedAt: switchedChat })}`
+  );
+  assert(
+    switchedChat.dist <= 6,
+    `switching chats while scrolled up left the other chat away from its bottom: ${JSON.stringify(switchedChat)}`
+  );
+  assert(!switchedChat.jumpVisible, `Jump to latest should be hidden after switching chats: ${JSON.stringify(switchedChat)}`);
+
+  // --- A new message arrives while scrolled away ---
+  await scrollUpByWheel(2);
+  const beforeArrival = await metrics();
+  assert(
+    beforeArrival.dist >= beforeArrival.client * 2,
+    `switched chat did not scroll 2+ screens up before the new message arrived: ${JSON.stringify(beforeArrival)}`
+  );
+  const incomingLines = Array.from({ length: 18 }, (_, i) =>
+    `Incoming dummy follow-up line ${String(i + 1).padStart(2, '0')}: new text arriving below the reader.`);
+  await evaluate(`window.importTurns(${JSON.stringify([
+    { role: 'user', content: 'Incoming dummy question while scrolled away.' },
+    { role: 'assistant', content: incomingLines.join('\n') },
+  ])})`);
+  await wait(`document.body.innerText.includes('Incoming dummy follow-up line 18')`);
+  await pause(700);
+  const afterArrival = await metrics();
+  const driftOnArrival = Math.round((afterArrival.top - beforeArrival.top) * 100) / 100;
+  const incomingBelow = await evaluate(`(() => {
+    const s = document.getElementById('chat-scroller');
+    const el = [...document.querySelectorAll('.izk-chat-card .whitespace-pre-wrap')].find((n) => (n.textContent || '').includes('Incoming dummy follow-up line 18'));
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const sr = s.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), viewportBottom: Math.round(sr.bottom), below: r.top >= sr.bottom };
+  })()`);
+  const arrivalEvidence = { before: beforeArrival, after: afterArrival, drift: driftOnArrival, jumpButton: afterArrival.jumpVisible, incomingBelow };
+  console.log('NEW_MESSAGE_EVIDENCE ' + JSON.stringify(arrivalEvidence));
+  await shot('5-new-message-scrolled-away.png');
+  assert(
+    Math.abs(afterArrival.top - beforeArrival.top) <= 3,
+    `a new message arriving while scrolled away moved the reading position: scrollTop ${beforeArrival.top} -> ${afterArrival.top} (${driftOnArrival}px; ${JSON.stringify(arrivalEvidence)})`
+  );
+  assert(
+    afterArrival.height > beforeArrival.height + 100,
+    `new message did not grow the chat below the viewport: height ${beforeArrival.height} -> ${afterArrival.height}`
+  );
+  assert(
+    afterArrival.jumpVisible,
+    `a visible Jump to latest control should appear when a new message arrives while scrolled away: ${JSON.stringify(afterArrival)}`
+  );
+  assert(
+    incomingBelow && incomingBelow.below,
+    `new message should arrive below the viewport while anchored, got ${JSON.stringify(incomingBelow)}`
+  );
+
+  // Jumping to latest reaches the new message and hides the control.
+  await evaluate(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => /jump to latest/i.test(b.textContent || '') || /jump to latest/i.test(b.getAttribute('aria-label') || ''));
+    if (!btn) throw new Error('Jump to latest button missing after new message');
+    btn.click();
+  })()`);
+  await wait(`(() => { const s = document.getElementById('chat-scroller'); return s.scrollHeight - s.scrollTop - s.clientHeight < 8; })()`);
+  await wait(`!([...document.querySelectorAll('button')].some((b) => /jump to latest/i.test(b.textContent || '') && b.getBoundingClientRect().width > 0))`);
+  const afterNewJump = await metrics();
+  assert(afterNewJump.dist <= 8, `Jump to latest did not reach the newly arrived message: ${JSON.stringify(afterNewJump)}`);
+  await shot('6-new-message-jump.png');
+
   assert.equal(errors.length, 0, errors.join('\n'));
-  console.log('Chat scroll browser: follows at bottom, holds position 2+ screens up while streaming, shows Jump to latest, jumps back, hides it, and resumes following.');
+  console.log('Chat scroll browser: follows at bottom, holds position 2+ screens up while streaming, shows Jump to latest, jumps back, hides it, and resumes following; switching chats while scrolled up opens the other chat at its bottom with no Jump control; a new message arriving while scrolled away keeps position, shows Jump to latest, and jumping reaches the new message.');
 })().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {
   try { ws?.close(); } catch {}
   await closeTestBrowser(browser, profile);

@@ -19,9 +19,12 @@ No merge, deploy, release or version bump.
   returns to the bottom, hides it and resumes following.
 - `tools/scroll-anchor-check.mjs`: offline helper checks.
 - `tools/fixtures/chat-scroll.html` + `tools/chat-scroll-check.cjs`: real
-  ChatTab browser test with dummy streamed text (follows at bottom, holds
-  position 2+ screens up during streaming, shows Jump to latest, jumps back,
-  hides it, resumes following).
+  ChatTab browser test with dummy text. Covers the streaming scroll-up case
+  (follows at bottom, holds position 2+ screens up during streaming, shows Jump
+  to latest, jumps back, hides it, resumes following), switching chats while
+  scrolled up (the other saved chat opens at its bottom with no Jump control),
+  and a new message arriving while scrolled away (position held, Jump to latest
+  shown, jumping reaches the new message).
 - `tools/fixtures/overlay-qa.html` + `tools/overlay-qa-check.cjs`: real
   OverlayCanvas browser fixture (FloatingChat, AskBar, CaptionBox,
   TranscriptBar) driven by the IPC preview bus with synthetic text only.
@@ -55,6 +58,28 @@ Screenshots were captured and reviewed in temporary `.work/` folders for both
 states; not committed. Baseline screenshot showed the view snapped to the
 latest lines with no indicator; fixed screenshot showed mid-reply text held with
 the dark `Jump to latest` pill at bottom right.
+
+## Follow-up browser coverage (2026-12-15)
+
+Expanded `tools/fixtures/chat-scroll.html` (seeded dummy Recent chats) and
+`tools/chat-scroll-check.cjs` beyond the streaming case:
+
+- **Switching chats while scrolled up:** with the active chat left
+  `dist = 1560` px from the bottom (`top = 2090`), opening `Saved other chat (dummy)`
+  from Recent chats lands at `top = 2567`, `max = 2567`, `dist = 0` with Jump
+  hidden and active chat id `qa-other-chat`. The other chat is taller than the
+  old `scrollTop` (`max = 2567 > 2090`), so a stale position would fail the
+  bottom assertion.
+- **New message arriving while scrolled away:** with the other chat left
+  `dist = 1560` px from the bottom (`top = 1007`), `EV.chatImport` adds a new
+  dummy follow-up turn; after it renders `top` stays `1007` (drift `0` px),
+  height grows `3287 -> 3765`, distance grows to `2038` px, the new message sits
+  below the viewport (`top = 2244` vs viewport bottom `720`), and a visible Jump
+  to latest button appears. Clicking it reaches the bottom (`dist = 0`) and
+  hides the button.
+- **Evidence lines:** `CHAT_SWITCH_EVIDENCE` and `NEW_MESSAGE_EVIDENCE` printed by
+  `node tools/chat-scroll-check.cjs`; exit `0`. Browser fixture only (headless
+  Edge, 1000x720); packaged Windows still unverified as below.
 
 ## Independent overlay QA against Claude's PR #357
 
@@ -142,9 +167,10 @@ until `chatDone`, not until its answer is in.**
 ## Evidence tags and unverified paths
 
 - **Verified (browser fixture, headless Edge/Chromium on Windows host):**
-  scroll anchoring before/after; helper tests; overlay/caption/spinner QA on
-  Claude head `d1856a54`; overlay core regression on our branch; `tsc --noEmit`;
-  `npm run build`; `git diff --check`.
+  scroll anchoring before/after, switching chats while scrolled up, and a new
+  message arriving while scrolled away; helper tests; overlay/caption/spinner
+  QA on Claude head `d1856a54`; overlay core regression on our branch;
+  `tsc --noEmit`; `npm run build`; `git diff --check`.
 - **Verified (no native packaged app):** none for the packaged Windows app.
 - **Unverified / blocked — packaged Windows (Tauri/WebView2) main app:**
   - No built `izuki.exe` exists in `/c/iz/nova/src-tauri/target` (only
