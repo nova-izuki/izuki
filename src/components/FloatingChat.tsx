@@ -12,6 +12,7 @@ import { useBackdropTone } from "../lib/tone";
 import { ChatColorPicker } from "./ChatColorPicker";
 import { RecentPrompts } from "./RecentPrompts";
 import { rememberPrompt } from "../lib/recentPrompts";
+import { whenAnswered } from "../lib/liveWords";
 
 const BUBBLE = 46;
 const BUBBLE_LIMITS: Limits = { minW: BUBBLE, minH: BUBBLE, maxW: BUBBLE, maxH: BUBBLE };
@@ -120,6 +121,11 @@ export function FloatingChat() {
     // wait instead of the reply arriving later into a box that's gone.
     const mine = {};
     live.current = mine;
+    // The spinner means "working it out": it goes once the answer is in, not
+    // after Izuki has finished saying it (the request itself ends then).
+    const off = on<boolean>(EV.thinking, whenAnswered(() => {
+      if (live.current === mine) setBusy(false);
+    }));
     try {
       const handled = await sendChatCommand(t);
       if (live.current !== mine) return;
@@ -132,6 +138,7 @@ export function FloatingChat() {
       setStuck(t);
       setText(t);
     } finally {
+      void off.then((f) => f());
       if (live.current === mine) {
         live.current = null;
         setBusy(false);

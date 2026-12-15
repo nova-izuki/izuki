@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { api, emit, EV, on } from "../lib/ipc";
+import { whenAnswered } from "../lib/liveWords";
 
 /** Subscribe in an effect: on() resolves to its own unsubscribe. */
 const sub = (p: Promise<() => void>) => () => void p.then((f) => f());
@@ -45,11 +46,15 @@ export function AskBar() {
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
   const [answer, setAnswer] = useState("");
+  /** The request has fully ended (its answer has also been said). */
+  const [finished, setFinished] = useState(false);
   const [idea, setIdea] = useState(0);
   /** The three ideas offered, fixed while the bar is open (the hint above them keeps changing). */
   const [seed, setSeed] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const runId = useRef(0);
+  /** Stops following the thinking flag for the last question. */
+  const unfollow = useRef<() => void>(() => undefined);
   const fade = useRef<number | undefined>(undefined);
   const holdsMouse = useRef(false);
 
@@ -85,8 +90,15 @@ export function AskBar() {
     if (!t) return;
     const id = Date.now();
     runId.current = id;
+    // Done once the answer is in, not once it has been said out loud.
+    unfollow.current();
+    const off = on<boolean>(EV.thinking, whenAnswered(() => {
+      if (runId.current === id) setPhase((p) => (p === "working" ? "done" : p));
+    }));
+    unfollow.current = () => void off.then((f) => f());
     setAsked(t);
     setAnswer("");
+    setFinished(false);
     setPhase("working");
     showingAnswer = true;
     // Give the mouse back first: the agent may be about to click.
@@ -107,21 +119,23 @@ export function AskBar() {
   // Finished: keep the answer up a while (longer for longer answers), then fade.
   useEffect(() => sub(on<{ id: number }>(EV.chatDone, (m) => {
     if (m.id !== runId.current) return;
+    setFinished(true);
     setPhase((p) => (p === "working" ? "done" : p));
   })), []);
   useEffect(() => {
-    if (phase !== "done") return;
+    // The fade waits for the voice: a long answer must not vanish mid-sentence.
+    if (phase !== "done" || !finished) return;
     const words = answer.split(/\s+/).length;
     fade.current = window.setTimeout(close, Math.min(30_000, 6_000 + words * 260));
     return () => window.clearTimeout(fade.current);
-  }, [phase, answer]);
+  }, [phase, answer, finished]);
   // A new idea every few seconds while the box is empty.
   useEffect(() => {
     if (phase !== "typing" || text) return;
     const t = window.setInterval(() => setIdea((i) => (i + 1) % IDEAS.length), 3200);
     return () => window.clearInterval(t);
   }, [phase, text]);
-  useEffect(() => () => { showingAnswer = false; }, []);
+  useEffect(() => () => { showingAnswer = false; unfollow.current(); }, []);
 
   const open_ = phase !== "closed";
   const busy = phase === "working";
