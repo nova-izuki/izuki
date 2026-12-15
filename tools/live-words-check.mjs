@@ -54,7 +54,8 @@ const src = readFileSync('src/components/VoiceEngine.tsx', 'utf8');
 assert.equal((src.match(/emit\(EV\.thinking, false\)/g) || []).length, 0, 'no bare "thinking off" emits outside think()');
 assert.equal((src.match(/thinkingNow\.current = (true|false);/g) || []).length, 0, 'thinkingNow changes only through think()');
 assert.equal((src.match(/if \(thinkingFor\.current === at\) think\(false, at\);/g) || []).length, 2, 'both request finally blocks are owner-gated');
-assert.ok(!src.includes('showTranscript('), 'the live words go through liveWords');
+assert.ok(/const handover = on && thinkingFor\.current !== at;[\s\S]{0,80}if \(thinkingNow\.current === on && !handover\) return;/.test(src), 'a new request re-announces a spinner that is already on (PR-Agent c85612989e4d)');
+assert.ok(!src.includes('showTranscript('),'the live words go through liveWords');
 assert.ok(/onNothing: \(why\) => \{\s*\/\/[^\n]*\n\s*words\.drop\(\);/.test(src), 'every no-result listen drops its half-heard words first');
 
 // The bubble and the ask bar follow the same flag.

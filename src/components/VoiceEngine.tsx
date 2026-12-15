@@ -915,8 +915,10 @@ export function VoiceEngine() {
   const thinkingFor = useRef(0);
   /** The one "working out an answer" flag. The orb, the Island, the floating chat and the ask bar all follow EV.thinking, so it goes off the moment the answer is in, not after it's been spoken. */
   const think = (on: boolean, at = requestSeq) => {
+    // A new request taking over a spinner that's already on says "on" again, so its listeners see on→off.
+    const handover = on && thinkingFor.current !== at;
     thinkingFor.current = at;
-    if (thinkingNow.current === on) return;
+    if (thinkingNow.current === on && !handover) return;
     thinkingNow.current = on;
     void emit(EV.thinking, on || transcribingNow.current);
   };
