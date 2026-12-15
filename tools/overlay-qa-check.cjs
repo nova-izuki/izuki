@@ -8,8 +8,9 @@
 // timeout recovery, AskBar finish, old chatDone isolation).
 // `--expect-pr357`: extra checks for PR #357's spinner rules (spinner stops
 // when thinking goes off, before speech/chatDone finishes; stale thinking-off
-// ignored; old chatDone does not stop the new spinner) plus a logged adjacent
-// observation for a second request started while the first is still thinking.
+// ignored; old chatDone does not stop the new spinner) plus a handover check
+// for a second request started while the first is still thinking (the fixed
+// engine re-announces EV.thinking true for the new owner).
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -526,28 +527,37 @@ let browser, ws, profile, server, cacheDir;
   console.log('Captions/transcript: separate boxes, newest replaces old, stop clears both, fresh reopen clean.');
 
   if (expectPr357) {
-    // ---------------------------------------------------------- Adjacent observation (PR #357)
-    // Reopen ask bar while request A is still thinking, then send request B. The engine emits
-    // EV.thinking true once globally; B's spinner waiting for a new true edge can miss it.
+    // ------------------------------------------- Second request handover (PR #357, fixed in 4b140eae)
+    // Reopen ask bar while request A is still thinking, then send request B. The fixed engine
+    // re-announces EV.thinking true for the new owner even though the shared flag is already on;
+    // B's whenAnswered then sees on->off and clears the spinner when B's answer is in.
     await emit('izuki://stop-speaking', null);
     await pause(120);
     await openAsk();
     await ask('Dummy adjacent ask A');
     await emit('izuki://thinking', true);
+    await pause(120);
+    let adj = await ui();
+    assert(adj.askBusy, 'ask bar busy while A is thinking');
     await emit('izuki://ask-bar', null); // reopen into typing while A is still thinking
     await waitFor('!!document.querySelector(\'[role="dialog"][aria-label="Ask Izuki"] input\')', 'ask bar reopened while A thinking');
     const askB = await ask('Dummy adjacent ask B');
-    // No new EV.thinking true is emitted here because the engine's flag is already true.
-    await emit('izuki://thinking', false); // B's answer is in
+    // Fixed engine handover: new owner re-announces thinking-on while the shared flag is already true.
+    await emit('izuki://thinking', true);
+    await emit('izuki://thinking', false); // B's answer is in; spinner must clear now, before chatDone
     await pause(200);
     const afterOff = await ui();
+    assert.equal(afterOff.askBusy, false, `spinner clears when B answer is in: ${JSON.stringify(afterOff)}`);
+    assert.equal(afterOff.askOpen, true, 'ask bar stays open until chatDone');
     await emit('izuki://chat-done', { id: askB.id });
     await pause(150);
     const afterDone = await ui();
-    console.log('ADJACENT_FINDING ' + JSON.stringify({
-      note: 'AskBar B sent while A still thinking; only thinking=false emitted (no new true edge).',
+    assert.equal(afterDone.askBusy, false, 'ask bar not busy after chatDone');
+    console.log('PR357_ADJACENT_FIXED ' + JSON.stringify({
+      note: 'AskBar B sent while A still thinking; engine handover re-emits thinking=true, then thinking=false clears spinner before chatDone.',
       spinnerAfterAnswerIn: afterOff.askBusy,
       clearsOnAnswerIn: !afterOff.askBusy,
+      askOpenBeforeChatDone: afterOff.askOpen,
       busyAfterChatDone: afterDone.askBusy,
       askOpen: afterDone.askOpen,
     }));
@@ -559,7 +569,7 @@ let browser, ws, profile, server, cacheDir;
 
   await shot('4-final.png');
   assert.equal(errors.length, 0, errors.join('\n'));
-  console.log(expectPr357 ? 'Overlay browser QA passed (including PR #357 spinner expectations; see adjacent finding).' : 'Overlay browser QA core passed.');
+  console.log(expectPr357 ? 'Overlay browser QA passed (including PR #357 spinner and handover expectations).' : 'Overlay browser QA core passed.');
 })().catch((error) => { console.error(error); process.exitCode = 1; }).finally(async () => {
   try { ws?.close(); } catch {}
   await closeTestBrowser(browser, profile);

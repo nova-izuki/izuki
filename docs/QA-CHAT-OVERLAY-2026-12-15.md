@@ -3,7 +3,8 @@
 Independent QA for the overnight chat/overlay triage, done by Freebuff on branch
 `freebuff/chat-overlay-qa` (base `origin/main` `004a0432`). Claude owns the
 transcript/request-lifecycle/orb fixes on PR #357 (`claude/orb-transcript`,
-head `d1856a54`); Freebuff owns scroll anchoring and this independent coverage.
+first QA run at `d1856a54`, adjacent fix re-verified at `4b140eae`);
+Freebuff owns scroll anchoring and this independent coverage.
 No merge, deploy, release or version bump.
 
 ## What changed in this branch
@@ -34,7 +35,9 @@ No merge, deploy, release or version bump.
   180 s timeout recovery, AskBar finish, old `chatDone` isolation.
   `--expect-pr357` adds PR #357's spinner expectations (spinner stops when
   thinking goes off, before speech/`chatDone`; stale off ignored; late old
-  `chatDone` does not stop the new spinner).
+  `chatDone` does not stop the new spinner; a second request started while the
+  first is still thinking clears its spinner on answer-in after the engine's
+  handover re-announcement).
 - `.github/workflows/verify.yml`: runs scroll helpers, chat scroll browser test
   and overlay QA core in the web job.
 
@@ -87,6 +90,11 @@ Ran on detached temp worktree at `origin/claude/orb-transcript` head `d1856a54`
 (no edits to Claude's files/branch), headless Edge 1280x720, synthetic events
 only. Temp fixture/test copies lived in `tools/` during the run; the reusable
 core fixture/test is committed here for regression coverage.
+
+Re-ran on head `4b140eae` after Claude fixed the adjacent finding below:
+`node tools/live-words-check.mjs` passed (including the new handover guard),
+and `node tools/overlay-qa-check.cjs --expect-pr357` passed every case,
+including the updated handover check (evidence in the section below).
 
 Commands and results on Claude head:
 
@@ -142,44 +150,54 @@ in", as expected, because Claude's spinner fix is not on this branch. It also
 fails on Claude's branch only if the capability is removed; no duplicate fix is
 made here.
 
-### Adjacent finding for Claude (not fixed here; no duplicate fix)
+### Adjacent finding — fixed by Claude in `4b140eae`, re-verified
 
-**Second request started while the first is still thinking keeps its spinner
-until `chatDone`, not until its answer is in.**
+**Second request started while the first is still thinking now clears its
+spinner when its answer is in, not only at `chatDone`.**
 
-- Repro in Claude head browser fixture: open AskBar, send A, emit
-  `EV.thinking true`; reopen AskBar while A is still thinking and send B; emit
-  `EV.thinking false` (B's answer in, no new `true` edge); 200 ms later spinner
-  is still present. After `EV.chatDone` for B, spinner clears.
-- Logged evidence: `ADJACENT_FINDING {"spinnerAfterAnswerIn":true,"clearsOnAnswerIn":false,"busyAfterChatDone":false,"askOpen":true}`.
-- Cause in Claude head: `whenAnswered` registers after the shared thinking flag
-  is already true; `VoiceEngine.think(true, at)` sets `thinkingFor.current = at`
-  but returns early when `thinkingNow.current === true`, so it does not emit a
-  new `EV.thinking=true` for the new owner. `whenAnswered` only completes on
-  `true` then `false`, so it ignores B's first `false`. FloatingChat has the
-  same shape if reopened and sent while a previous request is still thinking.
-- Suggested owner-side fix: emit `EV.thinking` when ownership changes to a new
-  request even if the boolean stays true (for example emit true when
-  `at !== previous thinkingFor`), or seed watchers with the current state.
-- On our branch with `--expect-pr357`, the same scenario is not separately
-  asserted because PR #357 is not here; main uses `chatDone` for busy.
+- Original finding on `d1856a54`: open AskBar, send A, emit `EV.thinking true`;
+  reopen AskBar while A is still thinking and send B; emit `EV.thinking false`
+  (B's answer in, no new `true` edge); 200 ms later the spinner was still
+  present and only cleared after `EV.chatDone` for B.
+- Logged evidence on `d1856a54`: `ADJACENT_FINDING {"spinnerAfterAnswerIn":true,"clearsOnAnswerIn":false,"busyAfterChatDone":false,"askOpen":true}`.
+- Cause on `d1856a54`: `whenAnswered` registers after the shared thinking flag
+  is already true; `VoiceEngine.think(true, at)` set `thinkingFor.current = at`
+  but returned early when `thinkingNow.current === true`, so it emitted no new
+  `EV.thinking=true` for the new owner and `whenAnswered` ignored B's first
+  `false`.
+- Fix by Claude in `4b140eae` (`src/components/VoiceEngine.tsx`): `think(true)`
+  re-emits `EV.thinking` when ownership changes
+  (`handover = on && thinkingFor.current !== at`), even if the shared flag
+  stays true. `tools/live-words-check.mjs` now guards this shape. No duplicate
+  fix on this branch.
+- Independent re-verification on `4b140eae` (detached temp worktree, no edits
+  to Claude's branch): `node tools/live-words-check.mjs` passed; updated
+  `node tools/overlay-qa-check.cjs --expect-pr357` passed, with AskBar B sent
+  while A is still thinking, engine handover re-emitting `EV.thinking true`,
+  then `EV.thinking false` clearing the spinner 200 ms later while the bar
+  stays open, and `chatDone` closing it normally.
+- Evidence line on `4b140eae`: `PR357_ADJACENT_FIXED {"spinnerAfterAnswerIn":false,"clearsOnAnswerIn":true,"askOpenBeforeChatDone":true,"busyAfterChatDone":false,"askOpen":true}`.
+  Exit `0`.
+- Note: the overlay browser fixture injects the fixed engine's event order;
+  the engine-side handover guard itself is checked by `live-words-check.mjs`
+  and the `VoiceEngine.tsx` diff. Native Windows remains unverified (below).
 
 ## Evidence tags and unverified paths
 
 - **Verified (browser fixture, headless Edge/Chromium on Windows host):**
   scroll anchoring before/after, switching chats while scrolled up, and a new
   message arriving while scrolled away; helper tests; overlay/caption/spinner
-  QA on Claude head `d1856a54`; overlay core regression on our branch;
+  QA on Claude head `d1856a54` and re-verified on fixed head `4b140eae`;
+  overlay core regression on our branch;
   `tsc --noEmit`; `npm run build`; `git diff --check`.
 - **Verified (no native packaged app):** none for the packaged Windows app.
 - **Unverified / blocked — packaged Windows (Tauri/WebView2) main app:**
   - No built `izuki.exe` exists in `/c/iz/nova/src-tauri/target` (only
     `debug` folder/no exe at depth 4), and no packaged test copy was available.
-  - The installed `C:\Users\Solomon Nwachukwu\AppData\Local\Izuki\izuki.exe` is
-    the owner's live app (`izuki` PID 25472, "Izuki Overlay" was running), with a
-    `claude` process PID 21548 also active. Per the triage rules, that copy and
-    its personal data were not touched, and no foreground launch/control was
-    done to avoid simultaneous desktop use with Claude.
+  - The installed `%LOCALAPPDATA%\Izuki\izuki.exe` is the owner's live app,
+    and the owner's Claude session was also active. Per the triage rules, that
+    copy and its personal data were not touched, and no foreground
+    launch/control was done to avoid simultaneous desktop use with Claude.
   - Therefore the native WebView2 scroll smoothness, real OS-level overlay
     click-through, real mic/STT/TTS timing, and packaged-window orb behavior are
     **not verified here**; the browser fixture is a component-level proxy only.
@@ -190,8 +208,8 @@ until `chatDone`, not until its answer is in.**
   OS taskbar/work-area placement in the real overlay, and Firefox/Safari (CI
   uses Chrome; local test uses Edge).
 - **Heads/PRs:** our branch `freebuff/chat-overlay-qa` based on `004a0432`;
-  Claude PR #357 head `d1856a54`; prior web PR #358 untouched on
-  `freebuff/web-demo-labels`.
+  Claude PR #357 first QA head `d1856a54`, re-verified at `4b140eae`; prior
+  web PR #358 untouched on `freebuff/web-demo-labels`.
 - **Tests added:** `tools/scroll-anchor-check.mjs`,
   `tools/chat-scroll-check.cjs`, `tools/overlay-qa-check.cjs` + fixtures
   `tools/fixtures/chat-scroll.html`, `tools/fixtures/overlay-qa.html`;
