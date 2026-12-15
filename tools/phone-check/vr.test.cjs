@@ -639,9 +639,25 @@ test("hologram parts use one shared geometry per real shape", () => {
     assert.match(scene, new RegExp("\\b" + shape + ": (holoSphere|track\\()"), shape + " has a shared geometry");
   }
   assert.match(scene, /new Mesh\(holoShapeGeo\[shape\] \|\| holoSphere, mat\)/, "the part uses the shared shape");
-  assert.match(scene, /shape === "wing"/, "a wing lies flat");
+  assert.match(scene, /new ExtrudeGeometry\(holoWingShape, \{ depth: 0\.2, bevelEnabled: true/, "a wing is a flattened rounded box");
+  assert.match(scene, /shape === "plate"\) \{ body\.rotation\.x = Math\.PI \/ 2 - 0\.55; body\.rotation\.z = -0\.22; \}/, "a plate tilts to show its thin edge");
   assert.match(scene, /shape === "wheel"/, "a wheel gets spokes");
-  assert.match(scene, /it\.shape && it\.shape !== "sphere" \? 1\.8 : 1\.45/, "the cage clears a wider part");
+});
+
+test("many hologram parts stand in two readable rows without ball cages", () => {
+  const scene = read("docs/app/vr-scene.src.js");
+  assert.match(scene, /function holoGridCols\(spec\)/, "a grid rule for many loose parts");
+  assert.match(scene, /roots >= 5 && roots === spec\.items\.length/, "only when five or more parts all stand alone");
+  assert.match(scene, /Math\.ceil\(spec\.items\.length \/ 2\)/, "two rows");
+  assert.match(scene, /const grid = holoGridCols\(spec\) > 0;/, "each part knows when it is in a grid");
+  assert.match(scene, /const gridCols = spec\.kind === "model" \? holoGridCols\(spec\) : 0;/, "the layout reads the grid rule");
+  assert.match(scene, /const rows = Math\.ceil\(roots\.length \/ gridCols\);/, "rows of parts");
+  assert.match(scene, /const shaped = !!it\.shape && it\.shape !== "sphere";/, "shaped parts are named");
+  assert.match(scene, /if \(kind !== "chart" && !shaped\)/, "a shaped part keeps its own outline, not a ball cage");
+  assert.ok(!/1\.8 : 1\.45/.test(scene), "no oversized cage round a shaped part");
+  assert.match(scene, /const size = grid \? 44 : 36;/, "a larger tag in a grid");
+  assert.match(scene, /let chipsAway = false;/, "the suggestions can step aside for a hologram");
+  assert.match(scene, /const tips = firstVisit && !chipsAway &&/, "and stay hidden while it is open");
 });
 
 test("search the web: the room's browser opens; with your PC up, the PC searches", async () => {
@@ -900,6 +916,7 @@ test("a thin listening ring shows after a tap and is not drawn when hidden", () 
   assert.match(scene, /listenMat\.opacity \+= \(\(listenOn \? 0\.58 \+ view\.mic \* 0\.22 : 0\)/, "brightens with the mic");
   assert.match(scene, /listenRing\.scale\.setScalar\(1 \+ \(calm \? 0 :/, "reduced motion keeps it still");
   assert.match(scene, /if \(!listenOn && listenMat\.opacity <= 0\.004\)/, "fades out, then stops drawing");
+  assert.match(scene, /const ringOn = view\.state === "thinking";/, "the old arc is for thinking, so listening has one ring");
 });
 
 test("a lesson plays by itself, moving step by step in time with the voice, with light flowing", () => {
