@@ -464,6 +464,9 @@ export function SettingsTab() {
         <div className="izk-divider my-3" />
 
         <OfflineAiCard />
+        <Row label="Quick answers from local AI" hint="Ollama on this PC answers straight away instead of thinking it through first. Much faster for simple questions; it may be less careful on hard ones. Deep thinking in the chat still thinks.">
+          <Toggle checked={!!settings.local_no_thinking} onChange={(v) => patch({ local_no_thinking: v })} />
+        </Row>
 
         <div className="izk-divider my-3" />
 

@@ -1820,6 +1820,9 @@ fn ask_openai_compatible(cfg: &ProviderConfig, req: &VisionRequest, style: Style
         if json_mode {
             body["response_format"] = json!({ "type": "json_object" });
         }
+        if cfg.skips_thinking() {
+            body["reasoning_effort"] = json!("none");
+        }
 
         let mut rq = client.post(format!("{base}/chat/completions")).json(&body);
         if !cfg.api_key.trim().is_empty() {

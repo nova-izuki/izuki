@@ -2725,6 +2725,9 @@ pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn
             _ => {}
         }
     }
+    if !deep && cfg.skips_thinking() {
+        body["reasoning_effort"] = json!("none");
+    }
     let mut body = body;
     if cfg.id == ProviderId::Gemini {
         body["model"] = json!(model_now);
