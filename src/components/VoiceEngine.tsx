@@ -480,7 +480,7 @@ function untilSpoken(): Promise<boolean> {
  * let go for the whole reply — it comes in pieces, and handing the mic back
  * between sentences would flip the headset's sound each time.
  */
-async function talkFast(text: string): Promise<LaneResult> {
+async function talkFast(text: string, answered?: () => void): Promise<LaneResult> {
   const at = interruptions;
   if (useIzuki.getState().settings.speak_responses) void holdMicForVoice();
   let queue = Promise.resolve();
@@ -497,6 +497,8 @@ async function talkFast(text: string): Promise<LaneResult> {
         if (interruptions !== at) return;
         if (chunk) {
           spokeAny = true;
+          // The answer's first words are showing: the spinner can go, the voice carries on.
+          if (!filler) answered?.();
           // `quick` keeps the mic held until the last piece. The "one sec" filler is said, not kept as the answer.
           await respond(chunk, mood, true, !last, undefined, filler);
           if (!last) await untilSpoken();
@@ -1498,13 +1500,15 @@ ${result}`);
         // Asked to keep it in the background: say so to the AI, so it checks
         // with its quiet tools instead of handing the job to the screen.
         const quietly = wantsBackground(t) || answersInBackground(t);
-        let lane = await talkFast(screenPrompt);
+        const answered = () => { if (requestSeq === at) think(false, at); };
+        let lane = await talkFast(screenPrompt, answered);
         if (lane === "screen" && quietly && requestSeq === at) {
           lane = await talkFast(
             withObservedContext(
               `${t}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`,
               quickTouchContext
-            )
+            ),
+            answered
           );
         }
         if (requestSeq !== at) return;
@@ -1522,7 +1526,8 @@ ${result}`);
           await runApps(true);
           return;
         }
-        // "screen" / "failed": the full screen path below.
+        // "screen" / "failed": the full screen path below, working again.
+        think(true);
       }
 
       // The composed request (observed block, then the person's words) goes

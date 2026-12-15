@@ -55,6 +55,7 @@ assert.equal((src.match(/emit\(EV\.thinking, false\)/g) || []).length, 0, 'no ba
 assert.equal((src.match(/thinkingNow\.current = (true|false);/g) || []).length, 0, 'thinkingNow changes only through think()');
 assert.equal((src.match(/if \(thinkingFor\.current === at\) think\(false, at\);/g) || []).length, 2, 'both request finally blocks are owner-gated');
 assert.ok(/const handover = on && thinkingFor\.current !== at;[\s\S]{0,80}if \(thinkingNow\.current === on && !handover\) return;/.test(src), 'a new request re-announces a spinner that is already on (PR-Agent c85612989e4d)');
+assert.ok(/if \(!filler\) answered\?\.\(\);/.test(src) && (src.match(/,\s*answered\s*\)/g) || []).length >= 2, 'the fast lane ends thinking at its first real words, not after they are spoken (native run, 2026-12-15)');
 assert.ok(!src.includes('showTranscript('),'the live words go through liveWords');
 assert.ok(/onNothing: \(why\) => \{\s*\/\/[^\n]*\n\s*words\.drop\(\);/.test(src), 'every no-result listen drops its half-heard words first');
 
