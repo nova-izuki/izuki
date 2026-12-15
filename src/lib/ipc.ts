@@ -904,6 +904,20 @@ export interface WindowsTweak {
   on: boolean;
 }
 
+/** A window Show me once can watch (watch.rs `Window`). */
+export interface WatchWindow {
+  id: number;
+  app: string;
+  title: string;
+}
+
+/** What Show me once saw (watch.rs `Shown`): steps in the picked window, its app, and clicks elsewhere left out. */
+export interface WatchShown {
+  steps: string[];
+  app: string;
+  ignored: number;
+}
+
 export const api = {
   extensionBrowsers: () => call<Array<{ id: string; name: string }>>("extension_browsers", undefined, () => []),
   prepareBrowserExtension: (browser: string) => call<{ folder: string; version: string; opened: boolean }>("prepare_browser_extension", { browser }, () => { throw new Error("Open Izuki's Windows desktop app to prepare the extension."); }),
@@ -962,8 +976,16 @@ export const api = {
     ]),
   bookSave: (url: string | null) => call<string>("book_save", { url }, () => "Done. Saved 12 pages of the sample book to your Notes."),
   bookStop: () => call<string>("book_stop", {}, () => "Stopping after this page."),
-  watchStart: () => call<void>("watch_start", {}, () => undefined),
-  watchStop: () => call<string[]>("watch_stop", {}, () => ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button", "then the window says \"shopping list - Notepad\""]),
+  /** Show me once: the windows the person can pick (watch.rs `windows`). */
+  watchWindows: () => call<WatchWindow[]>("watch_windows", undefined, () => [{ id: 1, app: "notepad.exe", title: "Untitled - Notepad" }, { id: 2, app: "ApplicationFrameHost.exe", title: "Calculator" }]),
+  /** Watch only the picked window (`id` from watchWindows). */
+  watchStart: (target: number) => call<void>("watch_start", { target }, () => undefined),
+  watchStop: () =>
+    call<WatchShown>("watch_stop", {}, () => ({
+      steps: ["in notepad.exe", "click the \"File\" menu item", "click the \"Save as\" menu item", "type \"shopping list\" into \"File name\"", "click the \"Save\" button", "then the window says \"shopping list - Notepad\""],
+      app: "notepad.exe",
+      ignored: 2,
+    })),
   watchSave: (task: string, appName: string, steps: string[]) => call<void>("watch_save", { task, appName, steps }, () => undefined),
   skillsList: () => call<Skill[]>("skills_list", {}, () => MOCK_SKILLS),
   skillEdit: (id: number, task: string, steps: string[]) => call<Skill>("skill_edit", { id, task, steps }, () => ({ ...MOCK_SKILLS[0], id, task, steps, version: MOCK_SKILLS[0].version + 1 })),

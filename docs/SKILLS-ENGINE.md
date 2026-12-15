@@ -98,6 +98,22 @@ which app to open. A skill that moves between apps goes to the agent. Without
 a check line, a full replay says "did all the steps", never "worked". Test
 runs change no stats.
 
+Show me once records one window, picked before Watch me (`watch_windows`,
+`watch_start(target)`). The window is pinned by its handle, process and UI
+thread. Each press is read when it happens, and the window under it is
+looked up before anything else. Only that window, a dialog it owns or one
+of its menus counts. Clicks on Izuki are dropped, and clicks anywhere else
+are counted as left out and never read. The control is read at the press
+(a menu closes on release), and the step is kept when the release lands
+near the press. A drag is no step. Only named one-line boxes are kept:
+never a password, card, code or similar field, a multi-line box or a
+document. The status line shows a step count, never a step's words, and
+ends with "Stopped watching.". The title check is added only when the
+demonstration changed the title; a stable title proves nothing. The mouse
+hook only passes positions on: Windows holds every click until the hook
+returns. `tools/skills-check/live-recorder.mjs` checks all this on the
+real desktop.
+
 Router (`replay::route`, called from `brain::run_task` after instant commands
 and named clicks, before any AI): a request runs a saved skill with no model
 only when exactly one saved skill is that close to it (word likeness 0.8 or

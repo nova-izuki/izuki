@@ -176,3 +176,22 @@ What it does:
 - Removes the copy's data and the profile afterwards.
 
 It types into that window, so run it on a PC nobody is using. It never touches the installed app. Edge isn't used, because a fresh Edge profile signs in with the Windows account.
+
+## Live Show me once check (real desktop)
+
+`node tools/skills-check/live-recorder.mjs <izuki.exe>` checks that Show me once keeps only the window the person picked. It uses the same test-copy build as the router check, and moves the real pointer, so run it on a PC nobody is using.
+
+What it does:
+- Starts a fresh test copy (`IZUKI_INSTANCE=recordercheck`) and three made-up WinForms windows, each in its own hidden PowerShell:
+  - "Test Calc", the one picked, with digits, a named box, a card box, a password box, a multi-line box, a dialog it owns and a menu;
+  - "Test Chat" beside it;
+  - a borderless pop-up.
+- Picks "Test Calc" through `watch_windows` / `watch_start`, then does 4 + 2 =, Add one twice, the boxes, the dialog and the menu, with chat typing, Send and a pop-up click in between.
+- Clicks only where the window under the pointer is one of its own. Text is posted to the made-up boxes, never typed on the keyboard.
+- Passes only if:
+  - the steps are exactly the clicks the calculator itself logged, in order, with nothing from the chat, the pop-up or Izuki;
+  - the card, password and multi-line boxes are left out;
+  - no title check is added, since the title never changed;
+  - the status lines hold only step counts and end with "Stopped watching.";
+  - starting takes no focus;
+  - each press is read in under a second.
