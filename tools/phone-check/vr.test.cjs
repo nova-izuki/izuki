@@ -189,8 +189,13 @@ function browser({ camera = false, see = async () => "{}", denied = false, pcs =
     nextTheme: () => "This is Aurora.", notice(t) { calls.push(["notice", t]); },
     holo: false,
     webSearch: async (q) => { calls.push(["webSearch", q]); return "Here's what Google found."; }, webClose() { calls.push(["webClose"]); },
-    holoBuilding(t) { calls.push(["holoBuilding", t]); }, holoShow(spec) { calls.push(["holoShow", spec]); scene.holo = true; },
-    holoFocus(f, i) { calls.push(["holoFocus", f, i]); }, holoClose() { calls.push(["holoClose"]); scene.holo = false; }, holoShown() { return scene.holo; },
+    holoBuilding(t) { calls.push(["holoBuilding", t]); }, holoShow(spec) { calls.push(["holoShow", spec]); scene.holo = true; scene.sim = false; },
+    holoFocus(f, i) { calls.push(["holoFocus", f, i]); }, holoClose() { calls.push(["holoClose"]); scene.holo = false; scene.sim = false; }, holoShown() { return scene.holo; },
+    sim: false,
+    simShow(spec) { calls.push(["simShow", spec]); scene.sim = true; scene.holo = true; },
+    simShown() { return scene.sim; },
+    globeShow(g) { calls.push(["globeShow", g]); scene.holo = true; scene.sim = false; },
+    globeMark() {},
   };
   // The paired PC: each path answers from pcAnswers (JSON), and every request is kept.
   const fetch = async (url, init = {}) => {
@@ -228,7 +233,7 @@ function browser({ camera = false, see = async () => "{}", denied = false, pcs =
   const vr = window.IzukiVr;
   vr.active = true;
   vr.scene = scene;
-  return { vr, calls, scene, core: window.IzukiCore, stopped: () => stopped, opens: () => opens };
+  return { vr, calls, scene, core: window.IzukiCore, local, stopped: () => stopped, opens: () => opens };
 }
 
 test("a camera that won't play is let go of at once", async () => {
@@ -1338,6 +1343,284 @@ test("PC panel reports failed/rejected/unconfirmed clicks and never retries them
     if (outcome?.ok === true) assert.equal(pcUi.err, "");
     else assert.ok(pcUi.err.length, "the person sees the failure or uncertainty");
   }
+});
+
+
+// ---- quiz me (#171): practice from the parts, shapes, simFacts and worlds ----
+test("quiz commands: quiz me, planets, stop, and quick world comparisons", () => {
+  for (const s of ["quiz me", "Quiz me.", "Hey Nova, quiz me", "quiz me on this", "quiz me about it", "give me a quiz"]) assert.equal(command(s)?.kind, "quiz-start", s);
+  assert.equal(command("quiz me on planets")?.kind, "quiz-planets");
+  assert.equal(command("quiz me about the planets")?.kind, "quiz-planets");
+  assert.equal(command("planet quiz")?.kind, "quiz-planets");
+  assert.equal(command("stop quiz")?.kind, "quiz-stop");
+  assert.equal(command("skip"), null, "skip only means something while a quiz is waiting");
+  const q = command("which is bigger, Mars or Earth?");
+  assert.equal(q?.kind, "quiz-planet"); assert.equal(q.a, "mars"); assert.equal(q.b, "earth"); assert.equal(q.what, "bigger");
+  const s2 = command("Which one is smaller, The Sun or the Moon?");
+  assert.equal(s2?.kind, "quiz-planet"); assert.equal(s2.a, "sun"); assert.equal(s2.b, "moon"); assert.equal(s2.what, "smaller");
+  assert.equal(command("which is bigger, Mars or Mars?"), null, "the same world isn't a comparison");
+  // other lanes stay put
+  assert.equal(command("teach me how the heart works")?.kind, "holo");
+  assert.equal(command("show me Mars")?.kind, "globe");
+  assert.equal(command("next")?.kind, "holo-next");
+  assert.equal(command("close it")?.kind, "holo-hide");
+});
+
+test("quiz answers: whole words only, negations refused, and labels said the way people say them", () => {
+  const { quizRight, quizNames, quizWeight, quizPick, quizRemember } = helpers;
+  const longer = { accept: ["longer", "takes longer", "more time"] };
+  assert.ok(quizRight(longer, "Longer."));
+  assert.ok(quizRight(longer, "it takes longer"));
+  assert.ok(quizRight(longer, "It gets a bit longer, because the swing is slower"));
+  assert.ok(quizRight(longer, "not shorter, it is longer"), "a plain 'not' on the other choice is fine");
+  assert.ok(!quizRight(longer, "shorter"));
+  assert.ok(!quizRight(longer, "not longer"));
+  assert.ok(!quizRight(longer, "it doesn't get longer"));
+  assert.ok(!quizRight(longer, ""));
+  assert.ok(!quizRight({ accept: ["the same"] }, "not the same"));
+  assert.ok(!quizRight({ accept: ["earth"] }, "not earth, the moon"));
+  assert.ok(!quizRight({ accept: ["45 degrees"] }, "30 degrees"), "whole words only");
+  const ra = quizNames("Right atrium", ["Right atrium", "Right ventricle"]);
+  assert.ok(ra.includes("right atrium") && ra.includes("atrium"), "a unique last word is enough: " + JSON.stringify(ra));
+  assert.deepEqual(plain(quizNames("Left ventricle", ["Left ventricle", "Right ventricle"])), ["left ventricle"], "a shared last word names two parts, so only the full label counts");
+  assert.deepEqual(plain(quizNames("Right atrium", ["Right atrium", "Left atrium"])), ["right atrium"], "two atriums: 'atrium' alone is ambiguous");
+  assert.ok(quizNames("Tricuspid valve", ["Tricuspid valve", "Wall"]).includes("valve"));
+  assert.ok(quizNames("The Moon").includes("moon") && quizNames("The Moon").includes("the moon"));
+  // weighting: a missed question is worth more than a new one, which is worth more than one mastered
+  const stats = { a: { right: 0, wrong: 3 }, b: { right: 4, wrong: 0 } };
+  assert.ok(quizWeight(stats.a) > quizWeight(undefined) && quizWeight(undefined) > quizWeight(stats.b));
+  assert.ok(quizWeight({ right: 0, wrong: 1 }) > quizWeight(undefined), "one miss already lifts it");
+  // deterministic random: frequencies over 3000 draws
+  let seed = 12345;
+  const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const bank = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const seen = { a: 0, b: 0, c: 0 };
+  for (let i = 0; i < 3000; i++) { const q = quizPick(bank, stats, "", rng, []); assert.ok(q); seen[q.id]++; }
+  assert.ok(seen.a > seen.c * 1.5, "missed questions come up more than unseen ones: " + JSON.stringify(seen));
+  assert.ok(seen.c > seen.b * 2, "unseen questions come up more than mastered ones: " + JSON.stringify(seen));
+  // never the one just asked (so never the one just missed straight after)
+  for (let i = 0; i < 300; i++) assert.notEqual(quizPick(bank, stats, "a", rng, []).id, "a");
+  // each unseen-in-this-round question first before any repeat
+  assert.equal(quizPick(bank, {}, "a", rng, ["a"]).id, "b");
+  assert.equal(quizPick(bank, {}, "b", rng, ["a", "b"]).id, "c");
+  // a bank with one question never re-asks it straight away
+  assert.equal(quizPick([{ id: "only" }], {}, "only", rng, []), null);
+  // memory: totals and per-question counts, per topic
+  const mem = quizRemember({}, "sim:pendulum", "sim:pendulum:longer", false);
+  quizRemember(mem, "sim:pendulum", "sim:pendulum:longer", true);
+  quizRemember(mem, "sim:pendulum", "sim:pendulum:heavier", true);
+  assert.deepEqual(plain(mem.topics["sim:pendulum"]), { right: 2, wrong: 1, q: { "sim:pendulum:longer": { right: 1, wrong: 1 }, "sim:pendulum:heavier": { right: 1, wrong: 0 } } });
+  assert.equal(mem.topics["holo:heart"], undefined, "another topic has its own score");
+});
+
+test("quiz questions come from parts, shapes, simFacts and real world sizes", () => {
+  const { parseSim, simSpec, simFacts, quizItems, quizSketch, quizPhysics, quizPlanets, quizPlanetReply, quizRight } = helpers;
+  const heart = plain(parseHolo(JSON.stringify({ title: "The Heart", kind: "model", say: "x", items: [
+    { label: "Right atrium", note: "receives blood from the body" },
+    { label: "Right ventricle", note: "pumps blood to the lungs" },
+    { label: "Left ventricle", note: "pumps blood to the whole body", shape: "cone" },
+  ] })));
+  const items = quizItems(heart);
+  const askA = items.find((q) => q.ask === "Which part of The Heart receives blood from the body?");
+  assert.ok(askA, JSON.stringify(items));
+  assert.ok(askA.accept.includes("right atrium") && askA.accept.includes("atrium"));
+  assert.ok(!askA.accept.includes("ventricle"), "saying just 'ventricle' could mean two parts");
+  assert.ok(items.some((q) => q.ask === "Which part of The Heart pumps blood to the whole body?"));
+  assert.ok(quizRight(askA, "the right atrium") && quizRight(askA, "Atrium") && !quizRight(askA, "ventricle"));
+  for (const q of items) {
+    assert.ok(q.why && !/undefined|NaN/.test(q.ask + q.why + q.accept.join(" ")), JSON.stringify(q));
+    assert.ok(quizRight(q, q.accept[0]), "its own answer is right: " + q.ask);
+  }
+  // a clue that gives the answer away is skipped; so are duplicate labels
+  const bad = quizItems({ title: "T", items: [{ label: "Aorta", note: "the aorta carries blood away from the heart" }, { label: "Aorta", note: "another tube", shape: "sphere" }, { label: "Wall", note: "the outer wall", shape: "sphere" }] });
+  assert.ok(!bad.some((q) => /aorta carries/.test(q.ask)), "the answer isn't in the clue");
+  assert.ok(!bad.some((q) => q.id === "part:0" || q.id === "part:1"), "two parts called Aorta can't be asked about");
+  // one shape among two items: "which part is the sphere?" is fair
+  const shapeQ = quizItems({ title: "Cell", items: [{ label: "Nucleus", note: "", shape: "sphere" }, { label: "Wall", note: "", shape: "box" }] });
+  assert.ok(shapeQ.some((q) => q.ask === "Which part of Cell is the sphere?" && q.accept.includes("nucleus")), JSON.stringify(shapeQ));
+  // a drawing: unique types and labels are asked about
+  const volc = plain(parseHolo(JSON.stringify({ title: "A volcano", kind: "sketch", say: "x", shapes: [
+    { type: "cone", label: "Volcano", color: "teal" },
+    { type: "sphere", label: "Ash cloud", color: "sky" },
+    { type: "sphere", label: "Lava bomb", color: "rose" },
+    { type: "cylinder", label: "", color: "amber" },
+    { type: "box", label: "Base", color: "lime" },
+  ] })));
+  const sk = quizSketch(volc);
+  assert.ok(sk.some((q) => q.ask === "Which part of A volcano is the cone?" && q.accept.includes("volcano")), JSON.stringify(sk));
+  assert.ok(sk.some((q) => q.ask === "Which part of A volcano is the box?" && q.accept.includes("base")));
+  assert.ok(!sk.some((q) => /sphere/.test(q.ask)), "two spheres: asking which is the sphere would be unfair");
+  assert.ok(!sk.some((q) => /cylinder/.test(q.ask)), "an unnamed part can't be the answer");
+  // physics: numbers come from simFacts, every question is well formed
+  const sims = ["simulate a pendulum", "throw a ball at 60 degrees", "drop a ball from 20 metres", "show me a mass on a spring", "how do satellites orbit", "show me a sound wave", "simulate a pendulum in space", "throw a ball in space", "drop a ball in space", "simulate a pendulum on the moon"];
+  for (const say of sims) {
+    const spec = parseSim(say);
+    assert.ok(spec, "parses: " + say);
+    const bank = quizPhysics(spec);
+    assert.ok(bank.length >= 2, say + " has at least two questions");
+    assert.equal(new Set(bank.map((q) => q.id)).size, bank.length, "question ids are unique");
+    for (const q of bank) {
+      assert.ok(q.id && q.ask && q.why && q.accept.length, JSON.stringify(q));
+      assert.ok(!/undefined|NaN|Infinity|null/.test(q.ask + " " + q.why + " " + q.accept.join(" ")), say + ": " + JSON.stringify(q));
+      assert.ok(quizRight(q, q.accept[0]), say + " " + q.id + " accepts its own answer");
+    }
+  }
+  const pend = quizPhysics(parseSim("simulate a pendulum"));
+  const longer = pend.find((q) => q.id === "sim:pendulum:longer");
+  assert.equal(longer.ask, "What happens to the swing time if the string is longer?");
+  assert.ok(quizRight(longer, "longer") && quizRight(longer, "it takes longer") && !quizRight(longer, "shorter") && !quizRight(longer, "not longer"));
+  const T1 = simFacts(parseSim("simulate a pendulum")).period, T2 = simFacts(simSpec("pendulum", { length: 2 })).period;
+  assert.ok(longer.why.includes("2.84 seconds") && longer.why.includes("2.01 seconds"), "uses simFacts for one swing and for twice the string: " + longer.why);
+  assert.ok(T1 > 0 && T2 > T1);
+  const heavier = pend.find((q) => q.id === "sim:pendulum:heavier");
+  assert.ok(quizRight(heavier, "the same") && quizRight(heavier, "it stays the same") && !quizRight(heavier, "longer"));
+  const spring = quizPhysics(parseSim("show me a mass on a spring")).find((q) => q.id === "sim:spring:moon-stretch");
+  assert.match(spring.why, /24\.5 centimetres instead of 4\.05 centimetres on the Moon/, "simFacts stretch on Earth and the Moon");
+  // worlds: real diameters, including the Moon and the Sun
+  const worlds = quizPlanets();
+  assert.equal(worlds.length, 45, "every pair of the ten worlds");
+  const me = worlds.find((q) => q.id === "world:earth-mars");
+  assert.equal(me.ask, "Which is bigger, Earth or Mars?");
+  assert.ok(quizRight(me, "Earth") && !quizRight(me, "Mars"));
+  assert.equal(me.why, "Earth is bigger than Mars: 12,742 kilometres across versus 6,779.");
+  const mm = worlds.find((q) => q.id === "world:moon-mercury");
+  assert.equal(mm.ask, "Which is bigger, the Moon or Mercury?");
+  assert.ok(quizRight(mm, "Mercury") && !quizRight(mm, "the Moon"));
+  assert.match(mm.why, /^Mercury is bigger than the Moon: 4,879 kilometres across versus 3,475\.$/);
+  const sj = worlds.find((q) => q.id === "world:jupiter-sun");
+  assert.ok(quizRight(sj, "the Sun") && !quizRight(sj, "Jupiter"));
+  for (const q of worlds) assert.ok(quizRight(q, q.accept[0]), q.ask);
+  assert.equal(quizPlanetReply("mars", "earth", "bigger"), "Earth is bigger than Mars. Earth is 12,742 kilometres across; Mars is 6,779 kilometres across.");
+  assert.match(quizPlanetReply("moon", "sun", "smaller"), /^The Moon is smaller than the Sun\. The Moon is 3,475 kilometres across; The Sun is 1,391,400 kilometres across\.$/);
+});
+
+test("quiz me on a hologram: remembers per topic, never re-asks a miss straight away, uses no AI", async () => {
+  const HEART = JSON.stringify({ title: "The Heart", kind: "model", say: "Here is the heart.", items: [
+    { label: "Right atrium", note: "receives blood from the body" },
+    { label: "Right ventricle", note: "pumps blood to the lungs" },
+  ] });
+  let thinks = 0;
+  const b = browser({ think: async () => { thinks++; return HEART; } });
+  const built = await b.vr.gate("teach me how the heart pumps");
+  assert.match(built.say, /Here is the heart/);
+  assert.equal(thinks, 1);
+  const start = await b.vr.gate("quiz me");
+  assert.match(start.say, /^Quiz time\. /);
+  const ASK_A = "Which part of The Heart receives blood from the body?";
+  const ASK_B = "Which part of The Heart pumps blood to the lungs?";
+  assert.ok(start.say.includes(ASK_A) || start.say.includes(ASK_B), start.say);
+  const first = start.say.includes(ASK_A) ? ASK_A : ASK_B;
+  const other = first === ASK_A ? ASK_B : ASK_A;
+  const ansFirst = first === ASK_A ? "right atrium" : "right ventricle";
+  const ansOther = other === ASK_A ? "right atrium" : "right ventricle";
+  assert.equal(thinks, 1, "the question came from the hologram, not the AI");
+  // miss it: the right answer is said, and the next question is not the one just missed
+  const missed = await b.vr.gate("banana");
+  assert.match(missed.say, /^Not quite\. /);
+  assert.match(missed.say, new RegExp(ansFirst, "i"), "tells the right answer: " + missed.say);
+  assert.ok(missed.say.includes("Next: " + other), "moves to the other question: " + missed.say);
+  // get the other right; the missed one comes back
+  const ok = await b.vr.gate(ansOther);
+  assert.match(ok.say, /^That's right\. /);
+  assert.ok(ok.say.includes("Next: " + first), "the missed one returns: " + ok.say);
+  // finish the round of five
+  let last = await b.vr.gate(ansFirst);
+  assert.ok(last.say.includes("Next: " + other), last.say);
+  last = await b.vr.gate(ansOther);
+  assert.ok(last.say.includes("Next: " + first), last.say);
+  last = await b.vr.gate(ansFirst);
+  assert.match(last.say, /You got 4 out of 5 right\. Say quiz me to go again\.$/);
+  assert.equal(thinks, 1, "still no AI call for any answer");
+  // memory is stored per topic under the store key vr.quiz
+  assert.match(src, /store\.get\("vr\.quiz"/, "uses the store helper with key vr.quiz");
+  const saved = JSON.parse(b.local.get("izuki.vr.vr.quiz"));
+  assert.equal(saved.topics["holo:the heart"].right, 4);
+  assert.equal(saved.topics["holo:the heart"].wrong, 1);
+  const qs = Object.values(saved.topics["holo:the heart"].q);
+  assert.equal(qs.reduce((a, x) => a + x.right, 0), 4);
+  assert.equal(qs.reduce((a, x) => a + x.wrong, 0), 1);
+  // after the round: no quiz is waiting
+  assert.match((await b.vr.gate("stop quiz")).say, /no quiz running/i);
+  // a second round: skip gives the answer and counts as a miss; stop ends the quiz
+  assert.match((await b.vr.gate("quiz me")).say, /^Quiz time\. /);
+  const skip = await b.vr.gate("skip");
+  assert.match(skip.say, /^No problem\. /);
+  assert.ok(skip.say.includes("atrium") || skip.say.includes("ventricle"), skip.say);
+  assert.equal((await b.vr.gate("stop quiz")).say, "Okay, quiz stopped.");
+  assert.equal(JSON.parse(b.local.get("izuki.vr.vr.quiz")).topics["holo:the heart"].wrong, 2);
+  // "next" passes too; a real command ends the quiz instead of being an answer
+  assert.match((await b.vr.gate("quiz me")).say, /^Quiz time\. /);
+  assert.match((await b.vr.gate("next")).say, /^No problem\. /);
+  assert.equal((await b.vr.gate("close it")).say, "Okay, I put it away.");
+  assert.match((await b.vr.gate("stop quiz")).say, /no quiz running/i, "closing the hologram ended the quiz");
+  assert.match((await b.vr.gate("quiz me")).say, /nothing up to quiz you on/i);
+});
+
+test("quiz me on a drawing asks which part is the cone or the box", async () => {
+  const VOLC = JSON.stringify({ title: "A volcano", kind: "sketch", say: "Here is a volcano.", shapes: [
+    { type: "cone", label: "Volcano", color: "teal" },
+    { type: "box", label: "Base", color: "lime" },
+    { type: "sphere", label: "Ash cloud", color: "sky" },
+    { type: "sphere", label: "Lava bomb", color: "rose" },
+  ] });
+  const b = browser({ think: async () => VOLC });
+  const drawn = await b.vr.gate("draw me a volcano");
+  assert.match(drawn.say, /Here is a volcano/);
+  const r = await b.vr.gate("quiz me");
+  assert.match(r.say, /^Quiz time\. Which part of A volcano is the (?:cone|box)\?/);
+  const isCone = / is the cone\?/.test(r.say);
+  const ans = isCone ? "volcano" : "base";
+  const ok = await b.vr.gate(ans);
+  assert.match(ok.say, /^That's right\. The (?:cone|box) is (?:Volcano|Base)\. /);
+  assert.ok(/Next: Which part of A volcano is the (?:cone|box)\?/.test(ok.say), ok.say);
+  assert.ok(!/sphere/.test(ok.say), "the two spheres are not asked about");
+});
+
+test("quiz me on a simulation: 'longer' answers the question instead of tweaking it; worlds answer out loud", async () => {
+  const { parseSim, quizPhysics } = helpers;
+  const b = browser();
+  await b.vr.gate("simulate a pendulum");
+  assert.equal(b.calls.filter((c) => c[0] === "simShow").length, 1);
+  const pend = quizPhysics(parseSim("simulate a pendulum"));
+  let r = await b.vr.gate("quiz me");
+  assert.match(r.say, /^Quiz time\. /);
+  let sawLonger = false;
+  for (let i = 0; i < 4; i++) {
+    const q = pend.find((x) => r.say.includes(x.ask));
+    assert.ok(q, "a pendulum question is being asked: " + r.say);
+    const ans = q.id === "sim:pendulum:longer" ? "longer" : q.accept[0];
+    r = await b.vr.gate(ans);
+    assert.match(r.say, /^That's right\. /, "answer '" + ans + "' for " + q.id + ": " + r.say);
+    if (q.id === "sim:pendulum:longer") sawLonger = true;
+  }
+  assert.ok(sawLonger, "the longer-string question came up");
+  assert.equal(b.calls.filter((c) => c[0] === "simShow").length, 1, "\"longer\" answered the quiz, it didn't change the simulation");
+  assert.equal((await b.vr.gate("stop quiz")).say, "Okay, quiz stopped.");
+  assert.match((await b.vr.gate("stop quiz")).say, /no quiz running/i);
+  // once the quiz is over, a tweak works again
+  const tweak = await b.vr.gate("make it longer");
+  assert.match(tweak.say, /seconds/);
+  assert.equal(b.calls.filter((c) => c[0] === "simShow").length, 2, "\"make it longer\" changes the simulation again");
+  // a planet can be quizzed while it is up
+  const planet = await b.vr.gate("show me mars");
+  assert.match(planet.say, /Mars/);
+  const pq = await b.vr.gate("quiz me");
+  assert.match(pq.say, /^Quiz time\. Which is bigger, /);
+  await b.vr.gate("stop quiz");
+  // quick comparisons, no AI
+  const thinks = b.calls.filter((c) => c[0] === "think").length;
+  const cmp = await b.vr.gate("which is bigger, Mars or Earth?");
+  assert.equal(cmp.say, "Earth is bigger than Mars. Earth is 12,742 kilometres across; Mars is 6,779 kilometres across.");
+  assert.equal((await b.vr.gate("which is smaller, the Sun or the Moon?")).say, "The Moon is smaller than the Sun. The Moon is 3,475 kilometres across; The Sun is 1,391,400 kilometres across.");
+  assert.equal(b.calls.filter((c) => c[0] === "think").length, thinks, "no AI call for the comparisons");
+  // planets with nothing shown; "I don't know" gives the answer
+  const b2 = browser();
+  assert.match((await b2.vr.gate("quiz me on planets")).say, /^Quiz time\. Which is bigger, /);
+  const no = await b2.vr.gate("i don't know");
+  assert.match(no.say, /^No problem\. /);
+  assert.match(no.say, /kilometres across/);
+  assert.equal((await b2.vr.gate("stop quiz")).say, "Okay, quiz stopped.");
+  assert.match((await b2.vr.gate("quiz me")).say, /nothing up to quiz you on/i);
 });
 
 (async () => {
