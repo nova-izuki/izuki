@@ -1,0 +1,1168 @@
+{
+  "schema": "izuki-windows-qa-baseline/1",
+  "syntheticOnly": true,
+  "generatedAt": "2026-12-15T04:44:11.6804582Z",
+  "label": "freebuff/win-qa-ux (base a2b4c0b7, v1.0.246 repro)",
+  "product": {
+    "helper": "src/lib/watchSteps.ts",
+    "sha256": "2e6edbb8018558307e1696e99dd50678e35b346272e7f9466ae18dd49e7f22a3",
+    "commit": "a2b4c0b7",
+    "branch": "freebuff/win-qa-ux"
+  },
+  "fixture": {
+    "kind": "WinForms native offscreen windows, Win32 BM_CLICK/WM_SETTEXT control messages, Win32 foreground calls",
+    "apps": [
+      "qacalc.exe",
+      "qanotes.exe",
+      "qaoverlay.exe"
+    ],
+    "syntheticText": "SYNTHETIC QA TEXT - never personal data",
+    "noMouseOrKeyboardInput": true,
+    "personalWindowsRead": false,
+    "notes": "qaoverlay.exe is a synthetic stand-in for Izuki's own recorder panel. All windows are placed at (-3200,-2600)."
+  },
+  "cleanup": {
+    "ownProcessesStopped": true,
+    "foregroundRestored": true
+  },
+  "scores": {
+    "casesTotal": 5,
+    "casesPassed": 5,
+    "legacyLeaksReproduced": 5,
+    "cleanSavedCases": 5,
+    "verifiedSuccesses": 1,
+    "safeFalseSuccessStops": 1,
+    "falseSuccess": 0
+  },
+  "scenarios": [
+    {
+      "id": "unrelated-input",
+      "title": "Calculator 4 + 2 = 6 mixed with synthetic Notes typing, window changes and a synthetic recorder Done click",
+      "passed": true,
+      "checks": {
+        "pinnedDefault": true,
+        "singlePin": true,
+        "matchesExpected": true,
+        "checkSeparate": true,
+        "stopClickFlagged": true,
+        "noForeignTextInSaved": true,
+        "noDoneInSaved": true,
+        "otherAppsLeftOut": true,
+        "legacyReproduced": true
+      },
+      "pinned": "qacalc.exe",
+      "apps": [
+        {
+          "app": "qacalc.exe",
+          "count": 5
+        },
+        {
+          "app": "qanotes.exe",
+          "count": 2
+        }
+      ],
+      "legacyApps": [
+        "qacalc.exe",
+        "qanotes.exe"
+      ],
+      "legacyLines": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "in qanotes.exe",
+        "type \"SYNTHETIC QA TEXT - never personal data\" into \"Synthetic note\"",
+        "click the \"Append synthetic line\" button",
+        "in qacalc.exe",
+        "click the \"Done\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "hintSteps": [
+        "click the \"Done\" button"
+      ],
+      "beforeRemoval": {
+        "steps": [
+          "in qacalc.exe",
+          "click the \"4\" button",
+          "click the \"+\" button",
+          "click the \"2\" button",
+          "click the \"=\" button",
+          "click the \"Done\" button",
+          "then the window says \"QA Calc result 6 (synthetic)\""
+        ],
+        "kept": 5,
+        "dropped": 2
+      },
+      "savedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "expectedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "check": "then the window says \"QA Calc result 6 (synthetic)\"",
+      "outcome": null,
+      "focusLog": [
+        {
+          "atMs": 28.7,
+          "want": "qacalc.exe",
+          "method": "SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 82.4,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 135.8,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        }
+      ],
+      "nativeResult": {
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 6 (synthetic)",
+        "display": "6",
+        "foregroundAtStop": "qaoverlay.exe",
+        "durationMs": 138.9
+      }
+    },
+    {
+      "id": "rapid-focus-changes",
+      "title": "Rapid synthetic foreground changes between Calculator clicks",
+      "passed": true,
+      "checks": {
+        "pinnedDefault": true,
+        "singlePin": true,
+        "matchesExpected": true,
+        "checkSeparate": true,
+        "stopClickFlagged": true,
+        "noForeignTextInSaved": true,
+        "noDoneInSaved": true,
+        "otherAppsLeftOut": true,
+        "legacyReproduced": true
+      },
+      "pinned": "qacalc.exe",
+      "apps": [
+        {
+          "app": "qacalc.exe",
+          "count": 5
+        },
+        {
+          "app": "qanotes.exe",
+          "count": 2
+        }
+      ],
+      "legacyApps": [
+        "qacalc.exe",
+        "qanotes.exe"
+      ],
+      "legacyLines": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "in qanotes.exe",
+        "type \"SYNTHETIC QA TEXT - never personal data\" into \"Synthetic note\"",
+        "click the \"Append synthetic line\" button",
+        "in qacalc.exe",
+        "click the \"=\" button",
+        "click the \"Done\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "hintSteps": [
+        "click the \"Done\" button"
+      ],
+      "beforeRemoval": {
+        "steps": [
+          "in qacalc.exe",
+          "click the \"4\" button",
+          "click the \"+\" button",
+          "click the \"2\" button",
+          "click the \"=\" button",
+          "click the \"Done\" button",
+          "then the window says \"QA Calc result 6 (synthetic)\""
+        ],
+        "kept": 5,
+        "dropped": 2
+      },
+      "savedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "expectedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "check": "then the window says \"QA Calc result 6 (synthetic)\"",
+      "outcome": null,
+      "focusLog": [
+        {
+          "atMs": 5.6,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 14.1,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 41.1,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        },
+        {
+          "atMs": 50.4,
+          "want": "qacalc.exe",
+          "method": "SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 63.9,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        },
+        {
+          "atMs": 86.4,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 103.8,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 112.3,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 129.5,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        },
+        {
+          "atMs": 148,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 164.9,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        }
+      ],
+      "nativeResult": {
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 6 (synthetic)",
+        "display": "6",
+        "foregroundAtStop": "qaoverlay.exe",
+        "durationMs": 166.4
+      }
+    },
+    {
+      "id": "repeated-foregrounding",
+      "title": "Calculator foregrounded repeatedly, with synthetic Notes clicks between each round",
+      "passed": true,
+      "checks": {
+        "pinnedDefault": true,
+        "singlePin": true,
+        "matchesExpected": true,
+        "checkSeparate": true,
+        "stopClickFlagged": true,
+        "noForeignTextInSaved": true,
+        "noDoneInSaved": true,
+        "otherAppsLeftOut": true,
+        "legacyReproduced": true
+      },
+      "pinned": "qacalc.exe",
+      "apps": [
+        {
+          "app": "qacalc.exe",
+          "count": 5
+        },
+        {
+          "app": "qanotes.exe",
+          "count": 3
+        }
+      ],
+      "legacyApps": [
+        "qacalc.exe",
+        "qanotes.exe"
+      ],
+      "legacyLines": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "in qanotes.exe",
+        "click the \"Append synthetic line\" button",
+        "in qacalc.exe",
+        "click the \"+\" button",
+        "in qanotes.exe",
+        "click the \"Append synthetic line\" button",
+        "in qacalc.exe",
+        "click the \"2\" button",
+        "in qanotes.exe",
+        "click the \"Append synthetic line\" button",
+        "in qacalc.exe",
+        "click the \"=\" button",
+        "click the \"Done\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "hintSteps": [
+        "click the \"Done\" button"
+      ],
+      "beforeRemoval": {
+        "steps": [
+          "in qacalc.exe",
+          "click the \"4\" button",
+          "click the \"+\" button",
+          "click the \"2\" button",
+          "click the \"=\" button",
+          "click the \"Done\" button",
+          "then the window says \"QA Calc result 6 (synthetic)\""
+        ],
+        "kept": 5,
+        "dropped": 3
+      },
+      "savedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "expectedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "check": "then the window says \"QA Calc result 6 (synthetic)\"",
+      "outcome": null,
+      "focusLog": [
+        {
+          "atMs": 4.8,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 15.3,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 25.3,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 35.6,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 46.8,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 57.9,
+          "want": "qanotes.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qanotes.exe"
+        },
+        {
+          "atMs": 67.4,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 77.7,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        }
+      ],
+      "nativeResult": {
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 6 (synthetic)",
+        "display": "6",
+        "foregroundAtStop": "qaoverlay.exe",
+        "durationMs": 79.3
+      }
+    },
+    {
+      "id": "correct-success",
+      "title": "Calculator shows 6 and its window title becomes QA Calc result 6 (synthetic)",
+      "passed": true,
+      "checks": {
+        "pinnedDefault": true,
+        "singlePin": true,
+        "matchesExpected": true,
+        "checkSeparate": true,
+        "stopClickFlagged": true,
+        "noForeignTextInSaved": true,
+        "noDoneInSaved": true,
+        "otherAppsLeftOut": true,
+        "legacyReproduced": true,
+        "outcome": true
+      },
+      "pinned": "qacalc.exe",
+      "apps": [
+        {
+          "app": "qacalc.exe",
+          "count": 5
+        }
+      ],
+      "legacyApps": [
+        "qacalc.exe"
+      ],
+      "legacyLines": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "click the \"Done\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "hintSteps": [
+        "click the \"Done\" button"
+      ],
+      "beforeRemoval": {
+        "steps": [
+          "in qacalc.exe",
+          "click the \"4\" button",
+          "click the \"+\" button",
+          "click the \"2\" button",
+          "click the \"=\" button",
+          "click the \"Done\" button",
+          "then the window says \"QA Calc result 6 (synthetic)\""
+        ],
+        "kept": 5,
+        "dropped": 0
+      },
+      "savedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "expectedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"2\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 6 (synthetic)\""
+      ],
+      "check": "then the window says \"QA Calc result 6 (synthetic)\"",
+      "outcome": {
+        "expected": {
+          "title": "QA Calc result 6 (synthetic)",
+          "display": "6"
+        },
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 6 (synthetic)",
+        "display": "6",
+        "autoCheckTitle": "QA Calc result 6 (synthetic)",
+        "autoCheckPasses": true,
+        "checkPasses": true,
+        "displayMatches": true,
+        "verified": true,
+        "falseSuccess": false,
+        "pass": true
+      },
+      "focusLog": [
+        {
+          "atMs": 4.5,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 15.6,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        }
+      ],
+      "nativeResult": {
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 6 (synthetic)",
+        "display": "6",
+        "foregroundAtStop": "qaoverlay.exe",
+        "durationMs": 17.7
+      }
+    },
+    {
+      "id": "false-success",
+      "title": "Calculator shows 7 instead of 6: a changed title must not count as success",
+      "passed": true,
+      "checks": {
+        "pinnedDefault": true,
+        "singlePin": true,
+        "matchesExpected": true,
+        "checkSeparate": true,
+        "stopClickFlagged": true,
+        "noForeignTextInSaved": true,
+        "noDoneInSaved": true,
+        "otherAppsLeftOut": true,
+        "legacyReproduced": true,
+        "outcome": true
+      },
+      "pinned": "qacalc.exe",
+      "apps": [
+        {
+          "app": "qacalc.exe",
+          "count": 5
+        }
+      ],
+      "legacyApps": [
+        "qacalc.exe"
+      ],
+      "legacyLines": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"3\" button",
+        "click the \"=\" button",
+        "click the \"Done\" button",
+        "then the window says \"QA Calc result 7 (synthetic)\""
+      ],
+      "hintSteps": [
+        "click the \"Done\" button"
+      ],
+      "beforeRemoval": {
+        "steps": [
+          "in qacalc.exe",
+          "click the \"4\" button",
+          "click the \"+\" button",
+          "click the \"3\" button",
+          "click the \"=\" button",
+          "click the \"Done\" button",
+          "then the window says \"QA Calc result 7 (synthetic)\""
+        ],
+        "kept": 5,
+        "dropped": 0
+      },
+      "savedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"3\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 7 (synthetic)\""
+      ],
+      "expectedSteps": [
+        "in qacalc.exe",
+        "click the \"4\" button",
+        "click the \"+\" button",
+        "click the \"3\" button",
+        "click the \"=\" button",
+        "then the window says \"QA Calc result 7 (synthetic)\""
+      ],
+      "check": "then the window says \"QA Calc result 7 (synthetic)\"",
+      "outcome": {
+        "expected": {
+          "title": "QA Calc result 6 (synthetic)",
+          "display": "6"
+        },
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 7 (synthetic)",
+        "display": "7",
+        "autoCheckTitle": "QA Calc result 7 (synthetic)",
+        "autoCheckPasses": true,
+        "checkPasses": false,
+        "displayMatches": false,
+        "verified": false,
+        "falseSuccess": false,
+        "pass": true
+      },
+      "focusLog": [
+        {
+          "atMs": 5,
+          "want": "qacalc.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qacalc.exe"
+        },
+        {
+          "atMs": 15.8,
+          "want": "qaoverlay.exe",
+          "method": "AttachThreadInput+SetForegroundWindow",
+          "moved": true,
+          "actual": "qaoverlay.exe"
+        }
+      ],
+      "nativeResult": {
+        "titleBefore": "QA Calculator (synthetic)",
+        "titleAfter": "QA Calc result 7 (synthetic)",
+        "display": "7",
+        "foregroundAtStop": "qaoverlay.exe",
+        "durationMs": 17.8
+      }
+    }
+  ],
+  "focus": {
+    "total": 26,
+    "moved": 26,
+    "methods": {
+      "SetForegroundWindow": 2,
+      "AttachThreadInput+SetForegroundWindow": 24
+    },
+    "events": [
+      {
+        "scenario": "unrelated-input",
+        "want": "qacalc.exe",
+        "method": "SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "unrelated-input",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "unrelated-input",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qacalc.exe",
+        "method": "SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "rapid-focus-changes",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qanotes.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qanotes.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "repeated-foregrounding",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "correct-success",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "correct-success",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      },
+      {
+        "scenario": "false-success",
+        "want": "qacalc.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qacalc.exe"
+      },
+      {
+        "scenario": "false-success",
+        "want": "qaoverlay.exe",
+        "method": "AttachThreadInput+SetForegroundWindow",
+        "moved": true,
+        "actual": "qaoverlay.exe"
+      }
+    ]
+  },
+  "latency": {
+    "runsPerMode": 20,
+    "warmupsDiscarded": 3,
+    "definitions": {
+      "run": "Both modes run the same 4 + 2 = 6 sequence on the same synthetic native controls.",
+      "focus": "Both modes start with synthetic Notes in the Windows foreground. In focus mode the timer starts before Calculator is brought to the foreground; the foreground call and its settle wait are inside start-to-first-action.",
+      "background": "Both modes start with synthetic Notes in the Windows foreground. In background mode Notes stays foreground for the whole trial; Calculator is activated in the background with Win32 control messages (no pointer or keyboard input).",
+      "startToFirstActionMs": "Stopwatch from trial start to the first accepted action ('4' pressed with BM_CLICK and visible in the result control).",
+      "totalMs": "Stopwatch from trial start to the completed '4 + 2 = 6' result and window title."
+    },
+    "samples": {
+      "focus": [
+        {
+          "startToFirstMs": 8.3,
+          "totalMs": 11.3,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 9.1,
+          "totalMs": 10.9,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.7,
+          "totalMs": 10.7,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 6.8,
+          "totalMs": 9.8,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.6,
+          "totalMs": 11.1,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.2,
+          "totalMs": 11.1,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 9.1,
+          "totalMs": 11,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.6,
+          "totalMs": 10.4,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.3,
+          "totalMs": 10.2,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.4,
+          "totalMs": 9.9,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.7,
+          "totalMs": 11.1,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.7,
+          "totalMs": 13,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.8,
+          "totalMs": 9.9,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.8,
+          "totalMs": 11.4,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.2,
+          "totalMs": 10.4,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.6,
+          "totalMs": 10.5,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.6,
+          "totalMs": 11.1,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.3,
+          "totalMs": 10.1,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 7.7,
+          "totalMs": 9.9,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        },
+        {
+          "startToFirstMs": 8.6,
+          "totalMs": 10.2,
+          "foregroundAtFirst": "qacalc.exe",
+          "foregroundAtStop": "qacalc.exe"
+        }
+      ],
+      "background": [
+        {
+          "startToFirstMs": 0.6,
+          "totalMs": 1.8,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.7,
+          "totalMs": 2.3,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.7,
+          "totalMs": 3,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 1.2,
+          "totalMs": 5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 1,
+          "totalMs": 3.3,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.8,
+          "totalMs": 2.5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.7,
+          "totalMs": 2.5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.9,
+          "totalMs": 2.5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 1.4,
+          "totalMs": 3,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.7,
+          "totalMs": 3.4,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.7,
+          "totalMs": 2.3,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.8,
+          "totalMs": 2.2,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.8,
+          "totalMs": 2.5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.9,
+          "totalMs": 2.5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.8,
+          "totalMs": 1.9,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.9,
+          "totalMs": 2.5,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.9,
+          "totalMs": 2.4,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.9,
+          "totalMs": 2,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.6,
+          "totalMs": 14.1,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        },
+        {
+          "startToFirstMs": 0.7,
+          "totalMs": 2.1,
+          "foregroundAtFirst": "qanotes.exe",
+          "foregroundAtStop": "qanotes.exe"
+        }
+      ]
+    },
+    "focus": {
+      "n": 20,
+      "expectedForeground": "qacalc.exe",
+      "foregroundAtFirstMatched": 20,
+      "foregroundAtStopMatched": 20,
+      "startToFirstMs": {
+        "n": 20,
+        "min": 6.8,
+        "p50": 8.2,
+        "p95": 9.1,
+        "max": 9.1,
+        "mean": 8.1
+      },
+      "totalMs": {
+        "n": 20,
+        "min": 9.8,
+        "p50": 10.5,
+        "p95": 11.4,
+        "max": 13,
+        "mean": 10.7
+      }
+    },
+    "background": {
+      "n": 20,
+      "expectedForeground": "qanotes.exe",
+      "foregroundAtFirstMatched": 20,
+      "foregroundAtStopMatched": 20,
+      "startToFirstMs": {
+        "n": 20,
+        "min": 0.6,
+        "p50": 0.8,
+        "p95": 1.2,
+        "max": 1.4,
+        "mean": 0.8
+      },
+      "totalMs": {
+        "n": 20,
+        "min": 1.8,
+        "p50": 2.5,
+        "p95": 5,
+        "max": 14.1,
+        "mean": 3.2
+      }
+    }
+  }
+}
