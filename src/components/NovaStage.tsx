@@ -16,7 +16,6 @@ import {
   Settings2,
   Pause,
   Play,
-  Sparkles,
   Square,
 } from "lucide-react";
 import { api, emit, EV, on, type InboxItem, type Mission, type Skill } from "../lib/ipc";
@@ -418,16 +417,15 @@ export function NovaStage({
                 {skills && (
                   <button
                     type="button"
-                    className="nova-learned inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-left text-[11px] leading-snug text-izk-muted transition hover:border-white/20 hover:bg-white/[0.07] hover:text-izk-ink"
+                    className="nova-learned"
                     onClick={() => openSkills(skills.length ? "apps-skills" : "apps-show-me")}
                   >
-                    <Sparkles size={12} aria-hidden className="shrink-0" />
                     {skills.length === 0 ? (
                       "Show Izuki a task once and it learns it"
                     ) : trustedCount > 0 ? (
                       <span>
                         Izuki can now do{" "}
-                        <strong className="font-semibold text-izk-ink">
+                        <strong>
                           {trustedCount} of your {skills.length} {skills.length === 1 ? "task" : "tasks"}
                         </strong>
                       </span>
