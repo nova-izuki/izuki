@@ -795,7 +795,7 @@ pub fn handle(ask: Ask) -> String {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use super::Area;
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};

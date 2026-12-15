@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Eye, X } from "lucide-react";
-import { api } from "../lib/ipc";
+import { api, type WatchWindow } from "../lib/ipc";
 
 /**
- * Show me once (watch.rs): do a task while Izuki watches; read the steps it
- * saw, name the task, and save it. Next time Izuki does it the same way.
+ * Show me once (watch.rs): pick the window, do a task there while Izuki
+ * watches; read the steps it saw, name the task, and save it. Next time Izuki
+ * does it the same way. Clicks in any other window are left out, never read.
  */
 export function ShowMeOnce() {
   const [stage, setStage] = useState<"idle" | "watching" | "review">("idle");
@@ -13,11 +14,27 @@ export function ShowMeOnce() {
   // The app it was shown in, kept even if that step is removed.
   const [app, setApp] = useState("");
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [windows, setWindows] = useState<WatchWindow[]>([]);
+  const [target, setTarget] = useState<number | null>(null);
+  const [ignored, setIgnored] = useState(0);
+
+  const findWindows = () =>
+    api
+      .watchWindows()
+      .then((list) => {
+        setWindows(list);
+        setTarget((t) => (list.some((w) => w.id === t) ? t : null));
+      })
+      .catch(() => setWindows([]));
+  useEffect(() => {
+    if (stage === "idle") void findWindows();
+  }, [stage]);
 
   const start = async () => {
+    if (target === null) return;
     setSaid(null);
     try {
-      await api.watchStart();
+      await api.watchStart(target);
       setStage("watching");
     } catch (e) {
       // Still watching from before this card was closed: carry on from there.
@@ -26,9 +43,10 @@ export function ShowMeOnce() {
     }
   };
   const done = async () => {
-    const seen = await api.watchStop().catch(() => []);
-    setSteps(seen);
-    setApp(seen.find((s) => s.startsWith("in "))?.slice(3) ?? "");
+    const seen = await api.watchStop().catch(() => ({ steps: [], app: "", ignored: 0 }));
+    setSteps(seen.steps);
+    setApp(seen.app);
+    setIgnored(seen.ignored);
     setStage("review");
   };
   const save = async () => {
@@ -38,13 +56,18 @@ export function ShowMeOnce() {
       setStage("idle");
       setSteps([]);
       setTask("");
+      setIgnored(0);
     } catch (e) {
       setSaid({ ok: false, text: String(e) });
     }
   };
+  // Nothing of the demonstration is kept: the steps, the name typed so far, the count.
   const discard = () => {
     setStage("idle");
     setSteps([]);
+    setTask("");
+    setApp("");
+    setIgnored(0);
   };
 
   return (
@@ -53,11 +76,27 @@ export function ShowMeOnce() {
         <div className="min-w-0 flex-1">
           <div className="text-[12.5px] font-semibold text-izk-ink">Show me once</div>
           <div className="mt-0.5 text-[11px] leading-snug text-izk-muted">
-            Do a task yourself while Izuki watches. It keeps the buttons you press and what you type in boxes (never a password), you check the steps, and next time it does it for you.
+            Pick an app, then do a task in it while Izuki watches. It keeps the buttons you press and what you type in named boxes (never a password, card or message), you check the steps, and next time it does it for you.
           </div>
         </div>
         {stage === "idle" && (
-          <button type="button" onClick={start} className="izk-btn-primary izk-no-drag inline-flex h-[34px] items-center gap-1.5 px-3.5 text-[12px] font-semibold">
+          <select
+            value={target ?? ""}
+            onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : null)}
+            onFocus={() => void findWindows()}
+            aria-label="Which app to watch"
+            className="izk-field izk-no-drag max-w-[220px] py-1.5 text-[12px]"
+          >
+            <option value="">Which app?</option>
+            {windows.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.title}
+              </option>
+            ))}
+          </select>
+        )}
+        {stage === "idle" && (
+          <button type="button" onClick={start} disabled={target === null} className="izk-btn-primary izk-no-drag inline-flex h-[34px] items-center gap-1.5 px-3.5 text-[12px] font-semibold disabled:opacity-40">
             <Eye size={14} /> Watch me
           </button>
         )}
@@ -69,7 +108,7 @@ export function ShowMeOnce() {
       </div>
       {stage === "watching" && (
         <div role="status" className="text-[11.5px] text-izk-muted">
-          Izuki is watching. Do the task in its app, then come back here and press Done.
+          Izuki is watching {windows.find((w) => w.id === target)?.title ?? "that app"} only. Do the task there, then come back here and press Done.
         </div>
       )}
       {stage === "review" && (
@@ -94,10 +133,21 @@ export function ShowMeOnce() {
               ))}
             </ol>
           )}
-          {steps.some((s) => s.startsWith("then the window says")) && (
+          {ignored > 0 && (
+            <div className="text-[11px] leading-snug text-izk-muted">
+              Left out {ignored} {ignored === 1 ? "click" : "clicks"} in other windows.
+            </div>
+          )}
+          {steps.some((s) => s.startsWith("then the window says")) ? (
             <div className="text-[11px] leading-snug text-izk-muted">
               The last line is how Izuki checks it worked: the window&apos;s name at the end. If that name changes every time, remove it.
             </div>
+          ) : (
+            steps.length > 0 && (
+              <div className="text-[11px] leading-snug text-izk-muted">
+                The window&apos;s name didn&apos;t change, so Izuki can&apos;t check this one worked by itself. When it does it, it will say it did the steps, not that it worked.
+              </div>
+            )
           )}
           <input
             value={task}

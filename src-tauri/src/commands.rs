@@ -1275,15 +1275,21 @@ pub fn local_ai_cancel() {
     crate::localai::cancel();
 }
 
-/// Show me once (watch.rs): start watching the person do a task.
+/// Show me once (watch.rs): the windows the person can pick to show a task in.
 #[tauri::command]
-pub fn watch_start(app: AppHandle) -> R<()> {
-    crate::watch::start(app).map_err(err)
+pub async fn watch_windows() -> R<Vec<crate::watch::Window>> {
+    blocking(crate::watch::windows).await
+}
+
+/// Start watching the person do a task in the window they picked.
+#[tauri::command]
+pub fn watch_start(app: AppHandle, target: isize) -> R<()> {
+    crate::watch::start(app, target).map_err(err)
 }
 
 /// Stop watching; the steps come back for the person to read before saving.
 #[tauri::command]
-pub async fn watch_stop() -> R<Vec<String>> {
+pub async fn watch_stop() -> R<crate::watch::Shown> {
     blocking(crate::watch::stop).await
 }
 

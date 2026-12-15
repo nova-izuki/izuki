@@ -386,6 +386,7 @@ pub fn run() {
             commands::local_ai_check,
             commands::local_ai_setup,
             commands::local_ai_cancel,
+            commands::watch_windows,
             commands::watch_start,
             commands::watch_stop,
             commands::watch_save,
