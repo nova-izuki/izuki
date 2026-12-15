@@ -190,6 +190,52 @@ try {
   await pause(8000);
   check(!(await ov('spinning')), 'C: the cancelled request finishing late leaves no spinner');
   log('C2 events:', JSON.stringify((await evSince(mark)).filter((e) => e[1] !== 'caption')));
+
+  // ---- D: the Alt+Space ask bar (the event Rust's hotkey sends; a test copy has no global keys) ----
+  // Taking the mouse also focuses the overlay window: a hidden test copy must never take focus from the
+  // person's own window, so only that one window call is skipped here (the bar's own logic still runs).
+  await overlay(`(() => { const I = window.__TAURI_INTERNALS__; const real = I.invoke.bind(I); I.invoke = (cmd, ...a) => cmd === 'set_overlay_interactive' ? Promise.resolve(null) : real(cmd, ...a); return true; })()`);
+  const bar = `document.querySelector('[role="dialog"][aria-label="Ask Izuki"]')`;
+  const barBusy = `!!document.querySelector('.izk-ask-orb-busy')`;
+  const barAnswer = `(document.querySelector('[role="dialog"][aria-label="Ask Izuki"] [aria-live="polite"]')?.innerText || '')`;
+  const altSpace = () => overlay(`window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'izuki://ask-bar', payload: null })`);
+  const ask = (q) => overlay(`(async () => { for (let i = 0; i < 40 && !document.querySelector('input[aria-label^="Ask Izuki anything"]'); i++) await new Promise((r) => setTimeout(r, 50)); const b = document.querySelector('input[aria-label^="Ask Izuki anything"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(b, ${JSON.stringify(q)}); b.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); b.form.requestSubmit(); return true; })()`);
+  await toggleOpen(false);
+  mark = (await events()).length;
+  plans.push({ match: 'ask bar question', delay: 800 });
+  await altSpace(); await pause(300);
+  check(await overlay(`!!${bar}`), 'D: Alt+Space event opens the ask bar');
+  await ask('Made-up ask bar question about kites'); await pause(150);
+  check(await overlay(barBusy), 'D: ask bar busy while thinking');
+  const dIn = await waitFor(`window.__ev.slice(${mark}).some((e) => e[1] === 'thinking' && e[2] === 'false')`, 20000);
+  await pause(150);
+  const dDoneYet = await overlay(`window.__ev.slice(${mark}).some((e) => e[1] === 'chat-done')`);
+  check(dIn && !(await overlay(barBusy)), 'D: busy ends when the answer is in', `speech still going=${!dDoneYet}`);
+  check(await overlay(`!!${bar}`) && (await overlay(barAnswer)).trim().length > 0, 'D: bar stays up with the answer while Izuki speaks', JSON.stringify((await overlay(barAnswer)).slice(0, 60)));
+  await waitFor(`window.__ev.slice(${mark}).some((e) => e[1] === 'chat-done')`, 60000, 200);
+  await pause(1000);
+  check(await overlay(`!!${bar}`), 'D: bar still up right after the voice ends (it fades later)');
+  check(await waitFor(`!${bar}`, 40000, 250), 'D: bar fades by itself afterwards');
+  log('D events:', JSON.stringify((await evSince(mark)).filter((e) => e[1] !== 'caption')));
+
+  // ---- E: a second ask while the first is still thinking (Freebuff's ADJACENT_FINDING repro, natively) ----
+  mark = (await events()).length;
+  plans.push({ match: 'slow ask one', delay: 5000 }, { match: 'quick ask two', delay: 700 });
+  await altSpace(); await pause(300); await ask('Made-up slow ask one'); await pause(600);
+  check(await overlay(barBusy), 'E: first ask busy');
+  await altSpace(); await pause(300);
+  check(await overlay(`!!document.querySelector('input[aria-label^="Ask Izuki anything"]')`), 'E: Alt+Space while the first is thinking opens a fresh box');
+  await ask('Made-up quick ask two'); await pause(150);
+  check(await overlay(barBusy), 'E: second ask busy');
+  const eIdOf = (e) => (e[2].match(/"id":([\d.]+)/) || [])[1];
+  check(await waitFor(`!(${barBusy})`, 20000, 50), 'E: second ask busy clears');
+  const evE = await evSince(mark);
+  const q2E = eIdOf(evE.filter((e) => e[1] === 'run-chat').pop());
+  const doneE = evE.find((e) => e[1] === 'chat-done' && eIdOf(e) === q2E);
+  check(!doneE, 'E: ...when its answer is in, before its own voice ends', doneE ? `chat-done already at ${doneE[0]}` : '');
+  await waitFor(`!${bar}`, 60000, 250);
+  check(!(await overlay(barBusy)), 'E: the first ask finishing late leaves no busy bar');
+  log('E events:', JSON.stringify((await evSince(mark)).filter((e) => e[1] !== 'caption')));
 } catch (e) {
   failed++; log('ERROR', e.message);
 } finally {
