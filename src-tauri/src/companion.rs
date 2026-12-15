@@ -448,6 +448,12 @@ fn pc_asked(said: &str) -> bool {
     let t=format!(" {} ", said.to_lowercase().replace(|c: char| !c.is_alphanumeric(), " "));
     [" my pc ", " the pc ", " on pc ", " my computer ", " the computer ", " my laptop ", " the laptop ", " on windows ", " on desktop "].iter().any(|p|t.contains(p))
 }
+/// The PC is meant: a mission, "on my PC", or no Android paired, so the PC is
+/// the only device Izuki can act on (#124). Only with a paired Android does an
+/// unclear screen job ask which device.
+fn pc_meant(said: &str, mission: bool, android_paired: bool) -> bool {
+    mission || !android_paired || pc_asked(said)
+}
 const CHOOSE_DEVICE: &str = "Do you mean your phone or your PC? Repeat the action with ‘on my PC’ or ‘on my Android’. I haven't changed either device.";
 
 pub fn respond(app: &AppHandle, said: &str, spoken: bool, status: &dyn Fn(&str)) -> Reply {
@@ -667,7 +673,7 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     // A mission runs on this PC, so it never asks which device, and it tries
     // Izuki's own tools first (pages, files): the screen only if the chat hands over.
     let mission = crate::execution::recorded();
-    let pc = mission || pc_asked(said);
+    let pc = pc_meant(said, mission, crate::state::store().settings().android_enabled);
     // Plainly a PC job? Do it — don't gamble on the chat model tagging it.
     if needs_screen(said) && !pc { return Reply::text(CHOOSE_DEVICE); }
     if needs_screen(said) && !mission {
@@ -962,6 +968,14 @@ mod tests {
         json["outcome"] = serde_json::json!("verified");
         let injected: VisionPlan = serde_json::from_value(json).unwrap();
         assert_eq!(injected.outcome, TaskOutcome::Unverified);
+    }
+
+    #[test]
+    fn a_screen_job_asks_which_device_only_with_an_android_paired() {
+        assert!(pc_meant("open spotify", false, false), "#124: no Android paired, so the PC");
+        assert!(!pc_meant("open spotify", false, true));
+        assert!(pc_meant("open spotify on my PC", false, true));
+        assert!(pc_meant("open spotify", true, true), "a mission runs on this PC");
     }
 
     #[test]
