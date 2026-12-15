@@ -35,6 +35,7 @@ import { holdMicForVoice, micIsHeadset, onMicAdvice, pickMicAhead, preloadSpeech
 import { api, EV, emit, IS_TAURI, on, type ResearchSource, type ResearchUpdate } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
 import { addSaid, draftAnswer } from "../lib/draftAnswer";
+import { dropWakeWord, liveWords } from "../lib/liveWords";
 import type { CaptionPayload, DrawSession, OrbState, SayPayload, Settings, TranscriptPayload } from "../lib/types";
 
 // A visible thinking state is enough. Speaking a stock acknowledgement while
@@ -110,11 +111,11 @@ function sayable(summary: string, fallback: string): string {
 }
 
 /** Your words, live, for the overlay's transcript bar (if it's on). */
-function showTranscript(text: string, final: boolean) {
+const words = liveWords((text, final) => {
   if (!useIzuki.getState().settings.show_transcript) return;
   const p: TranscriptPayload = { text, final };
   void emit(EV.transcript, p);
-}
+});
 
 /** Pick up lasting facts said in passing ("my name is…", "I love…"). */
 function rememberInPassing(text: string) {
@@ -479,7 +480,7 @@ function untilSpoken(): Promise<boolean> {
  * let go for the whole reply — it comes in pieces, and handing the mic back
  * between sentences would flip the headset's sound each time.
  */
-async function talkFast(text: string): Promise<LaneResult> {
+async function talkFast(text: string, answered?: () => void): Promise<LaneResult> {
   const at = interruptions;
   if (useIzuki.getState().settings.speak_responses) void holdMicForVoice();
   let queue = Promise.resolve();
@@ -496,6 +497,8 @@ async function talkFast(text: string): Promise<LaneResult> {
         if (interruptions !== at) return;
         if (chunk) {
           spokeAny = true;
+          // The answer's first words are showing: the spinner can go, the voice carries on.
+          if (!filler) answered?.();
           // `quick` keeps the mic held until the last piece. The "one sec" filler is said, not kept as the answer.
           await respond(chunk, mood, true, !last, undefined, filler);
           if (!last) await untilSpoken();
@@ -739,7 +742,7 @@ export function VoiceEngine() {
    */
   const voiceResearch = async (question: string, said: string, at: number, from: "voice" | "typed", page = "") => {
     startSession(from === "voice", "thinking");
-    thinkingNow.current = true;
+    think(true);
     void emit(EV.trace, `Researching: ${question}`.slice(0, 90));
     void respond(pick(["On it — researching that now. I'll read a few sources.", "Researching — I'll read a few pages and tell you what I find."]), "calm", false, true);
     const id = Date.now();
@@ -798,7 +801,7 @@ export function VoiceEngine() {
         });
     });
     if (requestSeq !== at) return;
-    thinkingNow.current = false;
+    think(false);
     remember("user", said);
     if (!text.trim()) {
       await respond(failed || "I couldn't find enough to answer that — try asking it a different way.", "calm");
@@ -862,11 +865,11 @@ export function VoiceEngine() {
     keyOnly.current = false;
     void emit(EV.talkWave, "off");
     pendingPrefix.current = "";
-    thinkingNow.current = false;
+    think(false);
     cancelListen.current();
     void emit(EV.orb, "hidden" satisfies OrbState);
     setBusy(false);
-    showTranscript("", false);
+    words.clear();
     // Let the goodbye (and the end of your sentence) pass before the wake
     // word listens again.
     setWakeNap(true);
@@ -897,12 +900,12 @@ export function VoiceEngine() {
     // the task but leave the orb up — and the meter loop, seeing thinkingNow
     // still true, would re-show it. Force everything down here, always, so the
     // ✕ (and Esc, and "stop") always closes the orb no matter what state it's in.
-    thinkingNow.current = false;
+    think(false);
     listeningNow.current = false;
     cancelListen.current();
     void emit(EV.orb, "hidden" satisfies OrbState);
     setBusy(false);
-    showTranscript("", false);
+    words.clear();
   };
 
   // `listenAgain` / `listenThrough` need the dictation hook, declared below.
@@ -910,6 +913,17 @@ export function VoiceEngine() {
   const listenThrough = useRef<() => boolean>(() => false);
   const listeningNow = useRef(false);
   const transcribingNow = useRef(false);
+  /** Which request the thinking flag belongs to. */
+  const thinkingFor = useRef(0);
+  /** The one "working out an answer" flag. The orb, the Island, the floating chat and the ask bar all follow EV.thinking, so it goes off the moment the answer is in, not after it's been spoken. */
+  const think = (on: boolean, at = requestSeq) => {
+    // A new request taking over a spinner that's already on says "on" again, so its listeners see on→off.
+    const handover = on && thinkingFor.current !== at;
+    thinkingFor.current = at;
+    if (thinkingNow.current === on && !handover) return;
+    thinkingNow.current = on;
+    void emit(EV.thinking, on || transcribingNow.current);
+  };
   // Quick Touch closed (or its claim expired after a crash): a hands-free
   // conversation listens again, since nothing else restarts a listener the
   // capsule stopped. Stop ends the session first, so this never reopens the
@@ -1045,17 +1059,17 @@ export function VoiceEngine() {
 
     if (isNoteStudyPrompt(t)) {
       startSession(from === "voice", "thinking");
-      thinkingNow.current = true;
+      think(true);
       remember("user", t);
       try {
         const answer = await api.notesAnswer(t);
         if (requestSeq !== at) return;
-        thinkingNow.current = false;
+        think(false);
         remember("assistant", answer);
         await respond(answer, null, true);
       } catch (e) {
         if (requestSeq !== at) return;
-        thinkingNow.current = false;
+        think(false);
         await respond(failure(e), "sympathetic");
       }
       if (requestSeq === at) void afterReply(at, false);
@@ -1418,7 +1432,7 @@ ${result}`);
 
     rememberInPassing(t);
     startSession(from === "voice", "thinking");
-    thinkingNow.current = true;
+    think(true);
     orb("thinking");
     watchThinking(
       at,
@@ -1428,8 +1442,7 @@ ${result}`);
         requestSeq++;
         void api.cancelTask().catch(() => undefined);
         cancelChat();
-        thinkingNow.current = false;
-        void emit(EV.thinking, false);
+        think(false);
         setVoice({ busy: false });
         const now = requestSeq;
         void respond("Sorry — that got stuck, so I stopped it. Try again, or say it a different way.", "sympathetic", true).then(
@@ -1438,7 +1451,6 @@ ${result}`);
       }
     );
     setVoice({ lastHeard: t, busy: true });
-    void emit(EV.thinking, true);
     // In a voice conversation, keep listening while Izuki thinks and
     // answers — start talking and it stops to hear you.
     const listeningThrough = from === "voice" && listenThrough.current();
@@ -1457,7 +1469,7 @@ ${result}`);
         if (screenPrompt !== t && last?.role === "user") history[history.length - 1] = { ...last, content: screenPrompt };
         const answer = await api.appsAsk(history);
         if (requestSeq !== at) return;
-        thinkingNow.current = false;
+        think(false);
         // Not linked yet: open the sign-in page right away.
         for (const [, url] of answer.links) void api.openUrl(url).catch(() => undefined);
         const said = sayable(answer.text, "Done.");
@@ -1467,7 +1479,7 @@ ${result}`);
         void afterReply(at, listeningThrough);
       } catch (e) {
         if (requestSeq !== at) return;
-        thinkingNow.current = false;
+        think(false);
         await respond(failure(e), "sympathetic");
         void afterReply(at, listeningThrough);
       }
@@ -1488,23 +1500,25 @@ ${result}`);
         // Asked to keep it in the background: say so to the AI, so it checks
         // with its quiet tools instead of handing the job to the screen.
         const quietly = wantsBackground(t) || answersInBackground(t);
-        let lane = await talkFast(screenPrompt);
+        const answered = () => { if (requestSeq === at) think(false, at); };
+        let lane = await talkFast(screenPrompt, answered);
         if (lane === "screen" && quietly && requestSeq === at) {
           lane = await talkFast(
             withObservedContext(
               `${t}\n[Do this yourself in the background with [RUN:] / [FIND:] checks and tell me the answer — do NOT hand it to the screen.]`,
               quickTouchContext
-            )
+            ),
+            answered
           );
         }
         if (requestSeq !== at) return;
         if (lane === "end") {
-          thinkingNow.current = false;
+          think(false);
           endAfterSpeaking("goodbye (the AI heard it)");
           return;
         }
         if (lane === "done") {
-          thinkingNow.current = false;
+          think(false);
           return void afterReply(at, listeningThrough);
         }
         if (lane === "cancelled") return;
@@ -1512,7 +1526,8 @@ ${result}`);
           await runApps(true);
           return;
         }
-        // "screen" / "failed": the full screen path below.
+        // "screen" / "failed": the full screen path below, working again.
+        think(true);
       }
 
       // The composed request (observed block, then the person's words) goes
@@ -1535,7 +1550,7 @@ ${result}`);
           if (tutoring.save && plan.summary?.trim()) void api.notesLesson(plan.summary).catch(() => undefined);
         }
         if (requestSeq !== at) return; // stopped, or you've moved on — don't answer over you
-        thinkingNow.current = false;
+        think(false);
         if (plan.remember?.length) void emit(EV.memoryChanged);
         const said = sayable(plan.summary, plan.steps.length ? "Done." : "I couldn't find anything to do for that.");
         remember("assistant", said);
@@ -1556,15 +1571,15 @@ ${result}`);
       } catch (e) {
         console.error(e);
         if (requestSeq !== at) return;
-        thinkingNow.current = false;
+        think(false);
         // A failure is said, and the conversation goes on — it doesn't end it.
         await respond(failure(e), "sympathetic");
         void afterReply(at, listeningThrough);
       }
     } finally {
-      if (requestSeq === at) thinkingNow.current = false;
+      // A newer request owns the flag now: clearing it here hid its spinner.
+      if (thinkingFor.current === at) think(false, at);
       setVoice({ busy: false });
-      void emit(EV.thinking, false);
     }
   };
 
@@ -1584,13 +1599,12 @@ ${result}`);
     stopAllSpeech("a new request", useIzuki.getState().settings.speak_responses);
     const at = ++requestSeq;
     startSession(false, "thinking");
-    thinkingNow.current = true;
+    think(true);
     orb("thinking");
-    void emit(EV.thinking, true);
     try {
       const plan = await api.submitDraw(payload);
       if (requestSeq !== at) return;
-      thinkingNow.current = false;
+      think(false);
       if (plan.remember?.length) void emit(EV.memoryChanged);
       // A plan read straight off the marks by geometry has nothing to say.
       if (plan.summary && plan.provider !== "local") await respond(sayable(plan.summary, "Done."), plan.mood, true);
@@ -1598,12 +1612,11 @@ ${result}`);
       void afterReply(at, false);
     } catch (e) {
       if (requestSeq !== at) return;
-      thinkingNow.current = false;
+      think(false);
       await respond(failure(e), "sympathetic");
       void afterReply(at, false);
     } finally {
-      if (requestSeq === at) thinkingNow.current = false;
-      void emit(EV.thinking, false);
+      if (thinkingFor.current === at) think(false, at);
     }
   };
 
@@ -1659,6 +1672,7 @@ ${result}`);
       if (holdDictate.current) {
         holdDictate.current = false;
         void emit(EV.talkWave, "off");
+        words.final(heard);
         void typeDictated(heard);
         return;
       }
@@ -1666,7 +1680,7 @@ ${result}`);
       // to the task that's waiting, not in as a new request.
       if (helpPending && !isEcho(heard)) {
         helpPending = false;
-        showTranscript(heard, true);
+        words.final(heard);
         void api.answerHelp({ marks: [], prompt: heard, desktop: { x: 0, y: 0, w: 0, h: 0 }, createdAt: Date.now() });
         orb("thinking");
         return;
@@ -1674,17 +1688,17 @@ ${result}`);
       // Izuki's own voice coming back through the mic: not you. Keep listening.
       if (isEcho(heard)) {
         void api.log(`speech: ignored my own voice: "${heard.slice(0, 60)}"`);
-        showTranscript("", false);
+        words.clear();
         if (session.current.on && session.current.voice) listenAgain.current();
         return;
       }
       // "Hey Nova, what's the time?" said while it's already listening: the
       // wake word isn't part of the question.
-      const text = heard.replace(/^\s*(hey|hi|ok|okay)[\s,]+(nova|jarvis|izuki)\b[\s,.!?]*(?=\S)/i, "");
+      const text = dropWakeWord(heard);
       const prefix = pendingPrefix.current;
       pendingPrefix.current = "";
       const full = prefix ? `${prefix} ${text}` : text;
-      showTranscript(full, true);
+      words.final(full);
       void handleRequest(full, "voice");
     },
     {
@@ -1695,16 +1709,19 @@ ${result}`);
       // Start reading the screen the moment you start talking.
       onSpeech: () => {
         void api.prefetchScreen();
-        showTranscript(pendingPrefix.current || "…", false);
+        words.partial(pendingPrefix.current || "…");
       },
       onPartialText: (text) => {
         if (isEcho(text)) return;
         const prefix = pendingPrefix.current;
-        showTranscript(prefix ? `${prefix} ${text}` : text, false);
+        const said = dropWakeWord(text);
+        words.partial(prefix ? `${prefix} ${said}` : said);
       },
       // Only real silence on your turn ends a conversation. A cough, noise,
       // or words that couldn't be made out just mean "keep listening".
       onNothing: (why) => {
+        // Nothing to act on: its half-heard words must not stay up as if heard.
+        words.drop();
         if (holdTalk.current) {
           physicalTalk.current = false;
           endSession(why === "error" ? "hold-to-talk failed" : "nothing spoken while the key was held");
@@ -1719,6 +1736,7 @@ ${result}`);
         const prefix = pendingPrefix.current;
         if (prefix) {
           pendingPrefix.current = "";
+          words.final(prefix);
           void handleRequest(prefix, "voice");
           return;
         }
