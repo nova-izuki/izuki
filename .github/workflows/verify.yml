@@ -62,6 +62,14 @@ jobs:
       - run: npm run test:panel-browser
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome
+      - name: Chat scroll anchoring helpers
+        run: node tools/scroll-anchor-check.mjs
+      - run: node tools/chat-scroll-check.cjs
+        env:
+          IZUKI_TEST_BROWSER: /usr/bin/google-chrome
+      - run: node tools/overlay-qa-check.cjs
+        env:
+          IZUKI_TEST_BROWSER: /usr/bin/google-chrome
       - run: npm run test:question-page
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome

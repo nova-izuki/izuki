@@ -1,0 +1,83 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Overlay chat/caption QA fixture</title></head>
+<body style="margin:0;background:transparent">
+<div id="root"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { OverlayCanvas } from '/src/components/OverlayCanvas.tsx';
+import { api, emit, EV } from '/src/lib/ipc.ts';
+import '/src/styles.css';
+
+window.testCalls = { runChat: [], interactive: [], closeOverlay: 0, settingsSaved: 0 };
+const noop = async () => undefined;
+api.overlayState = async () => null;
+api.closeOverlay = async () => { window.testCalls.closeOverlay++; };
+api.setOverlayInteractive = async (v) => { window.testCalls.interactive.push(v); };
+api.setOverlayHit = async () => {};
+api.setOverlayWheel = async () => {};
+api.prefetchScreen = async () => null;
+api.prefetchWhileTyping = async () => undefined;
+api.getSettings = async () => ({
+  ...(await import('/src/lib/ipc.ts')).MOCK_SETTINGS,
+  follow_mode_enabled: true,
+});
+api.saveSettings = async (s) => { window.testCalls.settingsSaved++; return s; };
+api.showCaptionOverlay = noop;
+api.answerHelp = noop;
+api.clipRegion = async () => null;
+api.panic = noop;
+api.ghostPredict = async () => null;
+api.musicMeter = noop;
+api.approvalsList = async () => [];
+api.islandStatus = async () => ({ media: null, fullscreen: false, suggestions: [], context: '' });
+api.islandVitals = async () => null;
+api.islandRecentApps = async () => [];
+api.remindersList = async () => [];
+api.laterList = async () => [];
+api.tvNow = async () => null;
+api.boostNow = async () => null;
+api.boostHealth = async () => null;
+api.mediaControl = noop;
+api.airArm = noop;
+api.airRelease = noop;
+api.airStop = noop;
+api.quickTouchShow = noop;
+api.quickTouchContext = async () => null;
+api.quickTouchWake = noop;
+api.taskStatus = async () => null;
+api.cancelTask = noop;
+api.openOverlay = noop;
+api.showConfig = noop;
+api.remoteEnd = noop;
+api.activityDo = noop;
+api.copyAgain = noop;
+api.practicalTurn = async () => null;
+api.pauseTask = noop;
+api.resumeTask = noop;
+api.rerunTask = noop;
+api.typeHere = async () => false;
+
+window.imported = import('/src/lib/ipc.ts');
+window.emitEv = (name, payload) => emit(name, payload);
+window.openFollowOverlay = async () => {
+  await emit(EV.overlayOpen, {
+    desktop: { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight, scale: 1 },
+    freeze: false,
+    mode: 'follow',
+  });
+  await emit(EV.listening, { active: false, follow: true });
+};
+window.api = api;
+window.EV = EV;
+window.emit = emit;
+
+// Capture what the overlay asks VoiceEngine to run, without starting a real mic/engine.
+import('/src/lib/ipc.ts').then(({ on }) => {
+  void on(EV.runChat, (m) => window.testCalls.runChat.push(m));
+});
+
+createRoot(document.getElementById('root')).render(React.createElement(OverlayCanvas));
+window.testReady = true;
+</script>
+</body></html>
