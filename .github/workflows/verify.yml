@@ -56,6 +56,10 @@ jobs:
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome
       - run: node tools/desktop-features-check.mjs
+      - run: node tools/windows-qa-check.mjs
+      - run: node tools/windows-qa/browser-check.mjs
+        env:
+          IZUKI_TEST_BROWSER: /usr/bin/google-chrome
       - run: npm run test:island
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome
