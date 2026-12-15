@@ -547,6 +547,8 @@ export interface Settings {
   android_addr: string;
   adult_ok: boolean;
   chat_auto_run: boolean;
+  /** Ollama answers without thinking first (faster); deep thinking still thinks. */
+  local_no_thinking?: boolean;
   /** Your free Composio key — Izuki in Gmail, Calendar, Drive, Slack… */
   composio_api_key: string;
   /** "Call Izuki" — the hands-free phone page through a free tunnel. */

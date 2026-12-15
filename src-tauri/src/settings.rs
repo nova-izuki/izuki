@@ -90,6 +90,13 @@ impl ProviderConfig {
     /// (no key, slow first answers). A custom endpoint on the internet — GitHub
     /// Models, any OpenAI-style service — is a cloud brain like the others, so
     /// it joins the backups when another one is busy.
+    /// Told to skip its thinking: Ollama, with "Quick answers from local AI"
+    /// on. Only Ollama: it documents `reasoning_effort: "none"`; another local
+    /// server may refuse the word.
+    pub fn skips_thinking(&self) -> bool {
+        self.id == ProviderId::Ollama && crate::state::try_store().is_some_and(|s| s.settings().local_no_thinking)
+    }
+
     pub fn on_this_pc(&self) -> bool {
         match self.id {
             ProviderId::Ollama => true,
@@ -647,6 +654,10 @@ pub struct Settings {
     /// shown, like Claude Code's auto mode). Off by default — safer.
     #[serde(default)]
     pub chat_auto_run: bool,
+    /// Ollama answers without thinking first (`reasoning_effort: "none"`):
+    /// faster on simple asks. Off by default; deep thinking still thinks (#300).
+    #[serde(default)]
+    pub local_no_thinking: bool,
     /// Your own free Composio key: Izuki's access to Gmail, Calendar, Drive,
     /// Slack, Notion, socials and more (composio.rs).
     /// "Call Izuki": a hands-free voice page for your phone, reached through
@@ -1490,6 +1501,7 @@ impl Default for Settings {
             android_addr: String::new(),
             adult_ok: false,
             chat_auto_run: false,
+            local_no_thinking: false,
             call_enabled: false,
             phone_remote: false,
             phone_terminal: false,
