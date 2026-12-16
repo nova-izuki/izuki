@@ -27,7 +27,7 @@ const server = http.createServer((req, res) => {
       const image = /image_url|inline_data|data:image|"\/9j\//.test(body);
       const key = KEYS[pressed];
       const id = key && body.match(new RegExp(`\\[(\\d+)\\] button \\\\?"${key}\\\\?"`))?.[1];
-      if (process.env.DEBUG && key) console.log('match', key, '→', (body.match(new RegExp(`\\[\\d+\\] button \\\\?"${key}\\\\?"[^\\\\\\n]*`, 'g')) || []).join(' || '), '| display', display());
+      if (process.env.DEBUG && !process.env.TIMING && key) console.log('match', key, '→', (body.match(new RegExp(`\\[\\d+\\] button \\\\?"${key}\\\\?"[^\\\\\\n]*`, 'g')) || []).join(' || '), '| display', display());
       looks.push({ bytes: body.length, image, windowOnly: body.includes('READING THE WINDOW ITSELF'), key: key ?? 'done', found: !!id });
       if (!key) text = JSON.stringify({ summary: 'Finished: the made-up sum is on the display.', steps: [], done: true });
       else if (!id) text = JSON.stringify({ summary: `I can't find ${key} in the list; I need to see the screen.`, steps: [] });
@@ -72,7 +72,7 @@ for (const arg of process.argv.slice(2)) {
   const app = spawn(exe, [], { env: { ...process.env, IZUKI_INSTANCE: name, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   // Only Izuki's own step lines are kept (never window titles or screen words).
   const steps = [];
-  for (const s of [app.stdout, app.stderr]) s.on('data', (d) => { for (const l of String(d).split('\n')) if (/^\[(hands|agent)\]/.test(l)) steps.push(l.trim().slice(0, 160)); });
+  for (const s of [app.stdout, app.stderr]) s.on('data', (d) => { for (const l of String(d).split('\n')) if (/^\[(hands|agent|brain|vision|timing)\]/.test(l)) steps.push(l.trim().slice(0, 160)); });
   try {
     let p;
     for (let i = 0; i < 120 && !p; i++) { p = (await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => [])).find((x) => /tauri\.localhost\/(index\.html)?$/.test(x.url)); if (!p) await pause(500); }

@@ -1709,7 +1709,9 @@ fn ask_model(
     // from an 11B model). They stay as backups.
     smartest_first(&mut chain);
     let retry = picture.as_ref().map(|_| req.clone());
+    let pictured = !req.image_jpeg.is_empty();
     let mut plan = ask_racing(&chain, req, prep_ms, wants_action)?;
+    eprintln!("[timing] look: prepared in {prep_ms} ms ({}), AI answered in {} ms", if pictured { "with a screenshot" } else { "no screenshot" }, started.elapsed().as_millis() - prep_ms);
     // Something to do, and the page alone gave no step: look at the picture now.
     if let (Some(mut again), Some(pic)) = (retry, picture) {
         if wants_action && plan.steps.is_empty() && !plan.done {
@@ -5329,6 +5331,10 @@ fn run_task(
     // the next file, a fresh look later. Otherwise never twice in a task.
     let several = asks_for_several(&prompt);
     for round in 0..MAX_ROUNDS {
+        // Where a round's time goes (#365): logged once at its end.
+        let round_started = std::time::Instant::now();
+        let asked_ms: u128;
+        let steps_ms: u128;
         // This round starts with a fresh look: on a several-items task,
         // presses that went through last round are done; doubtful ones stay.
         if several {
@@ -5516,6 +5522,7 @@ fn run_task(
         // Waiting is worth more than failing, but not forever: a task may
         // spend a minute and a half waiting for allowances, no more.
         let mut waited = Duration::ZERO;
+        let asking = std::time::Instant::now();
         let asked_now = loop {
             match ask_model(store, &session, &frame, &[], zoomed.is_some(), wants_action || round > 0, think, same_app && !think) {
                 Ok(plan) => break Ok(plan),
@@ -5611,6 +5618,7 @@ fn run_task(
                 let _ = app.emit(events::STATUS, StatusEvent::working("Working in its own tab — use your other tabs freely."));
             }
         }
+        asked_ms = asking.elapsed().as_millis();
         let mut plan = match asked_now {
             Ok(plan) => plan,
             // Partway through: keep what was done, say so, and remember
@@ -6064,7 +6072,9 @@ fn run_task(
         // ("clear what's in the way" gone wrong) is caught and undone.
         let working_in = uia::target_window();
         checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, Some(&steps.iter().map(describe_step).collect::<Vec<_>>().join("; ")), &alive);
+        let stepping = std::time::Instant::now();
         let (finished, executed, people) = run_steps_blocking(app, store, &steps, &alive);
+        steps_ms = stepping.elapsed().as_millis();
         // This round's look came after any earlier unconfirmed step: it has been re-checked.
         *PENDING_UNCONFIRMED.lock() = None;
         let replan = take_step_replan();
@@ -6411,6 +6421,12 @@ fn run_task(
             Ok(f) => frame = f,
             Err(_) => break,
         }
+        let total = round_started.elapsed().as_millis();
+        eprintln!(
+            "[timing] round {}: {total} ms = look and AI {asked_ms} ms, steps {steps_ms} ms, checks, settle and capture {} ms",
+            round + 1,
+            total.saturating_sub(asked_ms + steps_ms)
+        );
     }
 
     if focus && !teaching {

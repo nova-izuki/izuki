@@ -2139,6 +2139,9 @@ pub fn document_text(max_chars: usize) -> String {
     use uiautomation::types::ControlType;
     use uiautomation::UIAutomation;
     let Some(hwnd) = target_window() else { return String::new() };
+    if NO_DOCUMENT.lock().is_some_and(|(w, at)| w == hwnd && at.elapsed() < std::time::Duration::from_secs(10)) {
+        return String::new();
+    }
     let Ok(automation) = UIAutomation::new().or_else(|_| UIAutomation::new_direct()) else { return String::new() };
     let Ok(root) = automation.element_from_handle(hwnd.into()) else { return String::new() };
     let Ok(doc) = automation
@@ -2149,6 +2152,7 @@ pub fn document_text(max_chars: usize) -> String {
         .timeout(450)
         .find_first()
     else {
+        *NO_DOCUMENT.lock() = Some((hwnd, std::time::Instant::now()));
         return String::new();
     };
     let Ok(text) = doc
@@ -2166,6 +2170,14 @@ pub fn document_text(max_chars: usize) -> String {
     }
     out.chars().take(max_chars).collect()
 }
+
+/// A window just found to have no document (Calculator, Settings): the
+/// next looks skip the half-second search for one for a few seconds.
+/// Every look at such an app spent ~500 ms on it, then read the screen
+/// (~320 ms) and ran past the look's 700 ms wait, so those words were
+/// thrown away every time (measured 2026-12-16, #365).
+#[cfg(windows)]
+static NO_DOCUMENT: parking_lot::Mutex<Option<(isize, std::time::Instant)>> = parking_lot::Mutex::new(None);
 
 #[cfg(not(windows))]
 pub fn document_text(_max_chars: usize) -> String {
