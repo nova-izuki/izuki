@@ -550,7 +550,8 @@ fn did_line(what: &str, outcome: &str) -> String {
 /// The page after a step was sent to it. Unreadable is not "the step didn't
 /// happen": the step's own line still says what was done.
 fn read_after(w: &Webview) -> String {
-    snapshot(w).unwrap_or_else(|_| "(Izuki couldn't read the page after this step. Read it again ([BROWSE: here]) before doing anything else.)".into())
+    let before = LAST.lock().clone();
+    snapshot_since(w, before.as_ref()).unwrap_or_else(|_| "(Izuki couldn't read the page after this step. Read it again ([BROWSE: here]) before doing anything else.)".into())
 }
 
 /// A step sent to the page whose answer was lost: it may have happened, so
@@ -1007,11 +1008,24 @@ fn quiz_refusal(snap: &Snap, n: u32, answering: bool) -> Option<&'static str> {
 
 /// The page as the chat reads it: what it says, then everything it can use.
 fn snapshot(w: &Webview) -> Result<String> {
+    snapshot_since(w, None)
+}
+
+/// The page after a step on it: with `before` (the look the step acted on)
+/// and the same address, its words are only what changed (`changed_words`).
+/// Every thing on it is still listed, numbers and all: an AI whose older
+/// turns were cut to fit (chat.rs `fitted`) can still act on this look alone.
+fn snapshot_since(w: &Webview, before: Option<&Snap>) -> Result<String> {
     let raw = run_top(w, SNAPSHOT_JS)?;
     let mut snap: Snap = serde_json::from_str(&raw).map_err(|_| anyhow!("couldn't read that page"))?;
     add_frames(w, &mut snap);
     *LAST.lock() = Some(snap.clone());
-    let mut s = format!("Page: {} ({})\n{}\n{}", snap.title.trim(), snap.url, crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS), snap.frames);
+    let words = crate::web::clip(snap.text.trim(), crate::web::PAGE_CHARS);
+    let words = before
+        .filter(|b| b.url == snap.url)
+        .and_then(|b| changed_words(&crate::web::clip(b.text.trim(), crate::web::PAGE_CHARS), &words))
+        .unwrap_or(words);
+    let mut s = format!("Page: {} ({})\n{}\n{}", snap.title.trim(), snap.url, words, snap.frames);
     if !snap.items.is_empty() {
         s.push_str(
             "\nThings on the page (use with [CLICK: n] or [TYPE: n | text]; a slider takes [TYPE: n | number], \
@@ -1027,6 +1041,41 @@ fn snapshot(w: &Webview) -> Result<String> {
         );
     }
     Ok(s)
+}
+
+/// Same page, read again after a step: only the lines that are new, and the
+/// ones that went (an error message gone is how a fix shows), instead of
+/// every word again. Each step's read was the whole page (up to 7,000
+/// characters) even when one line changed, and every one is sent to the AI:
+/// slower answers, and a free allowance used up on words it already has.
+/// None when most of the page is new: then it's read whole.
+fn changed_words(before: &str, now: &str) -> Option<String> {
+    use std::collections::HashSet;
+    let lines = |t: &str| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let (was, is) = (lines(before), lines(now));
+    let (was_set, is_set): (HashSet<&String>, HashSet<&String>) = (was.iter().collect(), is.iter().collect());
+    let new: Vec<&String> = is.iter().filter(|l| !was_set.contains(l)).collect();
+    let gone: Vec<&String> = was.iter().filter(|l| !is_set.contains(l)).collect();
+    let new_chars: usize = new.iter().map(|l| l.len() + 1).sum();
+    if new_chars * 2 > now.len() {
+        return None;
+    }
+    let mut out = String::from("(The same page as your last look: only what changed on it is shown. [BROWSE: here] reads it whole.)");
+    if new.is_empty() && gone.is_empty() {
+        out.push_str("\nIts words didn't change.");
+    }
+    for l in &new {
+        out.push_str("\nNew: ");
+        out.push_str(l);
+    }
+    for l in gone.iter().take(5) {
+        out.push_str("\nNo longer there: ");
+        out.extend(l.chars().take(200));
+    }
+    if gone.len() > 5 {
+        out.push_str(&format!("\n(and {} more lines gone)", gone.len() - 5));
+    }
+    Some(out)
 }
 
 const SNAPSHOT_JS: &str = "window.__izukiPage.snapshot()";
@@ -1485,6 +1534,20 @@ fn devtools(_: &Webview, _: &str, _: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_on_the_same_page_sends_only_what_changed() {
+        let article: String = (1..=40).map(|i| format!("Paragraph {i} of a long made-up article about paper boats.\n")).collect();
+        let before = format!("{article}Please enter a name.");
+        let after = format!("{article}Added: Ada");
+        let got = changed_words(&before, &after).expect("most of the page is the same");
+        assert!(got.contains("New: Added: Ada") && got.contains("No longer there: Please enter a name."), "{got}");
+        assert!(!got.contains("Paragraph 1 "), "the unchanged words aren't sent again");
+        assert!(got.len() * 5 < after.len(), "{} vs {}", got.len(), after.len());
+        assert!(changed_words(&after, &after).unwrap().contains("didn't change"));
+        // Mostly new (another view of the app at the same address): read whole.
+        assert_eq!(changed_words("Short page.", &article), None);
+    }
 
     /// Each frame's Next is pressed only while capture still has the browser.
     #[test]
