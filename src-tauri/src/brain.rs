@@ -502,6 +502,36 @@ thread_local! {
     /// the guards always judge a plan by the look it was made from — never by
     /// another task's.
     static LOOK: std::cell::RefCell<Look> = std::cell::RefCell::new(Look::default());
+    /// The window's own controls at that look (`controls_print`); None when
+    /// it was too slow to list them.
+    static LOOK_PRINT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// What a window's controls say (kind, name, value), and the words of its
+/// labels (`words`, uia::window_words_print), in one number. A
+/// click whose effect is small on the screen (Calculator's display going
+/// 0 → 7, a box ticked) left the whole-screen picture "unchanged", so the
+/// agent decided the click hadn't taken and pressed it again: 7 became 77,
+/// every key twice (seen 2026-12-16 on a test copy). The app's own controls
+/// changing is proof the click landed, whatever the pixels say.
+fn controls_print(controls: &[uia::Control], words: Option<u64>) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if controls.is_empty() {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in controls {
+        (&c.kind, &c.name, &c.value).hash(&mut h);
+    }
+    words.hash(&mut h);
+    Some(h.finish())
+}
+
+/// The window's controls changed since the last look (so a step landed).
+/// False when either read has nothing to compare.
+fn controls_changed_since_look() -> bool {
+    let list = uia::list_controls(MAX_CONTROLS);
+    LOOK_PRINT.with(|p| p.get()).is_some_and(|was| controls_print(&list, uia::window_words_print()).is_some_and(|now| now != was))
 }
 
 /// This task's last look.
@@ -1511,6 +1541,7 @@ fn ask_model(
         eprintln!("[brain] the window was slow to list its controls — going by the picture");
         Vec::new()
     });
+    LOOK_PRINT.with(|p| p.set(controls_print(&controls, uia::window_words_print())));
     // The page's words are a bonus on top of the numbered buttons, so they get
     // a short slice of their own and never delay or discard the list.
     // Reading a window that won't hand over its words means OCR, which needs a
@@ -5361,7 +5392,9 @@ fn run_task(
             let unchanged = !crate::ext::in_tab_mode()
                 && last_look
                 .as_ref()
-                .is_some_and(|prev| crate::live::changed_share(prev, &frame.downscaled(160)) <= 0.02);
+                .is_some_and(|prev| crate::live::changed_share(prev, &frame.downscaled(160)) <= 0.02)
+                // Looks the same, but the window itself says otherwise: it worked.
+                && !controls_changed_since_look();
             // The mouse click didn't take: press the same button directly.
             let mut rescued = false;
             // (In a tab you aren't looking at, the screenshot is your tab:
@@ -8446,6 +8479,20 @@ mod speed_tests {
         assert_eq!(rest_for(e), Some(std::time::Duration::from_secs(44)));
         let s = starter_brain();
         assert!(s.api_key.is_empty() && s.base_url.starts_with("https://text.pollinations.ai/"));
+    }
+
+    #[test]
+    fn a_small_change_in_the_window_still_counts_as_the_click_landing() {
+        let c = |name: &str, value: &str| uia::Control {
+            id: 1, kind: "text".into(), name: name.into(), rect: Rect { x: 0, y: 0, w: 10, h: 10 }, hidden: false,
+            value: value.into(), focused: false, below: false, section: String::new(), identity: None,
+        };
+        let before = controls_print(&[c("Clear", ""), c("Seven", "")], Some(1));
+        assert_ne!(before, controls_print(&[c("Clear", ""), c("Seven", "")], Some(2)), "a label's words changed (Display is 0 → 7)");
+        assert_ne!(before, controls_print(&[c("Clear", "7"), c("Seven", "")], Some(1)), "a value changed");
+        assert_ne!(before, controls_print(&[c("Clear entry", ""), c("Seven", "")], Some(1)), "a control's name changed");
+        assert_eq!(before, controls_print(&[c("Clear", ""), c("Seven", "")], Some(1)));
+        assert_eq!(controls_print(&[], Some(1)), None, "a window too slow to list proves nothing");
     }
 
     #[test]

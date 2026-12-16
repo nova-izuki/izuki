@@ -886,11 +886,15 @@ pub fn list_controls(max: usize) -> Vec<Control> {
     let mut found: Vec<Control> = Vec::new();
 
     // The app you're working in gets most of the budget…
+    let mut words = None;
     if let Some(hwnd) = target_window() {
         if let Ok(root) = automation.element_from_handle(hwnd.into()) {
+            WORDS.with(|w| w.set(0));
             collect(&automation, &walker, root, hwnd, 2500, started + Duration::from_millis(900), max * 2, &mut found);
+            words = Some(WORDS.with(|w| w.get()));
         }
     }
+    *WINDOW_WORDS.lock() = words;
     // …and the taskbar always gets a look too: Start, search, pinned and
     // running apps, the tray. "Open Start", "open File Explorer" and
     // "switch to Chrome" all live there, and it's a tool window the target
@@ -931,6 +935,29 @@ pub fn list_controls(max: usize) -> Vec<Control> {
         c.id = i as u32 + 1;
     }
     found
+}
+
+thread_local! {
+    /// The words of the labels a walk passed (text, not listed: see `WINDOW_WORDS`).
+    static WORDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn add_words(name: &str) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut h);
+    WORDS.with(|w| w.set(w.get().rotate_left(7) ^ h.finish()));
+}
+
+/// The words of the target window's labels at the last `list_controls`, in
+/// one number. Labels aren't listed (nothing to press), but they're where a
+/// step's result shows: Calculator's "Display is 7", "Saved", "3 items".
+/// None when that window couldn't be read.
+static WINDOW_WORDS: parking_lot::Mutex<Option<u64>> = parking_lot::Mutex::new(None);
+
+pub fn window_words_print() -> Option<u64> {
+    *WINDOW_WORDS.lock()
 }
 
 /// How many controls the last `list_controls` had to leave out.
@@ -1192,6 +1219,9 @@ fn walk<N: LookNode>(root: N, window: Option<Rect>, window_id: isize, node_budge
         if let Some(ct) = seen.ct {
             let score = interactive_score(ct).unwrap_or(0);
             let offscreen = seen.offscreen;
+            if score < 70 && !offscreen && !seen.name.is_empty() {
+                add_words(&seen.name);
+            }
             // Hidden-until-hover buttons report "offscreen" while sitting
             // inside the window. (Ones scrolled out of view sit outside it
             // and are dropped by the bounds check below.) Only the kinds

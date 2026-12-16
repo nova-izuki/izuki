@@ -7,3 +7,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - Asking from your phone (Telegram, Discord, the call page) to do something on the PC just does it. Izuki asks "phone or PC?" only when an Android phone is paired for control too. Reported in #124. (Claude)
 - In VR, "quiz me" asks practice questions about the hologram, drawing, simulation or planet that's up, remembers what you missed and asks those more often, and never asks the one you just missed straight away. (Freebuff)
+- Fixed: when Izuki clicked a button whose result is small on screen, like a Calculator key or a counter, it thought the click hadn't worked and pressed it again, so 7 became 77. It now checks what the app's own labels say before pressing again. (Claude)
