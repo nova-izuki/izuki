@@ -7,3 +7,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - Asking from your phone (Telegram, Discord, the call page) to do something on the PC just does it. Izuki asks "phone or PC?" only when an Android phone is paired for control too. Reported in #124. (Claude)
 - In VR, "quiz me" asks practice questions about the hologram, drawing, simulation or planet that's up, remembers what you missed and asks those more often, and never asks the one you just missed straight away. (Freebuff)
+- On-screen pointing boxes now use your app colour, and the overlay follows your app colours too. Added a short plan for using OpenAI's Skydive as a reference. (Freebuff)
