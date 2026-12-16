@@ -59,9 +59,10 @@ pub fn toggle(url: &str, title: &str) -> Result<bool> {
     all.retain(|b| b.url != url);
     let saved = all.len() == before;
     if saved {
+        anyhow::ensure!(all.len() < MAX, "That's as many bookmarks as Izuki keeps. Remove one first.");
         let title = if title.trim().is_empty() { url } else { title.trim() };
-        all.insert(0, Bookmark { title: title.chars().take(120).collect(), url: url.to_string(), folder: String::new() });
-        all.truncate(MAX);
+        // At the end of the strip, as in Chrome and Edge.
+        all.push(Bookmark { title: title.chars().take(120).collect(), url: url.to_string(), folder: String::new() });
     }
     save(&all)?;
     Ok(saved)

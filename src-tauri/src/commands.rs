@@ -1571,7 +1571,11 @@ pub async fn browser_bookmarks(action: String, url: Option<String>, title: Optio
         let mut out = serde_json::json!({});
         match action.as_str() {
             "list" => {}
-            "toggle" => out["saved"] = b::toggle(&url, title.as_deref().unwrap_or_default()).map_err(err)?.into(),
+            "toggle" => {
+                // The page's own title when it can be read; the bar's guess (its site) otherwise.
+                let title = crate::browser::page_title_for(&url).or(title).unwrap_or_default();
+                out["saved"] = b::toggle(&url, &title).map_err(err)?.into();
+            }
             "remove" => b::remove(&url).map_err(err)?,
             "import" => {
                 let (added, profiles) = b::import().map_err(err)?;

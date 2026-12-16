@@ -77,7 +77,7 @@ const drawMarks = (got: Marks) => {
 };
 const marksDo = (action: string, url?: string, title?: string) =>
   invoke<Marks>("browser_bookmarks", { action, url, title }).then(drawMarks, () => note("Couldn't save that."));
-// shortcut: the page's own title can't reach this bar (only its address does), so a new bookmark is named by its site.
+// A new bookmark's name if the page's own title can't be read (Izuki asks the page for it first).
 const siteName = (url: string) => {
   try {
     return new URL(url).hostname.replace(/^www\./, "");

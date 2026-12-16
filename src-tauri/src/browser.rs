@@ -302,6 +302,17 @@ pub fn hide() {
     }
 }
 
+/// The open page's own title, for a new bookmark's name (the bar only hears
+/// the address). None unless the page is still at `url`: it may have moved on
+/// since the ☆ was pressed, and another page's title would be a wrong name.
+pub fn page_title_for(url: &str) -> Option<String> {
+    let w = APP.get()?.get_webview(PAGE)?;
+    let raw = run_top(&w, "JSON.stringify({ t: document.title || '', u: location.href })").ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let title = v["t"].as_str()?.trim();
+    (v["u"].as_str() == Some(url) && !title.is_empty()).then(|| title.to_string())
+}
+
 /// No window creation or navigation: only adjust media in an existing page.
 pub fn duck_media(on: bool) {
     if let Some(w) = APP.get().and_then(|a| a.get_webview(PAGE)) {

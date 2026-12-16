@@ -70,17 +70,17 @@ try {
   check((await waitFor(addr, (a) => a === COURSE)) === COURSE, 'the address bar follows', await addr());
   check((await waitFor(starOn, (s) => s === 'true')) === 'true', 'the star is on for a bookmarked page');
 
-  // The star takes it off again, then puts it back (named by its site).
+  // The star takes it off again, then puts it back (named by the page's own title).
   await bar(`document.getElementById('star').click()`);
   check((await waitFor(strip, (s) => s.length === 0)).length === 0, 'the star removes it from the strip');
   check((await starOn()) === 'false', 'and the star turns off');
   await bar(`document.getElementById('star').click()`);
-  check((await waitFor(strip, (s) => s.length === 1)).join() === '127.0.0.1', 'the star saves the open page, named by its site', (await strip()).join());
+  check((await waitFor(strip, (s) => s.length === 1)).join() === 'Made-up page', 'the star saves the open page, named by its own title', (await strip()).join());
 
   // Typing a bookmark's name in the address box opens it.
   await invoke('browser_bar', { action: 'go', url: `${base}/other` });
   await waitFor(addr, (a) => a.endsWith('/other'));
-  await bar(`(() => { const a = document.getElementById('address'); a.value = '127.0.0.1'; document.getElementById('go').requestSubmit(); })()`);
+  await bar(`(() => { const a = document.getElementById('address'); a.value = 'made-up page'; document.getElementById('go').requestSubmit(); })()`);
   check((await waitFor(addr, (a) => a === COURSE)) === COURSE, 'typing a bookmark name in the address box opens it', await addr());
 
   const kept = await invoke('browser_bookmarks', { action: 'list' });
