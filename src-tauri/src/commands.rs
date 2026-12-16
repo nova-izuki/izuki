@@ -1561,6 +1561,35 @@ pub async fn browser_bar(action: String, url: Option<String>) -> R<String> {
     blocking(move || crate::browser::bar(&action, url.as_deref()).map_err(err)).await?
 }
 
+/// The Izuki browser's bookmarks strip: "list", "toggle" (☆ on the page open
+/// now), "remove", or "import" (copy them from Chrome, Edge and Brave).
+#[tauri::command]
+pub async fn browser_bookmarks(action: String, url: Option<String>, title: Option<String>) -> R<serde_json::Value> {
+    blocking(move || {
+        use crate::bookmarks as b;
+        let url = url.unwrap_or_default();
+        let mut out = serde_json::json!({});
+        match action.as_str() {
+            "list" => {}
+            "toggle" => {
+                // The page's own title when it can be read; the bar's guess (its site) otherwise.
+                let title = crate::browser::page_title_for(&url).or(title).unwrap_or_default();
+                out["saved"] = b::toggle(&url, &title).map_err(err)?.into();
+            }
+            "remove" => b::remove(&url).map_err(err)?,
+            "import" => {
+                let (added, profiles) = b::import().map_err(err)?;
+                out["added"] = added.into();
+                out["profiles"] = profiles.into();
+            }
+            _ => return Err("unknown bookmarks action".to_string()),
+        }
+        out["list"] = serde_json::to_value(b::list()).map_err(err)?;
+        Ok(out)
+    })
+    .await?
+}
+
 /// Send a sample heads-up to wherever they're set to go.
 #[tauri::command]
 pub async fn headsup_test(app: AppHandle) {
