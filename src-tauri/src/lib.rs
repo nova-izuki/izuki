@@ -8,6 +8,7 @@ pub mod haze;
 pub mod attachments;
 pub mod briefing;
 pub mod bookcapture;
+pub mod bookmarks;
 pub mod browser;
 pub mod habits;
 pub mod bugs;
@@ -474,6 +475,7 @@ pub fn run() {
             commands::headsup_test,
             commands::browser_show,
             commands::browser_bar,
+            commands::browser_bookmarks,
             commands::test_browser_step,
             commands::browser_video,
             commands::chat_action,

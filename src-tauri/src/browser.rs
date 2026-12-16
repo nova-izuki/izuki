@@ -22,7 +22,8 @@ pub const LABEL: &str = "browser";
 /// The page itself, and Izuki's own bar above it (back, address, what it's doing).
 const PAGE: &str = "browser-page";
 const BAR: &str = "browser-bar";
-const BAR_H: f64 = 46.0;
+/// Two rows: the address bar, and the bookmarks strip under it.
+const BAR_H: f64 = 80.0;
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// One page at a time: the chat and the phone share this browser.
 static BUSY: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
@@ -341,7 +342,8 @@ pub fn browse(url: &str) -> Result<String> {
         "" | "here" | "this" | "current" | "this page" | "current page"
     );
     if !here {
-        w.navigate(normalise(url).parse()?)?;
+        let url = crate::bookmarks::find(url).unwrap_or_else(|| url.to_string());
+        w.navigate(normalise(&url).parse()?)?;
         std::thread::sleep(Duration::from_millis(400));
     }
     settle(&w);
