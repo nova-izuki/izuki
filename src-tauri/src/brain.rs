@@ -207,7 +207,7 @@ pub fn submit_draw(app: &AppHandle, store: &Arc<Store>, mut session: DrawSession
     if should_ask_model(&session, &local) {
         if let Some(f) = &frame {
             let _ = app.emit(events::STATUS, StatusEvent::working("Izuki is looking…"));
-            match ask_model(store, &session, f, &local, false, false, false) {
+            match ask_model(store, &session, f, &local, false, false, false, false) {
                 Ok(refined) if !refined.steps.is_empty() => plan = refined,
                 Ok(_) => {}
                 Err(e) => {
@@ -1465,7 +1465,10 @@ const PAGE_LOOK: &str = "READING THE PAGE ITSELF (no screenshot this look, it's 
 
 /// A request about how things look needs the picture, whatever the page says.
 fn needs_picture(prompt: &str) -> bool {
-    let latest = prompt.split("\n\n(The conversation just before,").next().unwrap_or(prompt).to_lowercase();
+    // Only the person's words: the agent's own notes after them ("Steps already tried… This is the
+    // screen now") said "screen" on every later look, so every one took a picture.
+    let latest = prompt.split("\n\n(The conversation just before,").next().unwrap_or(prompt);
+    let latest = latest.split("\n\nSteps already tried:").next().unwrap_or(latest).to_lowercase();
     let padded = format!(" {} ", latest.replace(|c: char| !c.is_alphanumeric() && c != '\'', " "));
     [" screen ", " picture ", " pictures ", " image ", " images ", " photo ", " photos ", " look at ", " see ", " colour ", " color ", " video ",
      " chart ", " graph ", " map ", " draw ", " point ", " circle ", " highlight ", " what's this ", " what is this ", " this one ", " that one ",
@@ -1486,6 +1489,21 @@ fn page_look(prompt: &str, page_controls: usize, page_text: &str, zoomed: bool, 
     !zoomed && !picture_asked && page_controls >= 8 && page_text.trim().len() >= 80 && !needs_picture(prompt)
 }
 
+/// What a window-only look tells the brain.
+const APP_LOOK: &str = "READING THE WINDOW ITSELF (no screenshot this look, it's faster): you saw this app on an earlier look, and the numbered controls and its text below ARE what's on screen right now. Act on them by their target id. If you truly need to see it (a picture, a chart, the layout, something not in the list), give no steps and say so, and you'll get a screenshot.";
+
+/// The same for a Windows app (2026-12-16, the owner's "living map, not a
+/// stream of screenshots"): every look at a native app sent a screenshot, a
+/// few thousand tokens of a free allowance each, even when Windows had just
+/// handed over its named buttons. A later look at the same app, after the
+/// first one with the picture, with nothing gone wrong since (`seen`), and
+/// enough named controls goes by them. Never in a browser (the extension's
+/// page look covers it), or an app that draws its own screen (the grid).
+/// A look that gives nothing to do still gets the picture (ask_model's retry).
+fn app_look(prompt: &str, named_controls: usize, seen: bool, zoomed: bool, picture_asked: bool, gridded: bool, browser: bool) -> bool {
+    seen && !zoomed && !picture_asked && !gridded && !browser && named_controls >= 8 && !needs_picture(prompt)
+}
+
 /// `wants_action`: the request is something to *do* (not a question), so a
 /// reply that does nothing can't win the race — see [`good_enough`].
 fn ask_model(
@@ -1496,6 +1514,7 @@ fn ask_model(
     zoomed: bool,
     wants_action: bool,
     think: bool,
+    seen: bool,
 ) -> Result<VisionPlan> {
     let _ = store; // brains now come from `brain_chain()`
     let started = std::time::Instant::now();
@@ -1613,9 +1632,18 @@ fn ask_model(
         eprintln!("[brain] reading the page itself — {page_controls} elements, no screenshot this look");
         page_text = format!("{PAGE_LOOK}\n{page_text}");
     }
+    let named = controls.iter().filter(|c| !c.hidden && !c.name.trim().is_empty()).count();
+    let app_only = !tab_mode
+        && !text_only
+        && page_controls == 0
+        && app_look(&session.prompt, named, seen, zoomed, picture_asked, gridded, is_browser(&uia::foreground_app()));
+    if app_only {
+        eprintln!("[brain] reading the window itself — {named} named controls, no screenshot this look");
+        page_text = format!("{APP_LOOK}\n{page_text}");
+    }
     // Kept for a second try with the picture when the page alone wasn't enough.
-    let picture = if text_only { Some(scaled.clone()) } else { None };
-    let image_jpeg = if tab_mode || text_only { Vec::new() } else { scaled.to_jpeg(80)? };
+    let picture = if text_only || app_only { Some(scaled.clone()) } else { None };
+    let image_jpeg = if tab_mode || text_only || app_only { Vec::new() } else { scaled.to_jpeg(80)? };
 
     let ocr_text = session
         .marks
@@ -1687,7 +1715,7 @@ fn ask_model(
         if wants_action && plan.steps.is_empty() && !plan.done {
             eprintln!("[brain] the page alone wasn't enough — looking at the screenshot");
             again.image_jpeg = pic.to_jpeg(80)?;
-            again.page_text = again.page_text.replacen(PAGE_LOOK, "", 1);
+            again.page_text = again.page_text.replacen(PAGE_LOOK, "", 1).replacen(APP_LOOK, "", 1);
             plan = ask_racing(&chain, again, prep_ms, wants_action)?;
         }
     }
@@ -5355,6 +5383,8 @@ fn run_task(
                 });
             }
         }
+        // A later look at the app the last one saw (the picture can be skipped, see app_look).
+        let same_app = round > 0 && !front.is_empty() && front == front_before;
         if !front.is_empty() {
             front_before = front.clone();
         }
@@ -5487,7 +5517,7 @@ fn run_task(
         // spend a minute and a half waiting for allowances, no more.
         let mut waited = Duration::ZERO;
         let asked_now = loop {
-            match ask_model(store, &session, &frame, &[], zoomed.is_some(), wants_action || round > 0, think) {
+            match ask_model(store, &session, &frame, &[], zoomed.is_some(), wants_action || round > 0, think, same_app && !think) {
                 Ok(plan) => break Ok(plan),
                 Err(e) => {
                     attempt += 1;
@@ -8515,6 +8545,24 @@ mod speed_tests {
 (The conversation just before, oldest first: \"what's on my screen\")", 60, &text, false, false));
     }
 
+
+    #[test]
+    fn a_windows_app_seen_once_is_read_by_its_controls_after() {
+        let ask = "rename the file to report and save it";
+        assert!(app_look(ask, 20, true, false, false, false, false));
+        // The first look at it (or after something went wrong) has the picture.
+        assert!(!app_look(ask, 20, false, false, false, false, false));
+        // Too few named controls, an app that draws itself, a browser, a close-up, a failed step: the picture.
+        assert!(!app_look(ask, 5, true, false, false, false, false));
+        assert!(!app_look(ask, 20, true, false, false, true, false));
+        assert!(!app_look(ask, 20, true, false, false, false, true));
+        assert!(!app_look(ask, 20, true, true, false, false, false));
+        assert!(!app_look(ask, 20, true, false, true, false, false));
+        assert!(!app_look("what's on my screen", 20, true, false, false, false, false));
+        // A later look's notes ("This is the screen now") aren't the person asking about the screen.
+        let later = format!("{ask}\n\nSteps already tried: click Save.\nThis is the screen now — check which parts are finished.");
+        assert!(app_look(&later, 20, true, false, false, false, false));
+    }
 
     #[test]
     fn reads_host_and_port_from_a_local_address() {
