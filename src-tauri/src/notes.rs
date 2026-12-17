@@ -490,7 +490,9 @@ pub fn rename(id: &str, title: &str) -> Result<Note> {
 /// the rename itself and gave up when the free AIs were busy.
 pub fn rename_request(said: &str) -> Option<(String, String)> {
     let s = said.to_ascii_lowercase(); // same byte offsets as `said`
-    let note_at = ["note's", "notes'", "notes", "note"].iter().filter_map(|w| s.find(w).map(|i| (i, w.len()))).min()?;
+    // The first whole word "note", "notes", "note's" or "notes'" (not "notebook").
+    let note_at = s.match_indices("note").map(|(i, _)| (i, s[i..].find(|c: char| !(c.is_alphanumeric() || c == '\'')).unwrap_or(s.len() - i)))
+        .find(|&(i, len)| matches!(&s[i..i + len], "note" | "notes" | "note's" | "notes'") && !s[..i].ends_with(|c: char| c.is_alphanumeric()))?;
     let before_note = &s[..note_at.0];
     if [" file", " folder", " app ", " document"].iter().any(|w| before_note.contains(w)) {
         return None;
@@ -898,6 +900,8 @@ mod tests {
         assert!(r("save this to my notes").is_none());
         assert!(r("rename this note").is_none());
         assert!(r("call mom and note that I'm late").is_none());
+        assert_eq!(r("change my notes' new name to Lab 2").as_deref(), Some("Lab 2"), "the whole word, not 'note' inside it");
+        assert!(r("rename my notebook to School").is_none(), "a notebook isn't a note");
         assert!(r("remind me to note down the name of the hotel as we go").is_none());
     }
 

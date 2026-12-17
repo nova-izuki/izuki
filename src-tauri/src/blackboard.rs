@@ -580,6 +580,8 @@ struct Item {
     title: String,
     text: String,
     id: String,
+    /// PDFs attached to it: (attachment id, file name), for Textbooks.
+    pdfs: Vec<(String, String)>,
 }
 
 /// What's in a course, folder by folder, as Blackboard gives it to you.
@@ -623,9 +625,13 @@ fn walk(fetch: &dyn Fn(&str) -> Result<Value>, course: &str, parent: Option<&str
         for b in body {
             text = [text, b.text].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
         }
+        let mut pdfs = Vec::new();
         if handler.contains("file") || handler.contains("document") {
             if let Ok(files) = fetch(&format!("/learn/api/public/v1/courses/{course}/contents/{id}/attachments")) {
-                let names: Vec<String> = results(&files).iter().filter_map(|f| f["fileName"].as_str().map(String::from)).collect();
+                let files = results(&files);
+                pdfs = files.iter().filter(|f| f["mimeType"].as_str() == Some("application/pdf") || f["fileName"].as_str().is_some_and(|n| n.to_lowercase().ends_with(".pdf")))
+                    .filter_map(|f| Some((f["id"].as_str()?.to_string(), f["fileName"].as_str()?.to_string()))).collect();
+                let names: Vec<String> = files.iter().filter_map(|f| f["fileName"].as_str().map(String::from)).collect();
                 if !names.is_empty() {
                     text.push_str(&format!("{}Files on Blackboard: {}", if text.is_empty() { "" } else { "\n\n" }, names.join(", ")));
                 }
@@ -635,7 +641,7 @@ fn walk(fetch: &dyn Fn(&str) -> Result<Value>, course: &str, parent: Option<&str
             text.push_str(&format!("{}Link: {link}", if text.is_empty() { "" } else { "\n\n" }));
         }
         if !title.is_empty() && !text.trim().is_empty() {
-            out.push(Item { folder: folder.to_string(), title, text: text.trim().to_string(), id });
+            out.push(Item { folder: folder.to_string(), title, text: text.trim().to_string(), id, pdfs });
         }
         out.extend(rest);
     }
@@ -664,6 +670,7 @@ fn save_to_notes(base: &str, c: &Course) -> Result<Option<String>> {
         use tauri::Emitter;
         let _ = app.emit("izuki://notes-changed", ());
     }
+    let books = pdfs_to_textbooks(base, c, &items);
     eprintln!("[blackboard] saved {} item(s) of a course to notes ({new} new), {} locked", items.len(), locked.len());
     let mut line = if items.is_empty() {
         format!("{}: nothing I could open to save.", c.name)
@@ -672,11 +679,105 @@ fn save_to_notes(base: &str, c: &Course) -> Result<Option<String>> {
         let more = if saved.len() > 8 { format!(" and {} more", saved.len() - 8) } else { String::new() };
         format!("{}: {} item(s) kept{} — {}{more}.", c.name, items.len(), if new < items.len() { format!(" ({new} new, the rest were already in your notes)") } else { String::new() }, shown.join(", "))
     };
+    if !books.is_empty() {
+        line.push_str(&format!("\n{books}"));
+    }
     if !locked.is_empty() {
         let shown: Vec<&str> = locked.iter().take(6).map(String::as_str).collect();
         line.push_str(&format!("\nStill locked by your teacher (not released to you yet), so not saved: {}{}.", shown.join(", "), if locked.len() > 6 { format!(" and {} more", locked.len() - 6) } else { String::new() }));
     }
     Ok(Some(line))
+}
+
+/// Cookies go to this Blackboard only: a file it redirects elsewhere (a
+/// storage server) is fetched without them.
+fn same_host(base: &str, url: &str) -> bool {
+    base_of(url).is_some_and(|b| b == base)
+}
+
+/// One attached file, through the Izuki browser's sign-in (≤ 80 MB).
+fn download(base: &str, path: &str, cookies: &str) -> Result<Vec<u8>> {
+    const MAX: u64 = 80 * 1024 * 1024;
+    let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(90)).redirect(reqwest::redirect::Policy::none()).build()?;
+    let mut url = format!("{base}{path}");
+    for _ in 0..4 {
+        let mut req = client.get(&url);
+        if same_host(base, &url) {
+            req = req.header(reqwest::header::COOKIE, cookies);
+        }
+        let r = req.send()?;
+        if r.status().is_redirection() {
+            let to = r.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).ok_or_else(|| anyhow!("Blackboard sent the file nowhere"))?;
+            url = r.url().join(to)?.to_string();
+            if !url.starts_with("https://") {
+                bail!("Blackboard sent the file to an unsafe address");
+            }
+            continue;
+        }
+        if !r.status().is_success() {
+            bail!("Blackboard answered {}", r.status().as_u16());
+        }
+        if r.content_length().is_some_and(|n| n > MAX) {
+            bail!("too big (over 80 MB)");
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(r, MAX + 1), &mut bytes)?;
+        if bytes.len() as u64 > MAX {
+            bail!("too big (over 80 MB)");
+        }
+        if !bytes.starts_with(b"%PDF") {
+            bail!("not a PDF");
+        }
+        return Ok(bytes);
+    }
+    bail!("Blackboard kept redirecting the file")
+}
+
+/// The course's PDFs (slides, readings) onto the Textbooks shelf, so "what
+/// does page 12 of the week 3 slides say?" works. At most 15 a run; one
+/// already on the shelf is skipped. Needs the Izuki browser's sign-in.
+fn pdfs_to_textbooks(base: &str, c: &Course, items: &[Item]) -> String {
+    let all: Vec<(&Item, &(String, String))> = items.iter().flat_map(|i| i.pdfs.iter().map(move |p| (i, p))).collect();
+    if all.is_empty() {
+        return String::new();
+    }
+    let cookies = crate::browser::cookie_header(base, ASKED.with(|a| a.get())).unwrap_or_default();
+    if cookies.is_empty() {
+        return format!("{} PDF(s) are attached. To add them to your Textbooks too, sign in to Blackboard once in the Izuki browser and ask again.", all.len());
+    }
+    let dir = crate::store::data_dir().join("blackboard-files");
+    let _ = std::fs::create_dir_all(&dir);
+    let shelf: Vec<String> = crate::textbook::shelf().into_iter().map(|s| s.title.to_lowercase()).collect();
+    let (mut added, mut had, mut failed) = (Vec::new(), 0, Vec::new());
+    for (item, (att, name)) in all.iter().take(15) {
+        let safe: String = format!("{} - {name}", c.name).chars().map(|ch| if r#"<>:"/\|?*"#.contains(ch) || ch.is_control() { ' ' } else { ch }).collect();
+        let file = dir.join(safe.trim());
+        if shelf.contains(&crate::textbook::title_from(&file).to_lowercase()) {
+            had += 1;
+            continue;
+        }
+        let got = download(base, &format!("/learn/api/public/v1/courses/{}/contents/{}/attachments/{att}/download", c.id, item.id), &cookies)
+            .and_then(|bytes| Ok(std::fs::write(&file, bytes)?))
+            .and_then(|_| crate::textbook::add(&file.to_string_lossy()));
+        match got {
+            Ok(_) => added.push(name.clone()),
+            Err(e) => failed.push(format!("{name} ({e})")),
+        }
+    }
+    let mut out = Vec::new();
+    if !added.is_empty() {
+        out.push(format!("Added {} PDF(s) to your Textbooks, reading them now: {}.", added.len(), added.join(", ")));
+    }
+    if had > 0 {
+        out.push(format!("{had} PDF(s) were already in your Textbooks."));
+    }
+    if all.len() > 15 {
+        out.push(format!("{} more PDF(s) left: ask again to add the next ones.", all.len() - 15));
+    }
+    if !failed.is_empty() {
+        out.push(format!("Couldn't get: {}.", failed.join("; ")));
+    }
+    out.join(" ")
 }
 
 pub fn handle(ask: Ask) -> String {
@@ -788,7 +889,7 @@ mod tests {
                 "/d/children?limit=200" => serde_json::json!({ "results": [
                     { "id": "u", "title": "ultraDocumentBody", "body": "<p>A firewall filters traffic.</p>" },
                 ]}),
-                "/f/attachments" => serde_json::json!({ "results": [ { "fileName": "week1.pdf" } ] }),
+                "/f/attachments" => serde_json::json!({ "results": [ { "id": "a1", "fileName": "week1.pdf", "mimeType": "application/pdf" }, { "id": "a2", "fileName": "notes.docx" } ] }),
                 "/d/attachments" => serde_json::json!({ "results": [] }),
                 "/w2/children?limit=200" => bail!("Blackboard said no (403)"),
                 other => bail!("unexpected {other}"),
@@ -799,8 +900,11 @@ mod tests {
         let got: Vec<(&str, &str, &str)> = items.iter().map(|i| (i.folder.as_str(), i.title.as_str(), i.text.as_str())).collect();
         assert_eq!(got, vec![
             ("Week 1", "Intro to firewalls", "A firewall filters traffic."),
-            ("Week 1", "Slides", "Read before class.\n\nFiles on Blackboard: week1.pdf"),
+            ("Week 1", "Slides", "Read before class.\n\nFiles on Blackboard: week1.pdf, notes.docx"),
         ]);
+        assert_eq!(items[1].pdfs, vec![("a1".to_string(), "week1.pdf".to_string())], "only the PDF goes to Textbooks");
+        assert!(same_host("https://bb.school.edu", "https://bb.school.edu/bbcswebdav/x.pdf"));
+        assert!(!same_host("https://bb.school.edu", "https://files.cdn.example/x.pdf"), "a storage server never gets the sign-in");
         assert_eq!(locked, vec!["Quiz 1", "Week 2"]);
     }
 
