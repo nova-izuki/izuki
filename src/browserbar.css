@@ -29,5 +29,12 @@ input:focus { outline: none; border-color: var(--accent); background: #0f1420; }
 .doing i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
 .doing.on { background: rgba(120, 232, 213, 0.1); color: var(--mint); }
 .doing.on i { background: var(--mint); animation: beat 1.2s ease-in-out infinite; }
+#star[aria-pressed="true"] { color: #ffd66b; }
+#star[aria-pressed="true"] svg { fill: currentColor; }
+.marks { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--hair); }
+.marks::-webkit-scrollbar { display: none; }
+.marks button { flex: none; height: 26px; max-width: 180px; padding: 0 10px; border-radius: 7px; font: 500 12px/1 inherit; font-family: inherit; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.marks button.import { max-width: none; color: var(--mint); }
+.marks .note { flex: none; padding: 0 10px; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
 @keyframes beat { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .doing.on i { animation: none; } }

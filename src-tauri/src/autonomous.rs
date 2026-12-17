@@ -98,7 +98,7 @@ pub fn spawn(_app: AppHandle) {
             if !(s.auto_skip_ads || s.auto_reject_cookies) {
                 continue;
             }
-            if crate::hotkey::is_busy() || crate::uia::screen_locked() || !browser_in_front() {
+            if crate::hotkey::is_busy() || !browser_in_front() {
                 continue;
             }
             let title = crate::uia::foreground_title();
@@ -106,15 +106,21 @@ pub fn spawn(_app: AppHandle) {
                 page = title.clone();
                 cookie_looks = 0;
             }
+            let youtube_due = s.auto_skip_ads && title.to_lowercase().contains("youtube") && Instant::now() >= youtube_next;
+            let cookies_due = s.auto_reject_cookies && cookie_looks < COOKIE_LOOKS_PER_PAGE;
+            // The lock check costs ~2 ms (it lists every process): only when about to look.
+            if !(youtube_due || cookies_due) || crate::uia::screen_locked() {
+                continue;
+            }
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if s.auto_skip_ads && title.to_lowercase().contains("youtube") && Instant::now() >= youtube_next {
+                if youtube_due {
                     youtube_next = Instant::now() + YOUTUBE_EVERY;
                     if let Some(name) = skip_youtube_ad() {
                         eprintln!("[autonomous] pressed \"{name}\" on YouTube");
                         youtube_next = Instant::now() + AFTER_SKIP;
                     }
                 }
-                if s.auto_reject_cookies && cookie_looks < COOKIE_LOOKS_PER_PAGE {
+                if cookies_due {
                     cookie_looks += 1;
                     if let Some(name) = press_first(is_reject_cookies) {
                         eprintln!("[autonomous] pressed \"{name}\" on a cookie banner");
