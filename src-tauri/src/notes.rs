@@ -665,9 +665,32 @@ fn captured(digest: &str) -> Result<Option<Note>> {
     Ok(read()?.into_iter().find(|n| n.entries.iter().any(|e| e.source_digest == digest)))
 }
 
+/// The page's own numbered heading near the top: "Lab 9.3.11 Configure a
+/// Firewall", "Exercise 4.2: …", "9.3.11 Configure a Firewall". Window titles
+/// on lab sites are generic ("Lab 1, Lab", "Performance Labs : ITSY-2345-…"),
+/// so labs were saved under one vague name and had to be renamed by hand.
+fn page_heading(text: &str) -> Option<String> {
+    let numbered = |w: &str| {
+        let w = w.trim_end_matches([':', '.', ',']);
+        w.contains('.') && w.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    };
+    text.lines().take(40).map(str::trim).filter(|l| (6..=90).contains(&l.chars().count())).find_map(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let number = |w: &&str| { let d = w.trim_end_matches([':', '.']); numbered(w) || !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) };
+        let named = words.first().is_some_and(|w| ["lab", "exercise", "activity", "project"].iter().any(|k| w.eq_ignore_ascii_case(k)))
+            && words.get(1).is_some_and(number);
+        // "9.3.11 Configure …": a dotted number and then words.
+        let dotted = words.first().is_some_and(|w| numbered(w)) && words.get(1).is_some_and(|w| w.chars().next().is_some_and(char::is_alphabetic));
+        (named || dotted).then(|| line.to_string())
+    })
+}
+
 fn drafted(reply: &str, title: &str, source: &str, raw: &str) -> Result<(Context, String)> {
     let evidence = format!("{title}\n{source}\n{raw}");
-    let inferred = Context::infer(title, &evidence);
+    let mut inferred = Context::infer(title, &evidence);
+    if let Some(heading) = page_heading(raw).filter(|h| !context::normalized(&inferred.topic).contains(&context::normalized(h))) {
+        inferred.topic = heading;
+    }
     let trimmed = reply.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
         let text = value["text"].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("The notes came back empty; please try again"))?;
@@ -887,6 +910,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_lab_is_named_by_its_own_heading() {
+        assert_eq!(page_heading("Performance Labs\nLab 9.3.11 Configure a Firewall\nIn this lab you will…").as_deref(), Some("Lab 9.3.11 Configure a Firewall"));
+        assert_eq!(page_heading("Home\n9.3.11 Configure a Firewall\nSteps").as_deref(), Some("9.3.11 Configure a Firewall"));
+        assert_eq!(page_heading("Exercise 4: Subnetting\n").as_deref(), Some("Exercise 4: Subnetting"));
+        assert_eq!(page_heading("Call 555.1234 now\nThe lab opens at 9.30 today"), None, "not a heading");
+        assert_eq!(page_heading("Version 2.1 notes are here"), None);
+        assert_eq!(page_heading("Laboratory safety rules"), None);
+        let (ctx, _) = drafted("plain notes", "Network Defense 4e - Performance Labs : ITSY-2345-371", "", "Lab 9.3.11 Configure a Firewall\nsteps").unwrap();
+        assert_eq!(ctx.topic, "Lab 9.3.11 Configure a Firewall");
+        assert_eq!(ctx.title("Lab 1, Lab"), "Network Defense 4e — Lab 9.3.11 Configure a Firewall");
+        let (bare, _) = drafted("plain notes", "Lab 1, Lab", "", "Lab 9.3.11 Configure a Firewall").unwrap();
+        assert_eq!(bare.title("Lab 1, Lab"), "Lab 9.3.11 Configure a Firewall");
+    }
 
     #[test]
     fn hears_a_note_rename() {

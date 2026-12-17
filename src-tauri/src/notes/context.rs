@@ -111,6 +111,8 @@ impl Context {
     pub fn title(&self, fallback: &str) -> String {
         if !self.subject.is_empty() && !self.chapter.is_empty() { format!("{} — {}", self.subject, self.chapter) }
         else if !self.subject.is_empty() && !self.topic.is_empty() { format!("{} — {}", self.subject, self.topic) }
+        // A page's own heading ("Lab 9.3.11 Configure a Firewall") beats a generic window title.
+        else if !self.topic.is_empty() && !generic(&self.topic) { self.topic.clone() }
         else { fallback.to_string() }
     }
 }
