@@ -20,7 +20,7 @@
 // On a normal screen ("flat") the same room is a 3D preview you drive with
 // the mouse: click to tap, drag to look around, the wheel scrolls the PC.
 import {
-  AdditiveBlending, BackSide, BoxGeometry, CapsuleGeometry, CatmullRomCurve3, ConeGeometry, CurvePath, LineCurve3, TubeGeometry, DirectionalLight, DodecahedronGeometry, HemisphereLight, MeshLambertMaterial, NormalBlending, OctahedronGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, TextureLoader,
+  AdditiveBlending, BackSide, BoxGeometry, CapsuleGeometry, CatmullRomCurve3, ConeGeometry, CurvePath, LineCurve3, TubeGeometry, DirectionalLight, DodecahedronGeometry, ExtrudeGeometry, HemisphereLight, MeshLambertMaterial, NormalBlending, OctahedronGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, Shape, TextureLoader,
   Float32BufferAttribute, Group, IcosahedronGeometry, Line, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial,
   PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, Quaternion, Raycaster, RingGeometry, Scene, ShaderMaterial,
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
@@ -328,7 +328,8 @@ export async function start({ mode, session, api, tint }) {
   const ringMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
   const ring = new Mesh(track(new TorusGeometry(0.118, 0.003, 8, 120, Math.PI * 1.4)), ringMat);
   // The call's own hairline ring: a full circle that shows the mic is open
-  // for you. It is not drawn at all while the call is idle.
+  // for you. It is the only ring while listening (the arc is for thinking),
+  // and it is not drawn at all while the call is idle.
   const listenMat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
   const listenRing = new Mesh(track(new TorusGeometry(0.112, 0.0022, 8, 128)), listenMat);
   listenRing.visible = false;
@@ -766,6 +767,8 @@ export async function start({ mode, session, api, tint }) {
     return k;
   }
   let firstVisit = false;
+  // A hologram is open: the suggestions keep clear of it.
+  let chipsAway = false;
   try { firstVisit = localStorage.getItem("izuki.vr.tried") !== "1"; } catch {}
   function hideChips() {
     firstVisit = false;
@@ -1580,6 +1583,15 @@ export async function start({ mode, session, api, tint }) {
   const holoGlow = track(glowTexture());
   const holoSphere = track(new SphereGeometry(1, 32, 24));
   const holoBox = track(new BoxGeometry(1, 1, 1));
+  // A wing is a flattened rounded box: wide, thin, with a soft bevel.
+  const holoWingShape = (() => {
+    const w = 1.05, h = 0.42, r = 0.16, s = new Shape();
+    s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r);
+    s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h);
+    s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r);
+    s.lineTo(-w, -h + r); s.quadraticCurveTo(-w, -h, -w + r, -h);
+    return s;
+  })();
   // One geometry per part shape, shared by every hologram: never one per part.
   const holoShapeGeo = {
     sphere: holoSphere,
@@ -1588,7 +1600,11 @@ export async function start({ mode, session, api, tint }) {
     cone: track(new ConeGeometry(1, 2, 24)),
     ring: track(new TorusGeometry(0.82, 0.16, 10, 64)),
     capsule: track(new CapsuleGeometry(0.55, 0.9, 4, 16)),
-    wing: track(new CapsuleGeometry(0.35, 1.4, 4, 16)),
+    wing: track((() => {
+      const g = new ExtrudeGeometry(holoWingShape, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2, curveSegments: 8 });
+      g.center();
+      return g;
+    })()),
     wheel: track(new TorusGeometry(0.82, 0.16, 10, 64)),
     plate: track(new CylinderGeometry(1, 1, 0.16, 32)),
   };
@@ -1744,12 +1760,19 @@ export async function start({ mode, session, api, tint }) {
     if (!holoUi.open) placeHolo();
     holoUi.open = true;
     holoUi.group.visible = true;
+    chipsAway = true;
+    syncButtons();
     const ring = new Mesh(new TorusGeometry(0.16, 0.0025, 8, 96), new MeshBasicMaterial({ color: HOLO_COLORS.teal, transparent: true, opacity: 0.7, depthWrite: false }));
     holoUi.stage.add(ring);
     holoUi.building = ring;
     projShow(0.3, false);
     drawHoloBar("Building " + (what ? "“" + String(what).slice(0, 48) + "”" : "a hologram") + "…");
     stepAside("holo");
+  }
+  /** A model with five or more loose parts (none orbiting another) stands in two rows, so shapes and labels stay readable. 0 means one row. */
+  function holoGridCols(spec) {
+    const roots = spec.items.filter((it) => (it.orbit ?? -1) < 0).length;
+    return spec.kind === "model" && roots >= 5 && roots === spec.items.length ? Math.ceil(spec.items.length / 2) : 0;
   }
   /** A part of the hologram: a glowing body, its light, and a label card. */
   function holoNode(it, i, kind, spec) {
@@ -1765,9 +1788,8 @@ export async function start({ mode, session, api, tint }) {
       const shape = it.shape || "sphere";
       body = new Mesh(holoShapeGeo[shape] || holoSphere, mat);
       body.scale.setScalar(r);
-      // A wing lies flat; a plate faces you; a wheel gets its crossing spokes.
-      if (shape === "wing") body.rotation.z = Math.PI / 2;
-      if (shape === "plate") body.rotation.x = Math.PI / 2;
+      // A wing is already flat; a plate tilts back so its thin edge shows; a wheel gets its crossing spokes.
+      if (shape === "plate") { body.rotation.x = Math.PI / 2 - 0.55; body.rotation.z = -0.22; }
       if (shape === "wheel") {
         for (const a of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
           const spoke = new Mesh(holoSpokeGeo, mat);
@@ -1780,28 +1802,37 @@ export async function start({ mode, session, api, tint }) {
     glow.scale.setScalar(r * (kind === "chart" ? 3 : 5.5));
     const big = kind === "steps" || (kind === "map" && i === 0);
     const tag = kind === "model";
-    const label = card(tag ? 0.15 : big ? 0.26 : 0.24, tag ? 0.05 : big ? 0.13 : 0.085);
+    const grid = holoGridCols(spec) > 0;
+    // A model's tag is a little wider in a grid, and its word sits in the middle.
+    const label = card(tag ? (grid ? 0.19 : 0.15) : big ? 0.26 : 0.24, tag ? (grid ? 0.06 : 0.05) : big ? 0.13 : 0.085);
     {
       const { ctx, w, h } = label;
       glass(ctx, w, h, 30, { fill0: "rgba(16,19,27,0.82)", fill1: "rgba(10,12,18,0.86)" });
-      let y = tag ? -2 : 16;
-      const head = tag ? "" : kind === "timeline" && it.when ? it.when : kind === "steps" ? String(i + 1) : kind === "chart" && Number.isFinite(it.value) ? String(it.value) + (spec.unit ? " " + spec.unit : "") : "";
-      if (head) { write(ctx, head, 26, (y += 34), 30, holoHex(it.color), 700, "left", DISPLAY); y += 4; }
-      ctx.font = `600 36px ${DISPLAY}`;
-      write(ctx, ellipsize(ctx, it.label, w - 52), 26, (y += 40), 36, INK, 600, "left", DISPLAY);
-      if (it.note && !tag) {
-        ctx.font = `500 26px ${FONT}`;
-        const lines = util.wrapLines(it.note, w - 52, (s) => ctx.measureText(s).width).slice(0, big ? 3 : 1);
-        for (const l of lines) write(ctx, l, 26, (y += 34), 26, INK2, 500);
+      if (tag) {
+        const size = grid ? 44 : 36;
+        write(ctx, ellipsize(ctx, it.label, w - 52), 26, h / 2 + size * 0.36, size, INK, 600, "left", DISPLAY);
+      } else {
+        let y = 16;
+        const head = kind === "timeline" && it.when ? it.when : kind === "steps" ? String(i + 1) : kind === "chart" && Number.isFinite(it.value) ? String(it.value) + (spec.unit ? " " + spec.unit : "") : "";
+        if (head) { write(ctx, head, 26, (y += 34), 30, holoHex(it.color), 700, "left", DISPLAY); y += 4; }
+        ctx.font = `600 36px ${DISPLAY}`;
+        write(ctx, ellipsize(ctx, it.label, w - 52), 26, (y += 40), 36, INK, 600, "left", DISPLAY);
+        if (it.note) {
+          ctx.font = `500 26px ${FONT}`;
+          const lines = util.wrapLines(it.note, w - 52, (s) => ctx.measureText(s).width).slice(0, big ? 3 : 1);
+          for (const l of lines) write(ctx, l, 26, (y += 34), 26, INK2, 500);
+        }
       }
       label.update();
     }
     label.mesh.material.opacity = 1;
     g.add(body, glow, label.mesh);
+    // A shaped part shows its own outline; only a sphere gets the round wire cage.
+    const shaped = !!it.shape && it.shape !== "sphere";
     let shell = null;
-    if (kind !== "chart") {
+    if (kind !== "chart" && !shaped) {
       shell = new LineSegments(holoShell, new LineBasicMaterial({ color, transparent: true, opacity: 0.3, blending: AdditiveBlending, depthWrite: false }));
-      shell.scale.setScalar(r * (it.shape && it.shape !== "sphere" ? 1.8 : 1.45));
+      shell.scale.setScalar(r * 1.45);
       shell.rotation.set(i * 0.7, i * 1.3, 0);
       g.add(shell);
     }
@@ -1815,9 +1846,22 @@ export async function start({ mode, session, api, tint }) {
   function holoLayout(spec, nodes) {
     const n = nodes.length;
     const spread = (k, width) => (n > 1 ? (k / (n - 1) - 0.5) * width : 0);
+    const gridCols = spec.kind === "model" ? holoGridCols(spec) : 0;
     if (spec.kind === "model") {
       const roots = nodes.filter((x) => x.it.orbit < 0);
-      roots.forEach((x, k) => { x.base.set(roots.length > 1 ? (k / (roots.length - 1) - 0.5) * Math.min(0.95, 0.32 * roots.length) : 0, 0.02, 0); });
+      if (gridCols) {
+        // Two centred rows: five or more parts never squeeze into one line.
+        const maxR = Math.max(...roots.map((x) => x.r));
+        const gapX = Math.min(0.32, 0.88 / Math.max(1, gridCols - 1));
+        const gapY = maxR * 2 + 0.12;
+        const rows = Math.ceil(roots.length / gridCols);
+        roots.forEach((x, k) => {
+          const row = Math.floor(k / gridCols), col = k % gridCols, inRow = Math.min(gridCols, roots.length - row * gridCols);
+          x.base.set((col - (inRow - 1) / 2) * gapX, 0.05 + ((rows - 1) / 2 - row) * gapY, 0);
+        });
+      } else {
+        roots.forEach((x, k) => { x.base.set(roots.length > 1 ? (k / (roots.length - 1) - 0.5) * Math.min(0.95, 0.32 * roots.length) : 0, 0.02, 0); });
+      }
       const kids = new Map();
       for (const x of nodes) if (x.it.orbit >= 0) {
         const p = nodes[x.it.orbit];
@@ -1832,7 +1876,7 @@ export async function start({ mode, session, api, tint }) {
         x.ring = new Line(new BufferGeometry().setAttribute("position", new Float32BufferAttribute(pts, 3)), new LineBasicMaterial({ color: HOLO_COLORS[p.it.color] ?? HOLO_COLORS.teal, transparent: true, opacity: 0.28, depthWrite: false }));
         holoUi.stage.add(x.ring);
       }
-      for (const x of nodes) x.label.mesh.position.set(0, -(x.r + 0.06), 0.01);
+      for (const x of nodes) x.label.mesh.position.set(0, -(x.r + 0.06 + (gridCols ? 0.006 : 0)), 0.01);
     } else if (spec.kind === "map") {
       nodes[0].base.set(0, 0.02, 0);
       nodes[0].label.mesh.position.set(0, -0.14, 0.01);
@@ -1894,6 +1938,8 @@ export async function start({ mode, session, api, tint }) {
     if (!holoUi.open) placeHolo();
     holoUi.open = true;
     holoUi.group.visible = true;
+    chipsAway = true;
+    syncButtons();
     if (spec.kind === "sketch") {
       projShow(sketchShow(spec) + 0.06, true);
       drawHoloBar();
@@ -2572,6 +2618,8 @@ export async function start({ mode, session, api, tint }) {
     holoUi.open = false;
     holoUi.spec = null;
     holoUi.group.visible = false;
+    chipsAway = false;
+    syncButtons();
     api.holoClosed?.();
     if (rig.userData.placed === "holo") { if (pcUi.open) { rig.userData.placed = false; stepAside("pc"); } else comeHere(); }
   }
@@ -3020,11 +3068,12 @@ export async function start({ mode, session, api, tint }) {
     haloMat.opacity = 0.1 + view.energy * 0.36;
     haloMat.color.setHex(HALO[view.state] || haloIdle);
     halo.scale.setScalar(0.4 + view.energy * 0.12);
-    const ringOn = view.state === "listening" || view.state === "thinking";
+    // The older arc belongs to thinking. Listening draws one full hairline
+    // ring below, so the two never double up round the orb.
+    const ringOn = view.state === "thinking";
     ringMat.opacity += ((ringOn ? 0.6 : 0) - ringMat.opacity) * Math.min(1, dt * 6);
     ringMat.color.setHex(HALO[view.state] || 0x5eead4);
-    ring.rotation.z -= dt * (view.state === "thinking" ? 4 : 0.8);
-    ring.scale.setScalar(1 + (view.state === "listening" ? view.mic * 0.25 : 0));
+    ring.rotation.z -= dt * (ringOn ? 4 : 0);
     // A steady circle while the call listens for you, brighter and a little
     // wider with your voice. Hidden means no draw call, not a clear mesh.
     const listenOn = view.state === "listening";
@@ -3083,10 +3132,11 @@ export async function start({ mode, session, api, tint }) {
     // What's open shows on its button.
     photosB.setOn(filesUi.open);
     pcB.setOn(pcUi.open);
-    // The suggestions wait for a brain (a key) and step aside while Izuki thinks
-    // or talks. A hands-free call listens all the time in the headset, so they
-    // show while it listens too; the first conversation sends them away.
-    const tips = firstVisit && (st === "" || st === "listening") && !!api.ready?.();
+    // The suggestions wait for a brain (a key), step aside while Izuki thinks
+    // or talks, and stay clear of an open hologram. A hands-free call listens
+    // all the time in the headset, so they show while it listens too; the
+    // first conversation sends them away.
+    const tips = firstVisit && !chipsAway && (st === "" || st === "listening") && !!api.ready?.();
     for (const k of chips) k.c.mesh.visible = tips;
   }
 
