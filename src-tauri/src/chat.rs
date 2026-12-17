@@ -445,7 +445,7 @@ check where it lives ([APPS] or [BROWSE]) or ask which one they mean.\n\
 [WEATHER: place] — the weather now and the next few days (their city is under WHERE THE USER IS; if \
 it says you don't know, ask them rather than guess one).\n\
 [BROWSE: url] — open a page in the Izuki browser, where the user is signed in (Blackboard, Canvas, \
-NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in.\n\
+NotebookLM, Classroom, their accounts). Use it for anything behind a sign-in. A name from their bookmarks opens that bookmark ([BROWSE: Blackboard]).\n\
 [BROWSE: here] — the page already open in that browser, whatever the person is looking at (“what does this say?”, “the one in the list”): it is read where it is, nothing navigates away.\n\
 [CLICK: n] and [TYPE: n | text] — click, or type into, thing number n on the page you last browsed \
 (end the text with ⏎ to press Enter). [CLICK: n | ctrl] (or shift, alt, double, right, hold) clicks it that way: \
