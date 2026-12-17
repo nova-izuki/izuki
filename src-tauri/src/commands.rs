@@ -673,6 +673,20 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
                 .await
                 .ok();
             }
+            crate::selfknow::Ask::NoteCards(request) => {
+                let app2 = app.clone();
+                return blocking(move || match crate::notes::cards_said(&request) {
+                    Ok(said) => {
+                        let _ = crate::overlay::show_config(&app2);
+                        let _ = app2.emit(crate::events::NAVIGATE, "notes");
+                        let _ = app2.emit("izuki://notes-changed", ());
+                        said
+                    }
+                    Err(e) => format!("I couldn't make those flashcards — {e}."),
+                })
+                .await
+                .ok();
+            }
             crate::selfknow::Ask::SaveNotes => {
                 let saved = blocking(crate::notes::from_screen).await;
                 return Some(match saved {

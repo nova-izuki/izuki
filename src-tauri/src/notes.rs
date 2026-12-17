@@ -524,9 +524,39 @@ pub fn rename_request(said: &str) -> Option<(String, String)> {
 
 /// Which note a rename means: one whose current name was said ("its lab
 /// 9.3.1 … rename the note"), else the one being studied, else the newest.
+/// The note a spoken request means: a title said in full, else the newest
+/// note carrying every number said ("my lab 9.3.11 note" finds
+/// "Network Defense 4e — Lab 9.3.11 …"), else the one being studied, else the newest.
 fn note_to_rename<'a>(before: &str, all: &'a [Note], focused: Option<&str>) -> Option<&'a Note> {
-    let named = all.iter().filter(|n| n.title.trim().len() >= 3 && before.contains(&n.title.trim().to_lowercase())).max_by_key(|n| n.title.trim().len());
-    named.or_else(|| focused.and_then(|id| all.iter().find(|n| n.id == id))).or_else(|| all.first())
+    // Whole words, so "Lab 9.3.1" is not found inside "lab 9.3.11".
+    let words = |t: &str| t.to_lowercase().split(|c: char| !(c.is_alphanumeric() || c == '.')).map(|w| w.trim_matches('.').to_string()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    let spoken = format!(" {} ", words(before).join(" "));
+    let named = all.iter().filter(|n| n.title.trim().len() >= 3 && spoken.contains(&format!(" {} ", words(&n.title).join(" ")))).max_by_key(|n| n.title.trim().len());
+    let numbers = |t: &str| words(t).into_iter().filter(|w| w.chars().any(|c| c.is_ascii_digit())).collect::<Vec<_>>();
+    let said = numbers(before);
+    let numbered = || (!said.is_empty()).then(|| all.iter().find(|n| { let t = numbers(&n.title); said.iter().all(|x| t.contains(x)) })).flatten();
+    named.or_else(numbered).or_else(|| focused.and_then(|id| all.iter().find(|n| n.id == id))).or_else(|| all.first())
+}
+
+/// "Make flashcards from my lab 9.3.11 note", "turn this into flash cards":
+/// the request, lowercased, for `note_to_rename` to find the note in.
+pub fn cards_request(said: &str) -> Option<String> {
+    let s = format!(" {} ", said.to_lowercase());
+    let cards = s.contains("flashcard") || s.contains("flash card");
+    let make = [" make", " create", " generate", " give me", " turn ", " build", " write", " do some", " can i get"].iter().any(|w| s.contains(w));
+    let elsewhere = [" quizlet", " anki", " notion", " onenote", " brainscape"].iter().any(|w| s.contains(w));
+    (cards && make && !elsewhere).then(|| s.trim().to_string())
+}
+
+/// Make flashcards for the note a request means, and say how many.
+pub fn cards_said(request: &str) -> Result<String> {
+    let all = list()?;
+    let focused = focused();
+    let Some(note) = note_to_rename(request, &all, focused.as_deref()) else {
+        bail!("You don't have any notes yet. Say \u{201c}save this to my notes\u{201d} on a page first.");
+    };
+    let made = flashcards(&note.id)?;
+    Ok(format!("Made {} flashcards from \u{201c}{}\u{201d}. They're in Notes, under that note.", made.cards.len(), made.title))
 }
 
 /// Rename the note a spoken request means, and say exactly what changed.
@@ -952,6 +982,19 @@ mod tests {
         let (before, _) = rename_request("rename this note to Lab 4").unwrap();
         assert_eq!(note_to_rename(&before, &all, Some("c")).unwrap().id, "c", "the note being studied");
         assert_eq!(note_to_rename(&before, &all, None).unwrap().id, "a", "else the newest");
+        let all = vec![note("a", "Week 2"), note("b", "Network Defense 4e — Lab 9.3.11 Configure a Firewall"), note("c", "Lab 9.3.1")];
+        assert_eq!(note_to_rename("make flashcards from my lab 9.3.11 note", &all, None).unwrap().id, "b", "the numbers said, whole");
+        assert_eq!(note_to_rename("flashcards for lab 9.3.1", &all, None).unwrap().id, "c", "9.3.1 is not 9.3.11");
+    }
+
+    #[test]
+    fn hears_a_flashcards_ask() {
+        assert!(cards_request("make flashcards from my lab 9.3.11 note").is_some());
+        assert!(cards_request("Turn this into flash cards please").is_some());
+        assert!(cards_request("can i get flashcards for week 2").is_some());
+        assert!(cards_request("open my flashcards").is_none(), "opening the tab is selfknow's");
+        assert!(cards_request("make flashcards in Quizlet").is_none());
+        assert!(cards_request("make a note about the meeting").is_none());
     }
 
     #[test]
