@@ -220,6 +220,15 @@
       // "look it up": nothing to search for yet, so the browser opens and asks.
       return { kind: "web", q: /^(?:it|that|this|them)$/i.test(q) ? "" : q, here: HERE.test(s) };
     }
+    // A practice quiz about what's up ("Quiz me"), and quick planet comparisons.
+    const qc = s.match(QUIZ_COMPARE);
+    if (qc) {
+      const a = BODY_OF[qc[2].toLowerCase()], b = BODY_OF[qc[3].toLowerCase()];
+      if (a && b && a !== b) return { kind: "quiz-planet", a, b, what: qc[1].toLowerCase() };
+    }
+    if (QUIZ_PLANETS.test(s)) return { kind: "quiz-planets" };
+    if (QUIZ_START.test(s)) return { kind: "quiz-start" };
+    if (QUIZ_STOP.test(s)) return { kind: "quiz-stop" };
     // A lesson's controls (only while a hologram is up; the gate checks).
     if (HOLO_HIDE.test(s)) return { kind: "holo-hide" };
     if (HOLO_NEXT.test(s)) return { kind: "holo-next" };
@@ -816,7 +825,244 @@
   // What a headset hides, and the PC menu names that keep saying "Phone" (see headsetPage).
   const HEADSET_HIDE = ["#go-drive", "#tools-health", "#tools-cockpit", "#tools-pilot", "[data-only]", "#web-install", "#drive-settings", "#screen-allow-row", '#screen-source option[value="phone"]'];
   const KEEP_PHONE = /Settings\s*→\s*Phone\s*→\s*Call Izuki from your phone|Call Izuki from your phone/g;
-  const util = { command, onPc, named, nameRules, wakeNameProblem, forIzuki, timerWords, parseLook, parseHolo, HOLO_SYSTEM, parseDream, DREAM_SYSTEM, VR_CONTEXT, YES, OFFERS_3D, OFFERS_TRIP, lessonTimes, wrapLines, fitLines, followTarget, pcPoint, angleGap, LOOK_SYSTEM, lookPrompt, ROOM_WORDS, ABOUT_THIS, parseSketch, PLACE_WORDS, photoUrl, BODIES, issWords, HOLO_VIEW, HOLO_SAY, parseSim, simSpec, simFacts, simWords, tweakSim, simParams, SIM_TWEAK, headsetWords, HEADSET_HIDE, ytUrl };
+  // ---- quiz me: practice from what's in front of you ------------------------
+  // "Quiz me" while a hologram, drawing, simulation or planet is up asks about
+  // its real parts, shapes or the numbers simFacts() gives (no AI needed).
+  // Memory is kept per topic under the store key "vr.quiz": missed questions
+  // come round more often, and never straight after they were missed. This is
+  // practice only: a graded test or exam still gets coaching, never answers.
+  const QUIZ_ROUND = 5;
+  const QUIZ_COMPARE = /\bwhich\s+(?:is|one\s+is)\s+(bigger|larger|smaller)\b[\s,:]*?(?:the\s+)?(sun|jupiter|saturn|uranus|neptune|earth|venus|mars|mercury|moon)\s+(?:or|vs\.?|versus)\s+(?:the\s+)?(sun|jupiter|saturn|uranus|neptune|earth|venus|mars|mercury|moon)\b/i;
+  const QUIZ_PLANETS = whole(String.raw`(?:quiz\s+me|give\s+me\s+a\s+quiz)\s+(?:on|about)\s+(?:the\s+)?planets?|planet\s+quiz`);
+  const QUIZ_START = whole(String.raw`quiz\s+me(?:\s+(?:on|about)\s+(?:this|it|that))?|give\s+me\s+a\s+quiz(?:\s+(?:on|about)\s+(?:this|it|that))?`);
+  const QUIZ_STOP = whole(String.raw`(?:stop|end|quit|cancel|exit|finish)\s+(?:the\s+)?quiz|stop\s+quizzing(?:\s+me)?`);
+  const QUIZ_SKIP = whole(String.raw`skip|pass|next(?:\s+question|\s+one)?|another(?:\s+question|\s+one)?|different\s+question|(?:i\s+)?don'?t\s+know|dunno|no\s+idea|not\s+sure`);
+  // Real mean diameters, in km (NASA fact sheets): bigger or smaller, never guessed.
+  const QUIZ_BODY_KM = { mercury: 4879, venus: 12104, earth: 12742, moon: 3475, mars: 6779, jupiter: 139820, saturn: 116460, uranus: 50724, neptune: 49244, sun: 1391400 };
+  const QUIZ_BODY_MID = { moon: "the Moon", sun: "the Sun" };
+  function quizNorm(v) { return String(v ?? "").toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
+  function quizKm(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  /** Does the answer contain this word or phrase (whole words only)? */
+  function quizHas(answer, phrase) { const p = quizNorm(phrase); return !!p && (" " + quizNorm(answer) + " ").includes(" " + p + " "); }
+  /** Right answer? Whole words or phrases; "not longer" and the like never count. */
+  function quizRight(q, answer) {
+    const a = quizNorm(answer);
+    if (!a || !q || !Array.isArray(q.accept)) return false;
+    if ((q.reject || []).some((x) => quizHas(a, x))) return false;
+    const neg = /\b(?:not|never|isnt|arent|doesnt|dont|didnt|wont|cant|cannot)\s+(?!only\b)(?:\w+\s+){0,2}$/;
+    const padded = " " + a + " ";
+    return q.accept.some((x) => {
+      const p = quizNorm(x), at = p ? padded.indexOf(" " + p + " ") : -1;
+      return at >= 0 && !neg.test(padded.slice(0, at) + " ");
+    });
+  }
+  /** How strongly to favour a question: missed ones weigh more, mastered ones less. */
+  function quizWeight(s) {
+    if (!s || typeof s !== "object") return 1.5; // never seen
+    const right = Math.max(0, Number(s.right) || 0), wrong = Math.max(0, Number(s.wrong) || 0);
+    return Math.max(0.12, (1 + 3 * wrong) / (1 + 1.2 * right));
+  }
+  /** Weighted pick: missed questions more often; never the last one; unseen in this round first. */
+  function quizPick(bank, stats, lastId, rng = Math.random, asked = []) {
+    if (!Array.isArray(bank) || !bank.length) return null;
+    const st = stats && typeof stats === "object" ? stats : {};
+    let pool = bank.filter((q) => q && q.id !== lastId);
+    if (!pool.length) return null;
+    const fresh = pool.filter((q) => !Array.isArray(asked) || !asked.includes(q.id));
+    if (fresh.length) pool = fresh;
+    const w = pool.map((q) => quizWeight(st[q.id]));
+    const total = w.reduce((a, b) => a + b, 0);
+    const r = Math.max(0, Math.min(0.999999999, Number(rng()) || 0));
+    let x = r * total;
+    for (let i = 0; i < pool.length; i++) { x -= w[i]; if (x < 0) return pool[i]; }
+    return pool[pool.length - 1];
+  }
+  /** Remember one answer for a topic: totals and per-question counts. */
+  function quizRemember(mem, topic, id, ok) {
+    const m = mem && typeof mem === "object" ? mem : {};
+    if (!m.topics || typeof m.topics !== "object" || Array.isArray(m.topics)) m.topics = {};
+    let t = m.topics[topic];
+    if (!t || typeof t !== "object" || Array.isArray(t)) t = m.topics[topic] = { right: 0, wrong: 0, q: {} };
+    if (!t.q || typeof t.q !== "object" || Array.isArray(t.q)) t.q = {};
+    t.right = Math.max(0, Number(t.right) || 0); t.wrong = Math.max(0, Number(t.wrong) || 0);
+    t[ok ? "right" : "wrong"] += 1;
+    let q = t.q[id];
+    if (!q || typeof q !== "object" || Array.isArray(q)) q = t.q[id] = { right: 0, wrong: 0 };
+    q.right = Math.max(0, Number(q.right) || 0); q.wrong = Math.max(0, Number(q.wrong) || 0);
+    q[ok ? "right" : "wrong"] += 1;
+    return m;
+  }
+  /** Ways one label can be said: the whole label, without "the", and its last word if no other part shares it. */
+  function quizNames(label, all = []) {
+    const n = quizNorm(label);
+    if (!n) return [];
+    const out = new Set([n]);
+    if (n.startsWith("the ")) out.add(n.slice(4));
+    const w = n.split(" ").pop();
+    const others = Array.isArray(all) ? all : [];
+    const ends = others.map((x) => quizNorm(x)).filter(Boolean).map((x) => x.split(" ").pop());
+    if (w && w.length > 2 && ends.filter((x) => x === w).length <= 1) out.add(w);
+    return [...out];
+  }
+  /** Questions about the parts of a hologram: each part's note, or its shape when unique. */
+  function quizItems(h) {
+    const title = String(h?.title || "this hologram").replace(/[.!?]+$/, "");
+    const items = Array.isArray(h?.items) ? h.items : [];
+    const labels = items.map((x) => String(x?.label || "").trim());
+    const norms = labels.map(quizNorm);
+    const clues = items.map((x) => String(x?.note || "").replace(/[.!?]+$/, "").replace(/\s+/g, " ").trim());
+    const labelCount = {}, clueCount = {}, shapeCount = {};
+    norms.forEach((n) => { if (n) labelCount[n] = (labelCount[n] || 0) + 1; });
+    clues.forEach((c) => { if (c) clueCount[c.toLowerCase()] = (clueCount[c.toLowerCase()] || 0) + 1; });
+    items.forEach((x) => { const s = x?.shape; if (s) shapeCount[s] = (shapeCount[s] || 0) + 1; });
+    const bank = [], seen = new Set();
+    items.forEach((it, i) => {
+      const label = labels[i], n = norms[i];
+      if (!label || labelCount[n] !== 1) return;
+      const accept = quizNames(label, labels);
+      let clue = clues[i];
+      // A clue that says the answer, or that two parts share, can't be asked fairly.
+      if (clue && (clueCount[clue.toLowerCase()] > 1 || accept.some((x) => quizHas(clue, x)))) clue = "";
+      let ask = "", why = "";
+      if (clue) {
+        const c1 = /^[A-Z][a-z]/.test(clue) ? clue.charAt(0).toLowerCase() + clue.slice(1) : clue;
+        const noun = /^(?:the|a|an|one|two|three|four|five|six|seven|eight|nine|ten|its|their|his|her|this|that|these|those|each|every|most|some|many)\b/i.test(clue);
+        ask = noun ? `Which part of ${title} is described as ${c1}?` : `Which part of ${title} ${c1}?`;
+        why = label + (/^is\b/i.test(clue) ? " " : noun ? " is " : " ") + clue + ".";
+      } else {
+        const sh = String(it?.shape || "");
+        if (sh && shapeCount[sh] === 1) {
+          ask = `Which part of ${title} is the ${sh}?`;
+          why = `The ${sh} is ${label}.`;
+        }
+      }
+      const k = ask.toLowerCase();
+      if (!ask || seen.has(k)) return;
+      seen.add(k);
+      bank.push({ id: "part:" + i, ask, accept, why });
+    });
+    return bank;
+  }
+  /** Questions about a drawing's shapes: which part is the cone, the sphere… */
+  function quizSketch(h) {
+    const title = String(h?.title || "this drawing").replace(/[.!?]+$/, "");
+    const shapes = Array.isArray(h?.shapes) ? h.shapes : [];
+    const labels = shapes.map((s) => String(s?.label || "").trim());
+    const typeCount = {}, labelCount = {};
+    for (const s of shapes) {
+      const type = String(s?.type || ""), n = quizNorm(s?.label);
+      if (type) typeCount[type] = (typeCount[type] || 0) + 1;
+      if (n) labelCount[n] = (labelCount[n] || 0) + 1;
+    }
+    const bank = [];
+    shapes.forEach((s, i) => {
+      const type = String(s?.type || ""), label = labels[i], n = quizNorm(label);
+      if (!type || !label || typeCount[type] !== 1 || labelCount[n] !== 1) return;
+      bank.push({ id: "shape:" + i, ask: `Which part of ${title} is the ${type}?`, accept: quizNames(label, labels), why: `The ${type} is ${label}.` });
+    });
+    return bank;
+  }
+  /** Questions about a running simulation, with the numbers simFacts() really gives. */
+  function quizPhysics(spec) {
+    const bank = [];
+    if (!spec || typeof spec !== "object") return bank;
+    const t = spec.type, f = simFacts(spec), g = Number(spec.g);
+    const add = (id, ask, accept, why) => bank.push({ id: "sim:" + t + ":" + id, ask, accept, why });
+    const next = (p, world) => simSpec(t, world ? { ...p, world } : p, spec);
+    if (t === "pendulum") {
+      if (!(g > 0) || !Number.isFinite(f.period)) {
+        add("space", "What happens to a pendulum in space, with no gravity?", ["nothing", "it floats", "floats", "doesn't swing", "does not swing", "no swing", "it hangs", "it doesn't move", "doesn't move", "stops"], "With no gravity nothing pulls it back down, so it doesn't swing at all.");
+        add("space-why", "Why doesn't a pendulum swing in space?", ["no gravity", "there is no gravity", "zero gravity", "nothing pulls it", "nothing pulls it back", "nothing pulls it back down", "weightless", "it just hangs"], "There is no gravity to pull it back down, so it just hangs there.");
+        return bank;
+      }
+      const L2 = simFacts(next({ length: spec.length * 2 }));
+      add("longer", "What happens to the swing time if the string is longer?", ["longer", "it gets longer", "gets longer", "takes longer", "more time", "slower", "increases", "goes up", "bigger"], `The swing time gets longer: a string twice as long takes ${seconds(L2.period)} instead of ${seconds(f.period)}. Only length and gravity change the swing time.`);
+      add("heavier", "What happens to the swing time if the weight is heavier?", ["same", "the same", "same time", "no change", "stays the same", "stays same", "doesn't change", "does not change", "unchanged", "identical", "no difference"], `It stays the same: ${seconds(f.period)} either way. Only the string's length and gravity set the swing time.`);
+      const moon = simFacts(next({}, "moon")), earth = simFacts(next({}, "earth"));
+      add("where-faster", "Where does a pendulum swing faster, on the Moon or on Earth?", ["earth", "on earth", "the earth", "on the earth"], `On Earth it takes ${seconds(earth.period)} instead of ${seconds(moon.period)} on the Moon, because the Moon's gravity is weaker.`);
+      return bank;
+    }
+    if (t === "projectile") {
+      if (!(g > 0) || !Number.isFinite(f.range)) {
+        add("space-path", "What path does a thrown ball take in space, with no gravity?", ["straight", "straight line", "a straight line", "in a straight line", "line", "it keeps going straight", "keeps going straight"], `With no gravity it never comes down: it keeps going in a straight line at ${say(spec.speed)} metres a second.`);
+        add("space-lands", "What happens to a thrown ball in space?", ["never lands", "it never lands", "doesn't land", "does not land", "keeps going", "it keeps going", "flies away", "never comes down", "doesn't come down", "does not come down"], `It never comes down: with no gravity it keeps going in a straight line at ${say(spec.speed)} metres a second.`);
+        return bank;
+      }
+      const faster = simFacts(next({ speed: spec.speed * 1.5 }));
+      add("harder", "What happens to the distance a ball flies if you throw it harder?", ["further", "farther", "longer", "it goes further", "it goes farther", "goes further", "goes farther", "it increases", "increases", "more distance", "it flies further", "it flies farther"], `Harder means further: at ${say(spec.speed * 1.5)} metres a second it flies ${metres(faster.range)} instead of ${metres(f.range)} at ${say(spec.speed)}.`);
+      const f30 = simFacts(next({ angle: 30 })), f45 = simFacts(next({ angle: 45 })), f60 = simFacts(next({ angle: 60 }));
+      add("angle", "What launch angle sends a ball furthest, without air?", ["45", "45 degrees", "forty five", "forty five degrees", "45 degree"], `45 degrees: at ${say(spec.speed)} metres a second it flies ${metres(f45.range)}, further than 30 degrees (${metres(f30.range)}) or 60 degrees (${metres(f60.range)}).`);
+      add("30-or-60", "Do 30 degrees and 60 degrees land in the same place, without air?", ["yes", "same", "the same", "same place", "same spot", "same distance", "they do", "yes they do"], `Yes. Without air, 30 degrees flies ${metres(f30.range)} and 60 degrees flies ${metres(f60.range)}: the same distance.`);
+      return bank;
+    }
+    if (t === "drop") {
+      if (!(g > 0) || !Number.isFinite(f.time)) {
+        add("space-float", "What happens to a dropped ball in space, with no gravity?", ["floats", "it floats", "doesn't fall", "does not fall", "never falls", "stays put", "it stays", "hangs", "nothing"], "With no gravity it just floats where you let go: nothing pulls it down.");
+        add("space-heavy", "Which falls faster in space, a heavy ball or a light one?", ["neither", "neither falls", "both float", "they both float", "both", "same", "the same", "no gravity"], "Neither falls: with no gravity a heavy ball and a light one both float where you let go.");
+        return bank;
+      }
+      const high = simFacts(next({ length: spec.length * 2 }));
+      add("higher", "What happens to the fall time if you drop it from twice as high?", ["longer", "it takes longer", "takes longer", "more time", "it gets longer", "gets longer", "increases", "goes up"], `It takes longer: from twice the height it takes ${seconds(high.time)} instead of ${seconds(f.time)}.`);
+      add("heavy-light", "Which falls faster without air, a heavy ball or a light one?", ["same", "the same", "same time", "same rate", "the same rate", "they fall at the same rate", "they land together", "both the same", "together", "equal"], `They fall at the same rate: about ${seconds(f.time)} from ${metres(spec.length)} whether heavy or light, when air doesn't get in the way.`);
+      const moonDrop = simFacts(next({ length: spec.length, feather: false, air: false }, "moon"));
+      add("moon-feather", "On the Moon, does a feather fall as fast as a hammer?", ["yes", "same", "the same", "same rate", "just as fast", "as fast", "together", "they land together", "it does"], `Yes. The Moon has no air, so the feather and the hammer fall together and land after ${seconds(moonDrop.time)} from ${metres(spec.length)}.`);
+      return bank;
+    }
+    if (t === "spring") {
+      const heavy = simFacts(next({ mass: spec.mass * 2 }));
+      add("heavier", "What happens to the bounce time if the mass is heavier?", ["slower", "it gets slower", "gets slower", "longer", "takes longer", "more time", "increases", "goes up"], `Slower: ${seconds(heavy.period)} instead of ${seconds(f.period)} for twice the mass. A heavier mass bounces slower.`);
+      add("moon-time", "What happens to the bounce time on the Moon?", ["same", "the same", "same time", "no change", "doesn't change", "does not change", "stays the same", "unchanged"], `It stays the same: about ${seconds(f.period)}. Gravity only changes where the mass rests, not how fast it bounces.`);
+      const moon = simFacts(next({}, "moon")), earth = simFacts(next({}, "earth"));
+      add("moon-stretch", "Where does the spring stretch more, on the Moon or on Earth?", ["earth", "on earth", "the earth", "on the earth"], `On Earth it stretches ${say(earth.stretch * 100)} centimetres instead of ${say(moon.stretch * 100)} centimetres on the Moon, because the Moon's gravity is weaker.`);
+      return bank;
+    }
+    if (t === "orbit") {
+      add("faster", "What happens to an orbit if the satellite goes faster?", ["ellipse", "an ellipse", "stretches", "it stretches", "bigger", "bigger orbit", "wider", "it goes further", "goes further", "further out", "escapes", "it escapes", "flies away", "leaves"], "A little faster stretches the path into an ellipse, and about 1.4 times faster it escapes and flies away for good.");
+      add("not-fall", "Why doesn't the Moon fall into the Earth?", ["sideways", "moving sideways", "it moves sideways", "moves sideways", "keeps missing", "it keeps missing", "missing", "moving fast", "it moves fast", "moves fast", "fast enough", "speed"], "It is falling and missing: gravity pulls it in all the time, but it moves sideways fast enough to keep missing the Earth.");
+      add("faster-shape", "What shape is an orbit that is slightly faster than normal?", ["ellipse", "an ellipse", "oval", "an oval", "elongated", "elongated circle", "stretched circle"], "An ellipse: a little faster stretches the path into an oval, and about 1.4 times faster it escapes.");
+      return bank;
+    }
+    if (t === "wave") {
+      const rate = f.frequency, faster = Math.min(4, rate * 1.5);
+      const waves = (n) => say(n) + (Number(say(n)) === 1 ? " wave" : " waves");
+      if (faster > rate) {
+        const w2 = simFacts(next({ rate: faster }));
+        add("shorter", "What happens to the wavelength if the wave goes faster?", ["shorter", "it gets shorter", "gets shorter", "decreases", "smaller", "shorter waves", "shrinks"], `Shorter: ${metres(w2.wavelength)} instead of ${metres(f.wavelength)} when the wave makes ${waves(w2.frequency)} a second instead of ${waves(rate)}.`);
+      }
+      add("speed", "How fast does this wave travel?", ["1 metre a second", "1 meter a second", "one metre a second", "one meter a second", "1 metre per second", "1 meter per second", "1 m s", "one metre per second", "one meter per second"], `It travels 1 metre a second: ${waves(rate)} a second, each ${metres(f.wavelength)} long.`);
+      add("what-travels", "When a wave travels, what moves forward: the wave's shape or the stuff it is made of?", ["shape", "the shape", "wave shape", "the waves shape", "energy", "the energy"], "The shape travels, not the stuff: the gold bead only goes up and down, and the shape is what moves forward.");
+      return bank;
+    }
+    return bank;
+  }
+  /** A quick planet size comparison: "Which is bigger, Mars or Earth?" */
+  function quizPlanetReply(a, b, what) {
+    const ka = QUIZ_BODY_KM[a], kb = QUIZ_BODY_KM[b];
+    if (!ka || !kb || a === b) return "Pick two different worlds. For example: which is bigger, Mars or Earth?";
+    const name = (k) => BODIES[k]?.name || k, mid = (k) => QUIZ_BODY_MID[k] || BODIES[k]?.name || k;
+    const smaller = what === "smaller";
+    const first = (ka < kb) === smaller ? a : b, second = first === a ? b : a;
+    return `${name(first)} is ${smaller ? "smaller" : "bigger"} than ${mid(second)}. ${name(first)} is ${quizKm(QUIZ_BODY_KM[first])} kilometres across; ${name(second)} is ${quizKm(QUIZ_BODY_KM[second])} kilometres across.`;
+  }
+  /** Every "which is bigger" pair of worlds, for the planet quiz. */
+  function quizPlanets() {
+    const keys = ["moon", "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "sun"];
+    const mid = (k) => QUIZ_BODY_MID[k] || BODIES[k].name;
+    const bank = [];
+    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+      const a = keys[i], b = keys[j];
+      const big = QUIZ_BODY_KM[a] > QUIZ_BODY_KM[b] ? a : b, small = big === a ? b : a;
+      bank.push({
+        id: "world:" + a + "-" + b,
+        ask: `Which is bigger, ${mid(a)} or ${mid(b)}?`,
+        accept: quizNames(BODIES[big].name),
+        why: `${BODIES[big].name} is bigger than ${mid(small)}: ${quizKm(QUIZ_BODY_KM[big])} kilometres across versus ${quizKm(QUIZ_BODY_KM[small])}.`,
+      });
+    }
+    return bank;
+  }
+
+  const util = { command, onPc, named, nameRules, wakeNameProblem, forIzuki, timerWords, parseLook, parseHolo, HOLO_SYSTEM, parseDream, DREAM_SYSTEM, VR_CONTEXT, YES, OFFERS_3D, OFFERS_TRIP, lessonTimes, wrapLines, fitLines, followTarget, pcPoint, angleGap, LOOK_SYSTEM, lookPrompt, ROOM_WORDS, ABOUT_THIS, parseSketch, PLACE_WORDS, photoUrl, BODIES, issWords, HOLO_VIEW, HOLO_SAY, parseSim, simSpec, simFacts, simWords, tweakSim, simParams, SIM_TWEAK, headsetWords, HEADSET_HIDE, QUIZ_ROUND, QUIZ_SKIP, QUIZ_BODY_KM, quizNorm, quizHas, quizRight, quizWeight, quizPick, quizRemember, quizNames, quizItems, quizSketch, quizPhysics, quizPlanets, quizPlanetReply, ytUrl };
   if (typeof module !== "undefined" && module.exports) { module.exports = util; return; }
 
   // ===========================================================================
@@ -1160,6 +1406,7 @@
     const b = BODIES[body] || BODIES.earth;
     stopIss();
     holoNow = null; holoAt = -1; holoGen++;
+    globeNow = iss ? null : body; quiz = null;
     vr.scene?.globeShow?.({ title: iss ? "The space station, live" : b.name, map: b.map, rings: !!b.rings, glow: !!b.glow });
     if (!iss) return b.say;
     const gen = holoGen;
@@ -1185,6 +1432,7 @@
     const before = simNow;
     stopIss();
     holoNow = null; holoAt = -1; holoGen++;
+    globeNow = null; quiz = null;
     vr.scene?.simShow?.(spec, before);
     simNow = spec;
     return (note || "") + simWords(spec, before);
@@ -1218,6 +1466,10 @@
   }
 
   let holoNow = null, holoAt = -1, holoGen = 0;
+  /** The world shown by "show me Mars", for planet questions (null for the live space station). */
+  let globeNow = null;
+  /** The practice quiz in progress, if any (see quizStart). */
+  let quiz = null;
   /** Your AI designs it, the room builds it; resolves to what Izuki says first. */
   async function holo(ask) {
     const core = g.IzukiCore;
@@ -1249,7 +1501,7 @@
       const said = (t.includes("{") ? "" : t).replace(/[`*_#>{}[\]]+/g, " ").replace(/\s+/g, " ").trim();
       return said || "I couldn't build that one. Ask me in other words, and I'll try again.";
     }
-    holoNow = h; holoAt = -1;
+    holoNow = h; holoAt = -1; globeNow = null; quiz = null;
     vr.scene?.holoShow?.(h);
     void holoPhoto(h.photo || h.title, my);
     if (h.steps.length && store.get("autoLesson", true) !== false) {
@@ -1312,6 +1564,68 @@
     return s.say;
   }
 
+  // ---- quiz me: how a round runs ----------------------------------------------
+  function quizMemLoad() {
+    const m = store.get("vr.quiz", {});
+    return m && typeof m === "object" && !Array.isArray(m) ? m : {};
+  }
+  function quizStatsOf(mem, key) {
+    const topics = mem && mem.topics && typeof mem.topics === "object" && !Array.isArray(mem.topics) ? mem.topics : null;
+    const t = topics && topics[key] && typeof topics[key] === "object" && !Array.isArray(topics[key]) ? topics[key] : null;
+    const q = t && t.q && typeof t.q === "object" && !Array.isArray(t.q) ? t.q : {};
+    return { right: Math.max(0, Number(t?.right) || 0), wrong: Math.max(0, Number(t?.wrong) || 0), q };
+  }
+  /** What's up that can be quizzed: a running simulation, a planet, a hologram or a drawing. */
+  function quizTarget() {
+    if (!vr.scene) return null;
+    if (simNow && vr.scene.simShown?.()) {
+      const bank = quizPhysics(simNow);
+      if (bank.length) return { key: "sim:" + simNow.type, title: simNow.title || "this simulation", bank };
+    }
+    if (globeNow && vr.scene.holoShown?.()) {
+      const bank = quizPlanets();
+      if (bank.length) return { key: "planets", title: "The planets", bank };
+    }
+    if (holoNow && vr.scene.holoShown?.()) {
+      const title = String(holoNow.title || "this hologram");
+      const bank = holoNow.kind === "sketch" ? quizSketch(holoNow) : quizItems(holoNow);
+      if (bank.length) return { key: "holo:" + quizNorm(title), title, bank };
+    }
+    return null;
+  }
+  function quizStart(planetsOnly) {
+    const target = planetsOnly ? { key: "planets", title: "The planets", bank: quizPlanets() } : quizTarget();
+    if (!target) return "There's nothing up to quiz you on yet. Ask me to teach you something in 3D, run a simulation, or show you a planet, then say quiz me.";
+    if (!target.bank.length) return "I don't have enough detail on " + target.title + " to ask fair questions yet. Try another topic, or say quiz me on planets.";
+    const mem = quizMemLoad();
+    const q = quizPick(target.bank, quizStatsOf(mem, target.key).q, "", Math.random, []);
+    if (!q) return "I don't have a question on " + target.title + " yet.";
+    quiz = { key: target.key, title: target.title, bank: target.bank, current: q, asked: [q.id], n: 0, right: 0, wrong: 0 };
+    return "Quiz time. " + q.ask + " Say skip to pass, or stop quiz to finish.";
+  }
+  /** One answer (or a skip) moves the round on: remembers it, says why, asks the next. */
+  function quizAnswer(text, skip) {
+    if (!quiz || !quiz.current) return "There's no quiz running.";
+    const q = quiz.current;
+    const ok = !skip && quizRight(q, text);
+    quiz.n += 1;
+    if (ok) quiz.right += 1; else quiz.wrong += 1;
+    const mem = quizMemLoad();
+    quizRemember(mem, quiz.key, q.id, ok);
+    store.set("vr.quiz", mem);
+    const head = (ok ? "That's right. " : skip ? "No problem. " : "Not quite. ") + q.why;
+    const stats = quizStatsOf(mem, quiz.key);
+    const next = quiz.n >= QUIZ_ROUND ? null : quizPick(quiz.bank, stats.q, q.id, Math.random, quiz.asked);
+    if (!next) {
+      const score = "You got " + quiz.right + " out of " + quiz.n + " right. Say quiz me to go again.";
+      quiz = null;
+      return head + " " + score;
+    }
+    quiz.current = next;
+    quiz.asked.push(next.id);
+    return head + " Next: " + next.ask;
+  }
+
   // ---- the hooks the app calls ----------------------------------------------
   let lastReply = "";
   /** Listening hands-free since going in (only what's said to Izuki is answered). */
@@ -1343,13 +1657,28 @@
       const bare = !n.called && command(s)?.kind === "sleep";
       const ctl = !n.called ? command(s) : null;
       const live = !!ctl && ((/^holo-/.test(ctl.kind) && !!vr.scene?.holoShown?.()) || (ctl.kind === "dream-end" && !!vr.scene?.dreamShown?.()) || (ctl.kind === "sim-tweak" && !!simNow && !!vr.scene?.simShown?.()) || ctl.kind === "timer-stop" || ctl.kind === "breathe-stop" || ctl.kind === "web-hide");
-      if (heyNova && !armed && !bare && !live && Date.now() - spokeAt > FOLLOW_ON_MS) {
+      // A quiz question waiting is for Izuki too, even after the follow-up window.
+      const quizOn = !!(quiz && quiz.current);
+      if (heyNova && !armed && !bare && !live && !quizOn && Date.now() - spokeAt > FOLLOW_ON_MS) {
         if (!n.called && !(store.get("vr.anyQuestion", true) !== false && forIzuki(s))) return null;
         if (!n.rest) return { done: true, said: s, say: "Mhm?" };
       }
       armed = false;
       if (n.called && n.rest) s = n.rest;
+      const done = (say) => ({ done: true, said: s, say });
       let c = command(s);
+      // While a quiz question is waiting, an answer goes to the quiz. Answer words
+      // like "longer" or "smaller" are also simulation and view commands, so only
+      // a clear command (close it, show my PC, stop quiz…) ends the quiz.
+      if (quiz && quiz.current) {
+        const kind = c?.kind || "";
+        if (kind === "quiz-stop") { quiz = null; return done("Okay, quiz stopped."); }
+        if (kind === "quiz-start" || kind === "quiz-planets") quiz = null;
+        else if (!c || kind === "sim-tweak" || kind === "holo-view") return done(quizAnswer(s, !c && QUIZ_SKIP.test(s)));
+        else if (kind === "holo-next" || QUIZ_SKIP.test(s)) return done(quizAnswer("", true));
+        else if (kind === "holo-again" || kind === "holo-back") return done("Here's the question again. " + quiz.current.ask);
+        else quiz = null;
+      }
       // A lesson's "next", "back", "again" only mean that while a hologram is up.
       if (c?.kind?.startsWith("holo-") && !vr.scene?.holoShown?.()) c = null;
       if (c?.kind === "dream-end" && !vr.scene?.dreamShown?.()) c = null;
@@ -1360,7 +1689,6 @@
       if (!c && photoOpen() && ABOUT_THIS(s) && !ROOM_WORDS.test(s)) c = { kind: "photo-ask" };
       // With your PC on the big screen, a search is done there (unless you say "in here").
       if (c?.kind === "web" && c.q && !c.here && vr.scene?.pcShown?.()) c = null;
-      const done = (say) => ({ done: true, said: s, say });
       if (!c && offer && Date.now() - offer.at < 90000 && YES.test(s)) {
         const o = offer;
         offer = null;
@@ -1413,6 +1741,10 @@
         if (c.kind === "dream") return done((await dream(c.ask)) || "Okay.");
         if (c.kind === "dream-end") { vr.scene?.dreamClose?.(); return done("And we're back in your room."); }
         if (c.kind === "holo-hide") { vr.scene?.holoClose?.(); return done("Okay, I put it away."); }
+        if (c.kind === "quiz-planet") { quiz = null; return done(quizPlanetReply(c.a, c.b, c.what)); }
+        if (c.kind === "quiz-planets") return done(quizStart(true));
+        if (c.kind === "quiz-start") return done(quizStart(false));
+        if (c.kind === "quiz-stop") return done("There's no quiz running. Say quiz me while a hologram, simulation or planet is up.");
         if (c.kind === "globe") return done(await globe(c.body, c.iss));
         if (c.kind === "sim") return done(sim(c.spec));
         if (c.kind === "sim-tweak") { const k = tweakSim(simNow, s); return done(sim(k.spec, k.note)); }
@@ -1600,12 +1932,13 @@
       vr.scene?.line("izuki", say);
       g.IzukiCore?.speak?.(say);
     },
-    holoClosed() { holoNow = null; holoAt = -1; holoGen++; stopIss(); simNow = null; },
+    holoClosed() { holoNow = null; holoAt = -1; holoGen++; stopIss(); simNow = null; globeNow = null; quiz = null; },
     exited() {
       // The Quest app goes back to its launcher, not to a flat chat.
       if (asApp) g.setTimeout?.(launcher, 600);
       dreamGen++;
       holoNow = null; holoAt = -1;
+      globeNow = null; quiz = null;
       epoch++;
       photo = null;
       panelShows = "";
