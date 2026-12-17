@@ -489,6 +489,14 @@ fn forced_do(said: &str) -> bool {
     said.trim_start().starts_with("[DO IT]")
 }
 
+/// "I couldn't X — why." A provider's raw refusal (status codes, JSON) becomes
+/// one plain sentence; `then` (what to try) only follows Izuki's own reasons.
+fn couldnt(what: &str, e: &str, then: &str) -> String {
+    let plain = crate::brain::plain_error(e);
+    let then = if plain == e { then } else { "" };
+    format!("I couldn't {what} — {}.{then}", plain.trim_end_matches('.'))
+}
+
 /// "Scroll down", "louder", "next song"…: done at once with no AI, and the
 /// few words to say back — or `None` when it isn't one of those plain
 /// everyday commands (instant.rs).
@@ -682,7 +690,7 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
                         let _ = app2.emit("izuki://notes-changed", ());
                         said
                     }
-                    Err(e) => format!("I couldn't make those flashcards — {e}."),
+                    Err(e) => couldnt("make those flashcards", &e.to_string(), ""),
                 })
                 .await
                 .ok();
@@ -696,7 +704,7 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
                         let _ = app.emit("izuki://notes-changed", ());
                         format!("Saved to your Izuki Notes: “{}” — the key points from what's on screen. Want flashcards or a quiz from it?", note.title)
                     }
-                    Ok(Err(e)) => format!("I couldn't save that to your notes — {e}. Make sure the page is in front, then ask again."),
+                    Ok(Err(e)) => couldnt("save that to your notes", &e.to_string(), " Make sure the page is in front, then ask again."),
                     Err(e) => format!("I couldn't save that to your notes — {e}."),
                 });
             }
@@ -3441,4 +3449,16 @@ pub async fn organizer_undo() -> R<crate::organizer::Restored> {
 #[tauri::command]
 pub async fn organizer_last() -> Option<crate::organizer::Last> {
     blocking(crate::organizer::last).await.ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_raw_refusal_is_said_plainly() {
+        let raw = "Izuki's free starter brain: HTTP 400 Bad Request: {\"error\":\"Invalid model\"}";
+        let said = super::couldnt("make those flashcards", raw, " Try again.");
+        assert!(said.starts_with("I couldn't make those flashcards — ") && !said.contains("400") && !said.contains("Try again."), "{said}");
+        let mine = super::couldnt("save that to your notes", "there's no page in front", " Make sure the page is in front.");
+        assert_eq!(mine, "I couldn't save that to your notes — there's no page in front. Make sure the page is in front.");
+    }
 }

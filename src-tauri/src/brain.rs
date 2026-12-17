@@ -3071,6 +3071,7 @@ pub(crate) fn plain_error(e: &str) -> String {
     let provider = [
         "rate-limiting", "rate limit", "429", "too many requests", "no credits", "insufficient_quota",
         "error sending request", "401 unauthorized", "invalid api key", "503", "internal server error",
+        "bad request",
     ]
     .iter()
     .any(|w| low.contains(w));
@@ -8939,6 +8940,8 @@ mod failure_tests {
         // A provider's refusal is rewritten.
         let raw = "groq is rate-limiting you (429 Too Many Requests): Limit 7000, Used 1291";
         assert!(!super::plain_error(raw).contains("429"));
+        let bad = "Izuki's free starter brain: HTTP 400 Bad Request: {\"success\":false,\"error\":{\"message\":\"Invalid model or alias\"}}";
+        assert!(!super::plain_error(bad).contains("400") && !super::plain_error(bad).contains('{'));
 
         // Anything unrecognised still gets a usable sentence, never a dump.
         let odd = super::why_none_answered(&["something nobody has seen before".to_string()]);
