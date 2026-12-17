@@ -28,6 +28,12 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.247", items: [
+    { icon: "📒", title: "Your Blackboard course, in your notes", how: "Say “save my biology materials to my notes”. Every item you can open is kept word for word, by course and week, and the PDFs go onto your Textbooks shelf. What your teacher hasn't released stays locked.", try: { label: "Open Notes", tab: "notes" } },
+    { icon: "🎓", title: "Blackboard without the extension", how: "Izuki reads your grades and materials through the Izuki browser. Sign in to Blackboard there once, the normal way." },
+    { icon: "🃏", title: "Rename and flashcards by voice", how: "“Rename this note to Lab 9.3.11”, or “make flashcards from my lab 9.3.11 note”. Lab notes are also named after the page's own heading." },
+    { icon: "📸", title: "Far fewer screenshots", how: "In Windows apps Izuki looks once, then reads the app's own labels: on a Calculator test, 1 screenshot instead of 5 and a faster task." },
+  ] },
   { v: "1.0.246", items: [
     { icon: "🛠️", title: "Skills fix themselves", how: "If an app renames a button your skill uses, Izuki takes one quick AI look, finds the new one and checks the result. A fix that passes is saved as a new version; Undo brings the old one back.", try: { label: "Open My Skills", tab: "apps", id: "apps-skills" } },
     { icon: "🫥", title: "Skills work behind you", how: "A skill now runs even when its app isn't in front, like while you type in the chat. Izuki works in that window from behind and leaves your mouse, keyboard and window alone." },

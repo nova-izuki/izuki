@@ -54,4 +54,21 @@ export function applyTheme(theme: string, custom: string) {
   root.setProperty("--izk-a", a.join(", "));
   root.setProperty("--izk-b", b.join(", "));
   root.setProperty("--izk-c", c.join(", "));
+  root.setProperty("--izk-on-c", onAccentInk(c));
+}
+
+/**
+ * Ink for text on the flat accent: dark ink on light accents, white on dark
+ * ones, whichever has the higher contrast. Returned as an "r, g, b" triplet
+ * so CSS can use `rgb(var(--izk-on-c))`.
+ */
+export function onAccentInk([r, g, b]: Rgb): string {
+  const lin = (v: number) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  // Dark ink (#08111f, luminance about 0.006) wins once the accent is
+  // brighter than about 19% relative luminance.
+  return luminance > 0.19 ? "8, 17, 31" : "255, 255, 255";
 }

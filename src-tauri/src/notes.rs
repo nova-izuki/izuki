@@ -481,6 +481,96 @@ pub fn rename(id: &str, title: &str) -> Result<Note> {
     Ok(result)
 }
 
+/// "Rename this note to Lab 9.3.11", "update the notes name as Lab 9.3.11
+/// bro", "call this note Week 3": (what was said before the new name,
+/// lower-case, to find which note; the new name as written). None unless a
+/// note's name is what's being changed.
+///
+/// Said to the main chat, this went to the screen agent, which tried to click
+/// the rename itself and gave up when the free AIs were busy.
+pub fn rename_request(said: &str) -> Option<(String, String)> {
+    let s = said.to_ascii_lowercase(); // same byte offsets as `said`
+    // The first whole word "note", "notes", "note's" or "notes'" (not "notebook").
+    let note_at = s.match_indices("note").map(|(i, _)| (i, s[i..].find(|c: char| !(c.is_alphanumeric() || c == '\'')).unwrap_or(s.len() - i)))
+        .find(|&(i, len)| matches!(&s[i..i + len], "note" | "notes" | "note's" | "notes'") && !s[..i].ends_with(|c: char| c.is_alphanumeric()))?;
+    let before_note = &s[..note_at.0];
+    if [" file", " folder", " app ", " document"].iter().any(|w| before_note.contains(w)) {
+        return None;
+    }
+    let after_note = note_at.0 + note_at.1;
+    // "call this note X": the name follows "note" itself.
+    let start = if ["call this ", "call the ", "call my ", "call that "].iter().any(|c| before_note.ends_with(c)) {
+        after_note
+    } else {
+        // Otherwise "to"/"as"/"into" right after "note('s) name", with a rename said.
+        let (gap, at) = [" to ", " as ", " into "].iter().filter_map(|m| s[after_note..].find(m).map(|i| (after_note + i, after_note + i + m.len()))).min()?;
+        let between = &s[after_note..gap];
+        let renaming = ["rename", "retitle", "re-title"].iter().any(|v| before_note.contains(v)) || between.contains("name") || between.contains("title");
+        if !renaming || between.split_whitespace().count() > 2 {
+            return None;
+        }
+        at
+    };
+    let mut to = said[start..].trim().to_string();
+    loop {
+        let t = to.trim_end_matches(['.', '!', '?', ',', ' ']).to_string();
+        let lower = t.to_lowercase();
+        let cut = [" bro", " please", " pls", " thanks", " thank you", " now"].iter().find(|w| lower.ends_with(*w)).map(|w| t.len() - w.len());
+        to = match cut { Some(n) => t[..n].to_string(), None => { to = t; break; } };
+    }
+    let to = to.trim_matches(|c: char| c == '"' || c == '\'' || c == '\u{201c}' || c == '\u{201d}').trim().to_string();
+    (!to.is_empty() && to.chars().count() <= 160).then(|| (s[..start].to_string(), to))
+}
+
+/// Which note a rename means: one whose current name was said ("its lab
+/// 9.3.1 … rename the note"), else the one being studied, else the newest.
+/// The note a spoken request means: a title said in full, else the newest
+/// note carrying every number said ("my lab 9.3.11 note" finds
+/// "Network Defense 4e — Lab 9.3.11 …"), else the one being studied, else the newest.
+fn note_to_rename<'a>(before: &str, all: &'a [Note], focused: Option<&str>) -> Option<&'a Note> {
+    // Whole words, so "Lab 9.3.1" is not found inside "lab 9.3.11".
+    let words = |t: &str| t.to_lowercase().split(|c: char| !(c.is_alphanumeric() || c == '.')).map(|w| w.trim_matches('.').to_string()).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    let spoken = format!(" {} ", words(before).join(" "));
+    let named = all.iter().filter(|n| n.title.trim().len() >= 3 && spoken.contains(&format!(" {} ", words(&n.title).join(" ")))).max_by_key(|n| n.title.trim().len());
+    let numbers = |t: &str| words(t).into_iter().filter(|w| w.chars().any(|c| c.is_ascii_digit())).collect::<Vec<_>>();
+    let said = numbers(before);
+    let numbered = || (!said.is_empty()).then(|| all.iter().find(|n| { let t = numbers(&n.title); said.iter().all(|x| t.contains(x)) })).flatten();
+    named.or_else(numbered).or_else(|| focused.and_then(|id| all.iter().find(|n| n.id == id))).or_else(|| all.first())
+}
+
+/// "Make flashcards from my lab 9.3.11 note", "turn this into flash cards":
+/// the request, lowercased, for `note_to_rename` to find the note in.
+pub fn cards_request(said: &str) -> Option<String> {
+    let s = format!(" {} ", said.to_lowercase());
+    let cards = s.contains("flashcard") || s.contains("flash card");
+    let make = [" make", " create", " generate", " give me", " turn ", " build", " write", " do some", " can i get"].iter().any(|w| s.contains(w));
+    let elsewhere = [" quizlet", " anki", " notion", " onenote", " brainscape"].iter().any(|w| s.contains(w));
+    (cards && make && !elsewhere).then(|| s.trim().to_string())
+}
+
+/// Make flashcards for the note a request means, and say how many.
+pub fn cards_said(request: &str) -> Result<String> {
+    let all = list()?;
+    let focused = focused();
+    let Some(note) = note_to_rename(request, &all, focused.as_deref()) else {
+        bail!("You don't have any notes yet. Say \u{201c}save this to my notes\u{201d} on a page first.");
+    };
+    let made = flashcards(&note.id)?;
+    Ok(format!("Made {} flashcards from \u{201c}{}\u{201d}. They're in Notes, under that note.", made.cards.len(), made.title))
+}
+
+/// Rename the note a spoken request means, and say exactly what changed.
+pub fn rename_said(before: &str, to: &str) -> Result<String> {
+    let all = list()?;
+    let focused = focused();
+    let Some(note) = note_to_rename(before, &all, focused.as_deref()) else {
+        bail!("You don't have any notes yet.");
+    };
+    let old = note.title.clone();
+    let renamed = rename(&note.id, to)?;
+    Ok(format!("Renamed \u{201c}{old}\u{201d} to \u{201c}{}\u{201d}.", renamed.title))
+}
+
 /// Cheap, cached routing before a background write: no screen reading or AI call.
 pub fn target_for(question: &str, source: &str) -> Option<String> {
     let focus = FOCUS.lock().clone()?;
@@ -605,9 +695,32 @@ fn captured(digest: &str) -> Result<Option<Note>> {
     Ok(read()?.into_iter().find(|n| n.entries.iter().any(|e| e.source_digest == digest)))
 }
 
+/// The page's own numbered heading near the top: "Lab 9.3.11 Configure a
+/// Firewall", "Exercise 4.2: …", "9.3.11 Configure a Firewall". Window titles
+/// on lab sites are generic ("Lab 1, Lab", "Performance Labs : ITSY-2345-…"),
+/// so labs were saved under one vague name and had to be renamed by hand.
+fn page_heading(text: &str) -> Option<String> {
+    let numbered = |w: &str| {
+        let w = w.trim_end_matches([':', '.', ',']);
+        w.contains('.') && w.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    };
+    text.lines().take(40).map(str::trim).filter(|l| (6..=90).contains(&l.chars().count())).find_map(|line| {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let number = |w: &&str| { let d = w.trim_end_matches([':', '.']); numbered(w) || !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) };
+        let named = words.first().is_some_and(|w| ["lab", "exercise", "activity", "project"].iter().any(|k| w.eq_ignore_ascii_case(k)))
+            && words.get(1).is_some_and(number);
+        // "9.3.11 Configure …": a dotted number and then words.
+        let dotted = words.first().is_some_and(|w| numbered(w)) && words.get(1).is_some_and(|w| w.chars().next().is_some_and(char::is_alphabetic));
+        (named || dotted).then(|| line.to_string())
+    })
+}
+
 fn drafted(reply: &str, title: &str, source: &str, raw: &str) -> Result<(Context, String)> {
     let evidence = format!("{title}\n{source}\n{raw}");
-    let inferred = Context::infer(title, &evidence);
+    let mut inferred = Context::infer(title, &evidence);
+    if let Some(heading) = page_heading(raw).filter(|h| !context::normalized(&inferred.topic).contains(&context::normalized(h))) {
+        inferred.topic = heading;
+    }
     let trimmed = reply.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
         let text = value["text"].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| anyhow::anyhow!("The notes came back empty; please try again"))?;
@@ -827,6 +940,62 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_lab_is_named_by_its_own_heading() {
+        assert_eq!(page_heading("Performance Labs\nLab 9.3.11 Configure a Firewall\nIn this lab you will…").as_deref(), Some("Lab 9.3.11 Configure a Firewall"));
+        assert_eq!(page_heading("Home\n9.3.11 Configure a Firewall\nSteps").as_deref(), Some("9.3.11 Configure a Firewall"));
+        assert_eq!(page_heading("Exercise 4: Subnetting\n").as_deref(), Some("Exercise 4: Subnetting"));
+        assert_eq!(page_heading("Call 555.1234 now\nThe lab opens at 9.30 today"), None, "not a heading");
+        assert_eq!(page_heading("Version 2.1 notes are here"), None);
+        assert_eq!(page_heading("Laboratory safety rules"), None);
+        let (ctx, _) = drafted("plain notes", "Network Defense 4e - Performance Labs : ITSY-2345-371", "", "Lab 9.3.11 Configure a Firewall\nsteps").unwrap();
+        assert_eq!(ctx.topic, "Lab 9.3.11 Configure a Firewall");
+        assert_eq!(ctx.title("Lab 1, Lab"), "Network Defense 4e — Lab 9.3.11 Configure a Firewall");
+        let (bare, _) = drafted("plain notes", "Lab 1, Lab", "", "Lab 9.3.11 Configure a Firewall").unwrap();
+        assert_eq!(bare.title("Lab 1, Lab"), "Lab 9.3.11 Configure a Firewall");
+    }
+
+    #[test]
+    fn hears_a_note_rename() {
+        let r = |s: &str| rename_request(s).map(|(_, to)| to);
+        assert_eq!(r("look at my screen its lab 9.3.1 ..update thw notes name as lab 9.3.11 bro").as_deref(), Some("lab 9.3.11"));
+        assert_eq!(r("Rename this note to Lab 9.3.11").as_deref(), Some("Lab 9.3.11"));
+        assert_eq!(r("change the note's title to \"Intro to Biology\" please").as_deref(), Some("Intro to Biology"));
+        assert_eq!(r("call this note Week 3 Lab").as_deref(), Some("Week 3 Lab"));
+        assert!(r("rename the file notes.txt to old.txt").is_none());
+        assert!(r("take notes on this").is_none());
+        assert!(r("save this to my notes").is_none());
+        assert!(r("rename this note").is_none());
+        assert!(r("call mom and note that I'm late").is_none());
+        assert_eq!(r("change my notes' new name to Lab 2").as_deref(), Some("Lab 2"), "the whole word, not 'note' inside it");
+        assert!(r("rename my notebook to School").is_none(), "a notebook isn't a note");
+        assert!(r("remind me to note down the name of the hotel as we go").is_none());
+    }
+
+    #[test]
+    fn a_rename_finds_the_note_it_means() {
+        let note = |id: &str, title: &str| Note { id: id.into(), title: title.into(), ..Default::default() };
+        let all = vec![note("a", "Week 2"), note("b", "Lab 9.3.1"), note("c", "Lab 9.3")];
+        let (before, _) = rename_request("its lab 9.3.1, update the notes name as lab 9.3.11").unwrap();
+        assert_eq!(note_to_rename(&before, &all, None).unwrap().id, "b", "the longest name said, not 'Lab 9.3' inside it");
+        let (before, _) = rename_request("rename this note to Lab 4").unwrap();
+        assert_eq!(note_to_rename(&before, &all, Some("c")).unwrap().id, "c", "the note being studied");
+        assert_eq!(note_to_rename(&before, &all, None).unwrap().id, "a", "else the newest");
+        let all = vec![note("a", "Week 2"), note("b", "Network Defense 4e — Lab 9.3.11 Configure a Firewall"), note("c", "Lab 9.3.1")];
+        assert_eq!(note_to_rename("make flashcards from my lab 9.3.11 note", &all, None).unwrap().id, "b", "the numbers said, whole");
+        assert_eq!(note_to_rename("flashcards for lab 9.3.1", &all, None).unwrap().id, "c", "9.3.1 is not 9.3.11");
+    }
+
+    #[test]
+    fn hears_a_flashcards_ask() {
+        assert!(cards_request("make flashcards from my lab 9.3.11 note").is_some());
+        assert!(cards_request("Turn this into flash cards please").is_some());
+        assert!(cards_request("can i get flashcards for week 2").is_some());
+        assert!(cards_request("open my flashcards").is_none(), "opening the tab is selfknow's");
+        assert!(cards_request("make flashcards in Quizlet").is_none());
+        assert!(cards_request("make a note about the meeting").is_none());
+    }
 
     #[test]
     fn reads_flashcards_however_they_come() {

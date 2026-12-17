@@ -1,0 +1,587 @@
+{
+  "generatedAt": "2026-12-15T05:38:44.017Z",
+  "syntheticOnly": true,
+  "git": {
+    "branch": "freebuff/release-readiness",
+    "commit": "004a043273759e5a521f2f01454a8859b9d9c4c2"
+  },
+  "flags": {
+    "live": true,
+    "full": true
+  },
+  "environment": {
+    "node": "v26.12.1",
+    "platform": "win32",
+    "android": {
+      "sdkPresent": false,
+      "avdPresent": false,
+      "emulatorPresent": false,
+      "javaPresent": true
+    },
+    "adb": {
+      "found": true,
+      "physicalDevices": 0,
+      "emulatorDevices": 0,
+      "questDevices": 0
+    },
+    "quest": {
+      "headsetConnected": false
+    },
+    "labels": {
+      "androidEmulator": "none available (no Android SDK/AVD/emulator on this machine)",
+      "androidPhysical": "none connected (`adb devices -l` shows no devices)",
+      "questHeadset": "none connected (no headset in adb; not tested on headset)",
+      "inAppBrowser": "page automation layer in headless Chromium; NOT the packaged Tauri/WebView2 window"
+    },
+    "browserProduct": "Edg/159.0.4402.55"
+  },
+  "existingChecks": [
+    {
+      "name": "quest-check",
+      "ok": true,
+      "ms": 46,
+      "exitCode": 0,
+      "summary": [
+        "quest: 18 checks passed"
+      ]
+    },
+    {
+      "name": "companion-check",
+      "ok": true,
+      "ms": 230,
+      "exitCode": 0,
+      "summary": [
+        "Fluid geometry p95: 0.91 ms (this test machine, not a device-wide FPS guarantee)",
+        "Rendered QR decoding, strict pairing links, read-only health checks, fluid stability and real WAV envelopes pass."
+      ]
+    },
+    {
+      "name": "browser-bar-check",
+      "ok": true,
+      "ms": 68,
+      "exitCode": 0,
+      "summary": [
+        "ok 15 cases: addresses open, everything else is searched."
+      ]
+    },
+    {
+      "name": "site-check-local",
+      "ok": true,
+      "ms": 60,
+      "exitCode": 0,
+      "summary": [
+        "9 pages, 28 sitemap images.",
+        "Site check: every page indexable, canonical, with icons; no broken local links."
+      ]
+    },
+    {
+      "name": "site-check-live",
+      "ok": true,
+      "ms": 3508,
+      "exitCode": 0,
+      "summary": [
+        "9 pages, 28 sitemap images, fetched live.",
+        "Site check: every page indexable, canonical, with icons; no broken local links."
+      ]
+    },
+    {
+      "name": "phone-tests",
+      "ok": true,
+      "ms": 56838,
+      "exitCode": 0,
+      "summary": [
+        "ok   \"who is the president\"",
+        "ok   \"what time is it\"",
+        "ok   \"remind me to buy milk\"",
+        "ok"
+      ]
+    },
+    {
+      "name": "browser-check-existing",
+      "ok": true,
+      "ms": 30208,
+      "exitCode": 0,
+      "summary": [
+        "Settings: every card folds; keyboard, saved choices, draft identity, expand/collapse all, nested search and jumps pass.",
+        "Native iPhone settings, Siri draft, small-phone glass layout and desktop feature finder pass.",
+        "Website: phone wake preview shows the lock-screen hand-off.",
+        "Website: updated feature cards, download links and mobile/desktop widths pass."
+      ]
+    }
+  ],
+  "browserChecks": [
+    {
+      "name": "web: izukinova.ai local mobile layout, demo labels, download links",
+      "ok": true,
+      "ms": 10190,
+      "details": {
+        "layout": [
+          {
+            "viewport": "320x720",
+            "scrollWidth": 320,
+            "heroRight": 308,
+            "menuButtonVisible": true
+          },
+          {
+            "viewport": "360x740",
+            "scrollWidth": 360,
+            "heroRight": 348,
+            "menuButtonVisible": true
+          },
+          {
+            "viewport": "390x844",
+            "scrollWidth": 390,
+            "heroRight": 378,
+            "menuButtonVisible": true
+          },
+          {
+            "viewport": "768x1024",
+            "scrollWidth": 768,
+            "heroRight": 388,
+            "menuButtonVisible": true
+          },
+          {
+            "viewport": "1024x768",
+            "scrollWidth": 1024,
+            "heroRight": 516,
+            "menuButtonVisible": false
+          }
+        ],
+        "offlineMode": {
+          "blockedGithubReleaseMetadataRequests": 4,
+          "urls": [
+            "https://api.github.com/repos/nova-izuki/izuki/releases/latest",
+            "https://api.github.com/repos/nova-izuki/izuki/releases?per_page=6"
+          ]
+        },
+        "mobileMenu": {
+          "opens": true,
+          "closes": true,
+          "linkCount": 14,
+          "links": [
+            "ProductSee the desktop assistant",
+            "Task StageA real task, in glass",
+            "CapabilitiesVoice, screen and control",
+            "Capability indexSearch the full list",
+            "PhoneYour PC, from your phone",
+            "Get startedTwo minutes, one free key"
+          ]
+        },
+        "demoLabels": {
+          "try": "Interactive preview / Voice preview / Canned answers. Nothing is sent.",
+          "animatedDemo": "An animated example: Izuki opens YouTube, plays a song and skips the ad",
+          "animatedDemoVisibleHeading": "See it work",
+          "wakeGroup": "Phone wake preview",
+          "wakeNote": "A preview only — the real app runs this on Android with your microphone and notification permissions.",
+          "iframes": 0
+        },
+        "downloadLinks": [
+          {
+            "href": "https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe",
+            "text": "Download / Download for Windows"
+          },
+          {
+            "href": "https://github.com/nova-izuki/izuki/releases/latest",
+            "text": "New Free · updates itself What's new / Get the TV build from Releases / See all release formats / Other formats (portable · MSI)"
+          },
+          {
+            "href": "https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Companion-Android-preview.apk",
+            "text": "Android preview"
+          },
+          {
+            "href": "https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Companion-iPhone-sideload.ipa",
+            "text": "iPhone test"
+          },
+          {
+            "href": "http://127.0.0.1:14934/docs/app/",
+            "text": "Any browser / Izuki for phones / Use it on your phone / Phone app / Open the phone app"
+          },
+          {
+            "href": "https://github.com/nova-izuki/izuki/releases",
+            "text": "All releases ↗ / GitHub"
+          }
+        ],
+        "helpPage": {
+          "setup": true,
+          "release": true
+        },
+        "localAppLinkStatus": 200
+      }
+    },
+    {
+      "name": "android web layer: onboarding, settings, screen-reading consent and pairing link",
+      "ok": true,
+      "ms": 3069,
+      "details": {
+        "home": {
+          "title": "What should we do?",
+          "freeKeyLink": {
+            "href": "https://aistudio.google.com/apikey",
+            "text": "Get my free key Free · about a minute · then paste it below ↗"
+          },
+          "starterNote": "Free to use, no key needed. I'm on my starter brain, which answers about once a minute. Add a free key below (about a minute) and I'll answer instantly, see pictures and search the web.",
+          "setupKeyField": "password",
+          "alternativeFreeAi": true,
+          "noHorizontalOverflow": true
+        },
+        "settings": {
+          "heading": "Settings",
+          "consentLabel": "Allow Izuki to read this phone's screen",
+          "startsOff": {
+            "screenReading": true,
+            "screenPictures": true
+          },
+          "foldedSettingsSection": {
+            "openedFromFold": true,
+            "howItWorksButtons": 1,
+            "expanded": 1
+          },
+          "copy": "Off until you turn it on, and off again the moment you turn it back. / Off by default. / never looks on its own, and it asks before the first look.",
+          "consentStoredAfterOptIn": "true",
+          "consentStoredAfterOptOut": "false",
+          "policyLinks": [
+            {
+              "text": "Privacy",
+              "href": "../privacy/"
+            },
+            {
+              "text": "Terms",
+              "href": "../terms/"
+            },
+            {
+              "text": "Security",
+              "href": "../security/"
+            },
+            {
+              "text": "Help",
+              "href": "../help/"
+            }
+          ]
+        },
+        "pairingLinkUi": {
+          "invalidRejected": "Paste the complete Call Izuki or phone-app pairing link, including its private code.",
+          "syntheticHealthStatus": "PC connected · synthetic-pc · checked just now",
+          "syntheticRequests": [
+            {
+              "method": "GET",
+              "tail": "health"
+            }
+          ],
+          "validLinkStoredLocally": true
+        }
+      }
+    },
+    {
+      "name": "android web layer: pairing consent, disconnect recovery and revoked-pair recovery (remote.js, synthetic PC)",
+      "ok": true,
+      "ms": 2979,
+      "details": {
+        "syntheticPc": "local test server (/pc/<synthetic-token>/), 1x1 synthetic screen PNG",
+        "pairingConsent": {
+          "requiresPcApproval": "denial (\"No one pressed Yes on the PC.\") left phone unpaired with no pass saved",
+          "codeComparison": "4-digit code sent for PC operator to compare; phone never stores a pass without approval",
+          "approved": "pass saved, pair panel closed, synthetic status polled",
+          "requests": {
+            "linkRequests": 3,
+            "authorizedStatusPolls": 2,
+            "unauthorizedAttempts": 0
+          }
+        },
+        "disconnectRecovery": {
+          "offlineNote": "Can't reach your PC — is Izuki open with the phone link on?",
+          "pairingKept": true,
+          "retry": "note cleared and exactly one click operation arrived after reconnect"
+        },
+        "revokedRecovery": {
+          "message": "This phone isn't allowed on your PC yet (or it was removed there).",
+          "rePaired": true,
+          "linkRequestsAfterRepair": 3
+        }
+      }
+    },
+    {
+      "name": "in-app browser: safe synthetic browser-page.js search workflow",
+      "ok": true,
+      "ms": 1036,
+      "details": {
+        "fixture": "/__release/library.html (local only, synthetic book catalogue, fake password value)",
+        "snapshot": {
+          "listsSearchField": true,
+          "passwordExcluded": true,
+          "toolbarInjected": false
+        },
+        "workflow": {
+          "typed": "glass orchard",
+          "submittedOnce": true,
+          "result": "Found 1 synthetic book for \"glass orchard\": The Glass Orchard.",
+          "stayedLocal": true
+        },
+        "layerLabel": "real src-tauri/src/browser-page.js in headless Chromium; NOT the packaged Tauri WebView2 window"
+      }
+    },
+    {
+      "name": "quest: browser preview launcher and 3D scene open (headless Chromium, NOT headset)",
+      "ok": true,
+      "ms": 4095,
+      "details": {
+        "route": "/docs/vr/ -> ../app/?vr (local)",
+        "launcher": {
+          "ariaLabel": "IZUKI NOVA in VR",
+          "text": "IZUKI NOVA A 3D preview of the room. The real thing is on a headset. Open the 3D preview In the room, say “Hey Nova” any time. Here in a flat window the headset can't listen for it. Chat here instead",
+          "button": "Open the 3D preview"
+        },
+        "guideStep": "Open the 3D preview",
+        "scene": {
+          "hasIzukiVr": true,
+          "hasScene": true,
+          "canvas": {
+            "width": 300,
+            "height": 150,
+            "cssWidth": 536,
+            "cssHeight": 0
+          }
+        },
+        "previewLabel": "browser preview in headless Chromium (WebGL via SwiftShader); NOT installed on a headset and NOT WebXR hand/controller input"
+      }
+    },
+    {
+      "name": "quest: repo store record and Meta submission status (docs only, no dashboard access)",
+      "ok": true,
+      "ms": 1,
+      "details": {
+        "source": "docs/QUEST-STORE.md",
+        "recordedDashboardDate": "2026-11-22",
+        "storeListing": "filled in and saved (repo record)",
+        "alphaBuild": "1.0.13 (build 469013), private Alpha channel (repo record)",
+        "ownerStepsRemaining": [
+          "confirm the build age group",
+          "add the Quest account email under Alpha → Users / accept the Meta invite",
+          "try the build on a real Quest headset",
+          "submit for store review"
+        ],
+        "submissionState": "No review submission recorded in the repo; live Meta dashboard was not accessed by this check.",
+        "headsetTestRecord": "Repo docs say no one has tested on a real Quest yet; no headset connected here."
+      }
+    },
+    {
+      "name": "web live: izukinova.ai page, mobile layout, demo labels, download URLs and release assets",
+      "ok": true,
+      "ms": 6111,
+      "details": {
+        "site": {
+          "status": 200,
+          "bytes": 374118,
+          "releaseAssetsLinked": [
+            "Izuki-Setup.exe",
+            "Izuki-Companion-Android-preview.apk",
+            "Izuki-Companion-iPhone-sideload.ipa"
+          ],
+          "appStatus": 200,
+          "downloads": [
+            {
+              "asset": "Izuki-Setup.exe",
+              "status": 206,
+              "sizeInRelease": 76682710
+            },
+            {
+              "asset": "Izuki-Companion-Android-preview.apk",
+              "status": 206,
+              "sizeInRelease": 46815481
+            },
+            {
+              "asset": "Izuki-Companion-iPhone-sideload.ipa",
+              "status": 206,
+              "sizeInRelease": 43264319
+            }
+          ],
+          "browser": {
+            "url": "https://izukinova.ai/",
+            "title": "IZUKI NOVA (Izuki) — Free AI Assistant for Windows",
+            "viewport": "390x844",
+            "noHorizontalOverflow": true,
+            "heroInViewport": true,
+            "mobileMenuButtonVisible": true,
+            "demoLabels": {
+              "tryPreview": "Interactive preview / Canned answers. Nothing is sent.",
+              "demoAriaLabel": "An animated example: Izuki opens YouTube, plays a song and skips the ad",
+              "wakeNote": "A preview only"
+            },
+            "downloadLinksPresent": {
+              "windows": true,
+              "androidPreview": true,
+              "iPhoneTest": true
+            }
+          }
+        },
+        "vrRoute": {
+          "status": 200,
+          "pointsAtAppVr": true
+        },
+        "release": {
+          "tag": "v1.0.246",
+          "publishedAt": "2026-12-14T10:54:36Z",
+          "url": "https://github.com/nova-izuki/izuki/releases/tag/v1.0.246",
+          "assetCount": 9
+        },
+        "downloads": [
+          {
+            "asset": "Izuki-Setup.exe",
+            "httpStatus": 206,
+            "size": 76682710,
+            "rangeHonored": true
+          },
+          {
+            "asset": "Izuki-Companion-Android-preview.apk",
+            "httpStatus": 206,
+            "size": 46815481,
+            "rangeHonored": true
+          },
+          {
+            "asset": "Izuki-Companion-iPhone-sideload.ipa",
+            "httpStatus": 206,
+            "size": 43264319,
+            "rangeHonored": true
+          }
+        ],
+        "github": {
+          "questWorkflow": {
+            "createdAt": "2026-11-23T01:54:33Z",
+            "branch": "main",
+            "event": "workflow_dispatch",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          "mobileWorkflow": {
+            "createdAt": "2026-12-14T10:36:16Z",
+            "branch": "v1.0.246",
+            "event": "workflow_dispatch",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        }
+      }
+    }
+  ],
+  "live": {
+    "ran": true,
+    "site": {
+      "status": 200,
+      "bytes": 374118,
+      "releaseAssetsLinked": [
+        "Izuki-Setup.exe",
+        "Izuki-Companion-Android-preview.apk",
+        "Izuki-Companion-iPhone-sideload.ipa"
+      ],
+      "appStatus": 200,
+      "downloads": [
+        {
+          "asset": "Izuki-Setup.exe",
+          "status": 206,
+          "sizeInRelease": 76682710
+        },
+        {
+          "asset": "Izuki-Companion-Android-preview.apk",
+          "status": 206,
+          "sizeInRelease": 46815481
+        },
+        {
+          "asset": "Izuki-Companion-iPhone-sideload.ipa",
+          "status": 206,
+          "sizeInRelease": 43264319
+        }
+      ],
+      "browser": {
+        "url": "https://izukinova.ai/",
+        "title": "IZUKI NOVA (Izuki) — Free AI Assistant for Windows",
+        "viewport": "390x844",
+        "noHorizontalOverflow": true,
+        "heroInViewport": true,
+        "mobileMenuButtonVisible": true,
+        "demoLabels": {
+          "tryPreview": "Interactive preview / Canned answers. Nothing is sent.",
+          "demoAriaLabel": "An animated example: Izuki opens YouTube, plays a song and skips the ad",
+          "wakeNote": "A preview only"
+        },
+        "downloadLinksPresent": {
+          "windows": true,
+          "androidPreview": true,
+          "iPhoneTest": true
+        }
+      }
+    },
+    "release": {
+      "tag": "v1.0.246",
+      "publishedAt": "2026-12-14T10:54:36Z",
+      "url": "https://github.com/nova-izuki/izuki/releases/tag/v1.0.246",
+      "assetCount": 9
+    },
+    "assets": [
+      {
+        "asset": "Izuki-Setup.exe",
+        "status": 206,
+        "rangeHonored": true,
+        "contentLength": "1024",
+        "contentRange": "bytes 0-1023/76682710",
+        "ms": 900,
+        "listedInLatestRelease": true
+      },
+      {
+        "asset": "Izuki-Companion-Android-preview.apk",
+        "status": 206,
+        "rangeHonored": true,
+        "contentLength": "1024",
+        "contentRange": "bytes 0-1023/46815481",
+        "ms": 502,
+        "listedInLatestRelease": true
+      },
+      {
+        "asset": "Izuki-Companion-iPhone-sideload.ipa",
+        "status": 206,
+        "rangeHonored": true,
+        "contentLength": "1024",
+        "contentRange": "bytes 0-1023/43264319",
+        "ms": 1014,
+        "listedInLatestRelease": true
+      }
+    ],
+    "vrRoute": {
+      "status": 200,
+      "pointsAtAppVr": true
+    },
+    "github": {
+      "questWorkflow": {
+        "createdAt": "2026-11-23T01:54:33Z",
+        "branch": "main",
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      "mobileWorkflow": {
+        "createdAt": "2026-12-14T10:36:16Z",
+        "branch": "v1.0.246",
+        "event": "workflow_dispatch",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    },
+    "label": "Live read-only fetches + headless Chromium on izukinova.ai; no deploy or submission."
+  },
+  "fatals": [],
+  "screenshots": [
+    "site-mobile-hero-390x844.jpg",
+    "site-demo-labels-390x844.jpg",
+    "site-wake-preview-390x844.jpg",
+    "android-onboarding-390x844.jpg",
+    "android-remote-pairing-390x844.jpg",
+    "android-remote-paired-390x844.jpg",
+    "in-app-browser-synthetic.jpg",
+    "quest-browser-preview-launcher.jpg",
+    "quest-browser-preview-3d.jpg",
+    "site-live-mobile-390x844.jpg"
+  ],
+  "summary": {
+    "ok": true,
+    "failedChecks": 0,
+    "totalChecks": 14
+  }
+}
