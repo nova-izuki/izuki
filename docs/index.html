@@ -959,13 +959,15 @@
       transition: transform 0.2s, background 0.2s, border-color 0.2s; }
     .play-chips button:hover { transform: translateY(-2px); background: rgba(139, 92, 246, 0.2); border-color: rgba(167, 139, 250, 0.5); }
     .play-chips button:active { transform: scale(0.96); }
+    .play-label { margin: -2px 8px -6px; font: 600 12px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
     .play-form { display: flex; gap: 8px; padding: 6px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(8, 9, 20, 0.6); transition: border-color 0.2s, box-shadow 0.2s; }
     .play-form:focus-within { border-color: rgba(103, 232, 249, 0.6); box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.12); }
     .play-form input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: 500 16px var(--body); padding: 8px 12px; }
     .play-form input::placeholder { color: var(--faint); }
-    .play-form button { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; font-size: 17px; color: #06060f; background: linear-gradient(120deg, #67e8f9, #a78bfa 55%, #f0abfc);
+    .play-form button { flex: none; height: 44px; padding: 0 16px; border-radius: 999px; border: 0; cursor: pointer; font: 700 14px/1 var(--body); white-space: nowrap; color: #06060f; background: linear-gradient(120deg, #67e8f9, #a78bfa 55%, #f0abfc);
       transition: transform 0.2s; }
     .play-form button:hover { transform: scale(1.08) rotate(-8deg); }
+    .play-note { margin: -4px 2px 0; font-size: 13px; color: var(--muted); }
     .play-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13.5px; color: var(--faint); }
     .play-foot kbd { font-size: 11.5px; }
     .play-sound { padding: 6px 12px; font-size: 13px; }
@@ -2495,10 +2497,12 @@
             <button type="button">What's due this week?</button>
             <button type="button">Set a reminder</button>
           </div>
+          <label class="play-label" for="play-in">Sample request</label>
           <form class="play-form" id="play-form" autocomplete="off">
-            <input id="play-in" type="text" maxlength="160" placeholder="Ask Izuki anything…" aria-label="Ask Izuki anything" enterkeyhint="send" />
-            <button type="submit" aria-label="Send">➤</button>
+            <input id="play-in" type="text" maxlength="160" placeholder="Ask Izuki…" aria-describedby="play-note" enterkeyhint="send" />
+            <button type="submit">Run example</button>
           </form>
+          <p class="play-note" id="play-note">Sample only — no reminders or events are created. Nothing leaves this page.</p>
           <div class="play-foot">
             <span>Tip: type <kbd>hey nova</kbd> anywhere on this page.</span>
             <button type="button" class="play-sound" id="play-sound" aria-pressed="false" hidden>Hear it talk</button>
@@ -2542,13 +2546,13 @@
     <!-- ========== scroll demo ========== -->
     <section class="demo" id="demo">
       <div class="demo-head">
-        <div class="kicker rv">See it work</div>
+        <div class="kicker rv">See it work · Simulation</div>
         <h2 class="rv">See a task, start to finish.</h2>
-        <p class="sub rv">Not a chat window. Scroll to watch one request become a real sequence of actions — including the checks and the ad skip.</p>
+        <p class="sub rv">Not a chat window. Scroll to watch a simulation of one request — including the checks and the ad skip. Nothing runs on your PC.</p>
       </div>
       <div class="demo-track" id="demo-track">
         <div class="demo-sticky">
-          <div class="screen" id="screen" aria-label="An animated example: Izuki opens YouTube, plays a song and skips the ad">
+          <div class="screen" id="screen" aria-label="An animated example — a simulation: Izuki opens YouTube, plays a song and skips the ad">
             <div class="chrome-bar"><i></i><i></i><i></i><div class="url" id="url">New tab</div></div>
             <div class="ytbar"><span class="ytlogo"><i>▶</i>YouTube</span><span class="ytsearch" id="ytq">Search</span><span class="ytavatar"></span></div>
             <div class="yt">
@@ -3639,7 +3643,7 @@
     const d = document.createElement("div"); d.className = "iz-rem";
     const t = document.createElement("b"); t.textContent = at;
     const w = document.createElement("span"); w.textContent = cap(what);
-    const n = document.createElement("p"); n.className = "iz-lock"; n.textContent = "Rings on your PC · shows up on your phone";
+    const n = document.createElement("p"); n.className = "iz-lock"; n.textContent = "Preview only · on your PC it rings and shows up on your phone";
     d.append(t, w, n);
     return card("Reminder", d);
   }
@@ -3691,7 +3695,7 @@
       return { say: !when && !what ? "Sure! What should I remind you about, and when?" : !when ? `Okay, ${what}. When should I remind you?` : `Okay, ${when.say}. What should I remind you about?`, done: "Listening" };
     }
     pending = null;
-    return { say: `Done. ${cap(when.say)}, I'll remind you to ${what}. I'll say it out loud on your PC, and it'll show up on your phone too.`, card: reminderCard(when.label, what), done: "Reminder set" };
+    return { say: `Reminder preview — no reminder was scheduled. ${cap(when.say)}, on your PC I'd remind you to ${what}, say it out loud, and show it on your phone too.`, card: reminderCard(when.label, what), done: "Reminder preview" };
   }
   const FALLBACK = [
     "Hmm, that one needs your actual screen, and from inside a web page I can't see it. On your PC I'd just take a look and get it done. Want to try something I can show you here, like planning your week?",
@@ -3705,7 +3709,7 @@
     [/^(make it )?shorter|^shorten|^brief/i, () => ctx === "draft" && ({ say: "Here's the two-second version:", card: draftCard("shorter"), done: "Redrafted" })],
     [/^(make it |a bit )?more formal|professional/i, () => ctx === "draft" && ({ say: "Okay, a little more polished:", card: draftCard("formal"), done: "Redrafted" })],
     [/^send( it)?\b|send (the|my|this) (email|draft)/i, () => ctx === "draft" && ({ say: "I'd send it the moment you say so. This is only a preview, though, so nothing leaves this page. On your PC it goes out from your own Gmail, and I'll tell you once it's gone.", done: "Waiting for you" })],
-    [/block (those|the|them|it)|add (it|them|those) to (my )?calendar/i, () => ({ say: "Done. On your PC I'd put those blocks straight into your calendar and give you a heads-up ten minutes before each one. Want a nudge on Friday to plan next week, too?", done: "3 blocks added" })],
+    [/block (those|the|them|it)|add (it|them|those) to (my )?calendar/i, () => ({ say: "Calendar preview — nothing was added. On your PC I'd put those blocks straight into your calendar and give you a heads-up ten minutes before each one. Want a nudge on Friday to plan next week, too?", done: "Calendar preview" })],
     [/study plan/i, () => ({ say: "Here's how I'd split it. Tonight, outline the essay, thirty minutes tops. Wednesday, write the rough draft. Thursday, tidy it up and hand it in before dinner. Friday morning, twenty minutes of networking flashcards. I'll coach you through the quiz topics, but the answers are all yours.", done: "Plan ready" })],
     [/give me one|one to try|another one|try another/i, () => { pending = { kind: "math" }; return { say: "Okay, your turn: 3x minus 4 equals 11. What's x? Take your time.", done: "Your turn" }; }],
     [/summar|tl;?dr|this (page|site)|what is this/i, () => ({ say: "Here's the short version: this page is about me. I live on your Windows PC, I can see what's on your screen, and I'll talk things through with you or just do the clicking and typing. I'm free, I always ask before anything big, and I come with you to your phone.", card: summaryCard(), done: "Page read" })],

@@ -631,9 +631,104 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
     await pause(300);
     const layout = await evaluate('({ scrollWidth: document.documentElement.scrollWidth, innerWidth, offenders: [...document.querySelectorAll("body *")].map(el => { const r = el.getBoundingClientRect(); return { tag: el.tagName, id: el.id, className: String(el.className), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), overflow: getComputedStyle(el).overflowX }; }).filter(x => x.right > innerWidth + 1 || x.left < -1).slice(0, 12) })');
     assert(layout.scrollWidth <= layout.innerWidth + 1, 'landing page horizontal overflow at ' + width + ': ' + JSON.stringify(layout));
+
+    // The public demo is local: every result says preview/simulation, the
+    // composer is labelled and submits from the keyboard, and nothing is written.
+    await navigate('/docs/', 'document.readyState === "complete" && !!document.getElementById("features")');
+    await evaluate('document.getElementById("play-form").scrollIntoView({ block: "center", behavior: "instant" })');
+    await pause(400);
+    const copy = await evaluate(`(() => {
+      const input = document.getElementById("play-in");
+      const label = input && document.querySelector('label[for="play-in"]');
+      const form = document.getElementById("play-form");
+      const button = form && form.querySelector('button[type="submit"]');
+      const noteId = input && input.getAttribute("aria-describedby");
+      const notes = noteId ? [...document.querySelectorAll("[id]")].filter((el) => el.id === noteId) : [];
+      const note = notes[0] || null;
+      const shown = (el) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= -1 && r.right <= innerWidth + 1 && s.display !== "none" && s.visibility !== "hidden";
+      };
+      const demo = document.getElementById("demo");
+      const screen = document.getElementById("screen");
+      return {
+        label: label && label.textContent.trim(),
+        labelShown: shown(label),
+        labelFor: label && label.htmlFor,
+        labelControl: !!(label && label.control === input),
+        button: button && button.textContent.trim(),
+        buttonShown: shown(button),
+        noteId: noteId || "",
+        noteMatches: notes.length,
+        noteShown: shown(note),
+        noteText: note && note.textContent.trim(),
+        describedBy: !!input && (input.getAttribute("aria-describedby") || "").split(/\\s+/).includes(noteId),
+        inputAriaLabel: input && input.getAttribute("aria-label"),
+        demoKicker: demo && demo.querySelector(".kicker") ? demo.querySelector(".kicker").textContent.trim() : "",
+        demoSub: demo && demo.querySelector(".sub") ? demo.querySelector(".sub").textContent.trim() : "",
+        screenLabel: screen && screen.getAttribute("aria-label"),
+        formFits: !!form && form.scrollWidth <= form.clientWidth + 1
+      };
+    })()`);
+    assert.equal(copy.label, "Sample request", "composer label at " + width);
+    assert(copy.labelShown && copy.labelFor === "play-in" && copy.labelControl, "composer label is not a visible label for the input at " + width);
+    assert.equal(copy.button, "Run example", "composer button at " + width);
+    assert(copy.buttonShown, "Run example button not visible at " + width);
+    assert(copy.noteId && copy.noteMatches === 1 && copy.noteShown && copy.describedBy && /no reminders or events are created/i.test(copy.noteText), "visible composer note is missing or not linked at " + width + ": " + JSON.stringify(copy));
+    assert.equal(copy.inputAriaLabel, null, "input aria-label overrides the Sample request label at " + width);
+    assert(/simulation/i.test(copy.demoSub) && /simulation/i.test(copy.screenLabel || ""), "scroll/YouTube demo is not called a simulation at " + width + ": " + JSON.stringify(copy));
+    assert(copy.formFits, "composer form overflows at " + width);
+
+    const before = await evaluate(`(() => {
+      window.__demoCalls = [];
+      const origFetch = window.fetch;
+      window.fetch = (...a) => { window.__demoCalls.push({ kind: "fetch", url: String(a[0]), method: (a[1] && a[1].method) || "GET" }); return origFetch(...a); };
+      const open = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) { window.__demoCalls.push({ kind: "xhr", url: String(url), method }); return open.call(this, method, url, ...rest); };
+      if (navigator.sendBeacon) { const beacon = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (...a) => { window.__demoCalls.push({ kind: "beacon", url: String(a[0]), method: "POST" }); return beacon(...a); }; }
+      return JSON.stringify({ storage: { local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookie: document.cookie }, href: location.href });
+    })()`);
+    const demoState = () => evaluate(`(() => {
+      const done = document.getElementById("play-done");
+      return {
+        doneOn: done.classList.contains("on"),
+        done: done.textContent,
+        input: document.getElementById("play-in").value,
+        replies: [...document.querySelectorAll("#play-log .bubble.iz")].map((b) => b.textContent),
+        sent: [...document.querySelectorAll("#play-log .bubble.you")].map((b) => b.textContent)
+      };
+    })()`);
+    const submit = async (text, expected) => {
+      await evaluate('document.getElementById("play-in").focus()');
+      await call('Input.insertText', { text });
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r' });
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      for (let i = 0; i < 120; i++) {
+        const now = await demoState();
+        if (now.doneOn && now.done === expected) return now;
+        await pause(100);
+      }
+      throw new Error("demo did not finish " + expected + " at " + width + ": " + JSON.stringify(await demoState()));
+    };
+
+    const rem = await submit("Remind me in 20 minutes to stretch", "Reminder preview");
+    assert(rem.sent.includes("Remind me in 20 minutes to stretch"), "keyboard did not send the reminder request at " + width);
+    assert.equal(rem.input, "", "reminder request did not clear the input at " + width);
+    assert(/no reminder was scheduled/i.test(rem.replies.at(-1) || ""), "reminder preview does not say no reminder was scheduled at " + width + ": " + rem.replies.at(-1));
+    const cal = await submit("Block those times", "Calendar preview");
+    assert(cal.sent.includes("Block those times"), "keyboard did not send the calendar request at " + width);
+    assert(/nothing was added/i.test(cal.replies.at(-1) || ""), "calendar preview does not say nothing was added at " + width + ": " + cal.replies.at(-1));
+
+    const after = JSON.parse(await evaluate(`JSON.stringify({ calls: window.__demoCalls, storage: { local: Object.entries(localStorage), session: Object.entries(sessionStorage), cookie: document.cookie }, href: location.href })`));
+    const prior = JSON.parse(before);
+    assert.deepEqual(after.calls, [], "demo made a network request at " + width + ": " + JSON.stringify(after.calls));
+    assert.equal(JSON.stringify(after.storage), JSON.stringify(prior.storage), "demo wrote storage or cookies at " + width);
+    assert.equal(after.href, prior.href, "demo navigated at " + width);
+    console.log("Website demo at " + width + "px: labels, keyboard submission, preview responses and no writes pass.");
   }
   assert.deepEqual(errors, [], 'landing page JavaScript errors');
-  console.log('Website: updated feature cards, download links and mobile/desktop widths pass.');
+  console.log('Website: updated feature cards, download links, local demo and mobile/desktop widths pass.');
 })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(async () => {
   ws?.close();
   await closeTestBrowser(browser, profile);

@@ -1,3 +1,4 @@
 # Each change adds its own line at the end: keep everyone's lines instead of conflicting.
 # shortcut: a PR open across a release can bring back lines the release cleared; check this file after merging such a PR.
 docs/NEXT-RELEASE.md merge=union
+docs/COLLAB.md merge=union
