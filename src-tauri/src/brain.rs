@@ -207,7 +207,7 @@ pub fn submit_draw(app: &AppHandle, store: &Arc<Store>, mut session: DrawSession
     if should_ask_model(&session, &local) {
         if let Some(f) = &frame {
             let _ = app.emit(events::STATUS, StatusEvent::working("Izuki is looking…"));
-            match ask_model(store, &session, f, &local, false, false, false) {
+            match ask_model(store, &session, f, &local, false, false, false, false) {
                 Ok(refined) if !refined.steps.is_empty() => plan = refined,
                 Ok(_) => {}
                 Err(e) => {
@@ -502,6 +502,36 @@ thread_local! {
     /// the guards always judge a plan by the look it was made from — never by
     /// another task's.
     static LOOK: std::cell::RefCell<Look> = std::cell::RefCell::new(Look::default());
+    /// The window's own controls at that look (`controls_print`); None when
+    /// it was too slow to list them.
+    static LOOK_PRINT: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// What a window's controls say (kind, name, value), and the words of its
+/// labels (`words`, uia::window_words_print), in one number. A
+/// click whose effect is small on the screen (Calculator's display going
+/// 0 → 7, a box ticked) left the whole-screen picture "unchanged", so the
+/// agent decided the click hadn't taken and pressed it again: 7 became 77,
+/// every key twice (seen 2026-12-16 on a test copy). The app's own controls
+/// changing is proof the click landed, whatever the pixels say.
+fn controls_print(controls: &[uia::Control], words: Option<u64>) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    if controls.is_empty() {
+        return None;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in controls {
+        (&c.kind, &c.name, &c.value).hash(&mut h);
+    }
+    words.hash(&mut h);
+    Some(h.finish())
+}
+
+/// The window's controls changed since the last look (so a step landed).
+/// False when either read has nothing to compare.
+fn controls_changed_since_look() -> bool {
+    let list = uia::list_controls(MAX_CONTROLS);
+    LOOK_PRINT.with(|p| p.get()).is_some_and(|was| controls_print(&list, uia::window_words_print()).is_some_and(|now| now != was))
 }
 
 /// This task's last look.
@@ -1435,7 +1465,10 @@ const PAGE_LOOK: &str = "READING THE PAGE ITSELF (no screenshot this look, it's 
 
 /// A request about how things look needs the picture, whatever the page says.
 fn needs_picture(prompt: &str) -> bool {
-    let latest = prompt.split("\n\n(The conversation just before,").next().unwrap_or(prompt).to_lowercase();
+    // Only the person's words: the agent's own notes after them ("Steps already tried… This is the
+    // screen now") said "screen" on every later look, so every one took a picture.
+    let latest = prompt.split("\n\n(The conversation just before,").next().unwrap_or(prompt);
+    let latest = latest.split("\n\nSteps already tried:").next().unwrap_or(latest).to_lowercase();
     let padded = format!(" {} ", latest.replace(|c: char| !c.is_alphanumeric() && c != '\'', " "));
     [" screen ", " picture ", " pictures ", " image ", " images ", " photo ", " photos ", " look at ", " see ", " colour ", " color ", " video ",
      " chart ", " graph ", " map ", " draw ", " point ", " circle ", " highlight ", " what's this ", " what is this ", " this one ", " that one ",
@@ -1456,6 +1489,21 @@ fn page_look(prompt: &str, page_controls: usize, page_text: &str, zoomed: bool, 
     !zoomed && !picture_asked && page_controls >= 8 && page_text.trim().len() >= 80 && !needs_picture(prompt)
 }
 
+/// What a window-only look tells the brain.
+const APP_LOOK: &str = "READING THE WINDOW ITSELF (no screenshot this look, it's faster): you saw this app on an earlier look, and the numbered controls and its text below ARE what's on screen right now. Act on them by their target id. If you truly need to see it (a picture, a chart, the layout, something not in the list), give no steps and say so, and you'll get a screenshot.";
+
+/// The same for a Windows app (2026-12-16, the owner's "living map, not a
+/// stream of screenshots"): every look at a native app sent a screenshot, a
+/// few thousand tokens of a free allowance each, even when Windows had just
+/// handed over its named buttons. A later look at the same app, after the
+/// first one with the picture, with nothing gone wrong since (`seen`), and
+/// enough named controls goes by them. Never in a browser (the extension's
+/// page look covers it), or an app that draws its own screen (the grid).
+/// A look that gives nothing to do still gets the picture (ask_model's retry).
+fn app_look(prompt: &str, named_controls: usize, seen: bool, zoomed: bool, picture_asked: bool, gridded: bool, browser: bool) -> bool {
+    seen && !zoomed && !picture_asked && !gridded && !browser && named_controls >= 8 && !needs_picture(prompt)
+}
+
 /// `wants_action`: the request is something to *do* (not a question), so a
 /// reply that does nothing can't win the race — see [`good_enough`].
 fn ask_model(
@@ -1466,6 +1514,7 @@ fn ask_model(
     zoomed: bool,
     wants_action: bool,
     think: bool,
+    seen: bool,
 ) -> Result<VisionPlan> {
     let _ = store; // brains now come from `brain_chain()`
     let started = std::time::Instant::now();
@@ -1511,6 +1560,7 @@ fn ask_model(
         eprintln!("[brain] the window was slow to list its controls — going by the picture");
         Vec::new()
     });
+    LOOK_PRINT.with(|p| p.set(controls_print(&controls, uia::window_words_print())));
     // The page's words are a bonus on top of the numbered buttons, so they get
     // a short slice of their own and never delay or discard the list.
     // Reading a window that won't hand over its words means OCR, which needs a
@@ -1582,9 +1632,18 @@ fn ask_model(
         eprintln!("[brain] reading the page itself — {page_controls} elements, no screenshot this look");
         page_text = format!("{PAGE_LOOK}\n{page_text}");
     }
+    let named = controls.iter().filter(|c| !c.hidden && !c.name.trim().is_empty()).count();
+    let app_only = !tab_mode
+        && !text_only
+        && page_controls == 0
+        && app_look(&session.prompt, named, seen, zoomed, picture_asked, gridded, is_browser(&uia::foreground_app()));
+    if app_only {
+        eprintln!("[brain] reading the window itself — {named} named controls, no screenshot this look");
+        page_text = format!("{APP_LOOK}\n{page_text}");
+    }
     // Kept for a second try with the picture when the page alone wasn't enough.
-    let picture = if text_only { Some(scaled.clone()) } else { None };
-    let image_jpeg = if tab_mode || text_only { Vec::new() } else { scaled.to_jpeg(80)? };
+    let picture = if text_only || app_only { Some(scaled.clone()) } else { None };
+    let image_jpeg = if tab_mode || text_only || app_only { Vec::new() } else { scaled.to_jpeg(80)? };
 
     let ocr_text = session
         .marks
@@ -1650,13 +1709,15 @@ fn ask_model(
     // from an 11B model). They stay as backups.
     smartest_first(&mut chain);
     let retry = picture.as_ref().map(|_| req.clone());
+    let pictured = !req.image_jpeg.is_empty();
     let mut plan = ask_racing(&chain, req, prep_ms, wants_action)?;
+    eprintln!("[timing] look: prepared in {prep_ms} ms ({}), AI answered in {} ms", if pictured { "with a screenshot" } else { "no screenshot" }, started.elapsed().as_millis() - prep_ms);
     // Something to do, and the page alone gave no step: look at the picture now.
     if let (Some(mut again), Some(pic)) = (retry, picture) {
         if wants_action && plan.steps.is_empty() && !plan.done {
             eprintln!("[brain] the page alone wasn't enough — looking at the screenshot");
             again.image_jpeg = pic.to_jpeg(80)?;
-            again.page_text = again.page_text.replacen(PAGE_LOOK, "", 1);
+            again.page_text = again.page_text.replacen(PAGE_LOOK, "", 1).replacen(APP_LOOK, "", 1);
             plan = ask_racing(&chain, again, prep_ms, wants_action)?;
         }
     }
@@ -5270,6 +5331,10 @@ fn run_task(
     // the next file, a fresh look later. Otherwise never twice in a task.
     let several = asks_for_several(&prompt);
     for round in 0..MAX_ROUNDS {
+        // Where a round's time goes (#365): logged once at its end.
+        let round_started = std::time::Instant::now();
+        let asked_ms: u128;
+        let steps_ms: u128;
         // This round starts with a fresh look: on a several-items task,
         // presses that went through last round are done; doubtful ones stay.
         if several {
@@ -5324,6 +5389,8 @@ fn run_task(
                 });
             }
         }
+        // A later look at the app the last one saw (the picture can be skipped, see app_look).
+        let same_app = round > 0 && !front.is_empty() && front == front_before;
         if !front.is_empty() {
             front_before = front.clone();
         }
@@ -5361,7 +5428,9 @@ fn run_task(
             let unchanged = !crate::ext::in_tab_mode()
                 && last_look
                 .as_ref()
-                .is_some_and(|prev| crate::live::changed_share(prev, &frame.downscaled(160)) <= 0.02);
+                .is_some_and(|prev| crate::live::changed_share(prev, &frame.downscaled(160)) <= 0.02)
+                // Looks the same, but the window itself says otherwise: it worked.
+                && !controls_changed_since_look();
             // The mouse click didn't take: press the same button directly.
             let mut rescued = false;
             // (In a tab you aren't looking at, the screenshot is your tab:
@@ -5453,8 +5522,9 @@ fn run_task(
         // Waiting is worth more than failing, but not forever: a task may
         // spend a minute and a half waiting for allowances, no more.
         let mut waited = Duration::ZERO;
+        let asking = std::time::Instant::now();
         let asked_now = loop {
-            match ask_model(store, &session, &frame, &[], zoomed.is_some(), wants_action || round > 0, think) {
+            match ask_model(store, &session, &frame, &[], zoomed.is_some(), wants_action || round > 0, think, same_app && !think) {
                 Ok(plan) => break Ok(plan),
                 Err(e) => {
                     attempt += 1;
@@ -5548,6 +5618,7 @@ fn run_task(
                 let _ = app.emit(events::STATUS, StatusEvent::working("Working in its own tab — use your other tabs freely."));
             }
         }
+        asked_ms = asking.elapsed().as_millis();
         let mut plan = match asked_now {
             Ok(plan) => plan,
             // Partway through: keep what was done, say so, and remember
@@ -6001,7 +6072,9 @@ fn run_task(
         // ("clear what's in the way" gone wrong) is caught and undone.
         let working_in = uia::target_window();
         checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, Some(&steps.iter().map(describe_step).collect::<Vec<_>>().join("; ")), &alive);
+        let stepping = std::time::Instant::now();
         let (finished, executed, people) = run_steps_blocking(app, store, &steps, &alive);
+        steps_ms = stepping.elapsed().as_millis();
         // This round's look came after any earlier unconfirmed step: it has been re-checked.
         *PENDING_UNCONFIRMED.lock() = None;
         let replan = take_step_replan();
@@ -6348,6 +6421,12 @@ fn run_task(
             Ok(f) => frame = f,
             Err(_) => break,
         }
+        let total = round_started.elapsed().as_millis();
+        eprintln!(
+            "[timing] round {}: {total} ms = look and AI {asked_ms} ms, steps {steps_ms} ms, checks, settle and capture {} ms",
+            round + 1,
+            total.saturating_sub(asked_ms + steps_ms)
+        );
     }
 
     if focus && !teaching {
@@ -8449,6 +8528,20 @@ mod speed_tests {
     }
 
     #[test]
+    fn a_small_change_in_the_window_still_counts_as_the_click_landing() {
+        let c = |name: &str, value: &str| uia::Control {
+            id: 1, kind: "text".into(), name: name.into(), rect: Rect { x: 0, y: 0, w: 10, h: 10 }, hidden: false,
+            value: value.into(), focused: false, below: false, section: String::new(), identity: None,
+        };
+        let before = controls_print(&[c("Clear", ""), c("Seven", "")], Some(1));
+        assert_ne!(before, controls_print(&[c("Clear", ""), c("Seven", "")], Some(2)), "a label's words changed (Display is 0 → 7)");
+        assert_ne!(before, controls_print(&[c("Clear", "7"), c("Seven", "")], Some(1)), "a value changed");
+        assert_ne!(before, controls_print(&[c("Clear entry", ""), c("Seven", "")], Some(1)), "a control's name changed");
+        assert_eq!(before, controls_print(&[c("Clear", ""), c("Seven", "")], Some(1)));
+        assert_eq!(controls_print(&[], Some(1)), None, "a window too slow to list proves nothing");
+    }
+
+    #[test]
     fn a_web_page_is_read_not_photographed_unless_the_picture_matters() {
         let text = "Pizza places near me · Domino's 0.4 mi · Papa John's 1.1 mi · Order online · Directions · Reviews".repeat(2);
         assert!(page_look("find a pizza place near me and open the closest", 60, &text, false, false));
@@ -8468,6 +8561,24 @@ mod speed_tests {
 (The conversation just before, oldest first: \"what's on my screen\")", 60, &text, false, false));
     }
 
+
+    #[test]
+    fn a_windows_app_seen_once_is_read_by_its_controls_after() {
+        let ask = "rename the file to report and save it";
+        assert!(app_look(ask, 20, true, false, false, false, false));
+        // The first look at it (or after something went wrong) has the picture.
+        assert!(!app_look(ask, 20, false, false, false, false, false));
+        // Too few named controls, an app that draws itself, a browser, a close-up, a failed step: the picture.
+        assert!(!app_look(ask, 5, true, false, false, false, false));
+        assert!(!app_look(ask, 20, true, false, false, true, false));
+        assert!(!app_look(ask, 20, true, false, false, false, true));
+        assert!(!app_look(ask, 20, true, true, false, false, false));
+        assert!(!app_look(ask, 20, true, false, true, false, false));
+        assert!(!app_look("what's on my screen", 20, true, false, false, false, false));
+        // A later look's notes ("This is the screen now") aren't the person asking about the screen.
+        let later = format!("{ask}\n\nSteps already tried: click Save.\nThis is the screen now — check which parts are finished.");
+        assert!(app_look(&later, 20, true, false, false, false, false));
+    }
 
     #[test]
     fn reads_host_and_port_from_a_local_address() {
