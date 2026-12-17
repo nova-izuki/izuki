@@ -151,7 +151,7 @@ fn looks_like_blackboard(url: &str, title: &str) -> bool {
 /// Where to read due dates from when no school calendar is linked: a known
 /// Blackboard, through the browser extension or the Izuki browser.
 pub fn can_read_due() -> bool {
-    host().is_some_and(|base| crate::ext::connected() || crate::browser::cookie_header(&base).is_ok_and(|c| !c.is_empty()))
+    host().is_some_and(|base| crate::ext::connected() || crate::browser::cookie_header(&base, false).is_ok_and(|c| !c.is_empty()))
 }
 
 /// One thing due, and whether Blackboard shows it handed in: Some(true) when
@@ -273,6 +273,8 @@ pub fn due_items(back: i64, ahead: i64) -> Result<Vec<DueItem>> {
 thread_local! {
     /// The whole answer's time budget: one slow course can't hold it up forever.
     static DEADLINE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    /// The person asked (not a background heads-up): may open the Izuki browser to sign in.
+    static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn get(base: &str, path: &str) -> Result<Value> {
@@ -307,7 +309,7 @@ fn get(base: &str, path: &str) -> Result<Value> {
 /// Blackboard, sent only to this Blackboard. Answers like the extension does.
 fn in_izuki_browser(base: &str, url: &str, wait: Duration) -> Result<Value> {
     debug_assert!(url.starts_with(base));
-    let cookies = crate::browser::cookie_header(base).unwrap_or_default();
+    let cookies = crate::browser::cookie_header(base, ASKED.with(|a| a.get())).unwrap_or_default();
     if cookies.is_empty() {
         return Err(sign_in_here(base));
     }
@@ -331,7 +333,7 @@ fn in_izuki_browser(base: &str, url: &str, wait: Duration) -> Result<Value> {
 /// Open the school's Blackboard in the Izuki browser so the person can sign
 /// in once, the normal way (Izuki never types a password).
 fn sign_in_here(base: &str) -> anyhow::Error {
-    let shown = crate::browser::show(Some(base)).is_ok();
+    let shown = ASKED.with(|a| a.get()) && crate::browser::show(Some(base)).is_ok();
     eprintln!("[blackboard] not signed in to {base} in the Izuki browser{}", if shown { " — opened it to sign in" } else { "" });
     if shown {
         anyhow!("I opened your Blackboard in the Izuki browser. Sign in there once, the normal way, then ask me again. I'll remember it from then on")
@@ -678,7 +680,10 @@ fn save_to_notes(base: &str, c: &Course) -> Result<Option<String>> {
 }
 
 pub fn handle(ask: Ask) -> String {
-    answer(&ask).unwrap_or_else(|e| {
+    ASKED.with(|a| a.set(true));
+    let said = answer(&ask);
+    ASKED.with(|a| a.set(false));
+    said.unwrap_or_else(|e| {
         eprintln!("[blackboard] {e}");
         e.to_string()
     })

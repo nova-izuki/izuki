@@ -1293,8 +1293,11 @@ pub fn open_quietly(url: &str) -> Result<()> {
 /// it has none): how Izuki reads a site the person signed in to here (their
 /// Blackboard) without the Chrome extension. Only ever sent back to that same
 /// address, never logged or kept. Not on the UI thread (WebView2 deadlocks).
-pub fn cookie_header(url: &str) -> Result<String> {
-    let jar = window()?.cookies_for_url(url.parse()?)?;
+/// `open`: start the browser for it; background checks pass false, so they
+/// never start a whole browser page just to look.
+pub fn cookie_header(url: &str, open: bool) -> Result<String> {
+    let page = if open { window()? } else { app()?.get_webview(PAGE).ok_or_else(|| anyhow!("the Izuki browser isn't open"))? };
+    let jar = page.cookies_for_url(url.parse()?)?;
     Ok(jar.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
 }
 
