@@ -399,7 +399,7 @@ pub fn watch_ads(how_long: Duration) {
                 if until.is_none_or(|u| Instant::now() > u) {
                     break;
                 }
-                if crate::uia::screen_locked() || !crate::uia::foreground_title().to_lowercase().contains("youtube") {
+                if !crate::uia::foreground_title().to_lowercase().contains("youtube") || crate::uia::screen_locked() {
                     continue;
                 }
                 let controls = crate::uia::list_controls(140);
