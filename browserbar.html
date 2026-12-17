@@ -16,10 +16,17 @@
         <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" /></svg>
       </button>
       <form id="go">
-        <input id="address" spellcheck="false" autocomplete="off" aria-label="Address or search" placeholder="Type an address or what to search for" />
+        <input id="address" list="marks-list" spellcheck="false" autocomplete="off" aria-label="Address or search" placeholder="Type an address, a bookmark or what to search for" />
+        <datalist id="marks-list"></datalist>
       </form>
+      <button id="star" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false">
+        <svg viewBox="0 0 16 16"><path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5Z" /></svg>
+      </button>
       <div id="doing" class="doing" aria-live="polite"><i></i><span>Izuki</span></div>
       <button id="hide" class="text" title="Hide the browser. Sign-ins and the page stay.">Hide</button>
+    </nav>
+    <nav class="marks" id="marks" aria-label="Bookmarks">
+      <button id="import" class="text import" title="Copies the addresses and names of your Chrome, Edge and Brave bookmarks into Izuki. Never passwords or history.">Bring my bookmarks from Chrome &amp; Edge</button>
     </nav>
     <script type="module" src="/src/browserbar.ts"></script>
   </body>
