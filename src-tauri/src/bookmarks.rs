@@ -76,7 +76,17 @@ pub fn remove(url: &str) -> Result<()> {
 
 /// Every Bookmarks file on this PC: Chrome, Edge and Brave, every profile.
 fn browser_files() -> Vec<PathBuf> {
-    let Some(local) = dirs::data_local_dir() else { return Vec::new() };
+    browser_files_in(browsers_root())
+}
+
+/// A test copy never reads this PC's real browsers: only the made-up folder
+/// it is given (`IZUKI_TEST_BROWSER_DATA`, laid out like %LOCALAPPDATA%), else none.
+fn browsers_root() -> Option<PathBuf> {
+    if crate::instance::is_test() { std::env::var_os("IZUKI_TEST_BROWSER_DATA").map(PathBuf::from) } else { dirs::data_local_dir() }
+}
+
+fn browser_files_in(local: Option<PathBuf>) -> Vec<PathBuf> {
+    let Some(local) = local else { return Vec::new() };
     let mut found = Vec::new();
     for root in [r"Google\Chrome\User Data", r"Microsoft\Edge\User Data", r"BraveSoftware\Brave-Browser\User Data"] {
         let Ok(dirs) = std::fs::read_dir(local.join(root)) else { continue };
@@ -184,6 +194,19 @@ mod tests {
         assert_eq!(got[1].title, "https://canvas.example.edu/courses", "a nameless bookmark shows its address");
         assert_eq!(got[2].folder, "Other bookmarks");
         assert!(parse_chromium("not json").is_empty());
+    }
+
+    #[test]
+    fn finds_every_profile_in_the_folder_given() {
+        let root = std::env::temp_dir().join(format!("izuki-marks-{}", std::process::id()));
+        for p in [r"Google\Chrome\User Data\Default", r"Google\Chrome\User Data\Profile 2", r"Microsoft\Edge\User Data\Default", r"Google\Chrome\User Data\NoBookmarks"] {
+            std::fs::create_dir_all(root.join(p)).unwrap();
+            if !p.ends_with("NoBookmarks") { std::fs::write(root.join(p).join("Bookmarks"), CHROME).unwrap(); }
+        }
+        let found = browser_files_in(Some(root.clone()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(browser_files_in(None).is_empty());
     }
 
     #[test]
