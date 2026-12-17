@@ -1,12 +1,13 @@
 // Native check of the Izuki browser's bookmarks on a hidden Izuki TEST COPY
 // (IZUKI_INSTANCE, own data folder, wiped before and after). The pages are a
-// made-up site on 127.0.0.1; no AI, no outside site. "Bring my bookmarks" is
-// NOT pressed here: it would read this PC's real Chrome/Edge bookmarks (its
-// parsing is covered by the unit tests in bookmarks.rs).
+// made-up site on 127.0.0.1; no AI, no outside site. "Bring my bookmarks"
+// reads a made-up Chrome/Edge folder (IZUKI_TEST_BROWSER_DATA): a test copy
+// never reads this PC's real browsers.
 // usage: npm run build; cd src-tauri; cargo build --features tauri/custom-protocol; node tools/browser-bookmarks-live-check.mjs <izuki.exe>
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 
 const [exe] = process.argv.slice(2);
@@ -23,8 +24,15 @@ const COURSE = `${base}/course`;
 
 const wipe = () => { for (const r of [process.env.APPDATA, process.env.LOCALAPPDATA]) for (const d of [`Izuki-${name}`, `com.novaizuki.izuki.${name}`]) fs.rmSync(path.join(r, d), { recursive: true, force: true }); };
 wipe();
+// Made-up browsers, laid out like %LOCALAPPDATA%: the course again (already a
+// bookmark by then), a new page in a folder, and a javascript: one.
+const browsers = fs.mkdtempSync(path.join(os.tmpdir(), 'izuki-marksqa-'));
+const profile = (dir, children) => { fs.mkdirSync(path.join(browsers, dir), { recursive: true }); fs.writeFileSync(path.join(browsers, dir, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { children }, other: { children: [] } } })); };
+const PAGES = () => [{ type: 'url', name: 'Made-up course', url: COURSE }, { type: 'folder', name: 'School', children: [{ type: 'url', name: 'Made-up other', url: `${base}/other` }] }, { type: 'url', name: 'Run me', url: 'javascript:alert(1)' }];
+profile('Google/Chrome/User Data/Default', PAGES());
+profile('Microsoft/Edge/User Data/Default', PAGES());
 const port = 9300 + Math.floor(Math.random() * 600);
-const app = spawn(exe, [], { env: { ...process.env, IZUKI_INSTANCE: name, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'ignore', windowsHide: true });
+const app = spawn(exe, [], { env: { ...process.env, IZUKI_INSTANCE: name, IZUKI_TEST_BROWSER_DATA: browsers, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'ignore', windowsHide: true });
 console.log(`test copy pid ${app.pid}`);
 
 function connect(ws) {
@@ -85,6 +93,13 @@ try {
 
   const kept = await invoke('browser_bookmarks', { action: 'list' });
   check(kept.list.length === 1 && kept.list[0].url === COURSE, 'bookmarks are kept in the copy\'s own folder', String(fs.existsSync(path.join(process.env.APPDATA, `Izuki-${name}`, 'bookmarks.json'))));
+  // The bar's own "Bring my bookmarks" button, pressed for real.
+  await bar(`document.getElementById('import').click()`);
+  check((await waitFor(strip, (s) => s.length === 2)).join() === 'Made-up page,Made-up other', 'pressing Bring my bookmarks adds only the new page to the strip', (await strip()).join());
+  const imported = await invoke('browser_bookmarks', { action: 'list' });
+  check(!imported.list.some((m) => m.url.startsWith('javascript:')) && imported.list.length === 2, 'an imported javascript: bookmark is left out', JSON.stringify(imported.list.map((m) => m.url)));
+  const again = await invoke('browser_bookmarks', { action: 'import' });
+  check(again.added === 0 && again.profiles === 2 && again.list.length === 2, 'both made-up profiles are read, and importing again adds nothing', `added ${again.added}, profiles ${again.profiles}`);
   await invoke('browser_bar', { action: 'hide' });
   await invoke('quit_app', {}).catch(() => {});
 } catch (e) {
@@ -94,6 +109,7 @@ try {
   await pause(1500);
   try { process.kill(app.pid); } catch {}
   site.close();
+  fs.rmSync(browsers, { recursive: true, force: true });
   await pause(1000);
   wipe();
   console.log(failed ? `${failed} FAILED` : 'all passed');
