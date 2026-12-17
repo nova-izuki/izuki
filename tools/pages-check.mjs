@@ -113,9 +113,10 @@ const noSideways = async (width) => {
     assert.equal(await evaluate(`document.querySelectorAll('.nova-live').length`), 1, 'Settings keeps the stage');
     const settingsSize = await liveWordSize();
     assert.ok(settingsSize > 0 && settingsSize <= 20, `Settings gets the compact live word (got ${settingsSize})`);
-    const submit = await evaluate(`(() => { const b = document.querySelector('.nova-ask button[type="submit"]'); if (!b) return null; const s = getComputedStyle(b); return { img: s.backgroundImage, fg: s.color }; })()`);
-    assert(submit && /linear-gradient/.test(submit.img), 'the Settings command bar keeps the one accent');
-    assert(submit.fg === 'rgb(255, 255, 255)', 'white glyph on the accent in Settings');
+    const submit = await evaluate(`(() => { const b = document.querySelector('.nova-ask button[type="submit"]'); if (!b) return null; const s = getComputedStyle(b); return { img: s.backgroundImage, bg: s.backgroundColor, fg: s.color }; })()`);
+    assert(submit && submit.img === 'none', 'the Settings command bar keeps one flat accent');
+    assert(submit.bg !== 'rgba(0, 0, 0, 0)', 'the Settings send button has the accent fill');
+    assert(submit.fg === 'rgb(8, 17, 31)', 'dark glyph on the accent in Settings');
     await shot('settings-1280.png');
     await noSideways(1280);
 

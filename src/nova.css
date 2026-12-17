@@ -1,12 +1,12 @@
 /* NOVA Stage: the panel's layout (NovaStage.tsx). Scoped to
    [data-layout="stage"], so the classic layout is untouched.
-   Glass is for floating controls only (the dock, the composer, the strip);
-   content sits on the page itself. */
+   Everything is a solid surface: no glass, glow, starfield or gradient. */
 
 .izk-window[data-layout="stage"] {
   --nova-obsidian: #090d15;
   --nova-glass: #202d40;
-  --nova-mint: #78e8d5;
+  --nova-mint: rgb(var(--izk-c));
+  --nova-accent-ink: #08111f;
   --nova-aurora: #9d99f5;
   --nova-pearl: #f1f5ff;
   --nova-warn: #ff8a7a;
@@ -22,27 +22,80 @@
   --nova-calm: 520ms;
 }
 
-/* The page: deep obsidian, the theme's colour only as a low glow. */
-/* No glow blobs, no gradient buttons: one flat surface and one plain accent
-   (the owner: it must not look AI-made). */
+/* The page: one solid sheet, nothing moving or glowing behind it. */
 .izk-window[data-layout="stage"] .izk-sheet {
-  background: rgba(9, 13, 21, 0.94);
+  background: #0b1018;
+  box-shadow: none;
 }
+.izk-window[data-layout="stage"] .izk-sheet::before,
+.izk-window[data-layout="stage"] .izk-grain::after,
 .izk-window[data-layout="stage"] .izk-aurora,
-.izk-window[data-layout="stage"] .izk-cosmic {
+.izk-window[data-layout="stage"] .izk-cosmic,
+.izk-window[data-layout="stage"] .izk-pointer-light,
+.izk-window[data-layout="stage"] .izk-live {
   display: none;
 }
-/* One signal colour: mint for actions and live state. Violet stays for the
-   "needs you" dot; it is not a second action colour. */
+/* One flat colour from the theme (Settings → App colours) for actions and
+   live state. Violet stays for the "needs you" dot. */
 .izk-window[data-layout="stage"] {
   --izk-accent: var(--nova-mint);
+  --color-izk-good: rgb(var(--izk-c));
+  --color-izk-teal: rgb(var(--izk-c));
 }
 .izk-window[data-layout="stage"] .izk-btn-primary,
 .izk-window[data-layout="stage"] .izk-btn-primary:hover {
+  border-radius: 10px;
   background: var(--izk-accent);
   border-color: transparent;
   box-shadow: none;
-  color: #062a25;
+  color: var(--nova-accent-ink);
+}
+/* Cards and small controls are solid and quiet too. */
+.izk-window[data-layout="stage"] .izk-card {
+  border: 1px solid var(--nova-hair);
+  border-radius: 14px;
+  background: #101722;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.nova-stage .izk-pill,
+.nova-stage .izk-jumpbar .izk-pill {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--nova-ink-3);
+}
+.nova-stage .izk-pill:hover,
+.nova-stage .izk-jumpbar .izk-pill:hover {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+.nova-stage .izk-pill[aria-pressed="true"] {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: 600;
+}
+.nova-stage .izk-jumpbar {
+  gap: 2px;
+  border-radius: 0;
+  background: #0b1018;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.nova-stage .izk-inset {
+  border: 1px solid var(--nova-hair);
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+.nova-preview-note {
+  font: 500 11px/1.2 var(--nova-text);
+  color: var(--nova-ink-2);
 }
 /* One flat colour: the global gloss layer is gone in the stage. */
 .izk-window[data-layout="stage"] .izk-btn-primary::before {
@@ -115,7 +168,7 @@
   padding: 0 12px;
   border: 1px solid var(--nova-hair);
   border-radius: 999px;
-  background: rgba(9, 13, 21, 0.35);
+  background: rgba(241, 245, 255, 0.04);
   font: 500 12px/1 var(--nova-text);
   color: var(--nova-ink-2);
   white-space: nowrap;
@@ -130,14 +183,12 @@
 }
 .nova-pill[data-tone="on"] i {
   background: var(--nova-mint);
-  box-shadow: 0 0 0 4px rgba(120, 232, 213, 0.16);
 }
 .nova-pill[data-tone="wait"] {
   color: var(--nova-ink);
 }
 .nova-pill[data-tone="wait"] i {
   background: var(--nova-aurora);
-  box-shadow: 0 0 0 4px rgba(157, 153, 245, 0.2);
 }
 .nova-pill[data-tone="bad"] i {
   background: var(--nova-warn);
@@ -154,13 +205,9 @@
   gap: 4px;
   padding: 6px;
   border: 1px solid var(--nova-hair);
-  border-radius: 26px;
-  background: rgba(20, 28, 42, 0.62);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 22px;
+  background: #131b29;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
   transform: translateY(-50%);
 }
 .nova-dock-btn {
@@ -345,8 +392,8 @@
   transition: background var(--nova-quick), border-color var(--nova-quick), transform var(--nova-quick);
 }
 .nova-ask .izk-starters button:hover {
-  border-color: var(--izk-accent);
-  background: rgba(138, 108, 255, 0.1);
+  border-color: var(--nova-hair);
+  background: var(--nova-pressed);
 }
 .nova-ask .izk-starters button:active {
   transform: scale(0.98);
@@ -393,34 +440,32 @@
 .nova-hero-line {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font: 600 10.5px/1 var(--nova-display);
-  letter-spacing: 0.17em;
-  text-transform: uppercase;
+  gap: 8px;
+  font: 500 12px/1.2 var(--nova-text);
   color: var(--nova-ink-3);
 }
 .nova-hero-line i {
-  width: 18px;
+  width: 14px;
   height: 1px;
   background: var(--nova-mint);
 }
 .nova-hero h1 {
-  margin: 12px 0 0;
-  font: 700 clamp(44px, 5.6vw, 68px)/0.95 var(--nova-display);
-  letter-spacing: -0.05em;
+  margin: 10px 0 0;
+  font: 600 clamp(30px, 3.2vw, 42px)/1.12 var(--nova-display);
+  letter-spacing: -0.02em;
   color: var(--nova-ink);
   text-wrap: balance;
 }
 .nova-hero h1 span {
   display: block;
-  margin-bottom: 8px;
-  font: 400 15px/1 var(--nova-text);
+  margin-bottom: 6px;
+  font: 400 14px/1.2 var(--nova-text);
   letter-spacing: 0;
   color: var(--nova-ink-3);
 }
 .nova-hero h1 em {
   font-style: normal;
-  color: var(--nova-mint);
+  color: inherit;
 }
 .nova-hero p {
   max-width: 58ch;
@@ -440,8 +485,25 @@
   min-width: 0;
 }
 .nova-learned {
-  flex: 0 1 200px;
+  flex: 0 1 auto;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 400 12px/1.45 var(--nova-text);
+  color: var(--nova-ink-3);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--nova-hair);
+  text-underline-offset: 3px;
+  transition: color var(--nova-quick);
+}
+.nova-learned:hover {
+  color: var(--nova-ink-2);
+}
+.nova-learned strong {
+  font-weight: 600;
+  color: var(--nova-ink-2);
 }
 @media (max-width: 720px) {
   .nova-hero-copy {
@@ -454,9 +516,7 @@
 .nova-ask-label {
   display: block;
   margin: 8px 2px 8px;
-  font: 600 10.5px/1 var(--nova-display);
-  letter-spacing: 0.17em;
-  text-transform: uppercase;
+  font: 500 12px/1 var(--nova-text);
   color: var(--nova-ink-3);
 }
 /* The field is a line, not a box: the page is the container. */
@@ -493,7 +553,7 @@
   width: 42px;
   height: 42px;
   margin-left: 10px;
-  border-radius: 999px;
+  border-radius: 10px;
 }
 /* Five verbs in one rule-separated row: a menu, not five cards. */
 .nova-stage[data-home] .nova-ask .izk-starters {
@@ -553,8 +613,8 @@
    its room. */
 @media (max-height: 720px) {
   .nova-hero { padding: 10px 2px 10px; }
-  .nova-hero-line { font-size: 10px; }
-  .nova-hero h1 { font-size: clamp(34px, 4.6vw, 44px); line-height: 1; }
+  .nova-hero-line { font-size: 11px; }
+  .nova-hero h1 { font-size: clamp(28px, 3.4vw, 36px); line-height: 1.12; }
   .nova-hero h1 span { margin-bottom: 5px; font-size: 13px; }
   .nova-hero p { display: none; }
   .nova-ask-label { margin: 10px 2px 6px; }
@@ -627,11 +687,9 @@
 }
 .nova-live[data-tone="on"] .nova-live-word i {
   background: var(--nova-mint);
-  box-shadow: 0 0 0 4px rgba(120, 232, 213, 0.14);
 }
 .nova-live[data-tone="wait"] .nova-live-word i {
   background: var(--nova-aurora);
-  box-shadow: 0 0 0 4px rgba(157, 153, 245, 0.16);
 }
 .nova-live[data-tone="bad"] .nova-live-word i {
   background: var(--nova-warn);
@@ -677,9 +735,7 @@
 }
 
 .nova-eyebrow {
-  font: 600 10.5px/1 var(--nova-display);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  font: 500 12px/1.2 var(--nova-text);
   color: var(--nova-ink-3);
 }
 .nova-now {
@@ -874,8 +930,8 @@
 .nova-ghost,
 .nova-primary {
   height: 32px;
-  padding: 0 15px;
-  border-radius: 999px;
+  padding: 0 14px;
+  border-radius: 10px;
   font: 600 12.5px/1 var(--nova-text);
   transition:
     background var(--nova-quick),
@@ -891,7 +947,7 @@
 }
 .nova-primary {
   background: var(--nova-mint);
-  color: #062a25;
+  color: var(--nova-accent-ink);
 }
 .nova-primary:hover {
   filter: brightness(1.07);
@@ -909,10 +965,8 @@
   margin: 0 0 10px;
   padding: 12px 14px;
   border: 1px solid var(--nova-hair);
-  border-radius: 18px;
-  background: rgba(20, 28, 42, 0.62);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border-radius: 14px;
+  background: #131b29;
 }
 .is-compact .nova-ask-what {
   font-size: 14.5px;
@@ -1005,17 +1059,13 @@
   line-height: 1.5;
 }
 .izk-window[data-layout="stage"] .izk-composer {
-  border-radius: 26px;
-  border-color: rgba(241, 245, 255, 0.12);
-  background: rgba(20, 28, 42, 0.62);
+  border-radius: 16px;
+  border-color: var(--nova-hair);
+  background: #121a28;
 }
 .izk-window[data-layout="stage"] .izk-composer:focus-within {
-  border-color: rgba(120, 232, 213, 0.4);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 22px 60px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(120, 232, 213, 0.18),
-    0 0 34px rgba(120, 232, 213, 0.14);
+  border-color: var(--nova-mint);
+  box-shadow: none;
 }
 /* Talk at 760: the message box took the last of the row, so the mint Send
    wrapped alone onto a second line (and under the window at 620 high).
@@ -1043,163 +1093,3 @@
 .nova-ask-nav button:hover:not(:disabled) { background: rgba(241, 245, 255, 0.08); }
 .nova-ask-nav button:focus-visible { outline: 2px solid var(--izk-accent); outline-offset: 1px; }
 .nova-ask-nav button:disabled { opacity: 0.35; }
-
-/* ======================================================================
-   Liquid glass (owner, 2026-12-11: "glassy, futuristic, one colour").
-   Replaces the flat pass above. Frosted glass with a lit rim over Izuki's
-   own light; ONE accent, taken from the theme (Settings → App colours), so
-   nothing is a stray green. The light under the glass is still (blobs
-   drifting behind blur lagged slow laptops); the live field moves only with
-   what Izuki is really doing (LiveField.tsx).
-   ====================================================================== */
-.izk-window[data-layout="stage"] {
-  --nova-mint: rgb(var(--izk-c));
-  --nova-glow: var(--izk-a);
-  --izk-accent: linear-gradient(120deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-c)) 62%, #8fd0ff 100%);
-  --glass-fill: linear-gradient(160deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 42%, rgba(255, 255, 255, 0.04) 100%);
-  --glass-blur: blur(26px) saturate(175%);
-  --glass-rim: rgba(255, 255, 255, 0.13);
-  --glass-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04),
-    0 20px 60px rgba(3, 4, 14, 0.5);
-}
-
-/* The space under the glass: deep night, the theme's light pooling in. */
-.izk-window[data-layout="stage"] .izk-sheet {
-  background:
-    radial-gradient(70% 60% at 8% 0%, rgba(var(--izk-a), 0.3) 0%, transparent 62%),
-    radial-gradient(60% 55% at 100% 100%, rgba(var(--izk-c), 0.24) 0%, transparent 64%),
-    radial-gradient(40% 40% at 62% 38%, rgba(var(--izk-a), 0.08) 0%, transparent 70%),
-    #070915;
-}
-.izk-window[data-layout="stage"] .izk-aurora,
-.izk-window[data-layout="stage"] .izk-cosmic {
-  display: block;
-}
-.izk-window[data-layout="stage"] .izk-cosmic {
-  opacity: 0.55;
-}
-
-/* Glass: the dock, the stage column, cards, the ask line and the starters. */
-.izk-window[data-layout="stage"] .nova-dock,
-.izk-window[data-layout="stage"] .nova-stage-col,
-.izk-window[data-layout="stage"] .izk-card,
-.izk-window[data-layout="stage"] .izk-composer,
-.nova-stage[data-home] .nova-ask .izk-command-dock,
-.nova-stage[data-home] .nova-ask .izk-starters button {
-  border: 1px solid var(--glass-rim);
-  background: var(--glass-fill);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-shadow);
-}
-.izk-window[data-layout="stage"] .nova-stage-col {
-  border-radius: 24px;
-}
-/* A lit top edge, like light catching the rim of a pane. */
-.izk-window[data-layout="stage"] .nova-stage-col,
-.izk-window[data-layout="stage"] .izk-card {
-  position: relative;
-}
-.izk-window[data-layout="stage"] .nova-stage-col::after,
-.izk-window[data-layout="stage"] .izk-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(115deg, rgba(255, 255, 255, 0.1) 0%, transparent 28%, transparent 72%, rgba(var(--izk-c), 0.07) 100%);
-}
-
-/* The ask line becomes a glass capsule. */
-.nova-stage[data-home] .nova-ask .izk-command-dock,
-.nova-stage[data-home] .nova-ask .izk-command-dock:focus-within {
-  padding: 0 8px 0 18px;
-  border-radius: 999px;
-}
-.nova-stage[data-home] .nova-ask .izk-command-dock::before {
-  content: none;
-}
-.nova-stage[data-home] .nova-ask .izk-command-dock:focus-within,
-.izk-window[data-layout="stage"] .izk-composer:focus-within {
-  border-color: rgba(var(--izk-c), 0.55);
-  box-shadow:
-    var(--glass-shadow),
-    0 0 0 4px rgba(var(--izk-a), 0.14),
-    0 0 40px rgba(var(--izk-a), 0.22);
-}
-
-/* The five starters: five glass tiles with room between them. */
-.nova-stage[data-home] .nova-ask .izk-starters {
-  gap: 10px;
-  border-top: 0;
-}
-.nova-stage[data-home] .nova-ask .izk-starters button,
-.nova-stage[data-home] .nova-ask .izk-starters button + button {
-  padding: 14px;
-  border: 1px solid var(--glass-rim);
-  border-radius: 18px;
-  transition: transform 220ms var(--nova-spring), border-color 180ms, box-shadow 180ms;
-}
-.nova-stage[data-home] .nova-ask .izk-starters button:hover {
-  border-color: rgba(var(--izk-c), 0.45);
-  background: var(--glass-fill);
-  box-shadow: var(--glass-shadow), 0 0 30px rgba(var(--izk-a), 0.18);
-  transform: translateY(-2px);
-}
-.nova-stage[data-home] .nova-ask .izk-starters button:hover b {
-  color: var(--nova-ink);
-}
-.nova-stage[data-home] .nova-ask .izk-starters svg {
-  color: rgb(var(--izk-c));
-}
-@container (max-width: 520px) {
-  .nova-stage[data-home] .nova-ask .izk-starters button,
-  .nova-stage[data-home] .nova-ask .izk-starters button:nth-child(even) {
-    padding: 12px;
-    border-top: 1px solid var(--glass-rim);
-  }
-}
-
-/* One accent: the theme's gradient, with a soft glow under it. */
-.izk-window[data-layout="stage"] .izk-btn-primary,
-.izk-window[data-layout="stage"] .izk-btn-primary:hover {
-  background: var(--izk-accent);
-  color: #fff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 8px 26px rgba(var(--izk-a), 0.42);
-}
-.izk-window[data-layout="stage"] .izk-btn-primary:hover {
-  filter: brightness(1.08);
-}
-.nova-hero h1 em {
-  background: var(--izk-accent);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.nova-hero-line i,
-.nova-dock-btn[aria-current="page"]::before {
-  background: var(--izk-accent);
-}
-.nova-dock-btn[aria-current="page"] {
-  background: rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-.nova-stage[data-home] .nova-ask button[type="submit"] {
-  background: var(--izk-accent);
-  color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(var(--izk-a), 0.45);
-}
-/* The live field glows through the glass a little more in the stage. */
-.izk-window[data-layout="stage"] .izk-live {
-  opacity: 0.7;
-}
-/* Status colours in the stage follow the one accent too: "ready" and "on"
-   badges were the last stray greens. Danger stays red. */
-.izk-window[data-layout="stage"] {
-  --color-izk-good: rgb(var(--izk-c));
-  --color-izk-teal: rgb(var(--izk-c));
-}

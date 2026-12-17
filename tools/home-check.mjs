@@ -80,14 +80,38 @@ const inputValue = () => evaluate(`document.querySelector('#draw-command-input')
     assert.equal(await evaluate(`document.querySelectorAll('.nova-hero h1').length`), 1, 'home hero is on the page');
     assert.match(await text('.nova-hero h1'), /Hello\.\s*What do you want done\?/, 'hero keeps the owner\'s words');
     const h1Size = await evaluate(`parseFloat(getComputedStyle(document.querySelector('.nova-hero h1')).fontSize)`);
-    assert(h1Size >= 60, `headline is 60px or more (got ${h1Size})`);
+    assert(h1Size >= 34 && h1Size <= 46, `headline is a calm size, not a display banner (got ${h1Size})`);
     assert.equal((await starters()).length, 5, 'five starters');
     assert.equal(await text('.nova-ask-label'), 'Ask Izuki', 'the line is labelled');
     assert.equal(await text('.nova-live .nova-eyebrow'), 'Live', 'the stage names its live state');
     assert.ok((await text('.nova-live-word')).length > 0, 'the live word is real');
-    const submit = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.nova-ask button[type="submit"]')); return { img: s.backgroundImage, fg: s.color }; })()`);
-    assert.match(submit.img, /linear-gradient/, 'the one accent: the theme gradient');
-    assert.equal(submit.fg, 'rgb(255, 255, 255)', 'white glyph on the accent');
+    const submit = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.nova-ask button[type="submit"]')); return { img: s.backgroundImage, bg: s.backgroundColor, fg: s.color }; })()`);
+    assert.equal(submit.img, 'none', 'the accent is one flat colour, not a gradient');
+    assert.notEqual(submit.bg, 'rgba(0, 0, 0, 0)', 'the send button has the flat accent fill');
+    assert.equal(submit.fg, 'rgb(8, 17, 31)', 'dark glyph on the accent');
+    const plain = await evaluate(`(() => {
+      const h = document.querySelector('.nova-hero h1');
+      const e = h?.querySelector('em');
+      const shown = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el).display : 'missing'; };
+      const dock = getComputedStyle(document.querySelector('.nova-dock'));
+      const col = getComputedStyle(document.querySelector('.nova-stage-col'));
+      return {
+        h: h ? getComputedStyle(h).color : '',
+        em: e ? getComputedStyle(e).color : '',
+        emImg: e ? getComputedStyle(e).backgroundImage : '',
+        aurora: shown('.izk-aurora'), cosmic: shown('.izk-cosmic'), live: shown('.izk-live'),
+        pointer: shown('.izk-pointer-light'), sweep: getComputedStyle(document.querySelector('.izk-sheet'), '::before').display,
+        dockBlur: dock.backdropFilter, colBlur: col.backdropFilter,
+      };
+    })()`);
+    assert.equal(plain.em, plain.h, 'the headline is one plain colour');
+    assert.equal(plain.emImg, 'none', 'no gradient on the headline word');
+    assert.equal(plain.aurora, 'none', 'no aurora blobs behind the page');
+    assert.equal(plain.cosmic, 'none', 'no starfield behind the page');
+    assert.equal(plain.pointer, 'none', 'no pointer light behind the page');
+    assert.equal(plain.sweep, 'none', 'no glass sweep over the page');
+    assert.equal(plain.dockBlur, 'none', 'the dock is solid, not frosted glass');
+    assert.equal(plain.colBlur, 'none', 'the stage panel is solid, not frosted glass');
     assert.ok((await evaluate('document.documentElement.scrollWidth')) <= 1280, 'no sideways scroll at 1280');
 
     // --- every starter still starts its real sentence, and the lists open ---
@@ -121,7 +145,7 @@ const inputValue = () => evaluate(`document.querySelector('#draw-command-input')
     await pause(700);
     assert.equal(await evaluate(`document.querySelectorAll('.nova-stage-col').length`), 0, 'no stage column at 760');
     const h1Small = await evaluate(`parseFloat(getComputedStyle(document.querySelector('.nova-hero h1')).fontSize)`);
-    assert(h1Small >= 30 && h1Small < 60, `headline steps down at 760 (got ${h1Small})`);
+    assert(h1Small >= 28 && h1Small <= 38, `headline steps down at 760 (got ${h1Small})`);
     const field = await rect('.nova-ask .izk-command-dock');
     assert(field && field.y > 150 && field.bottom < 300, `the line sits above the fold (got ${JSON.stringify(field)})`);
     const cells = await evaluate(`[...document.querySelectorAll('.nova-ask .izk-starters button')].map((b) => { const r = b.getBoundingClientRect(); return { right: r.right, y: r.y }; })`);
