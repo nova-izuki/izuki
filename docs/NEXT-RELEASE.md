@@ -15,3 +15,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - "Rename this note to Lab 9.3.11" (or "update the note's name as …") now just renames the note, from anywhere you talk to Izuki. Before, it tried to click through the screen and gave up when the free AIs were busy.
 - Notes you take from a lab or exercise page are named after the page's own heading, like "Network Defense 4e — Lab 9.3.11 Configure a Firewall", instead of the browser tab's vague name ("Lab 1, Lab").
 - "Make flashcards from my lab 9.3.11 note" now makes them by voice. Izuki finds the note from the numbers you say, even when its full name is longer, and the same goes for renaming.
+- When you save a Blackboard course to your notes, Izuki now names the items that open in an outside tool (uCertify labs, publisher sites), which Blackboard can't hand over, and tells you how to save them: open one and say "save this to my notes". Before, they were skipped without a word.

@@ -587,7 +587,7 @@ struct Item {
 /// What's in a course, folder by folder, as Blackboard gives it to you.
 /// `fetch` is Blackboard's API (a path in, its JSON out). Locked items (not
 /// released to you yet) are named in `locked`, never opened.
-fn walk(fetch: &dyn Fn(&str) -> Result<Value>, course: &str, parent: Option<&str>, folder: &str, depth: u8, out: &mut Vec<Item>, locked: &mut Vec<String>) -> Result<()> {
+fn walk(fetch: &dyn Fn(&str) -> Result<Value>, course: &str, parent: Option<&str>, folder: &str, depth: u8, out: &mut Vec<Item>, locked: &mut Vec<String>, outside: &mut Vec<String>) -> Result<()> {
     let path = match parent {
         None => format!("/learn/api/public/v1/courses/{course}/contents?limit=200"),
         Some(id) => format!("/learn/api/public/v1/courses/{course}/contents/{id}/children?limit=200"),
@@ -614,12 +614,23 @@ fn walk(fetch: &dyn Fn(&str) -> Result<Value>, course: &str, parent: Option<&str
             continue;
         }
         let handler = x["contentHandler"]["id"].as_str().unwrap_or("");
+        // An outside tool (LTI: uCertify, Pearson, McGraw-Hill …) opens its own
+        // site; Blackboard holds only a launch link, nothing to read.
         let mut text = plain(x["body"].as_str().unwrap_or(""));
+        if handler.contains("blti") || handler.contains("lti-") {
+            if !title.is_empty() {
+                outside.push(title.clone());
+            }
+            // Its launch link works only from inside Blackboard: no note of that alone.
+            if text.trim().is_empty() {
+                continue;
+            }
+        }
         // An Ultra document keeps its words in a hidden child, "ultraDocumentBody".
         let mut inner = Vec::new();
         if x["hasChildren"].as_bool().unwrap_or(false) && depth < 4 && !id.is_empty() {
             let here = if handler.contains("folder") || handler.contains("lesson") { title.clone() } else { folder.to_string() };
-            walk(fetch, course, Some(&id), &here, depth + 1, &mut inner, locked)?;
+            walk(fetch, course, Some(&id), &here, depth + 1, &mut inner, locked, outside)?;
         }
         let (body, rest): (Vec<Item>, Vec<Item>) = inner.into_iter().partition(|i| i.title.starts_with("ultraDocumentBody"));
         for b in body {
@@ -652,8 +663,8 @@ fn walk(fetch: &dyn Fn(&str) -> Result<Value>, course: &str, parent: Option<&str
 /// word for word, one note per item, filed under the course and its folder.
 fn save_to_notes(base: &str, c: &Course) -> Result<Option<String>> {
     let mut items = Vec::new();
-    let mut locked = Vec::new();
-    walk(&|p| get(base, p), &c.id, None, "", 0, &mut items, &mut locked)?;
+    let (mut locked, mut outside) = (Vec::new(), Vec::new());
+    walk(&|p| get(base, p), &c.id, None, "", 0, &mut items, &mut locked, &mut outside)?;
     let mut saved = Vec::new();
     let mut new = 0;
     for i in &items {
@@ -685,6 +696,10 @@ fn save_to_notes(base: &str, c: &Course) -> Result<Option<String>> {
     if !locked.is_empty() {
         let shown: Vec<&str> = locked.iter().take(6).map(String::as_str).collect();
         line.push_str(&format!("\nStill locked by your teacher (not released to you yet), so not saved: {}{}.", shown.join(", "), if locked.len() > 6 { format!(" and {} more", locked.len() - 6) } else { String::new() }));
+    }
+    if !outside.is_empty() {
+        let shown: Vec<&str> = outside.iter().take(6).map(String::as_str).collect();
+        line.push_str(&format!("\nThese open in an outside tool, so Blackboard can't hand them to me: {}{}. Open one and say \u{201c}save this to my notes\u{201d} while it's on screen.", shown.join(", "), if outside.len() > 6 { format!(" and {} more", outside.len() - 6) } else { String::new() }));
     }
     Ok(Some(line))
 }
@@ -881,6 +896,7 @@ mod tests {
                     { "id": "w1", "title": "Week 1", "hasChildren": true, "contentHandler": { "id": "resource/x-bb-folder" } },
                     { "id": "q", "title": "Quiz 1", "availability": { "available": "No" }, "contentHandler": { "id": "resource/x-bb-asmt-test-link" } },
                     { "id": "w2", "title": "Week 2", "hasChildren": true, "contentHandler": { "id": "resource/x-bb-folder" } },
+                    { "id": "l", "title": "Lab 9.3.11 Configure a Firewall", "contentHandler": { "id": "resource/x-bb-blti-link", "url": "https://tool.example/launch" } },
                 ]}),
                 "/w1/children?limit=200" => serde_json::json!({ "results": [
                     { "id": "d", "title": "Intro to firewalls", "hasChildren": true, "contentHandler": { "id": "resource/x-bb-document" } },
@@ -895,8 +911,8 @@ mod tests {
                 other => bail!("unexpected {other}"),
             })
         };
-        let (mut items, mut locked) = (Vec::new(), Vec::new());
-        walk(&fetch, course, None, "", 0, &mut items, &mut locked).unwrap();
+        let (mut items, mut locked, mut outside) = (Vec::new(), Vec::new(), Vec::new());
+        walk(&fetch, course, None, "", 0, &mut items, &mut locked, &mut outside).unwrap();
         let got: Vec<(&str, &str, &str)> = items.iter().map(|i| (i.folder.as_str(), i.title.as_str(), i.text.as_str())).collect();
         assert_eq!(got, vec![
             ("Week 1", "Intro to firewalls", "A firewall filters traffic."),
@@ -906,6 +922,7 @@ mod tests {
         assert!(same_host("https://bb.school.edu", "https://bb.school.edu/bbcswebdav/x.pdf"));
         assert!(!same_host("https://bb.school.edu", "https://files.cdn.example/x.pdf"), "a storage server never gets the sign-in");
         assert_eq!(locked, vec!["Quiz 1", "Week 2"]);
+        assert_eq!(outside, vec!["Lab 9.3.11 Configure a Firewall"], "an outside tool's lab is named, not silently skipped");
     }
 
     #[test]
