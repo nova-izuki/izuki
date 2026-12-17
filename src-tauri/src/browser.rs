@@ -1289,6 +1289,15 @@ pub fn open_quietly(url: &str) -> Result<()> {
     Ok(())
 }
 
+/// The Izuki browser's cookies for one address, as a Cookie header ("" when
+/// it has none): how Izuki reads a site the person signed in to here (their
+/// Blackboard) without the Chrome extension. Only ever sent back to that same
+/// address, never logged or kept. Not on the UI thread (WebView2 deadlocks).
+pub fn cookie_header(url: &str) -> Result<String> {
+    let jar = window()?.cookies_for_url(url.parse()?)?;
+    Ok(jar.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
+}
+
 /// What the Izuki browser has open now ("" for nothing yet).
 pub fn current_url() -> String {
     APP.get().and_then(|a| a.get_webview(PAGE)).and_then(|w| w.url().ok()).map(|u| u.to_string()).unwrap_or_default()

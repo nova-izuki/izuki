@@ -661,6 +661,18 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
                 .await
                 .ok();
             }
+            crate::selfknow::Ask::RenameNote(before, to) => {
+                let app2 = app.clone();
+                return blocking(move || match crate::notes::rename_said(&before, &to) {
+                    Ok(said) => {
+                        let _ = app2.emit("izuki://notes-changed", ());
+                        said
+                    }
+                    Err(e) => e.to_string(),
+                })
+                .await
+                .ok();
+            }
             crate::selfknow::Ask::SaveNotes => {
                 let saved = blocking(crate::notes::from_screen).await;
                 return Some(match saved {

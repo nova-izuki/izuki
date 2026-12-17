@@ -481,6 +481,64 @@ pub fn rename(id: &str, title: &str) -> Result<Note> {
     Ok(result)
 }
 
+/// "Rename this note to Lab 9.3.11", "update the notes name as Lab 9.3.11
+/// bro", "call this note Week 3": (what was said before the new name,
+/// lower-case, to find which note; the new name as written). None unless a
+/// note's name is what's being changed.
+///
+/// Said to the main chat, this went to the screen agent, which tried to click
+/// the rename itself and gave up when the free AIs were busy.
+pub fn rename_request(said: &str) -> Option<(String, String)> {
+    let s = said.to_ascii_lowercase(); // same byte offsets as `said`
+    let note_at = ["note's", "notes'", "notes", "note"].iter().filter_map(|w| s.find(w).map(|i| (i, w.len()))).min()?;
+    let before_note = &s[..note_at.0];
+    if [" file", " folder", " app ", " document"].iter().any(|w| before_note.contains(w)) {
+        return None;
+    }
+    let after_note = note_at.0 + note_at.1;
+    // "call this note X": the name follows "note" itself.
+    let start = if ["call this ", "call the ", "call my ", "call that "].iter().any(|c| before_note.ends_with(c)) {
+        after_note
+    } else {
+        // Otherwise "to"/"as"/"into" right after "note('s) name", with a rename said.
+        let (gap, at) = [" to ", " as ", " into "].iter().filter_map(|m| s[after_note..].find(m).map(|i| (after_note + i, after_note + i + m.len()))).min()?;
+        let between = &s[after_note..gap];
+        let renaming = ["rename", "retitle", "re-title"].iter().any(|v| before_note.contains(v)) || between.contains("name") || between.contains("title");
+        if !renaming || between.split_whitespace().count() > 2 {
+            return None;
+        }
+        at
+    };
+    let mut to = said[start..].trim().to_string();
+    loop {
+        let t = to.trim_end_matches(['.', '!', '?', ',', ' ']).to_string();
+        let lower = t.to_lowercase();
+        let cut = [" bro", " please", " pls", " thanks", " thank you", " now"].iter().find(|w| lower.ends_with(*w)).map(|w| t.len() - w.len());
+        to = match cut { Some(n) => t[..n].to_string(), None => { to = t; break; } };
+    }
+    let to = to.trim_matches(|c: char| c == '"' || c == '\'' || c == '\u{201c}' || c == '\u{201d}').trim().to_string();
+    (!to.is_empty() && to.chars().count() <= 160).then(|| (s[..start].to_string(), to))
+}
+
+/// Which note a rename means: one whose current name was said ("its lab
+/// 9.3.1 … rename the note"), else the one being studied, else the newest.
+fn note_to_rename<'a>(before: &str, all: &'a [Note], focused: Option<&str>) -> Option<&'a Note> {
+    let named = all.iter().filter(|n| n.title.trim().len() >= 3 && before.contains(&n.title.trim().to_lowercase())).max_by_key(|n| n.title.trim().len());
+    named.or_else(|| focused.and_then(|id| all.iter().find(|n| n.id == id))).or_else(|| all.first())
+}
+
+/// Rename the note a spoken request means, and say exactly what changed.
+pub fn rename_said(before: &str, to: &str) -> Result<String> {
+    let all = list()?;
+    let focused = focused();
+    let Some(note) = note_to_rename(before, &all, focused.as_deref()) else {
+        bail!("You don't have any notes yet.");
+    };
+    let old = note.title.clone();
+    let renamed = rename(&note.id, to)?;
+    Ok(format!("Renamed \u{201c}{old}\u{201d} to \u{201c}{}\u{201d}.", renamed.title))
+}
+
 /// Cheap, cached routing before a background write: no screen reading or AI call.
 pub fn target_for(question: &str, source: &str) -> Option<String> {
     let focus = FOCUS.lock().clone()?;
@@ -827,6 +885,32 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn hears_a_note_rename() {
+        let r = |s: &str| rename_request(s).map(|(_, to)| to);
+        assert_eq!(r("look at my screen its lab 9.3.1 ..update thw notes name as lab 9.3.11 bro").as_deref(), Some("lab 9.3.11"));
+        assert_eq!(r("Rename this note to Lab 9.3.11").as_deref(), Some("Lab 9.3.11"));
+        assert_eq!(r("change the note's title to \"Intro to Biology\" please").as_deref(), Some("Intro to Biology"));
+        assert_eq!(r("call this note Week 3 Lab").as_deref(), Some("Week 3 Lab"));
+        assert!(r("rename the file notes.txt to old.txt").is_none());
+        assert!(r("take notes on this").is_none());
+        assert!(r("save this to my notes").is_none());
+        assert!(r("rename this note").is_none());
+        assert!(r("call mom and note that I'm late").is_none());
+        assert!(r("remind me to note down the name of the hotel as we go").is_none());
+    }
+
+    #[test]
+    fn a_rename_finds_the_note_it_means() {
+        let note = |id: &str, title: &str| Note { id: id.into(), title: title.into(), ..Default::default() };
+        let all = vec![note("a", "Week 2"), note("b", "Lab 9.3.1"), note("c", "Lab 9.3")];
+        let (before, _) = rename_request("its lab 9.3.1, update the notes name as lab 9.3.11").unwrap();
+        assert_eq!(note_to_rename(&before, &all, None).unwrap().id, "b", "the longest name said, not 'Lab 9.3' inside it");
+        let (before, _) = rename_request("rename this note to Lab 4").unwrap();
+        assert_eq!(note_to_rename(&before, &all, Some("c")).unwrap().id, "c", "the note being studied");
+        assert_eq!(note_to_rename(&before, &all, None).unwrap().id, "a", "else the newest");
+    }
 
     #[test]
     fn reads_flashcards_however_they_come() {

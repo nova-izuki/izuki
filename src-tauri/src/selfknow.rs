@@ -14,6 +14,8 @@ pub enum Ask {
     SaveNotes,
     /// Link the note being studied to the one named ("link this to Chapter 4").
     LinkNote(String),
+    /// Rename a note: (what was said before the new name, the new name).
+    RenameNote(String, String),
 }
 
 /// Izuki's own parts, by what people call them → the tab that holds them.
@@ -36,6 +38,9 @@ fn words(said: &str) -> String {
 pub fn parse(said: &str) -> Option<Ask> {
     // "Link this to Chapter 4": joining two of their own notes, which is
     // nothing to do with the notes apps ruled out just below.
+    if let Some((before, to)) = crate::notes::rename_request(said) {
+        return Some(Ask::RenameNote(before, to));
+    }
     if let Some(name) = crate::notes::link_request(said) {
         return Some(Ask::LinkNote(name));
     }
