@@ -1,7 +1,7 @@
 import { requestStyleSection } from "../lib/styleNav";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
-import { Sparkles, X } from "lucide-react";
+import { X } from "lucide-react";
 import pkg from "../../package.json";
 import { useIzuki, type TabId } from "../lib/store";
 import { sendChatCommand } from "./VoiceEngine";
@@ -579,7 +579,7 @@ export function WhatsNewButton({ onOpen }: { onOpen: () => void }) {
       title="What's new"
       className="izk-pill izk-no-drag flex h-[26px] items-center gap-1.5 px-2.5 text-[11px] font-semibold"
     >
-      <Sparkles size={12} /> What's new
+      What's new
     </button>
   );
 }

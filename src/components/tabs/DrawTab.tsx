@@ -17,7 +17,7 @@ import { HandCursor } from "../HandCursor";
 import { TalkToIzuki } from "../TalkToIzuki";
 import { MemoryCard } from "../MemoryCard";
 import { TeachingCard } from "../TeachingCard";
-import { Kbd, Row, Section, Segmented, Toggle, Badge, cx } from "../ui";
+import { Kbd, Row, Section, Segmented, Toggle, cx } from "../ui";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import type { ShapeKind } from "../../lib/types";
@@ -97,7 +97,7 @@ export function DrawTab() {
         { label: "Behaviour", id: "draw-behaviour" },
       ]} />
       {/* ------------------------------------------------ hero */}
-      <div id="draw-hero" className="izk-card izk-grain relative overflow-hidden p-0">
+      <div id="draw-hero" className="izk-card relative overflow-hidden p-0">
         {/* live hand preview surface */}
         <div
           ref={previewRef}
@@ -113,17 +113,20 @@ export function DrawTab() {
             <div className="h-[9px] w-[74px] rounded-full bg-white/12" />
             <div className="h-[9px] w-[112px] rounded-full bg-white/7" />
           </div>
-          <div className="absolute right-[26px] top-[44px] h-[30px] w-[86px] rounded-[11px] border border-izk-violet/40 bg-izk-violet/15" />
+          <div
+            className="absolute right-[26px] top-[44px] h-[30px] w-[86px] rounded-[10px] border"
+            style={{ borderColor: "rgba(var(--izk-c), 0.4)", background: "rgba(var(--izk-c), 0.14)" }}
+          />
           <div className="absolute bottom-[26px] left-[26px] h-[26px] w-[150px] rounded-[9px] border border-white/10 bg-black/30" />
           <div
-            className="absolute bottom-[24px] right-[26px] h-[30px] w-[70px] rounded-full"
-            style={{ background: "#7C5CFF", opacity: 0.85 }}
+            className="absolute bottom-[24px] right-[26px] h-[30px] w-[70px] rounded-[9px]"
+            style={{ background: "rgb(var(--izk-c))", opacity: 0.85 }}
           />
 
           <HandCursor trail={settings.trail_length} size={36} />
 
           <div className="pointer-events-none absolute left-1/2 top-[8px] -translate-x-1/2 whitespace-nowrap">
-            <Badge tone="accent">live hand preview — move your mouse here</Badge>
+            <span className="nova-preview-note">Live hand preview — move your mouse here</span>
           </div>
         </div>
 
