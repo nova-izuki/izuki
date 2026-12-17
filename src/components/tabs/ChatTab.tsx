@@ -24,6 +24,7 @@ import { clarificationFor, continuesPrevious, friendlyProviderError, joinContinu
 import { isNoteStudyPrompt } from "../../lib/notes";
 import { answerOnScreenPrompt, answersOnScreenQuestion, forgetHistory, looksLikeDirections, MISSION_ADD, needsApps, opensAnApp, recentHistory, shareHistory, wantsDirectAnswer } from "../../lib/conversation";
 import { parseInstant } from "../../lib/instant";
+import { findScrollParent, followActionFor, isAtBottom } from "../../lib/scrollAnchor";
 
 /**
  * Izuki as a plain chat companion — no screen, no mouse. Ask anything,
@@ -798,13 +799,70 @@ export function ChatTab() {
   const settingsLoaded = useIzuki((s) => s.settingsLoaded);
   const openSetup = useIzuki((s) => s.setSetupOpen);
   const noBrain = settingsLoaded && !brainReady(settings);
-  // Braces, not an arrow that returns: newer WebView2 makes scrollIntoView
-  // return a promise, and a returned promise is taken as the effect's
-  // clean-up — "destroy is not a function", and the Chat tab crashed on every
-  // message.
+  // The chat scrolls in the window's <main> (classic and stage layouts), not
+  // inside its own card. Follow streaming text only while the reader is at
+  // the bottom; scrolling up during a reply must keep their place instead of
+  // snapping back on the next token.
+  const [showJump, setShowJump] = useState(false);
+  const scroller = useRef<HTMLElement | null>(null);
+  const following = useRef(true);
+  const autoTop = useRef(0);
+  const streaming = useRef(busy);
+  streaming.current = busy;
+
+  const scrollToEnd = (box: HTMLElement) => {
+    box.scrollTop = box.scrollHeight;
+    autoTop.current = box.scrollTop;
+  };
+
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    const box = findScrollParent(bottom.current);
+    if (!box) return;
+    scroller.current = box;
+    following.current = true;
+    setShowJump(false);
+    scrollToEnd(box);
+    const onScroll = () => {
+      const near = isAtBottom(box);
+      if (near) {
+        following.current = true;
+        autoTop.current = box.scrollTop;
+        setShowJump(false);
+        return;
+      }
+      // A scroll event queued by our own follow-scroll can arrive after the
+      // next token already grew the card. That is not the reader scrolling up.
+      if (following.current && box.scrollTop >= autoTop.current - 1) return;
+      following.current = false;
+      if (streaming.current) setShowJump(true);
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      box.removeEventListener("scroll", onScroll);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    const box = scroller.current ?? findScrollParent(bottom.current);
+    if (!box) return;
+    // The wheel/keyboard may have moved the page before its scroll event fires.
+    if (following.current && box.scrollTop < autoTop.current - 1) following.current = false;
+    if (followActionFor(following.current) === "follow") {
+      scrollToEnd(box);
+      setShowJump(false);
+    } else if (msgs.length) {
+      setShowJump(true);
+    } else {
+      setShowJump(false);
+    }
   }, [msgs]);
+
+  const jumpToLatest = () => {
+    const box = scroller.current ?? findScrollParent(bottom.current);
+    following.current = true;
+    setShowJump(false);
+    if (box) scrollToEnd(box);
+  };
 
   const refreshReminders = useCallback(() => void api.remindersList().then(setReminders).catch(() => undefined), []);
   useEffect(() => {
@@ -1909,6 +1967,20 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               </div>
             </div>
             )
+          )}
+          {showJump && (
+            <div className="pointer-events-none sticky bottom-2 z-20 flex justify-end pr-1">
+              <button
+                type="button"
+                onClick={jumpToLatest}
+                aria-label="Jump to latest"
+                title="Jump to the newest reply"
+                className="izk-no-drag pointer-events-auto flex h-[30px] items-center gap-1 rounded-full border border-white/15 bg-izk-base/90 px-3 text-[11px] font-semibold text-izk-ink shadow-[0_6px_18px_rgba(0,0,0,0.4)] backdrop-blur-md transition hover:bg-white/10"
+              >
+                <ChevronDown size={13} strokeWidth={2.4} />
+                Jump to latest
+              </button>
+            </div>
           )}
           <div ref={bottom} />
         </div>

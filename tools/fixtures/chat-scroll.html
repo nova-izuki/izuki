@@ -1,0 +1,62 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Chat scroll anchoring fixture</title></head>
+<body style="background:#0e0e11">
+<div id="app" style="height:100vh">
+  <main id="chat-scroller" class="izk-content" style="height:100vh;overflow-y:auto;padding:16px 20px;box-sizing:border-box">
+    <div style="max-width:900px;margin:0 auto"><div id="chat-root"></div></div>
+  </main>
+</div>
+<script>
+  // Dummy saved chats for switching chats while scrolled up. Seed them before
+  // ChatTab imports, because the tab reads its active chat and Recent chats
+  // from localStorage when it loads.
+  (() => {
+    const lines = (label, count) => Array.from({ length: count }, (_, i) =>
+      `${label} line ${String(i + 1).padStart(2, '0')}: dummy saved chat text.`).join('\n');
+    const activeMessages = [
+      { role: 'user', content: 'Active saved question: show my earlier chat.' },
+      { role: 'assistant', content: lines('Active saved answer', 6) },
+    ];
+    const otherMessages = [];
+    for (let i = 1; i <= 6; i++) {
+      otherMessages.push({ role: 'user', content: `Other saved question ${i}: dummy text.` });
+      otherMessages.push({ role: 'assistant', content: lines(`Other saved answer ${i}`, 24) });
+    }
+    localStorage.setItem('izuki.chat.active.v1', 'qa-active-chat');
+    localStorage.setItem('izuki.chat.v1', JSON.stringify({ rev: 1, session: 'qa-active-chat', messages: activeMessages }));
+    localStorage.setItem('izuki.chat.recent.v1', JSON.stringify([
+      { id: 'qa-active-chat', title: 'Active saved chat (dummy)', at: 1700000002000, rev: 1, renamed: true, messages: activeMessages },
+      { id: 'qa-other-chat', title: 'Saved other chat (dummy)', at: 1700000001000, rev: 2, renamed: true, messages: otherMessages },
+    ]));
+  })();
+</script>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { ChatTab } from '/src/components/tabs/ChatTab.tsx';
+import { api, emit, EV } from '/src/lib/ipc.ts';
+import '/src/styles.css';
+
+window.testCalls = { streams: [], cancels: [] };
+api.chatStreamWritten = async (id, history) => {
+  window.testCalls.streams.push({ id, history });
+};
+api.chatCancel = async (id) => {
+  window.testCalls.cancels.push(id);
+  return true;
+};
+api.aboutIzuki = async () => false;
+api.instantCommand = async () => null;
+api.remindersList = async () => [];
+api.cancelTask = async () => {};
+api.islandStatus = async () => ({ running: false, game: null });
+api.refreshReminders = async () => [];
+api.laterList = async () => [];
+
+window.emitDelta = (payload) => emit(EV.chatDelta, payload);
+window.importTurns = (turns) => emit(EV.chatImport, { title: 'Dummy chat', where: 'test', turns });
+
+createRoot(document.getElementById('chat-root')).render(React.createElement(ChatTab));
+window.testReady = true;
+</script>
+</body></html>
