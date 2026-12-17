@@ -56,6 +56,7 @@ import type {
   Callout,
 } from "../lib/types";
 import { CalloutLayer } from "./CalloutChips";
+import { useAppTheme } from "../hooks/useAppTheme";
 
 const TOOLS: Array<{ kind: ShapeKind; label: string; hint: string; icon: React.ReactNode; key: string }> = [
   { kind: "circle", label: "Circle", hint: "click here", icon: <Circle size={16} strokeWidth={2.3} />, key: "1" },
@@ -65,6 +66,9 @@ const TOOLS: Array<{ kind: ShapeKind; label: string; hint: string; icon: React.R
 ];
 
 export function OverlayCanvas() {
+  // The overlay is its own webview: put the app's colours here too, so the
+  // accent on callouts and overlay chrome matches the config panel.
+  useAppTheme();
   const stageHost = useRef<HTMLDivElement>(null);
   const surface = useRef<DrawSurface | null>(null);
   const promptRef = useRef<HTMLInputElement>(null);
