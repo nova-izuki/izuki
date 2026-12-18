@@ -201,7 +201,12 @@ pub enum Power {
 /// sleep". Bare words that mean other things ("restart" a video, "turn off"
 /// captions, "sign out" of a site, "go to sleep" to Izuki) need the PC named.
 pub fn power(said: &str) -> Option<Power> {
-    const PC: &[&str] = &[" my pc", " the pc", " my computer", " the computer", " my laptop", " the laptop", " windows", " the system"];
+    const PC: &[&str] = &[
+        " my pc", " the pc", " this pc",
+        " my computer", " the computer", " this computer",
+        " my laptop", " the laptop", " this laptop",
+        " windows", " the system",
+    ];
     let (n, _) = normalise(said);
     let named = PC.iter().find_map(|d| n.strip_suffix(d));
     let verb = named.unwrap_or(&n);
@@ -641,6 +646,11 @@ mod tests {
         assert_eq!(power("sign out of windows"), Some(SignOut));
         assert_eq!(power("log off"), Some(SignOut));
         assert_eq!(power("put my pc to sleep"), Some(Sleep));
+        // "This" names the PC too, not only "my" or "the".
+        assert_eq!(power("shut down this computer"), Some(ShutDown));
+        assert_eq!(power("turn off this laptop"), Some(ShutDown));
+        assert_eq!(power("restart this pc"), Some(Restart));
+        assert_eq!(power("put this computer to sleep"), Some(Sleep));
         // Words that mean something else without the PC named.
         for other in ["restart", "turn off", "sign out", "go to sleep", "restart the video", "turn off captions", "shut down chrome", "sleep"] {
             assert_eq!(power(other), None, "{other}");
