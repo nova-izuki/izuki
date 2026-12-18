@@ -492,6 +492,24 @@ pub fn snooze(text: &str, minutes: i64) -> Reminder {
 /// Pull every `[REMIND … | …]` out of a reply, setting each one. Returns the
 /// reply without them.
 pub fn take_tags(reply: &str) -> String {
+    tags(reply, true)
+}
+
+/// The reply without its tags, none of them set: a model that added a
+/// reminder nobody asked for (seen 2026-12-18: "tell me wassup" while driving
+/// the screen set "Wassup greeting delivered" for that same minute).
+pub fn strip_tags(reply: &str) -> String {
+    tags(reply, false)
+}
+
+/// The person's words ask for a reminder, an alarm or a planned day.
+pub fn asked_for(said: &str) -> bool {
+    let s = said.to_lowercase().replace('\u{2019}', "'");
+    ["remind", "alarm", "wake me", "timer", "forget", "plan my", "plan out", "schedule", "my day", "my week"].iter().any(|w| s.contains(w))
+}
+
+fn tags(reply: &str, set: bool) -> String {
+    let now = Local::now().timestamp_millis();
     let mut out = String::with_capacity(reply.len());
     let mut rest = reply;
     let mut added = false;
@@ -502,15 +520,17 @@ pub fn take_tags(reply: &str) -> String {
         let after = &rest[start..];
         let end = after.find(']').map(|e| e + 1).unwrap_or(after.len());
         let tag = &after[..end];
-        if let Some(what) = tag.strip_prefix("[REMIND-CANCEL") {
+        if !set {
+            eprintln!("[remind] left out a reminder nobody asked for");
+        } else if let Some(what) = tag.strip_prefix("[REMIND-CANCEL") {
             // (Tells the lists itself when one goes.)
             cancel_tag(what.trim_end_matches(']').trim());
         } else if tag.starts_with("[ALARM") {
-            if let Some((at, text, repeat)) = parse_alarm(tag) {
+            if let Some((at, text, repeat)) = parse_alarm(tag).filter(|(at, ..)| still_ahead(*at, now)) {
                 add_full(at, &text, true, &repeat);
                 added = true;
             }
-        } else if let Some((at, text)) = parse_tag(tag) {
+        } else if let Some((at, text)) = parse_tag(tag).filter(|(at, _)| still_ahead(*at, now)) {
             add(at, &text);
             added = true;
         }
@@ -523,6 +543,16 @@ pub fn take_tags(reply: &str) -> String {
         }
     }
     out.trim().to_string()
+}
+
+/// A reminder for this minute or one already gone isn't one anybody asked
+/// for: "in a minute" is always the next minute or later.
+fn still_ahead(at: i64, now: i64) -> bool {
+    let ok = at > now;
+    if !ok {
+        eprintln!("[remind] left out a reminder for a time already here");
+    }
+    ok
 }
 
 /// `[ALARM 2026-09-30 07:00 | Wake up | weekdays]` (label and repeat optional).
@@ -768,6 +798,21 @@ mod tests {
         // Nothing set.
         let (said, _) = plan_cancel("cancel my reminder", &[]).unwrap();
         assert!(said.contains("don't have any"), "{said}");
+    }
+
+    #[test]
+    fn only_a_reminder_someone_asked_for_is_set() {
+        assert!(asked_for("remind me to call mum at 5"));
+        assert!(asked_for("Wake me up at 7"));
+        assert!(!asked_for("Open vs code and tell me wassup"));
+        // Not asked: the tag goes, nothing is set (no data folder touched).
+        assert_eq!(strip_tags("Wassup!\n[REMIND 2030-01-02 17:05 | Wassup greeting delivered]"), "Wassup!");
+        // Asked, but for a minute already gone: never set, never rung.
+        let now = Local::now();
+        let gone = format!("Done.\n[REMIND {} | Wassup greeting delivered]", now.format("%Y-%m-%d %H:%M"));
+        assert_eq!(take_tags(&gone), "Done.");
+        assert!(!still_ahead(now.timestamp_millis(), now.timestamp_millis()));
+        assert!(still_ahead(now.timestamp_millis() + 60_000, now.timestamp_millis()));
     }
 
     #[test]
