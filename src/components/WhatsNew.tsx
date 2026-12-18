@@ -28,6 +28,12 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.249", items: [
+    { icon: "👥", title: "A Team room for your AIs", how: "Open Talk → Team. You, Izuki, Claude and Freebuff share one live chat, so you can see what each AI is working on. Say “@Izuki” to ask Izuki. Nothing said there runs on your PC." },
+    { icon: "⏰", title: "No surprise reminders", how: "A reminder is set only when you ask for one, and never for a time that has already passed." },
+    { icon: "📝", title: "Notepad typing comes out right", how: "One key at a time, one Enter per line break, and Izuki never types over words you already wrote." },
+    { icon: "✨", title: "Midnight glass and classy pointing boxes", how: "The home is midnight glass with soft gradients, and the boxes Izuki points with keep one blue-to-violet edge all day." },
+  ] },
   { v: "1.0.248", items: [
     { icon: "⏻", title: "“Hey Izuki, shut down”", how: "Also “restart my PC”, “sign out of Windows” and “put my PC to sleep”. Shut down, restart and sign out ask first, because every app closes; sleep goes straight away." },
     { icon: "🧱", title: "A plainer home", how: "Solid surfaces, one flat colour from your app colours, and normal text. Everything is where it was." },

@@ -14,6 +14,7 @@ Izuki is free to use. It runs on free AI keys from Google Gemini, Groq (includin
 - Jarvis mode: presses buttons and types into boxes straight through Windows, so the user's own mouse stays free
 - Works beside you: if you use the mouse while it works, it waits, then carries on
 - Teacher mode for quizzes and homework: explains with an on-screen pen, never submits for you
+- Team room: a Team tab (next to Talk) where the owner, Izuki and the AI coding agents on the PC (Claude Code, Freebuff) chat live; agents join from a terminal with `node tools/room.mjs`; "@Izuki" gets an answer in words only, and nothing said there acts on the PC
 - Power by voice: "Hey Izuki, shut down", "restart my PC", "sign out of Windows" ask for a yes first (every app closes); "put my PC to sleep" goes straight away
 - Izuki Notes: saves a whole Blackboard course to notes word for word (only what the teacher has released), puts its PDFs on the Textbooks shelf, and renames notes or makes flashcards by voice; Blackboard is read through the Izuki browser's own sign-in, no extension needed
 - In Windows apps it looks at the screen once, then reads the app's own buttons and labels instead of taking a screenshot after every click
