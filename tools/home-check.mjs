@@ -86,32 +86,32 @@ const inputValue = () => evaluate(`document.querySelector('#draw-command-input')
     assert.equal(await text('.nova-live .nova-eyebrow'), 'Live', 'the stage names its live state');
     assert.ok((await text('.nova-live-word')).length > 0, 'the live word is real');
     const submit = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.nova-ask button[type="submit"]')); return { img: s.backgroundImage, bg: s.backgroundColor, fg: s.color }; })()`);
-    assert.equal(submit.img, 'none', 'the accent is one flat colour, not a gradient');
-    assert.notEqual(submit.bg, 'rgba(0, 0, 0, 0)', 'the send button has the flat accent fill');
-    assert.equal(submit.fg, 'rgb(8, 17, 31)', 'dark glyph on the accent');
-    const plain = await evaluate(`(() => {
+    assert.match(submit.img, /linear-gradient/, 'the send button wears the theme gradient');
+    assert.equal(submit.fg, 'rgb(8, 17, 31)', 'dark glyph on the gradient');
+    const look = await evaluate(`(() => {
       const h = document.querySelector('.nova-hero h1');
       const e = h?.querySelector('em');
       const shown = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el).display : 'missing'; };
-      const dock = getComputedStyle(document.querySelector('.nova-dock'));
-      const col = getComputedStyle(document.querySelector('.nova-stage-col'));
+      const blurOf = (sel) => { const st = getComputedStyle(document.querySelector(sel)); return st.backdropFilter && st.backdropFilter !== 'none' ? st.backdropFilter : st.webkitBackdropFilter; };
+      const sheet = getComputedStyle(document.querySelector('.izk-sheet'));
       return {
-        h: h ? getComputedStyle(h).color : '',
-        em: e ? getComputedStyle(e).color : '',
         emImg: e ? getComputedStyle(e).backgroundImage : '',
+        emFill: e ? getComputedStyle(e).webkitTextFillColor : '',
         aurora: shown('.izk-aurora'), cosmic: shown('.izk-cosmic'), live: shown('.izk-live'),
         pointer: shown('.izk-pointer-light'), sweep: getComputedStyle(document.querySelector('.izk-sheet'), '::before').display,
-        dockBlur: dock.backdropFilter, colBlur: col.backdropFilter,
+        sheetBg: sheet.backgroundImage,
+        dockBlur: blurOf('.nova-dock'), colBlur: blurOf('.nova-stage-col'),
       };
     })()`);
-    assert.equal(plain.em, plain.h, 'the headline is one plain colour');
-    assert.equal(plain.emImg, 'none', 'no gradient on the headline word');
-    assert.equal(plain.aurora, 'none', 'no aurora blobs behind the page');
-    assert.equal(plain.cosmic, 'none', 'no starfield behind the page');
-    assert.equal(plain.pointer, 'none', 'no pointer light behind the page');
-    assert.equal(plain.sweep, 'none', 'no glass sweep over the page');
-    assert.equal(plain.dockBlur, 'none', 'the dock is solid, not frosted glass');
-    assert.equal(plain.colBlur, 'none', 'the stage panel is solid, not frosted glass');
+    assert.match(look.emImg, /linear-gradient/, 'the headline word wears the gradient');
+    assert.notEqual(look.aurora, 'none', 'the aurora light sits behind the page');
+    assert.equal(look.cosmic, 'none', 'no starfield behind the page');
+    assert.equal(look.pointer, 'none', 'no pointer light behind the page');
+    assert.equal(look.live, 'none', 'no moving field behind the page');
+    assert.notEqual(look.sweep, 'none', 'the glass sweep lies over the page');
+    assert.match(look.sheetBg, /radial-gradient/, 'the sheet has layered gradient light');
+    assert.notEqual(look.dockBlur, 'none', 'the dock is frosted glass');
+    assert.notEqual(look.colBlur, 'none', 'the stage panel is frosted glass');
     assert.ok((await evaluate('document.documentElement.scrollWidth')) <= 1280, 'no sideways scroll at 1280');
 
     // --- every starter still starts its real sentence, and the lists open ---
