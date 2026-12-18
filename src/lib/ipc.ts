@@ -1019,6 +1019,9 @@ export const api = {
   /** Is the Izuki browser extension connected? */
   extStatus: () => call<boolean>("ext_status", undefined, () => false),
   extInfo: () => call<{ connected: boolean; version: string | null; latest: string; outdated: boolean }>("ext_info", undefined, () => ({ connected: false, version: null, latest: "", outdated: false })),
+  /** The team room: the owner and the AIs on this PC (room.rs). */
+  roomList: (limit = 200) => call<RoomMsg[]>("room_list", { limit }, () => []),
+  roomSay: (text: string) => call<RoomMsg>("room_say", { text }, () => ({ at: Date.now(), from: "Owner", text })),
   /** Nova Notes. */
   notesList: () => call<Note[]>("notes_list", undefined, () => []),
   notesFocus: (id: string, practice = false) => call<void>("notes_focus", { id, practice }, () => undefined),
@@ -1592,7 +1595,12 @@ export const api = {
 // Event names — keep in sync with src-tauri/src/events.rs
 // ---------------------------------------------------------------------------
 
+/** One message in the team room. */
+export type RoomMsg = { at: number; from: string; text: string };
+
 export const EV = {
+  /** New messages in the team room (room.rs). */
+  room: "izuki://room",
   /** Put the Island at the top centre / left / right (Settings → Island). */
   islandPlace: "izuki://island-place",
   overlayOpen: "izuki://overlay-open",

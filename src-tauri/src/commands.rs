@@ -1804,6 +1804,18 @@ pub fn ext_info() -> serde_json::Value {
     serde_json::json!({ "connected": crate::ext::connected(), "version": crate::ext::version(), "latest": crate::ext::LATEST, "outdated": crate::ext::outdated() })
 }
 
+/// The team room's newest messages (room.rs).
+#[tauri::command]
+pub async fn room_list(limit: usize) -> R<Vec<crate::room::Msg>> {
+    blocking(move || crate::room::list(limit.min(500))).await
+}
+
+/// The owner writes in the team room.
+#[tauri::command]
+pub async fn room_say(text: String) -> R<crate::room::Msg> {
+    blocking(move || crate::room::say(crate::room::OWNER, &text).map_err(err)).await?
+}
+
 /// Nova Notes, newest first.
 #[tauri::command]
 pub async fn notes_list() -> R<Vec<crate::notes::Note>> {

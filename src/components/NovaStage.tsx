@@ -17,6 +17,7 @@ import {
   Pause,
   Play,
   Square,
+  Users,
 } from "lucide-react";
 import { api, emit, EV, on, type InboxItem, type Mission, type Skill } from "../lib/ipc";
 import { skillTrusted } from "../lib/skills";
@@ -62,7 +63,10 @@ const PLACES: Array<{
     id: "talk",
     label: "Talk",
     icon: <MessageCircle size={18} strokeWidth={1.7} />,
-    tabs: [{ value: "chat", label: "Talk", icon: null }],
+    tabs: [
+      { value: "chat", label: "Talk", icon: <MessageCircle size={13} strokeWidth={2} /> },
+      { value: "team", label: "Team", icon: <Users size={13} strokeWidth={2} /> },
+    ],
   },
   {
     id: "library",
