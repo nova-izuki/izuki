@@ -1816,6 +1816,12 @@ pub async fn room_say(text: String) -> R<crate::room::Msg> {
     blocking(move || crate::room::say(crate::room::OWNER, &text).map_err(err)).await?
 }
 
+/// The AIs on this PC the team room can connect (Team tab).
+#[tauri::command]
+pub async fn room_agents() -> R<Vec<crate::room::Agent>> {
+    blocking(crate::room::agents).await
+}
+
 /// Nova Notes, newest first.
 #[tauri::command]
 pub async fn notes_list() -> R<Vec<crate::notes::Note>> {
