@@ -407,6 +407,7 @@ export const MOCK_SETTINGS: Settings = {
   shopify_store: "",
   shopify_token: "",
   island_reactions: false,
+  team_connected: false,
   quiet_hours: "",
   n8n_hooks: [],
   n8n_url: "",
@@ -1022,6 +1023,13 @@ export const api = {
   /** The team room: the owner and the AIs on this PC (room.rs). */
   roomList: (limit = 200) => call<RoomMsg[]>("room_list", { limit }, () => []),
   roomSay: (text: string) => call<RoomMsg>("room_say", { text }, () => ({ at: Date.now(), from: "Owner", text })),
+  roomAgents: () => call<RoomAgent[]>("room_agents", {}, () => [
+    { name: "Izuki", found: true, answers: true, busy: false, note: "Answers @Izuki" },
+    { name: "ChatGPT", found: true, answers: true, busy: false, note: "Answers @ChatGPT" },
+    { name: "Claude", found: true, answers: true, busy: false, note: "Answers @Claude" },
+    { name: "Gemini", found: false, answers: false, busy: false, note: "Not on this PC" },
+    { name: "Freebuff", found: true, answers: false, busy: false, note: "Posts here by itself while it works" },
+  ]),
   /** Nova Notes. */
   notesList: () => call<Note[]>("notes_list", undefined, () => []),
   notesFocus: (id: string, practice = false) => call<void>("notes_focus", { id, practice }, () => undefined),
@@ -1596,11 +1604,14 @@ export const api = {
 // ---------------------------------------------------------------------------
 
 /** One message in the team room. */
-export type RoomMsg = { at: number; from: string; text: string };
+export type RoomMsg = { at: number; from: string; text: string; auto?: boolean };
+/** An AI on this PC the team room can connect (room.rs `Agent`). */
+export type RoomAgent = { name: string; found: boolean; answers: boolean; busy: boolean; note: string };
 
 export const EV = {
   /** New messages in the team room (room.rs). */
   room: "izuki://room",
+  roomAgents: "izuki://room-agents",
   /** Put the Island at the top centre / left / right (Settings → Island). */
   islandPlace: "izuki://island-place",
   overlayOpen: "izuki://overlay-open",

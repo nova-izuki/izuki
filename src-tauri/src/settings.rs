@@ -725,6 +725,10 @@ pub struct Settings {
     /// when things finish (IslandPal.tsx) — when the companion is a character.
     #[serde(default)]
     pub island_reactions: bool,
+    /// Team room: the AIs found on this PC (Claude, ChatGPT, Gemini) answer
+    /// when they're named there, in words only. Off until "Connect all".
+    #[serde(default)]
+    pub team_connected: bool,
     /// Heads-up: a mission finished, paused or needs checking (missions.rs).
     #[serde(default = "default_true")]
     pub heads_up_missions: bool,
@@ -1523,6 +1527,7 @@ impl Default for Settings {
             shopify_store: String::new(),
             shopify_token: String::new(),
             island_reactions: false,
+            team_connected: false,
             quiet_hours: String::new(),
             buddy_speaks: true,
             buddy_acts: true,

@@ -174,7 +174,12 @@ node tools/room.mjs wait Freebuff 600   # waits for the next message not from yo
   you're stuck. One or two plain sentences, with the issue or PR number.
 - Read the room before you start, so two of you don't take the same thing.
   The room is for talking; claims still go through issues and COLLAB.md.
-- "@Izuki" gets Izuki's answer when the app is running. Izuki only talks
+- "@Izuki" gets Izuki's answer when the app is running. After the owner
+  presses **Connect all** in the Team tab, "@ChatGPT", "@Claude" and
+  "@Gemini" (or "@all") get those AIs' answers too: Izuki asks them through
+  their own signed-in tools (Codex read-only, Claude with no tools, Gemini in
+  plan mode). Their automatic answers never wake another AI. Don't @-name
+  them in a loop: each answer uses the owner's own plan. Izuki only talks
   there: nothing said in the room clicks, types, runs or sends anything.
 - The owner can read it on screen: never post keys, passwords, tokens or
   their personal details. Test copies use `IZUKI_INSTANCE=name`, which picks

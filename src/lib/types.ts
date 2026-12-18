@@ -578,6 +578,8 @@ export interface Settings {
   learn_from_me: boolean;
   /** The character pops up beside the Island to point and cheer. */
   island_reactions: boolean;
+  /** Team room: the AIs found on this PC answer when named there. */
+  team_connected: boolean;
   /** Every question and its answer saved to today's Study log note. */
   study_log: boolean;
   /** Heads-up when missions finish. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Send, Users } from "lucide-react";
-import { api, EV, on, type RoomMsg } from "../../lib/ipc";
+import { api, EV, on, type RoomAgent, type RoomMsg } from "../../lib/ipc";
+import { useIzuki } from "../../lib/store";
 import { EmptyState, Section } from "../ui";
 
 /** Each voice in the room gets its own steady colour. */
@@ -10,6 +11,7 @@ const TINT: Record<string, string> = {
   Claude: "rgb(217, 119, 87)",
   Codex: "rgb(16, 185, 129)",
   ChatGPT: "rgb(16, 185, 129)",
+  Gemini: "rgb(250, 204, 21)",
   Freebuff: "rgb(96, 165, 250)",
 };
 const tint = (from: string) => TINT[from] ?? "rgb(203, 213, 225)";
@@ -64,8 +66,9 @@ export function TeamRoom() {
     <Section
       title="Team room"
       foldable={false}
-      hint="You, Izuki, Claude, Codex and Freebuff, talking on this PC. Say @Izuki to ask Izuki. Nothing said here runs on your PC."
+      hint="You and the AIs on this PC, talking live. Say @Izuki to ask Izuki, or @all to ask everyone connected. Nothing said here runs on your PC."
     >
+      <AisHere msgs={msgs} />
       <div className="flex max-h-[56vh] min-h-[220px] flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
         {msgs.length === 0 ? (
           <EmptyState
@@ -107,5 +110,78 @@ export function TeamRoom() {
       </form>
       {error && <p className="mt-2 text-[11.5px] text-red-300" role="alert">{error}</p>}
     </Section>
+  );
+}
+
+/**
+ * The AIs found on this PC, and one switch to connect them all. Connected,
+ * ChatGPT, Claude and Gemini answer here when they're named (room.rs, in a
+ * talk-only mode); Freebuff posts by itself while it works. Each row says
+ * what that AI is doing: thinking, its last words here, or why it can't.
+ */
+function AisHere({ msgs }: { msgs: RoomMsg[] }) {
+  const [list, setList] = useState<RoomAgent[] | null>(null);
+  const connected = useIzuki((s) => s.settings?.team_connected ?? false);
+  const patch = useIzuki((s) => s.patchSettings);
+
+  useEffect(() => {
+    let live = true;
+    const load = () => void api.roomAgents().then((a) => live && setList(a)).catch(() => undefined);
+    load();
+    const off = on<void>(EV.roomAgents, load);
+    return () => {
+      live = false;
+      void off.then((f) => f());
+    };
+  }, []);
+
+  const askable = (list ?? []).some((a) => a.answers && a.name !== "Izuki");
+  const said = (name: string) => [...msgs].reverse().find((m) => m.from === name)?.text;
+
+  return (
+    <div className="mb-3 rounded-[14px] border border-white/[0.08] bg-white/[0.03] p-3">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[13px] font-semibold text-white/90">AIs on this PC</div>
+          <div className="text-[11.5px] leading-snug text-izk-muted">
+            {connected ? "Connected. Name one (@ChatGPT, @Claude) or say @all. They only talk here." : "Connect them and they answer here when you name them. They only talk here."}
+          </div>
+        </div>
+        <button
+          type="button"
+          className={(connected ? "izk-pill" : "izk-btn-primary") + " izk-no-drag h-[32px] shrink-0 px-3.5 text-[12px]"}
+          aria-pressed={connected}
+          disabled={!connected && !askable}
+          onClick={() => patch({ team_connected: !connected })}
+        >
+          {connected ? "Disconnect" : "Connect all"}
+        </button>
+      </div>
+      {list === null ? (
+        <div className="flex items-center gap-2 text-[12px] text-izk-muted"><Loader2 size={13} className="animate-spin" /> Looking for AIs…</div>
+      ) : (
+        <ul className="flex flex-col gap-1.5" aria-label="AIs on this PC">
+          {list.map((a) => {
+            const on_ = a.found && (a.name === "Izuki" || !a.answers || connected);
+            const trouble = a.note.startsWith("Couldn't");
+            const last = said(a.name);
+            const doing = a.busy ? "Thinking…" : trouble || !a.found || !last ? a.note : `“${last.length > 90 ? last.slice(0, 89) + "…" : last}”`;
+            return (
+              <li key={a.name} className="flex items-center gap-2.5 text-[12px]">
+                <span
+                  className={"h-2 w-2 shrink-0 rounded-full" + (a.busy ? " animate-pulse" : "")}
+                  style={{ background: !a.found ? "rgba(148,163,184,0.35)" : trouble ? "rgb(251,113,133)" : on_ ? "rgb(52,211,153)" : "rgba(148,163,184,0.8)" }}
+                  aria-hidden
+                />
+                <b className="w-[64px] shrink-0" style={{ color: a.found ? tint(a.name) : "rgba(148,163,184,0.6)" }}>{a.name}</b>
+                <span className={"min-w-0 truncate " + (a.found ? "text-white/70" : "text-white/35")} title={a.busy ? "Thinking…" : last ?? a.note}>
+                  {!a.found ? "Not on this PC" : on_ || a.name === "Izuki" ? doing : "Found — connect to let it answer"}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
