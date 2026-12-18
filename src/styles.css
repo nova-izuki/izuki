@@ -1317,7 +1317,7 @@ html[data-backdrop="tabbed"] .izk-card {
    arrows and the mouse wheel move it sideways; it never wraps into rows. */
 .izk-jumpbar {
   position: sticky;
-  top: var(--jump-top, -16px);
+  top: -16px;
   z-index: 20;
   display: flex;
   align-items: center;
@@ -1350,7 +1350,7 @@ html[data-backdrop="tabbed"] .izk-card {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 1px;
+  padding: 1px 8px 1px 1px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;

@@ -49,8 +49,6 @@ const press = async (key, code, vk) => {
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   await pause(160);
 };
-const activeTab = () =>
-  evaluate(`document.querySelector('.nova-subnav button[aria-selected="true"] .nova-tab-text')?.textContent?.trim() || ''`);
 const waitTab = (label) =>
   wait(`document.querySelector('.nova-subnav button[aria-selected="true"] .nova-tab-text')?.textContent?.trim() === ${JSON.stringify(label)}`);
 const clickDock = async (title) => {
@@ -122,10 +120,18 @@ const noSideways = async (width) => {
     await shot('tabs-home-1280');
     await noSideways(1280);
 
-    // --- Library: five real tabs, a glass deck, and a sliding gradient pill.
-    await clickDock('Library');
+    // --- Library: a real dock click opens it, and the labels fold back once the pointer leaves.
+    const libraryDock = await evaluate(`(() => { const b = [...document.querySelectorAll('.nova-dock-btn')].find((x) => x.title === 'Library'); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: libraryDock.x, y: libraryDock.y, button: 'left', clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: libraryDock.x, y: libraryDock.y, button: 'left', clickCount: 1 });
     await wait(`document.querySelectorAll('.nova-subnav button').length === 5`);
     await waitTab('Apps');
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 820, y: 520 });
+    await pause(900);
+    const folded = await evaluate(`(() => { const d = document.querySelector('.nova-dock'); const b = d.querySelector('.nova-dock-btn'); return { width: b.getBoundingClientRect().width, ring: d.matches(':has(:focus-visible)') }; })()`);
+    assert.ok(folded.width <= 60, `dock labels fold back after a real click and moving away (got ${folded.width})`);
+    assert.equal(folded.ring, false, 'a mouse click does not keep the dock in its keyboard-open state');
+    // --- Library: five real tabs, a glass deck, and a sliding gradient pill.
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll('.nova-subnav button .nova-tab-text')].map((e) => e.textContent.trim())`),
       ['Apps', 'Notes', 'Files', 'Flows', 'Watchers'],
@@ -160,11 +166,14 @@ const noSideways = async (width) => {
     await press('Home', 'Home', 36);
     await waitTab('Apps');
     assert.equal(await evaluate('document.activeElement?.dataset?.tab'), 'apps', 'Home returns to Apps');
-    await shot('tabs-library-notes-1280');
+    await evaluate('document.activeElement?.blur()');
 
     // Every Library tab still opens its own page.
     await clickSub('Notes');
     await wait(`document.querySelector('#notes-capture') || document.querySelector('#notes-list')`);
+    await shot('tabs-library-notes-1280');
+    await clickSub('Files');
+    await wait(`document.body.innerText.includes('Smart File Organizer')`);
     await clickSub('Flows');
     await wait(`document.querySelector('#flows-list')`);
     await shot('tabs-library-flows-1280');
@@ -173,6 +182,12 @@ const noSideways = async (width) => {
     await shot('tabs-library-watchers-1280');
     const watchChip = await evaluate(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || ''`);
     assert.match(watchChip, /Your watchers/i, 'the section rail marks the part in view (Your watchers)');
+    await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('How they work'))?.click()`);
+    await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim().includes('How they work')`, 5000);
+    await pause(500);
+    const howChip = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); return { text: a ? a.textContent.trim() : '', inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1 }; })()`);
+    assert.match(howChip.text, /How they work/i, 'clicking How they work picks it');
+    assert.ok(howChip.inRail, 'the picked watcher chip stays inside the rail');
 
     // --- Apps: the section rail is one glass row, not a wall of chips.
     await clickSub('Apps');
@@ -191,18 +206,27 @@ const noSideways = async (width) => {
     assert.ok(bar.h <= 50, `the section rail stays slim (got ${bar.h}px)`);
     assert.ok(bar.overflow, 'Apps has more sections than fit');
     assert.ok(bar.arrows >= 1, 'an edge arrow shows when there are more sections');
-    const railBox = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const railBox = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.x + Math.min(r.width / 2, 140), y: r.y + r.height / 2 }; })()`);
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: railBox.x, y: railBox.y });
-    const beforeWheel = await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollLeft`);
-    await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); r.dispatchEvent(new WheelEvent('wheel', { deltaY: 140, bubbles: true, cancelable: true })); })()`);
-    await pause(200);
-    const afterWheel = await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollLeft`);
-    assert.ok(afterWheel > beforeWheel, `the mouse wheel moves the section rail (${beforeWheel} → ${afterWheel})`);
+    await evaluate(`(() => { document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); window.__wheelPrevented = null; window.addEventListener('wheel', (e) => { window.__wheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: railBox.x, y: railBox.y, deltaX: 0, deltaY: 140 });
+    await pause(350);
+    const wheelMid = await evaluate(`(() => ({ left: document.querySelector('.izk-jumpbar-rail').scrollLeft, prevented: window.__wheelPrevented }))()`);
+    assert.ok(wheelMid.left > 10, `the mouse wheel moves the section rail (got ${wheelMid.left})`);
+    assert.equal(wheelMid.prevented, true, 'the rail takes the wheel while it can move');
     await shot('tabs-library-apps-jump-1280');
     const afterArrow = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); const before = r.scrollLeft; document.querySelector('.izk-jump-arrow.is-right')?.click(); return before; })()`);
-    await pause(600);
+    await pause(700);
     const nowScroll = await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollLeft`);
     assert.ok(nowScroll > afterArrow, `the right arrow moves the section rail (${afterArrow} → ${nowScroll})`);
+    // At the right end the wheel falls through and scrolls the page.
+    await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); r.scrollTo({ left: r.scrollWidth, behavior: 'instant' }); document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); window.__wheelPrevented = null; window.addEventListener('wheel', (e) => { window.__wheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await pause(250);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: railBox.x, y: railBox.y, deltaX: 0, deltaY: 140 });
+    await pause(500);
+    const wheelEdge = await evaluate(`(() => ({ prevented: window.__wheelPrevented, page: document.querySelector('.nova-content').scrollTop }))()`);
+    assert.equal(wheelEdge.prevented, false, 'the wheel falls through at the rail end');
+    assert.ok(wheelEdge.page > 0, `the page scrolls when the rail is at its end (got ${wheelEdge.page})`);
     await evaluate(`document.querySelectorAll('.izk-jump-chip')[0].click()`);
     await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim().includes('Connect')`);
     await pause(800);
@@ -212,27 +236,65 @@ const noSideways = async (width) => {
     // The rail follows down the page as one row.
     await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 420, behavior: 'instant' })`);
     await pause(500);
-    const stuck = await evaluate(`(() => { const c = document.querySelector('.nova-content').getBoundingClientRect(); const b = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { cTop: c.top, bTop: b.top, bBottom: b.bottom, h: b.height, stuck: document.querySelector('.izk-jumpbar').dataset.stuck }; })()`);
+    const stuck = await evaluate(`(() => { const c = document.querySelector('.nova-content').getBoundingClientRect(); const b = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { cTop: c.top, bTop: b.top, h: b.height, stuck: document.querySelector('.izk-jumpbar').dataset.stuck }; })()`);
     assert.equal(stuck.stuck, 'true', 'the section rail marks itself stuck');
     assert.ok(stuck.bTop >= stuck.cTop - 0.5 && stuck.bTop <= stuck.cTop + 6, `the stuck rail sits at the top of the page, not clipped (${JSON.stringify(stuck)})`);
     assert.ok(stuck.h <= 50, `the stuck rail stays one slim row (got ${stuck.h}px)`);
     await shot('tabs-library-apps-scrolled-1280');
+    // At the bottom of a long page the last section is marked and the rail brings it into view.
+    await evaluate(`(() => { const c = document.querySelector('.nova-content'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); })()`);
+    let bottomChip = { text: '', inRail: false };
+    for (let i = 0; i < 30; i++) {
+      bottomChip = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); return { text: a ? a.textContent.trim() : '', inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1 }; })()`);
+      if (/Automations/i.test(bottomChip.text) && bottomChip.inRail) break;
+      await pause(150);
+    }
+    assert.match(bottomChip.text, /Automations/i, `the last section is marked at the bottom of Apps (got ${bottomChip.text})`);
+    assert.ok(bottomChip.inRail, 'the active chip is scrolled into the rail at the bottom');
 
     // --- Settings: twenty sections in one row; a jump opens and lands below it.
     await clickDock('Settings');
     await clickSub('Settings');
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
     await wait(`document.querySelectorAll('.izk-jump-chip').length === 20`);
-    await pause(400);
+    await pause(500);
     const settingsBar = await evaluate(`(() => { const n = document.querySelector('.izk-jumpbar'); return { h: n.getBoundingClientRect().height, rows: new Set([...document.querySelectorAll('.izk-jump-chip')].map((c) => Math.round(c.getBoundingClientRect().top))).size }; })()`);
     assert.equal(settingsBar.rows, 1, 'all Settings sections stay on one row');
     assert.ok(settingsBar.h <= 50, `the Settings section rail stays slim (got ${settingsBar.h}px)`);
     await shot('tabs-settings-1280');
     await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Shortcuts'))?.click()`);
     await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim().includes('Shortcuts')`, 5000);
-    await pause(500);
-    const settingsLand = await evaluate(`(() => { const n = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const s = document.querySelector('#settings-shortcuts').getBoundingClientRect(); return { navBottom: n.bottom, secTop: s.top }; })()`);
-    assert.ok(settingsLand.secTop >= settingsLand.navBottom + 4, `Settings Shortcuts lands below the rail (${JSON.stringify(settingsLand)})`);
+    let settingsLand = { navBottom: 0, secTop: 0 };
+    for (let i = 0; i < 30; i++) {
+      settingsLand = await evaluate(`(() => { const n = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const s = document.querySelector('#settings-shortcuts').getBoundingClientRect(); return { navBottom: n.bottom, secTop: s.top }; })()`);
+      if (settingsLand.secTop >= settingsLand.navBottom + 4 && settingsLand.secTop <= settingsLand.navBottom + 40) break;
+      await pause(150);
+    }
+    assert.ok(settingsLand.secTop >= settingsLand.navBottom + 4 && settingsLand.secTop <= settingsLand.navBottom + 40, `Settings Shortcuts lands below the rail (${JSON.stringify(settingsLand)})`);
     await shot('tabs-settings-jump-1280');
+    // The last Settings section is marked at the bottom, and the active chip scrolls into the rail.
+    await evaluate(`(() => { const c = document.querySelector('.nova-content'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); })()`);
+    let settingsBottom = { text: '', inRail: false };
+    for (let i = 0; i < 30; i++) {
+      settingsBottom = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); return { text: a ? a.textContent.trim() : '', inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1 }; })()`);
+      if (/Updates/i.test(settingsBottom.text) && settingsBottom.inRail) break;
+      await pause(150);
+    }
+    assert.match(settingsBottom.text, /Updates/i, `the last Settings chip is marked at the bottom (got ${settingsBottom.text})`);
+    assert.ok(settingsBottom.inRail, `the active Settings chip scrolls into the rail (${JSON.stringify(settingsBottom)})`);
+    // The farthest Settings jump works from the top too.
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(400);
+    await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Updates'))?.click()`);
+    await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim().includes('Updates')`, 5000);
+    let updates = { text: '', inRail: false };
+    for (let i = 0; i < 30; i++) {
+      updates = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); return { text: a.textContent.trim(), inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1 }; })()`);
+      if (/Updates/i.test(updates.text) && updates.inRail) break;
+      await pause(150);
+    }
+    assert.match(updates.text, /Updates/i, 'clicking Updates marks it');
+    assert.ok(updates.inRail, 'the clicked Updates chip scrolls into the rail');
     await noSideways(1280);
 
     // Talk still shows both tabs and keeps its own page.
@@ -249,6 +311,7 @@ const noSideways = async (width) => {
     await pause(500);
     await clickDock('Library');
     await clickSub('Apps');
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
     await pause(500);
     const mid = await evaluate(`(() => {
       const btns = [...document.querySelectorAll('.nova-subnav button')].map((b) => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, h: r.height }; });
@@ -269,21 +332,35 @@ const noSideways = async (width) => {
     await noSideways(460);
     const small = await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); return { sw: r.scrollWidth, cw: r.clientWidth, left: r.scrollLeft }; })()`);
     assert.ok(small.sw > small.cw + 4, 'at 460 the tab rail has more tabs than room');
-    await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); r.dispatchEvent(new WheelEvent('wheel', { deltaY: 160, bubbles: true, cancelable: true })); })()`);
-    await pause(250);
-    const afterTabWheel = await evaluate(`document.querySelector('.nova-subnav').scrollLeft`);
-    assert.ok(afterTabWheel > 0, 'the mouse wheel moves the tab rail at 460');
+    const tabRailBox = await evaluate(`(() => { const r = document.querySelector('.nova-subnav').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabRailBox.x, y: tabRailBox.y });
+    await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); r.scrollTo({ left: 0, behavior: 'instant' }); window.__wheelPrevented = null; window.addEventListener('wheel', (e) => { window.__wheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: tabRailBox.x, y: tabRailBox.y, deltaX: 0, deltaY: 120 });
+    await pause(350);
+    const tabWheelMid = await evaluate(`(() => ({ left: document.querySelector('.nova-subnav').scrollLeft, prevented: window.__wheelPrevented }))()`);
+    assert.ok(tabWheelMid.left > 0, `the mouse wheel moves the tab rail at 460 (got ${tabWheelMid.left})`);
+    assert.equal(tabWheelMid.prevented, true, 'the tab rail takes the wheel while it can move');
+    // At the right end the tab rail lets the wheel through.
+    await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); r.scrollTo({ left: r.scrollWidth, behavior: 'instant' }); window.__wheelPrevented = null; window.addEventListener('wheel', (e) => { window.__wheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await pause(200);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: tabRailBox.x, y: tabRailBox.y, deltaX: 0, deltaY: 120 });
+    await pause(350);
+    assert.equal(await evaluate('window.__wheelPrevented'), false, 'the wheel falls through at the end of the tab rail');
     await evaluate(`document.querySelector('.nova-subnav button[aria-selected="true"]')?.focus()`);
     await press('End', 'End', 35);
     await waitTab('Watchers');
-    await pause(900);
-    const inView = await evaluate(`(() => { const r = document.querySelector('.nova-subnav').getBoundingClientRect(); const b = document.querySelector('.nova-subnav button[aria-selected="true"]').getBoundingClientRect(); return { railL: r.left, railR: r.right, btnL: b.left, btnR: b.right }; })()`);
+    let inView = { railL: 0, railR: 0, btnL: 0, btnR: 0 };
+    for (let i = 0; i < 30; i++) {
+      inView = await evaluate(`(() => { const r = document.querySelector('.nova-subnav').getBoundingClientRect(); const b = document.querySelector('.nova-subnav button[aria-selected="true"]').getBoundingClientRect(); return { railL: r.left, railR: r.right, btnL: b.left, btnR: b.right }; })()`);
+      if (inView.btnL >= inView.railL - 1 && inView.btnR <= inView.railR + 1) break;
+      await pause(150);
+    }
     assert.ok(inView.btnL >= inView.railL - 1 && inView.btnR <= inView.railR + 1, `the picked tab is scrolled into view at 460 (${JSON.stringify(inView)})`);
     await wait(`document.querySelector('#watchers-list')`);
     await shot('tabs-library-watchers-460');
     await noSideways(460);
 
-    console.log('tabs-check: dock, sliding tab deck, arrow keys, one-row section rail, wheel/arrows, jump landing and 1280/760/460 layouts pass.');
+    console.log('tabs-check: trusted dock click/fold, sliding tab deck, all five Library pages, arrow keys, one-row section rail, wheel/arrows with edge fall-through, bottom spy, jump landing and 1280/760/460 layouts pass.');
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }

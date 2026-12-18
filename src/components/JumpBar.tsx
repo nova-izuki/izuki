@@ -1,23 +1,25 @@
 import { requestStyleSection } from "../lib/styleNav";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useIzuki, type TabId } from "../lib/store";
 import { revealSection } from "../lib/sections";
+import { scrollRailOnWheel } from "../lib/horizontalRail";
 
 /** Scroll a section to just below the sticky jump bar. */
 export function jumpTo(id: string) {
   const el = document.getElementById(id);
   if (!el) return;
   revealSection(el);
+  const behavior: ScrollBehavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   let box = el.parentElement;
   while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-  if (!box) return el.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!box) return el.scrollIntoView({ behavior, block: "start" });
   // Leave room for the bar's real height, so a jump always lands below it.
   const bar = box.querySelector(".izk-jumpbar");
   const extra = bar ? Math.max(0, bar.getBoundingClientRect().height - 40) : 0;
   const margin = (parseFloat(getComputedStyle(el).scrollMarginTop) || 52) + extra;
   const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - margin;
-  box.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  box.scrollTo({ top: Math.max(0, top), behavior });
 }
 
 /**
@@ -25,7 +27,7 @@ export function jumpTo(id: string) {
  * away in one slim row that follows you down the page. Each tab passes its
  * own sections.
  */
-export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; id: string; tab?: TabId }[]; topId: string; below?: number }) {
+export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; tab?: TabId }[]; topId: string }) {
   const setTab = useIzuki((s) => s.setTab);
   const topRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -71,17 +73,12 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
     };
   }, [jumpKey, sync]);
 
-  // A vertical mouse wheel over the rail scrolls it sideways, so nothing is
-  // ever out of reach without a trackpad.
+  // The mouse wheel moves the rail sideways while it can; at the ends the
+  // event falls through so the page keeps scrolling.
   useEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      if (rail.scrollWidth <= rail.clientWidth + 2) return;
-      e.preventDefault();
-      rail.scrollLeft += e.deltaY;
-    };
+    const onWheel = (e: WheelEvent) => scrollRailOnWheel(rail, e);
     rail.addEventListener("wheel", onWheel, { passive: false });
     return () => rail.removeEventListener("wheel", onWheel);
   }, []);
@@ -97,6 +94,8 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
       const base = root.getBoundingClientRect();
       const bar = navRef.current;
       const line = (bar ? bar.getBoundingClientRect().bottom : base.top + 44) + 36;
+      const scrollable = root.scrollHeight > root.clientHeight + 2;
+      const atBottom = scrollable && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
       let here = "";
       let next = "";
       for (const j of jumpsRef.current) {
@@ -104,10 +103,11 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
         if (!el || !root.contains(el) || !el.getClientRects().length) continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
-        if (r.top <= line) here = j.id;
+        if (atBottom) here = j.id;
+        else if (r.top <= line) here = j.id;
         else if (!next) next = j.id;
       }
-      setActiveId(here || next);
+      setActiveId(atBottom ? here : here || next);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(pick);
@@ -119,6 +119,31 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
       if (frame) cancelAnimationFrame(frame);
     };
   }, [jumpKey]);
+
+  // Keep the active chip inside the rail without moving the page. The edge
+  // arrows can change the rail width while they appear, so check again once
+  // they and the smooth scroll have settled; a hand-scrolled rail changes no
+  // active chip, so it is never pulled back.
+  const keepActiveInView = useCallback(() => {
+    const rail = railRef.current;
+    if (!rail || !activeId) return;
+    const chip = rail.querySelector<HTMLElement>(`[data-jump="${activeId}"]`);
+    if (!chip) return;
+    const rr = rail.getBoundingClientRect();
+    const cr = chip.getBoundingClientRect();
+    const pad = 8;
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (cr.left < rr.left + pad) {
+      rail.scrollTo({ left: Math.max(0, rail.scrollLeft - (rr.left + pad - cr.left)), behavior: smooth ? "smooth" : "auto" });
+    } else if (cr.right > rr.right - pad) {
+      rail.scrollTo({ left: rail.scrollLeft + (cr.right - (rr.right - pad)), behavior: smooth ? "smooth" : "auto" });
+    }
+  }, [activeId]);
+  useEffect(() => {
+    keepActiveInView();
+    const later = window.setTimeout(keepActiveInView, 480);
+    return () => window.clearTimeout(later);
+  }, [keepActiveInView]);
 
   const nudge = (dir: -1 | 1) => {
     const rail = railRef.current;
@@ -145,7 +170,6 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
       <nav
         ref={navRef}
         aria-label="Jump to"
-        style={{ "--jump-top": `${below - 16}px` } as CSSProperties}
         data-stuck={stuck ? "true" : undefined}
         className="izk-no-drag izk-jumpbar"
       >

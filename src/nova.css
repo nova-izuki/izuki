@@ -328,11 +328,11 @@
   transition: opacity var(--nova-quick);
 }
 .nova-dock:hover .nova-dock-btn,
-.nova-dock:focus-within .nova-dock-btn {
+.nova-dock:has(:focus-visible) .nova-dock-btn {
   width: 126px;
 }
 .nova-dock:hover .nova-dock-btn span,
-.nova-dock:focus-within .nova-dock-btn span {
+.nova-dock:has(:focus-visible) .nova-dock-btn span {
   opacity: 1;
 }
 .nova-dock-btn:hover {
@@ -366,8 +366,9 @@
   outline-offset: 2px;
 }
 .nova-subnav button[aria-selected="true"]:focus-visible {
-  outline-color: #fff;
-  outline-offset: -2px;
+  outline-color: #0b1020;
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.92);
 }
 
 /* ---- body: the page, and the stage beside it when there's room ---- */
