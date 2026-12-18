@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#0b0a14">
+<meta name="theme-color" content="#070b16">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -43,16 +43,23 @@
     // Izuki OS: the phone app's own skin (izuki-os.css). A TV is exempt.
     h.classList.add("izos");
     // The app colour picked in Settings, before anything is drawn (no flash).
+    // Three colours each (a violet, b teal, c blue), the same sets as the PC
+    // themes, so the midnight glass gradients match there.
     const ACCENTS = {
-      nova: ["#8b6cff", "#4fe3d4"], sunset: ["#ff77b7", "#ffc46b"], ocean: ["#4f8bff", "#4fe3d4"],
-      forest: ["#3ddc97", "#c6f36b"], ember: ["#ff6b6b", "#ffb36b"],
+      nova: ["#8a6cff", "#4ecdc4", "#5b8dff"], sunset: ["#f97316", "#ec4899", "#a855f7"],
+      ocean: ["#0ea5e9", "#22d3ee", "#3b82f6"], forest: ["#10b981", "#84cc16", "#14b8a6"],
+      ember: ["#ff5d7a", "#ffb36b", "#ff7a59"],
     };
+    const triple = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
     window.IZUKI_ACCENTS = ACCENTS;
     window.IzukiAccent = (name) => {
-      const [a, b] = ACCENTS[name] || ACCENTS.nova;
+      const [a, b, c] = ACCENTS[name] || ACCENTS.nova;
+      h.style.setProperty("--os-a", triple(a));
+      h.style.setProperty("--os-b", triple(b));
+      h.style.setProperty("--os-c", triple(c));
       h.style.setProperty("--os-violet", a);
       h.style.setProperty("--os-cyan", b);
-      h.style.setProperty("--os-grad", `linear-gradient(135deg, ${a} 0%, ${b} 100%)`);
+      h.style.setProperty("--os-grad", `linear-gradient(125deg, ${a} 0%, ${c} 52%, ${b} 100%)`);
       h.dataset.accent = ACCENTS[name] ? name : "nova";
     };
     try { window.IzukiAccent(JSON.parse(localStorage.getItem("izuki.accent") || '""')); } catch {}
@@ -63,7 +70,7 @@
     if (!os) return;
     h.dataset.os = os;
     // The status bar matches the top bar on Android.
-    if (os === "android") document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#05060d");
+    if (os === "android") document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#070b16");
   })();
 </script>
 <script src="../shared/bugs.js" data-app="phone" data-version="2.1"></script>
@@ -419,28 +426,10 @@
 <link rel="stylesheet" href="pilot.css">
 <link rel="stylesheet" href="izuki-os.css">
 <style>
-  /* Freebuff: the flat phone home. Solid surfaces, one mint accent, no glow.
+  /* Midnight glass phone home: deep night with soft aurora light from the app
+     colours (Settings → Your orb), frosted glass cards and one gradient accent.
      Scoped to the home, so the chat, sheets and other screens keep their skin. */
-  html.izos body:has(.welcome.flat) {
-    background-image: none;
-    background-color: #070a12;
-  }
-  html.izos body:has(.welcome.flat) .app > header {
-    border-color: rgba(241, 245, 255, 0.09);
-    background: #111826;
-    box-shadow: none;
-  }
-  html.izos body:has(.welcome.flat) .composer {
-    border-color: rgba(241, 245, 255, 0.12);
-    background: #111826;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-  html.izos body:has(.welcome.flat) #send {
-    background: #78e8d5;
-    color: #062a25;
-  }
-  .welcome.flat {
+  .welcome.midnight {
     margin: 0;
     padding: 14px 0 10px;
     align-items: stretch;
@@ -448,20 +437,40 @@
     gap: 0;
   }
   .fh-hi {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
     font-size: 14px;
     font-weight: 500;
     color: var(--os-muted);
   }
+  .fh-hi::before {
+    content: "";
+    flex: none;
+    width: 20px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--os-grad);
+    box-shadow: 0 0 10px rgba(var(--os-c), 0.45);
+  }
   html.izos .welcome .fh-title {
-    margin: 4px 0 16px;
+    margin: 8px 0 16px;
     font-family: "Segoe UI Variable Display", ui-rounded, "SF Pro Display", system-ui, sans-serif;
     font-size: 32px;
-    font-weight: 300;
-    line-height: 1.05;
+    font-weight: 600;
+    line-height: 1.12;
     letter-spacing: -0.025em;
     color: var(--os-ink);
     text-wrap: balance;
+  }
+  .fh-title em {
+    font-style: normal;
+    background: var(--os-grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
   }
   .fh-command {
     display: flex;
@@ -470,24 +479,33 @@
     width: 100%;
     height: 60px;
     padding: 0 8px 0 9px;
-    border: 1px solid rgba(241, 245, 255, 0.14);
-    border-radius: 16px;
-    background: #111826;
+    border: 1px solid var(--os-glass-rim);
+    border-radius: 18px;
+    background:
+      radial-gradient(110% 130% at 100% 0%, rgba(var(--os-c), 0.11) 0%, rgba(var(--os-c), 0) 58%),
+      var(--os-glass-fill),
+      rgba(11, 17, 32, 0.56);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+    box-shadow: var(--os-glass-shadow);
     color: var(--os-ink);
     text-align: left;
+    transition: border-color 0.18s var(--os-ease), box-shadow 0.18s var(--os-ease), transform 0.14s var(--os-ease);
   }
-  .fh-command:active { border-color: rgba(120, 232, 213, 0.55); }
+  .fh-command:active { transform: scale(0.985); border-color: rgba(var(--os-b), 0.6); }
   .fh-command-ico {
     flex: none;
     display: grid;
     place-items: center;
     width: 38px;
     height: 38px;
-    border: 1px solid rgba(241, 245, 255, 0.1);
+    border: 1px solid rgba(var(--os-b), 0.22);
     border-radius: 11px;
-    color: #78e8d5;
+    background: var(--os-grad-soft);
+    color: rgb(var(--os-b));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
-  .fh-command-ico svg { width: 18px; height: 18px; }
+  .fh-command-ico svg { width: 18px; height: 18px; filter: drop-shadow(0 0 6px rgba(var(--os-b), 0.35)); }
   .fh-command-text {
     flex: 1;
     min-width: 0;
@@ -504,8 +522,11 @@
     width: 42px;
     height: 42px;
     border-radius: 11px;
-    background: #78e8d5;
-    color: #062a25;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 58%),
+      var(--os-grad);
+    color: var(--os-on-grad);
+    box-shadow: 0 10px 26px rgba(var(--os-a), 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
   }
   .fh-command-go svg { width: 18px; height: 18px; stroke-width: 2; }
   /* No key yet: one visible way to get the free one, between the talk box and
@@ -517,28 +538,36 @@
     gap: 10px;
     margin-top: 12px;
     padding: 10px 12px;
-    border: 1px solid rgba(120, 232, 213, 0.28);
-    border-radius: 14px;
-    background: #111826;
+    border: 1px solid var(--os-glass-rim);
+    border-radius: 18px;
+    background:
+      radial-gradient(110% 130% at 100% 0%, rgba(var(--os-c), 0.12), transparent 58%),
+      var(--os-glass-fill),
+      rgba(11, 17, 32, 0.52);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
+    backdrop-filter: blur(18px) saturate(145%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
     color: var(--os-ink);
     text-decoration: none;
   }
-  .fh-key:active { border-color: rgba(120, 232, 213, 0.6); }
+  .fh-key:active { transform: scale(0.99); border-color: rgba(var(--os-b), 0.55); }
   .fh-key-ico {
     flex: none;
     display: grid;
     place-items: center;
     width: 34px;
     height: 34px;
-    border: 1px solid rgba(120, 232, 213, 0.25);
+    border: 1px solid rgba(var(--os-b), 0.24);
     border-radius: 10px;
-    color: #78e8d5;
+    background: var(--os-grad-soft);
+    color: rgb(var(--os-b));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
   .fh-key-ico svg { width: 17px; height: 17px; }
   .fh-key-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
   .fh-key-words b { font-size: 13.5px; font-weight: 650; line-height: 1.2; }
   .fh-key-words small { font-size: 11.5px; line-height: 1.3; color: var(--os-muted); }
-  .fh-key-go { flex: none; color: #78e8d5; font-size: 17px; font-weight: 700; }
+  .fh-key-go { flex: none; color: rgb(var(--os-b)); font-size: 17px; font-weight: 700; text-shadow: 0 0 12px rgba(var(--os-b), 0.35); }
   .fh-tiles {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -546,27 +575,36 @@
     margin-top: 18px;
   }
   .fh-tile {
+    position: relative;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     min-height: 104px;
     padding: 12px 12px 11px;
-    border: 1px solid rgba(241, 245, 255, 0.09);
-    border-radius: 16px;
-    background: #111826;
+    border: 1px solid var(--os-glass-rim);
+    border-radius: 20px;
+    background:
+      radial-gradient(120% 110% at 100% 0%, rgba(var(--os-c), 0.11) 0%, rgba(var(--os-c), 0) 58%),
+      var(--os-glass-fill),
+      rgba(11, 17, 32, 0.52);
+    box-shadow: var(--os-glass-shadow);
     color: var(--os-ink);
     text-align: left;
+    transition: transform 0.14s var(--os-ease), border-color 0.14s var(--os-ease), box-shadow 0.14s var(--os-ease);
   }
-  .fh-tile:active { border-color: rgba(120, 232, 213, 0.45); }
+  .fh-tile:active { transform: scale(0.985); border-color: rgba(var(--os-b), 0.5); }
   .fh-tile-ico {
     display: grid;
     place-items: center;
     width: 28px;
     height: 28px;
-    border: 1px solid rgba(241, 245, 255, 0.1);
+    border: 1px solid rgba(238, 243, 255, 0.14);
     border-radius: 9px;
-    color: #78e8d5;
+    background: var(--os-grad-soft);
+    color: rgb(var(--os-b));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
-  .fh-tile-ico svg { width: 16px; height: 16px; }
+  .fh-tile-ico svg { width: 16px; height: 16px; filter: drop-shadow(0 0 6px rgba(var(--os-b), 0.3)); }
   .fh-tile-label {
     margin-top: 8px;
     font-size: 13.5px;
@@ -576,7 +614,9 @@
   .fh-tile-rule {
     height: 1px;
     margin: 6px 0 5px;
-    background: rgba(241, 245, 255, 0.09);
+    border-radius: 1px;
+    background: linear-gradient(90deg, rgba(var(--os-a), 0.55) 0%, rgba(var(--os-c), 0.45) 52%, rgba(var(--os-b), 0.5) 85%, rgba(238, 243, 255, 0.10) 100%);
+    opacity: 0.7;
   }
   .fh-tile-sub {
     font-size: 11.5px;
@@ -590,6 +630,13 @@
     .fh-tile-label { font-size: 12.5px; }
     .fh-tile-sub { font-size: 10.5px; }
   }
+  @media (forced-colors: active) {
+    .fh-title em {
+      background: none;
+      -webkit-text-fill-color: CanvasText;
+      color: CanvasText;
+    }
+  }
 </style>
 
   <style id="izuki-mobile-shell">
@@ -601,21 +648,21 @@
     .history-sheet { position: fixed; inset: 0; z-index: 40; display: flex; background: rgba(3, 4, 10, 0.62); }
     .history-sheet[hidden] { display: none; }
     .history-panel { width: min(88vw, 360px); height: 100%; padding: calc(18px + var(--safe-top)) 16px calc(18px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 14px; overflow: hidden;
-      background: radial-gradient(100% 55% at 0% 0%, rgba(139, 108, 255, 0.22), transparent 68%), radial-gradient(90% 50% at 100% 100%, rgba(63, 215, 201, 0.12), transparent 70%), #0b0a14;
-      border-right: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 22px 0 60px rgba(0, 0, 0, 0.45);
+      background: radial-gradient(100% 55% at 0% 0%, rgba(var(--os-a, 138, 108, 255), 0.26), transparent 68%), radial-gradient(90% 50% at 100% 100%, rgba(var(--os-b, 78, 205, 196), 0.16), transparent 70%), linear-gradient(180deg, #0a1021, #070b16 55%, #050810);
+      border-right: 1px solid rgba(238, 243, 255, 0.12); box-shadow: 22px 0 60px rgba(0, 0, 0, 0.45);
       animation: izuki-drawer-in 240ms cubic-bezier(.16, 1, .3, 1); }
     @keyframes izuki-drawer-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
     .history-head { display: flex; align-items: center; gap: 10px; }
     .history-mark { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #08111a;
-      background: var(--grad); box-shadow: 0 8px 22px rgba(63, 215, 201, 0.22); }
+      background: var(--os-grad, var(--grad)); box-shadow: 0 8px 22px rgba(var(--os-a, 138, 108, 255), 0.3); }
     .history-mark svg { width: 24px; height: 24px; }
     .history-heading { flex: 1; min-width: 0; }
-    .history-heading .eyebrow { display: block; color: var(--teal); font-size: 9.5px; font-weight: 800; letter-spacing: 0.16em; }
+    .history-heading .eyebrow { display: block; color: var(--os-cyan, var(--teal)); font-size: 9.5px; font-weight: 800; letter-spacing: 0.16em; }
     .history-heading h2 { margin: 0; font-size: 23px; line-height: 1.1; letter-spacing: -0.02em; }
     .history-close { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--soft); color: var(--ink); }
     .history-close svg { width: 18px; height: 18px; }
-    .history-new { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1px solid rgba(63, 215, 201, 0.35); border-radius: 16px; background: rgba(63, 215, 201, 0.08); color: var(--ink); font-weight: 700; }
-    .history-new span { color: var(--teal); font-size: 19px; line-height: 1; }
+    .history-new { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border: 1px solid rgba(var(--os-b, 78, 205, 196), 0.35); border-radius: 16px; background: rgba(var(--os-b, 78, 205, 196), 0.08); color: var(--ink); font-weight: 700; }
+    .history-new span { color: var(--os-cyan, var(--teal)); font-size: 19px; line-height: 1; }
     .history-find { display: flex; align-items: center; gap: 8px; flex: none; min-height: 42px; padding: 0 12px; border-radius: 13px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); }
     .history-find[hidden] { display: none; }
     .history-find > svg { width: 17px; height: 17px; flex: none; color: var(--muted); }
@@ -633,8 +680,8 @@
     .history-copy b { display: block; font-size: 14px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .history-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; }
     .history-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
-    .history-current .history-dot { background: var(--teal); box-shadow: 0 0 0 4px rgba(63, 215, 201, 0.1); }
-    .history-current .history-open { border-color: rgba(63, 215, 201, 0.3); background: rgba(63, 215, 201, 0.075); }
+    .history-current .history-dot { background: var(--os-cyan, var(--teal)); box-shadow: 0 0 0 4px rgba(var(--os-b, 78, 205, 196), 0.12); }
+    .history-current .history-open { border-color: rgba(var(--os-b, 78, 205, 196), 0.3); background: rgba(var(--os-b, 78, 205, 196), 0.075); }
     .history-del { width: 34px; height: 34px; align-self: center; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 17px; line-height: 1; opacity: 0.5; }
     .history-del:active, .history-del:focus-visible { opacity: 1; background: rgba(255, 107, 129, 0.14); color: var(--danger); }
     @media (hover: hover) { .history-del:hover { opacity: 1; background: rgba(255, 255, 255, 0.07); color: var(--ink); } }
@@ -642,11 +689,11 @@
        the middle of the space, not underneath a full-height blank list. */
     .history-empty { flex: 1; margin: 0; display: grid; place-content: center; padding: 0 16px; border: 0; color: var(--muted); font-size: 14px; line-height: 1.55; text-align: center; }
     .history-empty[hidden] { display: none; }
-    .history-undo { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 7px 7px 13px; border-radius: 13px; border: 1px solid rgba(63, 215, 201, 0.3); background: rgba(63, 215, 201, 0.09); font-size: 13px; }
+    .history-undo { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 7px 7px 13px; border-radius: 13px; border: 1px solid rgba(var(--os-b, 78, 205, 196), 0.3); background: rgba(var(--os-b, 78, 205, 196), 0.09); font-size: 13px; }
     .history-undo[hidden] { display: none; }
     .history-undo button { border: 0; border-radius: 9px; padding: 7px 12px; background: rgba(255, 255, 255, 0.12); color: var(--ink); font-weight: 700; font-size: 13px; }
     .history-foot { margin: auto 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; opacity: 0.8; }
-    .history-foot span { color: var(--teal); margin-right: 4px; }
+    .history-foot span { color: var(--os-cyan, var(--teal)); margin-right: 4px; }
     .tools-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -3px 0 12px; }
     .tools-quick button { border: 1px solid rgba(255, 255, 255, 0.13); background: rgba(255, 255, 255, 0.045); color: var(--ink); border-radius: 999px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; }
     .tools-quick button:active { background: rgba(255, 255, 255, 0.11); transform: scale(0.98); }
@@ -1762,10 +1809,11 @@
     homeView = true;
     log.classList.remove("chat");
     log.innerHTML = "";
-    const w = el("div", "welcome flat");
-    // The flat home: one greeting, one wide talk box, and the real starts.
-    // No orb, no glow; the header, the setup card and the history below it
-    // keep every path that was here before.
+    const w = el("div", "welcome midnight");
+    // The midnight glass home: one greeting, one wide talk box, and the real
+    // starts. No orb or moving glow; the aurora is static light from the app
+    // colours, and the header, setup card and history keep every path that
+    // was here before.
     const onAndroid = !!window.IzukiNative?.installed?.() && window.IzukiNative.platform?.() === "android";
     // The iPhone app, and Safari on an iPhone (data-os is set from the device).
     const onIOS = (!!window.IzukiNative?.installed?.() && window.IzukiNative.platform?.() === "ios") || document.documentElement.dataset.os === "ios";
@@ -1779,7 +1827,9 @@
     commandGo.innerHTML = guideSvg("<path d='M5 12h14M13 6l6 6-6 6'/>");
     command.append(commandIcon, el("span", "fh-command-text", "Just tell IZUKI…"), commandGo);
     command.onclick = talk;
-    w.append(el("p", "fh-hi", greeting()), el("h1", "fh-title", "What should we do?"), command);
+    const title = el("h1", "fh-title", "What should we ");
+    title.append(el("em", "", "do?"));
+    w.append(el("p", "fh-hi", greeting()), title, command);
     // No key yet: the free-key prompt is above the starts, not behind them.
     // It opens the same real Google page as the first setup step.
     if (!ownKey()) {
@@ -7321,8 +7371,8 @@
   function paintAccents() {
     const now = document.documentElement.dataset.accent || "nova";
     for (const b of document.querySelectorAll("#accents .accent")) {
-      const [a, c] = window.IZUKI_ACCENTS?.[b.dataset.accent] || [];
-      if (a) b.style.background = `linear-gradient(135deg, ${a}, ${c})`;
+      const [a, teal, mid] = window.IZUKI_ACCENTS?.[b.dataset.accent] || [];
+      if (a) b.style.background = `linear-gradient(125deg, ${a} 0%, ${mid} 52%, ${teal} 100%)`;
       b.setAttribute("aria-checked", String(b.dataset.accent === now));
       b.onclick = () => {
         window.IzukiAccent?.(b.dataset.accent);
