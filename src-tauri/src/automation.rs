@@ -432,17 +432,19 @@ pub fn type_text(text: &str) -> Result<()> {
         }
     }
     let mut e = enigo()?;
-    // Whole characters at a time (cutting bytes split “quotes”, dashes and
-    // emoji into garbage), in chunks so Stop still lands mid-paragraph.
-    let chars: Vec<char> = text.chars().collect();
-    for chunk in chars.chunks(40) {
+    // One whole character at a time, with a short pause after each (cutting
+    // bytes split “quotes”, dashes and emoji into garbage). Sending several
+    // keys in one fast burst makes Windows 11 Notepad’s editor drop and
+    // repeat characters (“The sun sssss…”), so no two characters go at
+    // once; the pause also lets Stop land mid-paragraph.
+    let mut one = [0u8; 4];
+    for ch in text.chars() {
         if aborted() {
             return Err(anyhow!("stopped"));
         }
-        let part: String = chunk.iter().collect();
-        e.text(&part)
+        e.text(ch.encode_utf8(&mut one))
             .map_err(|err| anyhow!("typing failed: {err:?}"))?;
-        std::thread::sleep(Duration::from_millis(12));
+        std::thread::sleep(Duration::from_millis(15));
     }
     Ok(())
 }
@@ -1075,8 +1077,7 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
         if targeted_type {
             std::thread::sleep(Duration::from_millis(90));
             if let Some(text) = &step.text_to_type {
-                type_text(text)?;
-                if let Some(shown) = check_typed(text)? {
+                if let Some(shown) = type_checked(text)? {
                     return Err(anyhow!("typed_mismatch: the focused field shows \"{shown}\" instead of \"{text}\" — look again before claiming it was typed"));
                 }
             }
@@ -1232,8 +1233,7 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
                 ));
             }
             if let Some(text) = &step.text_to_type {
-                type_text(text)?;
-                if let Some(shown) = check_typed(text)? {
+                if let Some(shown) = type_checked(text)? {
                     return Err(anyhow!("typed_mismatch: the box shows \"{shown}\" instead of \"{text}\" — do not report this as typed; take another look and try the field again"));
                 }
             }
@@ -1403,7 +1403,14 @@ fn has_typed(shown: &str, typed: &str) -> bool {
 /// page can leave something else there. If so — and the box holds little
 /// more than this text, so nothing of the user's is lost — type it again once.
 /// `Some(what the box shows)` if it's still wrong afterwards.
-fn check_typed(typed: &str) -> Result<Option<String>> {
+/// Type, then read the box back: `Some(what it shows)` when it didn't land.
+fn type_checked(text: &str) -> Result<Option<String>> {
+    let before = uia::focused_value();
+    type_text(text)?;
+    check_typed(text, before.as_deref())
+}
+
+fn check_typed(typed: &str, before: Option<&str>) -> Result<Option<String>> {
     if typed.chars().count() > 200 {
         return Ok(None);
     }
@@ -1421,9 +1428,11 @@ fn check_typed(typed: &str) -> Result<Option<String>> {
     if has_typed(&shown, typed) {
         return Ok(None);
     }
-    // A long box (a document, an email body) is left alone: select-all
-    // there would wipe the user's own writing.
-    if shown.chars().count() > typed.chars().count() * 2 + 20 {
+    // Select-all and type again only where nothing of the user's can be
+    // lost: a box that was empty before, or an address bar. A note or
+    // document that already held their words (even a short one) is left
+    // alone, and the snag goes back for a fresh look.
+    if !retype_is_safe(address_bar, before, &shown, typed) {
         return Ok(Some(shown.chars().take(80).collect()));
     }
     eprintln!("[hands] the box shows \"{}\" instead of what was typed — typing it again", shown.chars().take(40).collect::<String>());
@@ -1435,6 +1444,12 @@ fn check_typed(typed: &str) -> Result<Option<String>> {
     }
     std::thread::sleep(Duration::from_millis(120));
     Ok(uia::focused_value().filter(|again| !has_typed(again, typed)).map(|s| s.chars().take(80).collect()))
+}
+
+/// Select-all would wipe only Izuki's own attempt: an address bar, or a box
+/// that was empty before, and short (a document or email body never is).
+fn retype_is_safe(address_bar: bool, before: Option<&str>, shown: &str, typed: &str) -> bool {
+    (address_bar || before.is_some_and(|b| b.trim().is_empty())) && shown.chars().count() <= typed.chars().count() * 2 + 20
 }
 
 // --- Result checks: act, then look that it did what it should -------------
@@ -1697,6 +1712,16 @@ mod tests {
         assert_eq!(scroll_direction(Some("down"), -3), (3, Axis::Vertical));
         assert_eq!(scroll_direction(None, -5), (-5, Axis::Vertical));
         assert_eq!(scroll_direction(Some("pagedown"), 2), (2, Axis::Vertical));
+    }
+
+    #[test]
+    fn a_garbled_retype_never_wipes_the_users_words() {
+        // Notepad already held a short note: never select-all over it.
+        assert!(!retype_is_safe(false, Some("Shopping: milk"), "Shopping: milk eggx", " eggs"));
+        assert!(!retype_is_safe(false, None, "sun ears", "The sun"), "unknown before: leave it");
+        assert!(retype_is_safe(false, Some(""), "The sun sssss", "The sun"));
+        assert!(retype_is_safe(true, Some("https://example.com"), "blackbaord", "blackboard"));
+        assert!(!retype_is_safe(false, Some(""), &"x".repeat(200), "hi"), "a long box is left alone");
     }
 
     #[test]
