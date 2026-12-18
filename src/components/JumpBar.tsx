@@ -1,5 +1,6 @@
 import { requestStyleSection } from "../lib/styleNav";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useIzuki, type TabId } from "../lib/store";
 import { revealSection } from "../lib/sections";
 
@@ -11,7 +12,7 @@ export function jumpTo(id: string) {
   let box = el.parentElement;
   while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
   if (!box) return el.scrollIntoView({ behavior: "smooth", block: "start" });
-  // The bar wraps onto a second row when a tab has many parts: land below that too.
+  // Leave room for the bar's real height, so a jump always lands below it.
   const bar = box.querySelector(".izk-jumpbar");
   const extra = bar ? Math.max(0, bar.getBoundingClientRect().height - 40) : 0;
   const margin = (parseFloat(getComputedStyle(el).scrollMarginTop) || 52) + extra;
@@ -20,19 +21,25 @@ export function jumpTo(id: string) {
 }
 
 /**
- * The quick-jump bar at the top of a long tab: every part of it one tap away,
- * and "Top" once you've scrolled down. Each tab passes its own sections.
+ * The quick-jump bar at the top of a long tab: every part of it one press
+ * away in one slim row that follows you down the page. Each tab passes its
+ * own sections.
  */
 export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; id: string; tab?: TabId }[]; topId: string; below?: number }) {
   const setTab = useIzuki((s) => s.setTab);
   const topRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const jumpsRef = useRef(jumps);
+  jumpsRef.current = jumps;
   /** Scrolled past the top: the bar is following you down the page. */
   const [stuck, setStuck] = useState(false);
-  /** It needs more than one row for every part. */
-  const [wraps, setWraps] = useState(false);
-  /** Opened to show every part while it follows you. */
-  const [open, setOpen] = useState(false);
+  /** The part of the page you are looking at now. */
+  const [activeId, setActiveId] = useState("");
+  /** More chips than fit: show the edge arrows. */
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const jumpKey = jumps.map((j) => `${j.id}:${j.label}`).join("|");
+
   useEffect(() => {
     const top = topRef.current;
     if (!top) return;
@@ -41,27 +48,88 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
     io.observe(top);
     return () => io.disconnect();
   }, []);
+
+  const sync = useCallback(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const left = rail.scrollLeft > 2;
+    const right = rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
+    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useLayoutEffect(() => {
+    sync();
+    const rail = railRef.current;
+    if (!rail) return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(rail);
+    for (const child of Array.from(rail.children)) ro.observe(child);
+    window.addEventListener("resize", sync);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [jumpKey, sync]);
+
+  // A vertical mouse wheel over the rail scrolls it sideways, so nothing is
+  // ever out of reach without a trackpad.
   useEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    // One row of pills is about 30 px; more means it wrapped. (Measured with
-    // every part showing, so a folded bar still knows it has more.)
-    const fit = () => setWraps(nav.scrollHeight > 44);
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(nav);
-    return () => ro.disconnect();
-  }, [jumps.length]);
-  // Following you down, it keeps to one row — three rows of chips covered the
-  // page you'd scrolled to. "All ▾" shows every part again.
-  const folded = stuck && wraps && !open;
+    const rail = railRef.current;
+    if (!rail) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (rail.scrollWidth <= rail.clientWidth + 2) return;
+      e.preventDefault();
+      rail.scrollLeft += e.deltaY;
+    };
+    rail.addEventListener("wheel", onWheel, { passive: false });
+    return () => rail.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // Highlight the part of the page that is in view (just below the bar).
+  useEffect(() => {
+    const top = topRef.current;
+    const root = top?.closest("main");
+    if (!top || !root) return;
+    let frame = 0;
+    const pick = () => {
+      frame = 0;
+      const base = root.getBoundingClientRect();
+      const bar = navRef.current;
+      const line = (bar ? bar.getBoundingClientRect().bottom : base.top + 44) + 36;
+      let here = "";
+      let next = "";
+      for (const j of jumpsRef.current) {
+        const el = document.getElementById(j.id);
+        if (!el || !root.contains(el) || !el.getClientRects().length) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        if (r.top <= line) here = j.id;
+        else if (!next) next = j.id;
+      }
+      setActiveId(here || next);
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(pick);
+    };
+    pick();
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      root.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [jumpKey]);
+
+  const nudge = (dir: -1 | 1) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rail.scrollBy({ left: dir * Math.max(180, rail.clientWidth * 0.7), behavior: smooth ? "smooth" : "auto" });
+  };
+
   // A jump into another tab: open it, then scroll once it's drawn.
   const go = (j: { id: string; tab?: TabId }) => {
-    if (open) {
-      // Fold first, then land below the one-row bar.
-      setOpen(false);
-      if (!j.tab) return void requestAnimationFrame(() => jumpTo(j.id));
-    }
+    setActiveId(j.id);
     if (!j.tab) return jumpTo(j.id);
     setTab(j.tab);
     requestStyleSection(j.id);
@@ -72,32 +140,47 @@ export function JumpBar({ jumps, topId, below = 0 }: { jumps: { label: string; i
   return (
     <>
       <div ref={topRef} id={topId} className="h-0" aria-hidden />
-      {/* Follows you down the page, so any part is always one tap away. It
-          wraps rather than scrolling sideways: a mouse wheel can't scroll
-          sideways, so the last parts were out of reach. */}
+      {/* One glass row that follows you down the page. When a tab has more
+          parts than fit, the edge arrows or the mouse wheel move the rail. */}
       <nav
         ref={navRef}
-        // Folded: tabbing onto a hidden chip opens the bar, so focus is never out of sight.
-        onFocus={() => folded && setOpen(true)}
         aria-label="Jump to"
-        style={{ top: below - 16 }}
-        className={`izk-no-drag izk-jumpbar sticky z-20 -mx-1 flex flex-wrap gap-1 rounded-[14px] px-1 py-1 ${folded ? "max-h-[34px] overflow-hidden pr-[64px]" : ""}`}
+        style={{ "--jump-top": `${below - 16}px` } as CSSProperties}
+        data-stuck={stuck ? "true" : undefined}
+        className="izk-no-drag izk-jumpbar"
       >
-        {jumps.map((j) => (
-          <button key={j.id} type="button" onClick={() => go(j)} className="izk-pill izk-no-drag shrink-0 px-2.5 py-1 text-[10.5px]">
-            {j.label}
-          </button>
-        ))}
-        {stuck && wraps && (
+        <div ref={railRef} className="izk-jumpbar-rail" onScroll={sync}>
+          {jumps.map((j) => (
+            <button
+              key={j.id}
+              type="button"
+              data-jump={j.id}
+              aria-current={activeId === j.id ? "location" : undefined}
+              onClick={() => go(j)}
+              className="izk-jump-chip"
+            >
+              {j.label}
+            </button>
+          ))}
+        </div>
+        {edges.left && (
           <button
             type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            // (Inline: .izk-pill's own `position: relative` outranks a class.)
-            style={folded ? { position: "absolute", right: 4, top: 4 } : undefined}
-            className="izk-pill izk-no-drag shrink-0 px-2.5 py-1 text-[10.5px] font-semibold"
+            aria-label="Scroll sections left"
+            onClick={() => nudge(-1)}
+            className="izk-jump-arrow is-left"
           >
-            {open ? "Less ▴" : "All ▾"}
+            <ChevronLeft size={14} strokeWidth={2.4} />
+          </button>
+        )}
+        {edges.right && (
+          <button
+            type="button"
+            aria-label="Scroll sections right"
+            onClick={() => nudge(1)}
+            className="izk-jump-arrow is-right"
+          >
+            <ChevronRight size={14} strokeWidth={2.4} />
           </button>
         )}
       </nav>

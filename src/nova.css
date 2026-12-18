@@ -101,16 +101,14 @@
   -webkit-backdrop-filter: blur(20px) saturate(145%);
   box-shadow: var(--nova-glass-shadow);
 }
-.nova-stage .izk-pill,
-.nova-stage .izk-jumpbar .izk-pill {
+.nova-stage .izk-pill {
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   box-shadow: none;
   color: var(--nova-ink-3);
 }
-.nova-stage .izk-pill:hover,
-.nova-stage .izk-jumpbar .izk-pill:hover {
+.nova-stage .izk-pill:hover {
   color: var(--nova-ink);
   background: var(--nova-pressed);
 }
@@ -120,14 +118,6 @@
   border-color: rgba(var(--izk-c), 0.35);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   font-weight: 600;
-}
-.nova-stage .izk-jumpbar {
-  gap: 2px;
-  border-radius: 999px;
-  background: rgba(12, 18, 34, 0.42);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  box-shadow: inset 0 0 0 1px rgba(238, 243, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .nova-stage .izk-inset {
   border: 1px solid var(--nova-hair);
@@ -151,15 +141,51 @@
   min-height: 0;
   color: var(--nova-ink);
 }
+/* Static atmosphere behind the stage: soft aurora light and a faint grid at
+   the top. No loop, no motion; it costs nothing while you work. */
+.nova-stage::before,
+.nova-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.nova-stage::before {
+  background:
+    radial-gradient(56% 38% at 14% -6%, rgba(var(--izk-a), 0.26) 0%, rgba(var(--izk-a), 0) 72%),
+    radial-gradient(44% 34% at 88% -2%, rgba(var(--izk-b), 0.17) 0%, rgba(var(--izk-b), 0) 74%),
+    radial-gradient(38% 42% at 56% 108%, rgba(var(--izk-c), 0.12) 0%, rgba(var(--izk-c), 0) 72%);
+}
+.nova-stage::after {
+  opacity: 0.55;
+  background-image:
+    linear-gradient(rgba(238, 243, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(238, 243, 255, 0.055) 1px, transparent 1px);
+  background-size: 46px 46px;
+  background-position: center top;
+  -webkit-mask-image: radial-gradient(72% 56% at 50% 0%, #000 0%, transparent 80%);
+  mask-image: radial-gradient(72% 56% at 50% 0%, #000 0%, transparent 80%);
+}
 
 /* ---- top line: wordmark, the state, window controls ---- */
 .nova-top {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 13px 16px 11px 22px;
-  border-bottom: 1px solid var(--nova-hair);
+}
+.nova-top::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  bottom: 0;
+  left: 22px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(238, 243, 255, 0.10) 12%, rgba(var(--izk-a), 0.30) 42%, rgba(var(--izk-c), 0.26) 68%, rgba(238, 243, 255, 0.07) 90%, transparent 100%);
+  pointer-events: none;
 }
 .nova-brand {
   display: flex;
@@ -241,77 +267,94 @@
 .nova-dock {
   position: absolute;
   top: 50%;
-  left: 12px;
+  left: 14px;
   z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--nova-glass-rim);
-  border-radius: 22px;
+  padding: 5px;
+  border: 1px solid rgba(238, 243, 255, 0.14);
+  border-radius: 28px;
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 55%),
-    rgba(13, 19, 36, 0.58);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+    linear-gradient(160deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 44%, rgba(255, 255, 255, 0.035) 100%),
+    rgba(11, 17, 32, 0.66);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
   box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 22px 54px rgba(0, 0, 0, 0.5),
+    0 0 0 1px rgba(var(--izk-c), 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
   transform: translateY(-50%);
+}
+.nova-dock::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(var(--izk-c), 0.28) 34%, rgba(255, 255, 255, 0.03) 58%, rgba(var(--izk-a), 0.32));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
 }
 .nova-dock-btn {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 44px;
-  height: 44px;
-  padding: 0 13px;
+  gap: 11px;
+  width: 46px;
+  height: 46px;
+  padding: 0 14px;
   overflow: hidden;
   border-radius: 999px;
   color: var(--nova-ink-2);
   white-space: nowrap;
   transition:
     width var(--nova-calm) var(--nova-spring),
-    background var(--nova-quick),
-    color var(--nova-quick);
+    background var(--nova-quick) var(--nova-spring),
+    color var(--nova-quick),
+    box-shadow var(--nova-quick),
+    transform var(--nova-quick) var(--nova-spring);
 }
 .nova-dock-btn > svg {
   flex: none;
 }
 .nova-dock-btn span {
-  font: 500 13px/1 var(--nova-text);
+  font: 600 13px/1 var(--nova-text);
   opacity: 0;
   transition: opacity var(--nova-quick);
 }
 .nova-dock:hover .nova-dock-btn,
 .nova-dock:focus-within .nova-dock-btn {
-  width: 128px;
+  width: 126px;
 }
 .nova-dock:hover .nova-dock-btn span,
 .nova-dock:focus-within .nova-dock-btn span {
   opacity: 1;
 }
-.nova-dock-btn:hover,
-.nova-dock-btn[aria-current="page"] {
+.nova-dock-btn:hover {
   color: var(--nova-ink);
-  background: var(--nova-pressed);
+  background: rgba(238, 243, 255, 0.085);
+  transform: translateX(1px);
 }
-.nova-dock-btn[aria-current="page"] {
-  background: var(--nova-grad-soft);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-.nova-dock-btn[aria-current="page"]::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 3px;
-  width: 3px;
-  height: 14px;
-  border-radius: 3px;
+.nova-dock-btn[aria-current="page"],
+.nova-dock-btn[aria-current="page"]:hover {
+  color: var(--nova-accent-ink);
   background: var(--nova-grad);
-  box-shadow: 0 0 10px rgba(var(--izk-a), 0.65);
-  transform: translateY(-50%);
+  box-shadow:
+    0 10px 24px rgba(var(--izk-a), 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.46);
+  transform: none;
+}
+.nova-dock-btn[aria-current="page"] span {
+  font-weight: 650;
+}
+.nova-dock-btn:active {
+  transform: scale(0.96);
 }
 .nova-dock-btn:focus-visible,
 .nova-subnav button:focus-visible,
@@ -322,6 +365,10 @@
   outline: 2px solid var(--nova-mint);
   outline-offset: 2px;
 }
+.nova-subnav button[aria-selected="true"]:focus-visible {
+  outline-color: #fff;
+  outline-offset: -2px;
+}
 
 /* ---- body: the page, and the stage beside it when there's room ---- */
 .nova-body {
@@ -329,7 +376,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-height: 0;
-  padding: 0 14px 14px 74px;
+  padding: 0 14px 14px 82px;
 }
 .nova-stage[data-wide] .nova-body {
   grid-template-columns: minmax(0, 1fr) minmax(340px, 38%);
@@ -348,39 +395,230 @@
   overflow-y: auto;
   padding: 0 4px;
 }
-.nova-subnav {
+/* ---- the sub-tab deck: one glass rail, a sliding gradient pill ---- */
+.nova-tabdeck {
   display: flex;
-  gap: 2px;
-  padding: 2px 0 10px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 2px 0 12px;
+}
+.nova-tabdeck-seal {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  color: var(--nova-accent-ink);
+  background: var(--nova-grad);
+  box-shadow:
+    0 12px 26px rgba(var(--izk-a), 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.nova-tabdeck-seal svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.9;
+}
+.nova-subnav {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px;
   overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid rgba(238, 243, 255, 0.11);
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.012) 100%),
+    rgba(8, 13, 27, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 8px 18px rgba(3, 6, 14, 0.28),
+    0 12px 30px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
   scrollbar-width: none;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  -webkit-overflow-scrolling: touch;
+}
+.nova-subnav::-webkit-scrollbar {
+  display: none;
+}
+.nova-subthumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  z-index: 0;
+  width: 0;
+  border-radius: 11px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%),
+    var(--nova-grad);
+  box-shadow:
+    0 8px 20px rgba(var(--izk-c), 0.26),
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  opacity: 0;
+  transition:
+    transform 380ms var(--nova-spring),
+    width 380ms var(--nova-spring),
+    opacity var(--nova-quick);
+  pointer-events: none;
 }
 .nova-subnav button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
-  flex: none;
+  flex: 1 1 0;
   align-items: center;
-  gap: 6px;
-  height: 30px;
+  justify-content: center;
+  gap: 8px;
+  min-width: 96px;
+  height: 38px;
   padding: 0 12px;
-  border-radius: 999px;
-  font: 500 12.5px/1 var(--nova-text);
-  color: var(--nova-ink-3);
+  border-radius: 11px;
+  font: 600 13px/1 var(--nova-text);
+  letter-spacing: -0.005em;
+  color: var(--nova-ink-2);
+  white-space: nowrap;
+  background: transparent;
   transition: color var(--nova-quick), background var(--nova-quick);
 }
 .nova-subnav button:hover {
-  color: var(--nova-ink-2);
-}
-.nova-subnav button[aria-selected="true"] {
   color: var(--nova-ink);
-  background: var(--nova-pressed);
+  background: rgba(238, 243, 255, 0.055);
+}
+.nova-subnav button[aria-selected="true"],
+.nova-subnav button[aria-selected="true"]:hover {
+  color: var(--nova-accent-ink);
+  background: transparent;
+}
+.nova-tab-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: rgb(var(--izk-c));
+  background: rgba(238, 243, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    background var(--nova-quick),
+    color var(--nova-quick),
+    box-shadow var(--nova-quick),
+    transform var(--nova-quick) var(--nova-spring);
+}
+.nova-subnav button:hover .nova-tab-ico {
+  background: rgba(238, 243, 255, 0.10);
+  transform: translateY(-1px);
+}
+.nova-subnav button[aria-selected="true"] .nova-tab-ico {
+  color: var(--nova-accent-ink);
+  background: rgba(8, 17, 31, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+@media (max-width: 720px) {
+  .nova-tabdeck {
+    gap: 7px;
+    padding-bottom: 10px;
+  }
+  .nova-tabdeck-seal {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+  .nova-tabdeck-seal svg {
+    width: 18px;
+    height: 18px;
+  }
+  .nova-subnav button {
+    min-width: 88px;
+    height: 36px;
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .nova-tab-ico {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+  }
+}
+@media (max-width: 520px) {
+  .nova-tabdeck {
+    gap: 6px;
+  }
+  .nova-tabdeck-seal {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+  }
+  .nova-subnav button {
+    min-width: 84px;
+  }
+}
+/* A short window: the deck and the chat opening take less height, so the
+   Talk box stays on screen at 760×620 without scrolling. */
+@media (max-height: 720px) {
+  .nova-tabdeck {
+    gap: 7px;
+    padding: 0 0 7px;
+  }
+  .nova-tabdeck-seal {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+  .nova-tabdeck-seal svg {
+    width: 17px;
+    height: 17px;
+  }
+  .nova-subnav {
+    padding: 3px;
+    border-radius: 14px;
+  }
+  .nova-subnav button {
+    height: 32px;
+    min-width: 88px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .nova-tab-ico {
+    width: 21px;
+    height: 21px;
+    border-radius: 7px;
+  }
+  .nova-subthumb {
+    top: 3px;
+    bottom: 3px;
+    border-radius: 9px;
+  }
+  .izk-window[data-layout="stage"] .izk-chat-welcome {
+    gap: 9px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .izk-window[data-layout="stage"] .izk-chat-intro .text-\[17px\] {
+    font-size: clamp(27px, 4vw, 34px);
+  }
 }
 /* The stage has no switch rows at the right edge, so the float sits there and
    stays off the one wide action (Draw now). */
 .nova-content .izk-scroll-buttons {
   justify-content: flex-end;
   padding-right: 10px;
+}
+/* The stage's scroll area has no top padding, so the sticky section rail
+   keeps a small gap under the top edge instead of clipping into it. */
+.nova-stage .izk-jumpbar {
+  top: 4px;
 }
 /* The one box: big, plain and first. No rainbow edge, no sparkle. */
 .nova-ask {
