@@ -115,12 +115,12 @@ export function DrawTab() {
           </div>
           <div
             className="absolute right-[26px] top-[44px] h-[30px] w-[86px] rounded-[10px] border"
-            style={{ borderColor: "rgba(var(--izk-c), 0.4)", background: "rgba(var(--izk-c), 0.14)" }}
+            style={{ borderColor: "rgba(var(--izk-a), 0.45)", background: "linear-gradient(135deg, rgba(var(--izk-a), 0.24), rgba(var(--izk-c), 0.12))" }}
           />
           <div className="absolute bottom-[26px] left-[26px] h-[26px] w-[150px] rounded-[9px] border border-white/10 bg-black/30" />
           <div
             className="absolute bottom-[24px] right-[26px] h-[30px] w-[70px] rounded-[9px]"
-            style={{ background: "rgb(var(--izk-c))", opacity: 0.85 }}
+            style={{ background: "linear-gradient(125deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-c)) 55%, rgb(var(--izk-b)) 100%)", opacity: 0.9 }}
           />
 
           <HandCursor trail={settings.trail_length} size={36} />
