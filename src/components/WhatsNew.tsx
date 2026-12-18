@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.248", items: [
+    { icon: "⏻", title: "“Hey Izuki, shut down”", how: "Also “restart my PC”, “sign out of Windows” and “put my PC to sleep”. Shut down, restart and sign out ask first, because every app closes; sleep goes straight away." },
+    { icon: "🧱", title: "A plainer home", how: "Solid surfaces, one flat colour from your app colours, and normal text. Everything is where it was." },
+    { icon: "📜", title: "The chat keeps your place", how: "Scroll up while Izuki is answering and you stay put. Jump to latest brings you back." },
+  ] },
   { v: "1.0.247", items: [
     { icon: "📒", title: "Your Blackboard course, in your notes", how: "Say “save my biology materials to my notes”. Every item you can open is kept word for word, by course and week, and the PDFs go onto your Textbooks shelf. What your teacher hasn't released stays locked.", try: { label: "Open Notes", tab: "notes" } },
     { icon: "🎓", title: "Blackboard without the extension", how: "Izuki reads your grades and materials through the Izuki browser. Sign in to Blackboard there once, the normal way." },
