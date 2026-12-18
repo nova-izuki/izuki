@@ -432,21 +432,56 @@ pub fn type_text(text: &str) -> Result<()> {
         }
     }
     let mut e = enigo()?;
-    // One whole character at a time, with a short pause after each (cutting
-    // bytes split “quotes”, dashes and emoji into garbage). Sending several
-    // keys in one fast burst makes Windows 11 Notepad’s editor drop and
-    // repeat characters (“The sun sssss…”), so no two characters go at
-    // once; the pause also lets Stop land mid-paragraph.
-    let mut one = [0u8; 4];
-    for ch in text.chars() {
+    // One key at a time with a short gap: Windows 11 Notepad (a RichEdit
+    // control) drops or repeats letters when a burst arrives at once. 15 ms
+    // was exact in every trial on the owner's PC, and Stop still lands
+    // mid-paragraph.
+    for key in typing_keys(text) {
         if aborted() {
             return Err(anyhow!("stopped"));
         }
-        e.text(ch.encode_utf8(&mut one))
-            .map_err(|err| anyhow!("typing failed: {err:?}"))?;
+        let sent = match key {
+            TypedKey::Return => e.key(Key::Return, Direction::Click),
+            TypedKey::Tab => e.key(Key::Tab, Direction::Click),
+            TypedKey::Char(c) => {
+                let mut one = [0u8; 4];
+                e.text(c.encode_utf8(&mut one))
+            }
+        };
+        sent.map_err(|err| anyhow!("typing failed: {err:?}"))?;
         std::thread::sleep(Duration::from_millis(15));
     }
     Ok(())
+}
+
+/// One thing to send for a piece of text: a real key for Enter or Tab, or a
+/// character. `enigo`'s `text()` sends both a Return/Tab key and the Unicode
+/// character for `\n`/`\t`, which some apps take as two line breaks or tabs,
+/// so those two are sent as the key once. A Windows line ending is one Enter.
+#[derive(Debug, PartialEq, Eq)]
+enum TypedKey {
+    Return,
+    Tab,
+    Char(char),
+}
+
+fn typing_keys(text: &str) -> Vec<TypedKey> {
+    let mut keys = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                keys.push(TypedKey::Return);
+            }
+            '\n' => keys.push(TypedKey::Return),
+            '\t' => keys.push(TypedKey::Tab),
+            _ => keys.push(TypedKey::Char(c)),
+        }
+    }
+    keys
 }
 
 /// Press a key or a chord: "enter", "win", "ctrl+l", "ctrl+shift+esc",
@@ -1399,10 +1434,6 @@ fn has_typed(shown: &str, typed: &str) -> bool {
     n(shown).contains(&n(typed))
 }
 
-/// Read the box back after typing: autocorrect, a dropped letter or a slow
-/// page can leave something else there. If so — and the box holds little
-/// more than this text, so nothing of the user's is lost — type it again once.
-/// `Some(what the box shows)` if it's still wrong afterwards.
 /// Type, then read the box back: `Some(what it shows)` when it didn't land.
 fn type_checked(text: &str) -> Result<Option<String>> {
     let before = uia::focused_value();
@@ -1410,6 +1441,10 @@ fn type_checked(text: &str) -> Result<Option<String>> {
     check_typed(text, before.as_deref())
 }
 
+/// Read the box back after typing: autocorrect, a dropped letter or a slow
+/// page can leave something else there. If so — and the box holds little
+/// more than this text, so nothing of the user's is lost — type it again once.
+/// `Some(what the box shows)` if it's still wrong afterwards.
 fn check_typed(typed: &str, before: Option<&str>) -> Result<Option<String>> {
     if typed.chars().count() > 200 {
         return Ok(None);
@@ -1432,7 +1467,8 @@ fn check_typed(typed: &str, before: Option<&str>) -> Result<Option<String>> {
     // lost: a box that was empty before, or an address bar. A note or
     // document that already held their words (even a short one) is left
     // alone, and the snag goes back for a fresh look.
-    if !retype_is_safe(address_bar, before, &shown, typed) {
+    // A multi-line editor is never retyped, even one that was empty.
+    if uia::focused_is_multiline() || !retype_is_safe(address_bar, before, &shown, typed) {
         return Ok(Some(shown.chars().take(80).collect()));
     }
     eprintln!("[hands] the box shows \"{}\" instead of what was typed — typing it again", shown.chars().take(40).collect::<String>());
@@ -1730,6 +1766,20 @@ mod tests {
         assert!(has_typed("A  B", "a b"));
         assert!(!has_typed("Hello", "goodbye"));
         assert!(!has_typed("", "hello"));
+    }
+
+    #[test]
+    fn multi_line_text_sends_each_enter_and_tab_once() {
+        use TypedKey::*;
+        assert_eq!(
+            typing_keys("a\r\nb\nc\td\re"),
+            vec![Char('a'), Return, Char('b'), Return, Char('c'), Tab, Char('d'), Return, Char('e')]
+        );
+        assert_eq!(typing_keys(""), Vec::<TypedKey>::new());
+        assert_eq!(
+            typing_keys("two\n\nlines"),
+            vec![Char('t'), Char('w'), Char('o'), Return, Return, Char('l'), Char('i'), Char('n'), Char('e'), Char('s')]
+        );
     }
 
     #[test]

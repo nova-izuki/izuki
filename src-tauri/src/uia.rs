@@ -1706,6 +1706,20 @@ pub fn focused_value() -> Option<String> {
     el.get_pattern::<UIValuePattern>().ok()?.get_value().ok()
 }
 
+/// Is the focused box a multi-line editor (a document, note body or email
+/// body), where select-all and retyping would wipe the user's own writing?
+#[cfg(windows)]
+pub fn focused_is_multiline() -> bool {
+    use uiautomation::UIAutomation;
+    let Ok(automation) = UIAutomation::new().or_else(|_| UIAutomation::new_direct()) else { return false; };
+    automation.get_focused_element().is_ok_and(|el| !one_line_box(&el))
+}
+
+#[cfg(not(windows))]
+pub fn focused_is_multiline() -> bool {
+    false
+}
+
 /// Is the box with the keyboard a password box?
 ///
 /// Used to refuse to type into one. Unlike reading — where anything Windows
