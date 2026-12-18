@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type CSSProperties } from "react";
 import type { Callout } from "../lib/types";
 
 /**
@@ -9,8 +9,10 @@ import type { Callout } from "../lib/types";
  * any window size — and any future surface: the desktop overlay here, and
  * later the chat bubbles (phone included, same React) with no new maths.
  *
- * The box and label use the app's accent (`--izk-c`, Settings → App colours)
- * and the contrast ink that goes with it (`--izk-on-c`, set by `applyTheme`).
+ * One fixed look, whatever the app colour or the hour: a thin blue-to-violet
+ * gradient edge with a soft glow, and a label in the same gradient with white
+ * text. (Following the app colour turned them yellow every morning under
+ * "Auto"; the owner asked for something classy that doesn't change.)
  * The label stays on screen: under the box near the top edge, and pulled in
  * from the right edge.
  *
@@ -18,10 +20,40 @@ import type { Callout } from "../lib/types";
  * backend sends a fresh look (`izuki://callouts` with a new list) or an
  * empty one when the task ends.
  */
-const ACCENT = "var(--izk-c, 91, 141, 255)";
-const ON_ACCENT = "rgb(var(--izk-on-c, 8, 17, 31))";
-
-const accent = (alpha: number) => `rgba(${ACCENT}, ${alpha})`;
+const EDGE = "linear-gradient(135deg, rgb(96, 165, 250), rgb(129, 140, 248) 50%, rgb(167, 139, 250))";
+// Darker stops under the label so white text stays readable (about 5:1).
+const LABEL = "linear-gradient(135deg, rgb(52, 92, 214), rgb(99, 72, 222))";
+const GLOW: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  borderRadius: 10,
+  background: "rgba(129, 140, 248, 0.07)",
+  boxShadow: "0 0 18px rgba(129, 140, 248, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.3)",
+};
+const EDGE_LINE: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  padding: 2,
+  borderRadius: 10,
+  background: EDGE,
+  // Only the 2px edge shows: the gradient is masked out inside.
+  WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
+  WebkitMaskComposite: "xor",
+  maskComposite: "exclude",
+};
+const CHIP: CSSProperties = {
+  position: "absolute",
+  padding: "3px 9px",
+  fontSize: 12,
+  fontWeight: 600,
+  lineHeight: 1.25,
+  color: "#fff",
+  background: LABEL,
+  border: "1px solid rgba(255, 255, 255, 0.18)",
+  borderRadius: 8,
+  boxShadow: "0 4px 14px rgba(20, 24, 60, 0.45)",
+  whiteSpace: "nowrap",
+};
 
 export function CalloutLayer({ callouts }: { callouts: Callout[] }) {
   return (
@@ -44,32 +76,15 @@ export function CalloutLayer({ callouts }: { callouts: Callout[] }) {
               data-izk-callout="box"
               style={{ position: "absolute", left, top, width, height }}
             >
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  border: `2px dashed ${accent(0.95)}`,
-                  borderRadius: 10,
-                  boxShadow: "0 0 0 1px rgba(0,0,0,0.35)",
-                  background: accent(0.07),
-                }}
-              />
+              <div style={GLOW} />
+              <div style={EDGE_LINE} />
             </div>
             <span
               data-izk-callout="label"
               style={{
-                position: "absolute",
+                ...CHIP,
                 left: labelLeft,
                 top: labelTop,
-                padding: "3px 9px",
-                fontSize: 12,
-                fontWeight: 600,
-                lineHeight: 1.25,
-                color: ON_ACCENT,
-                background: `rgb(${ACCENT})`,
-                border: "1px solid rgba(0,0,0,0.25)",
-                borderRadius: 8,
-                whiteSpace: "nowrap",
                 textOverflow: "ellipsis",
                 maxWidth: maxLabel,
                 overflow: "hidden",
@@ -97,30 +112,9 @@ export function CalloutChip({ callout, left, top, width, height }: {
   const below = top < 34;
   return (
     <div style={{ position: "absolute", left, top, width: w, height: h, pointerEvents: "none" }}>
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          border: `2px dashed ${accent(0.95)}`,
-          borderRadius: 10,
-          background: accent(0.07),
-        }}
-      />
-      <span
-        style={{
-          position: "absolute",
-          left: 0,
-          top: below ? h + 6 : -26,
-          padding: "3px 9px",
-          fontSize: 12,
-          fontWeight: 600,
-          lineHeight: 1.25,
-          color: ON_ACCENT,
-          background: `rgb(${ACCENT})`,
-          borderRadius: 8,
-          whiteSpace: "nowrap",
-        }}
-      >
+      <div style={GLOW} />
+      <div style={EDGE_LINE} />
+      <span style={{ ...CHIP, left: 0, top: below ? h + 6 : -26 }}>
         {callout.label}
       </span>
     </div>
