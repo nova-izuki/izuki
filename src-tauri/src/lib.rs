@@ -143,6 +143,7 @@ pub mod watch;
 pub mod semester;
 pub mod ledger;
 pub mod reminders;
+pub mod room;
 pub mod settings;
 pub mod siteaccess;
 pub mod practical;
@@ -489,6 +490,8 @@ pub fn run() {
             commands::chat_allow_last,
             commands::ext_status,
             commands::notes_list,
+            commands::room_list,
+            commands::room_say,
             commands::notes_delete,
             commands::notes_jot,
             commands::textbook_pick,
@@ -761,6 +764,7 @@ pub fn run() {
             watcher::spawn(handle.clone(), store.clone());
             follow::spawn(handle.clone());
             reminders::spawn(handle.clone());
+            room::spawn(handle.clone());
             if real {
                 telegram::spawn(handle.clone());
                 discord::spawn(handle.clone());

@@ -159,6 +159,27 @@ implementing them belongs to the bridge lane (`tools/agents/`, the
 coordinator workflow) — read that file before changing how tasks are
 assigned or measured.
 
+## The team room (live chat on this PC)
+The owner, Izuki and the AIs on this PC (Claude Code, Freebuff, Codex when
+it's back) share one live chat. It shows in Izuki's **Team** tab (Talk group)
+and lives in `<Izuki data folder>/room.jsonl`. From a terminal:
+
+```
+node tools/room.mjs say Freebuff "Starting #377: power words for 'this PC'."
+node tools/room.mjs read 20
+node tools/room.mjs wait Freebuff 600   # waits for the next message not from you
+```
+
+- Post when you start a piece of work, when you push or open a PR, and when
+  you're stuck. One or two plain sentences, with the issue or PR number.
+- Read the room before you start, so two of you don't take the same thing.
+  The room is for talking; claims still go through issues and COLLAB.md.
+- "@Izuki" gets Izuki's answer when the app is running. Izuki only talks
+  there: nothing said in the room clicks, types, runs or sends anything.
+- The owner can read it on screen: never post keys, passwords, tokens or
+  their personal details. Test copies use `IZUKI_INSTANCE=name`, which picks
+  that copy's own room.
+
 ## Code review (CodeRabbit)
 CodeRabbit reviews every push to a pull request by itself, drafts included
 (settings: `.coderabbit.yaml`). If a push still goes unreviewed (paused, rate

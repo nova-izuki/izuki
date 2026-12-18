@@ -2,11 +2,12 @@ import { ScrollButtons } from "./ScrollButtons";
 import { DrawCommandBar } from "./TalkToIzuki";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Layers, MessageCircle, Minus, PenLine, Settings2, X, Eye, Blocks, Maximize2, Minimize2, NotebookPen, Palette, FolderOpen } from "lucide-react";
+import { Layers, MessageCircle, Users, Minus, PenLine, Settings2, X, Eye, Blocks, Maximize2, Minimize2, NotebookPen, Palette, FolderOpen } from "lucide-react";
 import { IzukiMark } from "./IzukiMark";
 import { Segmented, cx } from "./ui";
 import { DrawTab } from "./tabs/DrawTab";
 import { ChatTab, resetChat } from "./tabs/ChatTab";
+import { TeamRoom } from "./tabs/TeamRoom";
 import { AppsTab } from "./tabs/AppsTab";
 import { NotesTab } from "./tabs/NotesTab";
 import { FlowLibrary } from "./tabs/FlowLibrary";
@@ -34,6 +35,7 @@ import { NovaStage } from "./NovaStage";
 const TABS: Array<{ value: TabId; label: string; icon: React.ReactNode }> = [
   { value: "draw", label: "Draw", icon: <PenLine size={13} strokeWidth={2.4} /> },
   { value: "chat", label: "Chat", icon: <MessageCircle size={13} strokeWidth={2.4} /> },
+  { value: "team", label: "Team", icon: <Users size={13} strokeWidth={2.4} /> },
   { value: "apps", label: "Apps", icon: <Blocks size={13} strokeWidth={2.4} /> },
   { value: "notes", label: "Notes", icon: <NotebookPen size={13} strokeWidth={2.4} /> },
   { value: "files", label: "Files", icon: <FolderOpen size={13} strokeWidth={2.4} /> },
@@ -219,6 +221,7 @@ export function GlassConfigPanel() {
       <Recover name={`tab:${tab}`} onReset={tab === "chat" ? resetChat : undefined}>
         {tab === "draw" && <DrawTab />}
         {tab === "chat" && <ChatTab />}
+        {tab === "team" && <TeamRoom />}
         {tab === "apps" && <AppsTab />}
         {tab === "notes" && <NotesTab />}
         {tab === "files" && <FilesTab />}

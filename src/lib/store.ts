@@ -3,7 +3,7 @@ import { api, EV, emit, on, MOCK_SETTINGS } from "./ipc";
 import type { Flow, Settings, StatusEvent, Watcher } from "./types";
 import type { Said } from "./draftAnswer";
 
-export type TabId = "draw" | "chat" | "apps" | "notes" | "files" | "flows" | "watchers" | "style" | "settings";
+export type TabId = "draw" | "chat" | "team" | "apps" | "notes" | "files" | "flows" | "watchers" | "style" | "settings";
 
 interface IzukiState {
   tab: TabId;
