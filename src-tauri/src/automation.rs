@@ -414,17 +414,19 @@ pub fn type_text(text: &str) -> Result<()> {
         }
     }
     let mut e = enigo()?;
-    // Whole characters at a time (cutting bytes split “quotes”, dashes and
-    // emoji into garbage), in chunks so Stop still lands mid-paragraph.
-    let chars: Vec<char> = text.chars().collect();
-    for chunk in chars.chunks(40) {
+    // One whole character at a time, with a short pause after each (cutting
+    // bytes split “quotes”, dashes and emoji into garbage). Sending several
+    // keys in one fast burst makes Windows 11 Notepad’s editor drop and
+    // repeat characters (“The sun sssss…”), so no two characters go at
+    // once; the pause also lets Stop land mid-paragraph.
+    let mut one = [0u8; 4];
+    for ch in text.chars() {
         if aborted() {
             return Err(anyhow!("stopped"));
         }
-        let part: String = chunk.iter().collect();
-        e.text(&part)
+        e.text(ch.encode_utf8(&mut one))
             .map_err(|err| anyhow!("typing failed: {err:?}"))?;
-        std::thread::sleep(Duration::from_millis(12));
+        std::thread::sleep(Duration::from_millis(15));
     }
     Ok(())
 }
