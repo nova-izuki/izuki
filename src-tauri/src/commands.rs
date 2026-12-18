@@ -500,10 +500,15 @@ fn power_said(p: crate::instant::Power) -> String {
         SignOut => ("Sign out of Windows", &["/l"]),
         Sleep => {
             let sleep = "Add-Type -Assembly System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)";
-            return match power_run("powershell", &["-NoProfile", "-Command", sleep]) {
-                Ok(()) => "Going to sleep.".into(),
-                Err(e) => format!("I couldn't put the PC to sleep — {e}."),
-            };
+            // The call returns only when the PC wakes: off this thread, and
+            // after a moment, so "Going to sleep" is said before, not after.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if let Err(e) = power_run("powershell", &["-NoProfile", "-Command", sleep]) {
+                    eprintln!("[power] sleep failed: {e}");
+                }
+            });
+            return "Going to sleep.".into();
         }
     };
     let action = crate::approvals::Action {
