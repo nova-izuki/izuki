@@ -119,8 +119,15 @@ pub fn spawn(app: AppHandle) {
             // Only what arrives from now on: old questions aren't answered again.
             let mut seen = list(usize::MAX).len();
             let mut last_answer: Option<Instant> = None;
+            let mut size = 0;
             loop {
                 std::thread::sleep(Duration::from_millis(1500));
+                // Nothing written since the last look: don't read the file again.
+                let now = std::fs::metadata(path()).map(|m| m.len()).unwrap_or(0);
+                if now == size {
+                    continue;
+                }
+                size = now;
                 let all = list(usize::MAX);
                 if all.len() < seen {
                     seen = all.len(); // the file was cleared
@@ -138,10 +145,10 @@ pub fn spawn(app: AppHandle) {
                 let recent = &all[all.len().saturating_sub(20)..];
                 match answer(recent) {
                     Ok(text) if !text.trim().is_empty() => {
-                        if let Ok(m) = say(IZUKI, &text) {
+                        // The next look shows it, in file order with anything
+                        // posted while Izuki was thinking.
+                        if say(IZUKI, &text).is_ok() {
                             eprintln!("[room] Izuki answered");
-                            let _ = app.emit(EVENT, vec![m]);
-                            seen += 1;
                         }
                     }
                     Ok(_) => {}
