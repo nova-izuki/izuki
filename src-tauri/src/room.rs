@@ -272,6 +272,8 @@ pub fn agents() -> Vec<Agent> {
 /// Ask `name` in the background; the answer is posted when it comes. One
 /// question at a time per AI, and at most one answer every QUIET.
 fn ask_in_background(app: &AppHandle, name: &'static str, room: &[Msg]) {
+    // Not on this PC: "@all" just skips it (the Team tab already says so).
+    let Some((program, args)) = launcher(name) else { return };
     let go = with_asking(name, |a| {
         let free = !a.busy && a.last.is_none_or(|t| t.elapsed() >= QUIET);
         if free {
@@ -287,10 +289,7 @@ fn ask_in_background(app: &AppHandle, name: &'static str, room: &[Msg]) {
     let app = app.clone();
     let _ = app.emit(AGENTS_EVENT, ());
     std::thread::spawn(move || {
-        let answer = launcher(name)
-            .ok_or_else(|| anyhow::anyhow!("it isn't on this PC any more"))
-            .and_then(|(program, args)| run(&program, &args, &question))
-            .map(|text| words_only(&text));
+        let answer = run(&program, &args, &question).map(|text| words_only(&text));
         let trouble = match answer {
             Ok(text) if !text.is_empty() => post(name, &text, true).err().map(|e| e.to_string()),
             Ok(_) => Some("it answered with nothing".into()),
