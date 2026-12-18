@@ -358,13 +358,19 @@ fn on_path(file: &str) -> Option<PathBuf> {
 
 /// Codex: on PATH, or inside the ChatGPT app (Microsoft Store package).
 fn codex() -> Option<PathBuf> {
-    static FOUND: parking_lot::Mutex<Option<PathBuf>> = parking_lot::Mutex::new(None);
-    if let Some(p) = FOUND.lock().clone().filter(|p| p.is_file()) {
-        return Some(p);
+    // Looking in the Store packages starts PowerShell, so the answer is kept:
+    // a path while it's still there, "not here" for a minute.
+    static LOOKED: parking_lot::Mutex<Option<(Option<PathBuf>, Instant)>> = parking_lot::Mutex::new(None);
+    if let Some((found, at)) = LOOKED.lock().clone() {
+        match found {
+            Some(p) if p.is_file() => return Some(p),
+            None if at.elapsed() < Duration::from_secs(60) => return None,
+            _ => {}
+        }
     }
-    let p = on_path("codex.exe").or_else(store_codex)?;
-    *FOUND.lock() = Some(p.clone());
-    Some(p)
+    let found = on_path("codex.exe").or_else(store_codex);
+    *LOOKED.lock() = Some((found.clone(), Instant::now()));
+    found
 }
 
 #[cfg(windows)]
