@@ -187,6 +187,37 @@ pub fn parse(said: &str) -> Option<(Act, &'static str)> {
 /// Lower-case words only, with the politeness and fillers around a command
 /// taken off ("hey izuki can you scroll down a bit more please" → "scroll
 /// down"). `true` alongside when they asked for a lot ("a lot", "way down").
+/// The PC itself: off, restart, sign out, sleep. Its own list, not an [`Act`]:
+/// the first three close every app, so they wait for a yes (commands.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    ShutDown,
+    Restart,
+    SignOut,
+    Sleep,
+}
+
+/// "Hey Izuki, shut down", "restart my PC", "log off", "put the laptop to
+/// sleep". Bare words that mean other things ("restart" a video, "turn off"
+/// captions, "sign out" of a site, "go to sleep" to Izuki) need the PC named.
+pub fn power(said: &str) -> Option<Power> {
+    const PC: &[&str] = &[" my pc", " the pc", " my computer", " the computer", " my laptop", " the laptop", " windows", " the system"];
+    let (n, _) = normalise(said);
+    let named = PC.iter().find_map(|d| n.strip_suffix(d));
+    let verb = named.unwrap_or(&n);
+    let asleep = PC.iter().any(|d| n == format!("put{d} to sleep") || n == format!("sleep{d}"));
+    match verb {
+        _ if asleep => Some(Power::Sleep),
+        "shut down" | "shutdown" | "power off" | "power down" => Some(Power::ShutDown),
+        "turn off" | "switch off" | "shut off" if named.is_some() => Some(Power::ShutDown),
+        "reboot" => Some(Power::Restart),
+        "restart" if named.is_some() => Some(Power::Restart),
+        "log off" | "log out" | "sign off" => Some(Power::SignOut),
+        "sign out of" | "log out of" | "log off of" if named.is_some() => Some(Power::SignOut),
+        _ => None,
+    }
+}
+
 fn normalise(said: &str) -> (String, bool) {
     let lower = said.to_lowercase().replace('\u{2019}', "'");
     let cleaned: String = lower
@@ -597,6 +628,23 @@ mod tests {
         assert_eq!(act("lock my pc"), Some(Act::Keys { key: "win+l", times: 1 }));
         assert_eq!(act("take a screenshot"), Some(Act::Keys { key: "win+shift+s", times: 1 }));
         assert_eq!(act("open task manager"), Some(Act::Keys { key: "ctrl+shift+esc", times: 1 }));
+    }
+
+    #[test]
+    fn the_pc_itself_by_voice() {
+        use super::{power, Power::*};
+        assert_eq!(power("Hey Izuki, shut down"), Some(ShutDown));
+        assert_eq!(power("shut down my pc now"), Some(ShutDown));
+        assert_eq!(power("turn off the computer"), Some(ShutDown));
+        assert_eq!(power("restart my laptop"), Some(Restart));
+        assert_eq!(power("reboot"), Some(Restart));
+        assert_eq!(power("sign out of windows"), Some(SignOut));
+        assert_eq!(power("log off"), Some(SignOut));
+        assert_eq!(power("put my pc to sleep"), Some(Sleep));
+        // Words that mean something else without the PC named.
+        for other in ["restart", "turn off", "sign out", "go to sleep", "restart the video", "turn off captions", "shut down chrome", "sleep"] {
+            assert_eq!(power(other), None, "{other}");
+        }
     }
 
     #[test]

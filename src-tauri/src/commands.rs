@@ -489,6 +489,73 @@ fn forced_do(said: &str) -> bool {
     said.trim_start().starts_with("[DO IT]")
 }
 
+/// The PC itself. Shut down, restart and sign out close every app, so they
+/// wait for a yes on the card or by voice (approvals.rs); sleep loses nothing.
+/// A test copy never powers anything off: it says what it would run.
+fn power_said(p: crate::instant::Power) -> String {
+    use crate::instant::Power::*;
+    let (what, args): (&str, &[&str]) = match p {
+        ShutDown => ("Shut down the PC", &["/s", "/t", "0"]),
+        Restart => ("Restart the PC", &["/r", "/t", "0"]),
+        SignOut => ("Sign out of Windows", &["/l"]),
+        Sleep => {
+            let sleep = "Add-Type -Assembly System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)";
+            // The call returns only when the PC wakes: off this thread, and
+            // after a moment, so "Going to sleep" is said before, not after.
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if let Err(e) = power_run("powershell", &["-NoProfile", "-Command", sleep]) {
+                    eprintln!("[power] sleep failed: {e}");
+                }
+            });
+            return "Going to sleep.".into();
+        }
+    };
+    let action = crate::approvals::Action {
+        kind: crate::approvals::Kind::Command,
+        surface: "chat".into(),
+        app: "Windows".into(),
+        target: what.into(),
+        consequence: "Every app closes. Anything not saved is lost.".into(),
+        ..Default::default()
+    };
+    let asks = crate::approvals::decide(&action, crate::approvals::mode(), &crate::approvals::grants()) == crate::approvals::Decision::Ask;
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    std::thread::spawn(move || {
+        let (answer, id) = crate::approvals::check(&action, &|| true);
+        if answer == crate::approvals::Answer::Yes {
+            let ran = power_run("shutdown", &args.iter().map(String::as_str).collect::<Vec<_>>());
+            if let Some(id) = id {
+                crate::approvals::finish(&id, ran.is_ok(), &ran.map_or_else(|e| e, |()| "done".into()));
+            }
+        }
+    });
+    if asks {
+        format!("{what}? Every app closes and anything not saved is lost. Say yes, or tap Yes on the card.")
+    } else {
+        format!("{what} — going now.")
+    }
+}
+
+fn power_run(program: &str, args: &[&str]) -> Result<(), String> {
+    if crate::instance::is_test() {
+        eprintln!("[power] test copy: would run {program} {}", args.join(" "));
+        return Ok(());
+    }
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match cmd.status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("Windows said no ({s})")),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// "I couldn't X — why." A provider's raw refusal (status codes, JSON) becomes
 /// one plain sentence; `then` (what to try) only follows Izuki's own reasons.
 fn couldnt(what: &str, e: &str, then: &str) -> String {
@@ -556,6 +623,9 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     // command — and must never flip a setting by containing the right words.
     if !crate::studylog::command_sized(&said) {
         return None;
+    }
+    if let Some(p) = crate::instant::power(&said).filter(|_| !crate::direct::in_step()) {
+        return Some(power_said(p));
     }
     // "Let Izuki use chase.com", "never let Izuki use reddit.com" (siteaccess.rs).
     if let Some(ask) = crate::siteaccess::parse(&said) {
