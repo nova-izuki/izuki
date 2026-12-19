@@ -325,6 +325,37 @@ export function NovaStage({
     setTab(lastIn.current[place.id] ?? place.tabs[0].value);
   };
 
+  // Keyboard: Alt+1..4 jumps to a place, Alt+←/→ moves through the tabs of
+  // the current place. Typing in a field and an open dialog keep their keys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector("dialog[open]")) return;
+      const state = useIzuki.getState();
+      if (/^Digit[1-4]$/.test(e.code)) {
+        const place = PLACES[Number(e.code.slice(-1)) - 1];
+        if (!place) return;
+        e.preventDefault();
+        state.setTab(lastIn.current[place.id] ?? place.tabs[0].value);
+        return;
+      }
+      if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
+        const at = placeOf(state.tab);
+        if (at.tabs.length < 2) return;
+        const i = at.tabs.findIndex((t) => t.value === state.tab);
+        if (i < 0) return;
+        const next = at.tabs[(i + (e.code === "ArrowRight" ? 1 : -1) + at.tabs.length) % at.tabs.length];
+        if (!next) return;
+        e.preventDefault();
+        state.setTab(next.value);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   return (
     <div className="nova-stage" data-wide={wide ? "true" : undefined} data-home={tab === "draw" ? "true" : undefined}>
       <header data-tauri-drag-region className="izk-drag nova-top">
@@ -352,17 +383,24 @@ export function NovaStage({
       </header>
 
       <nav className="izk-no-drag nova-dock" aria-label="Izuki">
-        {PLACES.map((p) => (
+        <span
+          className="nova-dock-mark"
+          aria-hidden="true"
+          style={{ transform: `translateY(${Math.max(0, PLACES.findIndex((p) => p.id === here.id)) * 50}px)` }}
+        />
+        {PLACES.map((p, i) => (
           <button
             key={p.id}
             type="button"
             className="nova-dock-btn"
             aria-current={p.id === here.id ? "page" : undefined}
+            aria-keyshortcuts={`Alt+${i + 1}`}
             onClick={() => go(p.id)}
             title={p.label}
           >
             {p.icon}
-            <span>{p.label}</span>
+            <span className="nova-dock-label">{p.label}</span>
+            <kbd className="nova-dock-key" aria-hidden="true">Alt {i + 1}</kbd>
           </button>
         ))}
       </nav>

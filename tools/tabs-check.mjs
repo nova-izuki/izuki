@@ -49,6 +49,10 @@ const press = async (key, code, vk) => {
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   await pause(160);
 };
+const pressAlt = async (key, code, vk) => {
+  for (const type of ['keyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: 1 });
+  await pause(420);
+};
 const waitTab = (label) =>
   wait(`document.querySelector('.nova-subnav button[aria-selected="true"] .nova-tab-text')?.textContent?.trim() === ${JSON.stringify(label)}`);
 const clickDock = async (title) => {
@@ -109,11 +113,29 @@ const noSideways = async (width) => {
     assert.equal(dockLook.title, 'Draw', 'Draw is the current place on home');
     assert.match(dockLook.bg, /linear-gradient/, 'the current dock item wears the gradient');
     assert.ok(dockLook.w >= 44 && dockLook.h >= 44, `dock target is at least 44px (got ${dockLook.w}x${dockLook.h})`);
+    const dockInfo = await evaluate(`(() => {
+      const nav = document.querySelector('.nova-dock');
+      const mark = nav.querySelector('.nova-dock-mark');
+      const btn = nav.querySelector('.nova-dock-btn[aria-current="page"]');
+      const mk = mark.getBoundingClientRect(), br = btn.getBoundingClientRect();
+      return { aligned: Math.abs(mk.top - br.top) <= 1 && Math.abs(mk.height - br.height) <= 1 && mk.left < br.left, shortcut: btn.getAttribute('aria-keyshortcuts') };
+    })()`);
+    assert.ok(dockInfo.aligned, 'the dock marker sits beside the current place');
+    assert.equal(dockInfo.shortcut, 'Alt+1', 'Draw names its keyboard shortcut');
     const dockBox = await evaluate(`(() => { const r = document.querySelector('.nova-dock').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 40 }; })()`);
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dockBox.x, y: dockBox.y });
     await pause(700);
     const hoverW = await evaluate(`document.querySelector('.nova-dock-btn').getBoundingClientRect().width`);
     assert.ok(hoverW >= 110, `reaching for the dock opens its labels (got ${hoverW})`);
+    const dockHover = await evaluate(`(() => {
+      const nav = document.querySelector('.nova-dock');
+      const key = nav.querySelector('.nova-dock-key');
+      const label = nav.querySelector('.nova-dock-label');
+      return { keys: [...nav.querySelectorAll('.nova-dock-key')].map((x) => x.textContent.trim()), keyOpacity: getComputedStyle(key).opacity, labelOpacity: getComputedStyle(label).opacity };
+    })()`);
+    assert.deepEqual(dockHover.keys, ['Alt 1', 'Alt 2', 'Alt 3', 'Alt 4'], 'each dock item shows its shortcut key');
+    assert.equal(dockHover.keyOpacity, '1', 'reaching for the dock shows the shortcut keys');
+    assert.equal(dockHover.labelOpacity, '1', 'reaching for the dock shows its labels');
     await shot('tabs-dock-hover-1280');
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 750, y: 450 });
     await pause(650);
@@ -131,6 +153,9 @@ const noSideways = async (width) => {
     const folded = await evaluate(`(() => { const d = document.querySelector('.nova-dock'); const b = d.querySelector('.nova-dock-btn'); return { width: b.getBoundingClientRect().width, ring: d.matches(':has(:focus-visible)') }; })()`);
     assert.ok(folded.width <= 60, `dock labels fold back after a real click and moving away (got ${folded.width})`);
     assert.equal(folded.ring, false, 'a mouse click does not keep the dock in its keyboard-open state');
+    const markNow = await evaluate(`(() => { const m = document.querySelector('.nova-dock-mark').getBoundingClientRect(); const b = document.querySelector('.nova-dock-btn[aria-current="page"]').getBoundingClientRect(); return { title: document.querySelector('.nova-dock-btn[aria-current="page"]')?.title, aligned: Math.abs(m.top - b.top) <= 1 && Math.abs(m.height - b.height) <= 1 }; })()`);
+    assert.equal(markNow.title, 'Library', 'the dock marks Library as the current place');
+    assert.ok(markNow.aligned, 'the dock marker slid down to the current place');
     // --- Library: five real tabs, a glass deck, and a sliding gradient pill.
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll('.nova-subnav button .nova-tab-text')].map((e) => e.textContent.trim())`),
@@ -153,6 +178,7 @@ const noSideways = async (width) => {
     assert.ok(deckLook.btnH >= 32, `each tab is easy to hit (got ${deckLook.btnH}px high)`);
     assert.ok(deckLook.sealW >= 36, 'the place seal is drawn');
     assert.equal(deckLook.overflowX, 'auto', 'the tab rail scrolls sideways when needed');
+    assert.ok(await evaluate(`!!document.querySelector('.nova-subthumb i')`), 'the picked tab pill carries a one-shot light sweep');
     await shot('tabs-library-apps-1280');
 
     // Arrow keys move through every tab and keep focus on the picked one.
@@ -168,6 +194,19 @@ const noSideways = async (width) => {
     assert.equal(await evaluate('document.activeElement?.dataset?.tab'), 'apps', 'Home returns to Apps');
     await evaluate('document.activeElement?.blur()');
 
+    // Alt+←/→ moves between the current place's tabs; Alt+1..4 jumps to a place.
+    await pressAlt('ArrowRight', 'ArrowRight', 39);
+    await waitTab('Notes');
+    await pressAlt('ArrowLeft', 'ArrowLeft', 37);
+    await waitTab('Apps');
+    await pressAlt('4', 'Digit4', 52);
+    await waitTab('Settings');
+    assert.equal(await evaluate(`document.querySelector('.nova-dock-btn[aria-current="page"]')?.title`), 'Settings', 'Alt+4 opens Settings');
+    await pressAlt('2', 'Digit2', 50);
+    await waitTab('Talk');
+    await pressAlt('3', 'Digit3', 51);
+    await waitTab('Apps');
+
     // Every Library tab still opens its own page.
     await clickSub('Notes');
     await wait(`document.querySelector('#notes-capture') || document.querySelector('#notes-list')`);
@@ -180,7 +219,12 @@ const noSideways = async (width) => {
     await clickSub('Watchers');
     await wait(`document.querySelector('#watchers-list')`);
     await shot('tabs-library-watchers-1280');
-    const watchChip = await evaluate(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || ''`);
+    let watchChip = '';
+    for (let i = 0; i < 20; i++) {
+      watchChip = await evaluate(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || ''`);
+      if (/Your watchers/i.test(watchChip)) break;
+      await pause(120);
+    }
     assert.match(watchChip, /Your watchers/i, 'the section rail marks the part in view (Your watchers)');
     await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('How they work'))?.click()`);
     await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim().includes('How they work')`, 5000);
@@ -206,6 +250,35 @@ const noSideways = async (width) => {
     assert.ok(bar.h <= 50, `the section rail stays slim (got ${bar.h}px)`);
     assert.ok(bar.overflow, 'Apps has more sections than fit');
     assert.ok(bar.arrows >= 1, 'an edge arrow shows when there are more sections');
+    // The gradient pill sits under the active chip.
+    const pill = await evaluate(`(() => {
+      const t = document.querySelector('.izk-jump-thumb');
+      const a = document.querySelector('.izk-jump-chip[aria-current="location"]');
+      if (!t || !a) return null;
+      const tr = t.getBoundingClientRect(), ar = a.getBoundingClientRect();
+      return { opacity: getComputedStyle(t).opacity, bg: getComputedStyle(t).backgroundImage, left: tr.left, aligned: Math.abs(tr.left - ar.left) <= 1.5 && Math.abs(tr.width - ar.width) <= 1.5 };
+    })()`);
+    assert.ok(pill, 'the section rail shows its sliding pill');
+    assert.equal(pill.opacity, '1', 'the section pill is shown');
+    assert.match(pill.bg, /linear-gradient/, 'the section pill wears the gradient');
+    assert.ok(pill.aligned, `the section pill sits under the active chip (${JSON.stringify(pill)})`);
+    // Arrow keys move focus along the chips.
+    await evaluate(`document.querySelector('.izk-jump-chip')?.focus()`);
+    await press('ArrowRight', 'ArrowRight', 39);
+    assert.equal(await evaluate(`document.activeElement?.dataset?.jump`), await evaluate(`document.querySelectorAll('.izk-jump-chip')[1]?.dataset?.jump`), 'ArrowRight moves focus to the next section chip');
+    await evaluate('document.activeElement?.blur()');
+    // Pulling the section rail with the mouse moves it sideways without picking a chip.
+    const jumpDrag = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.right - 46, y: r.y + r.height / 2 }; })()`);
+    const activeBeforeDrag = await evaluate(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || ''`);
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: jumpDrag.x, y: jumpDrag.y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: jumpDrag.x - 80, y: jumpDrag.y, button: 'left', buttons: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: jumpDrag.x - 80, y: jumpDrag.y, button: 'left', buttons: 0, clickCount: 1 });
+    await pause(400);
+    const dragInfo = await evaluate(`(() => ({ left: document.querySelector('.izk-jumpbar-rail').scrollLeft, active: document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || '' }))()`);
+    assert.ok(dragInfo.left > 20, `pulling the section rail with the mouse scrolls it (got ${dragInfo.left})`);
+    assert.equal(dragInfo.active, activeBeforeDrag, 'a drag does not also pick a section');
+    await evaluate(`(() => { document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); })()`);
+    await pause(250);
     const railBox = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.x + Math.min(r.width / 2, 140), y: r.y + r.height / 2 }; })()`);
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: railBox.x, y: railBox.y });
     await evaluate(`(() => { document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); window.__wheelPrevented = null; window.addEventListener('wheel', (e) => { window.__wheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
@@ -271,6 +344,9 @@ const noSideways = async (width) => {
       await pause(150);
     }
     assert.ok(settingsLand.secTop >= settingsLand.navBottom + 4 && settingsLand.secTop <= settingsLand.navBottom + 40, `Settings Shortcuts lands below the rail (${JSON.stringify(settingsLand)})`);
+    await pause(450);
+    const settingsPill = await evaluate(`(() => { const t = document.querySelector('.izk-jump-thumb'); const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); if (!t || !a) return null; const tr = t.getBoundingClientRect(), ar = a.getBoundingClientRect(); return { left: tr.left, aligned: Math.abs(tr.left - ar.left) <= 1.5 && Math.abs(tr.width - ar.width) <= 1.5 }; })()`);
+    assert.ok(settingsPill && settingsPill.aligned, `the section pill slides under the picked Settings chip (${JSON.stringify(settingsPill)})`);
     await shot('tabs-settings-jump-1280');
     // The last Settings section is marked at the bottom, and the active chip scrolls into the rail.
     await evaluate(`(() => { const c = document.querySelector('.nova-content'); c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }); })()`);
@@ -332,6 +408,24 @@ const noSideways = async (width) => {
     await noSideways(460);
     const small = await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); return { sw: r.scrollWidth, cw: r.clientWidth, left: r.scrollLeft }; })()`);
     assert.ok(small.sw > small.cw + 4, 'at 460 the tab rail has more tabs than room');
+    // The narrow deck shows edge arrows and can be pulled with the mouse.
+    assert.ok(await evaluate(`!!document.querySelector('.nova-tabdeck-arrow.is-right')`), 'the narrow tab deck shows a scroll arrow when tabs are hidden');
+    await shot('tabs-library-apps-460');
+    await evaluate(`document.querySelector('.nova-tabdeck-arrow.is-right')?.click()`);
+    await pause(500);
+    const arrowed = await evaluate(`document.querySelector('.nova-subnav').scrollLeft`);
+    assert.ok(arrowed > 20, `the tab deck arrow moves the rail (got ${arrowed})`);
+    assert.ok(await evaluate(`!!document.querySelector('.nova-tabdeck-arrow.is-left')`), 'a left arrow appears once the rail has moved');
+    const tabDrag = await evaluate(`(() => { const r = document.querySelector('.nova-subnav').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: tabDrag.x, y: tabDrag.y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabDrag.x + 60, y: tabDrag.y, button: 'left', buttons: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tabDrag.x + 60, y: tabDrag.y, button: 'left', buttons: 0, clickCount: 1 });
+    await pause(400);
+    const dragBack = await evaluate(`(() => ({ left: document.querySelector('.nova-subnav').scrollLeft, selected: document.querySelector('.nova-subnav button[aria-selected="true"]')?.dataset?.tab }))()`);
+    assert.ok(dragBack.left < arrowed, `dragging the tab deck moves it (${arrowed} → ${dragBack.left})`);
+    assert.equal(dragBack.selected, 'apps', 'a drag does not also pick a different tab');
+    await evaluate(`document.querySelector('.nova-subnav').scrollTo({ left: 0, behavior: 'instant' })`);
+    await pause(250);
     const tabRailBox = await evaluate(`(() => { const r = document.querySelector('.nova-subnav').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tabRailBox.x, y: tabRailBox.y });
     await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); r.scrollTo({ left: 0, behavior: 'instant' }); window.__wheelPrevented = null; window.addEventListener('wheel', (e) => { window.__wheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
@@ -360,7 +454,7 @@ const noSideways = async (width) => {
     await shot('tabs-library-watchers-460');
     await noSideways(460);
 
-    console.log('tabs-check: trusted dock click/fold, sliding tab deck, all five Library pages, arrow keys, one-row section rail, wheel/arrows with edge fall-through, bottom spy, jump landing and 1280/760/460 layouts pass.');
+    console.log('tabs-check: trusted dock click/fold, dock marker and Alt shortcuts, sliding tab deck with sheen/arrows/drag, all five Library pages, arrow keys, sliding section pill, mouse drag and wheel/arrows with edge fall-through, bottom spy, jump landing and 1280/760/460 layouts pass.');
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }

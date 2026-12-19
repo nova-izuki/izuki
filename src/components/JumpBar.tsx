@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useIzuki, type TabId } from "../lib/store";
 import { revealSection } from "../lib/sections";
-import { scrollRailOnWheel } from "../lib/horizontalRail";
+import { dragRailOnMouse, scrollRailOnWheel } from "../lib/horizontalRail";
 
 /** Scroll a section to just below the sticky jump bar. */
 export function jumpTo(id: string) {
@@ -40,6 +40,8 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
   const [activeId, setActiveId] = useState("");
   /** More chips than fit: show the edge arrows. */
   const [edges, setEdges] = useState({ left: false, right: false });
+  /** The gradient pill under the active chip. */
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
   const jumpKey = jumps.map((j) => `${j.id}:${j.label}`).join("|");
 
   useEffect(() => {
@@ -59,13 +61,29 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
   }, []);
 
+  const placeThumb = useCallback(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const active = rail.querySelector<HTMLElement>('[data-jump][aria-current="location"]');
+    if (!active) {
+      setThumb(null);
+      return;
+    }
+    const rr = rail.getBoundingClientRect();
+    const ar = active.getBoundingClientRect();
+    const x = ar.left - rr.left + rail.scrollLeft;
+    setThumb((prev) =>
+      prev && Math.abs(prev.x - x) < 0.5 && Math.abs(prev.w - ar.width) < 0.5 ? prev : { x, w: ar.width },
+    );
+  }, []);
+
   useLayoutEffect(() => {
     sync();
     const rail = railRef.current;
     if (!rail) return;
     const ro = new ResizeObserver(sync);
     ro.observe(rail);
-    for (const child of Array.from(rail.children)) ro.observe(child);
+    rail.querySelectorAll("[data-jump]").forEach((b) => ro.observe(b));
     window.addEventListener("resize", sync);
     return () => {
       ro.disconnect();
@@ -73,14 +91,44 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     };
   }, [jumpKey, sync]);
 
+  // The gradient pill slides under the active chip, like the tab deck's pill.
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      placeThumb();
+    };
+    place();
+    const ro = new ResizeObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(place);
+    });
+    ro.observe(rail);
+    rail.querySelectorAll("[data-jump]").forEach((b) => ro.observe(b));
+    void document.fonts?.ready.then(() => {
+      if (railRef.current === rail) placeThumb();
+    }).catch(() => undefined);
+    return () => {
+      ro.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [activeId, jumpKey, placeThumb]);
+
   // The mouse wheel moves the rail sideways while it can; at the ends the
-  // event falls through so the page keeps scrolling.
+  // event falls through so the page keeps scrolling. Pulling the rail with
+  // the mouse also moves it sideways.
   useEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
     const onWheel = (e: WheelEvent) => scrollRailOnWheel(rail, e);
     rail.addEventListener("wheel", onWheel, { passive: false });
-    return () => rail.removeEventListener("wheel", onWheel);
+    const stopDrag = dragRailOnMouse(rail);
+    return () => {
+      rail.removeEventListener("wheel", onWheel);
+      stopDrag();
+    };
   }, []);
 
   // Highlight the part of the page that is in view (just below the bar).
@@ -94,8 +142,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
       const base = root.getBoundingClientRect();
       const bar = navRef.current;
       const line = (bar ? bar.getBoundingClientRect().bottom : base.top + 44) + 36;
-      const scrollable = root.scrollHeight > root.clientHeight + 2;
-      const atBottom = scrollable && root.scrollTop + root.clientHeight >= root.scrollHeight - 2;
+      // Only a page with room to scroll counts as "at the bottom": a page that
+      // overflows by a few pixels keeps the first section marked, not the last.
+      const room = root.scrollHeight - root.clientHeight;
+      const atBottom = room > 24 && root.scrollTop >= room - 2;
       let here = "";
       let next = "";
       for (const j of jumpsRef.current) {
@@ -114,8 +164,18 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     };
     pick();
     root.addEventListener("scroll", onScroll, { passive: true });
+    // A section can be empty at first and fill in a moment later (a list that
+    // loads); watch the page and the jump targets so the mark follows along.
+    const ro = new ResizeObserver(onScroll);
+    ro.observe(root);
+    for (const child of Array.from(root.children)) ro.observe(child);
+    for (const j of jumpsRef.current) {
+      const el = document.getElementById(j.id);
+      if (el && root.contains(el)) ro.observe(el);
+    }
     return () => {
       root.removeEventListener("scroll", onScroll);
+      ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
   }, [jumpKey]);
@@ -152,6 +212,24 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     rail.scrollBy({ left: dir * Math.max(180, rail.clientWidth * 0.7), behavior: smooth ? "smooth" : "auto" });
   };
 
+  // Left and right move focus along the chips; Enter or Space jumps.
+  const onRailKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const rail = railRef.current;
+    if (!rail) return;
+    const chips = Array.from(rail.querySelectorAll<HTMLButtonElement>("[data-jump]"));
+    const at = chips.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? chips.length - 1
+          : (at + (event.key === "ArrowRight" ? 1 : -1) + chips.length) % chips.length;
+    chips[next]?.focus();
+  };
+
   // A jump into another tab: open it, then scroll once it's drawn.
   const go = (j: { id: string; tab?: TabId }) => {
     setActiveId(j.id);
@@ -173,7 +251,18 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
         data-stuck={stuck ? "true" : undefined}
         className="izk-no-drag izk-jumpbar"
       >
-        <div ref={railRef} className="izk-jumpbar-rail" onScroll={sync}>
+        <div
+          ref={railRef}
+          className="izk-jumpbar-rail"
+          data-overflow={edges.left || edges.right ? "true" : undefined}
+          onScroll={sync}
+          onKeyDown={onRailKeys}
+        >
+          <span
+            className="izk-jump-thumb"
+            aria-hidden="true"
+            style={thumb ? { width: `${thumb.w}px`, transform: `translate3d(${thumb.x}px,0,0)`, opacity: 1 } : undefined}
+          />
           {jumps.map((j) => (
             <button
               key={j.id}

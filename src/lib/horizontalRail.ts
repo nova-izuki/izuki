@@ -13,3 +13,77 @@ export function scrollRailOnWheel(rail: HTMLElement, e: WheelEvent) {
   e.preventDefault();
   rail.scrollLeft = next;
 }
+
+/**
+ * Hold the mouse button on a horizontal rail and pull it sideways, like a
+ * touch swipe. A press that does not move stays an ordinary click on the
+ * button under the mouse; a real drag keeps that click from firing.
+ */
+export function dragRailOnMouse(rail: HTMLElement): () => void {
+  let id = -1;
+  let startX = 0;
+  let startLeft = 0;
+  let moved = false;
+  const stop = () => {
+    if (id < 0) return;
+    const pointer = id;
+    id = -1;
+    rail.removeAttribute("data-dragging");
+    try {
+      rail.releasePointerCapture(pointer);
+    } catch {
+      /* the pointer already went away */
+    }
+  };
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (rail.scrollWidth <= rail.clientWidth + 2) return;
+    id = e.pointerId;
+    startX = e.clientX;
+    startLeft = rail.scrollLeft;
+    moved = false;
+  };
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - startX;
+    if (!moved) {
+      if (Math.abs(dx) < 5) return;
+      moved = true;
+      rail.setAttribute("data-dragging", "true");
+      try {
+        rail.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture only helps when the pointer leaves the rail */
+      }
+    }
+    e.preventDefault();
+    rail.scrollLeft = startLeft - dx;
+  };
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId !== id) return;
+    const dragged = moved;
+    stop();
+    if (!dragged) return;
+    // The mouse came up after a real drag: do not also press the tab or chip.
+    const swallow = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    rail.addEventListener("click", swallow, { capture: true, once: true });
+    window.setTimeout(() => rail.removeEventListener("click", swallow, true), 0);
+  };
+  const onCancel = (e: PointerEvent) => {
+    if (e.pointerId === id) stop();
+  };
+  rail.addEventListener("pointerdown", onDown);
+  rail.addEventListener("pointermove", onMove);
+  rail.addEventListener("pointerup", onUp);
+  rail.addEventListener("pointercancel", onCancel);
+  return () => {
+    stop();
+    rail.removeEventListener("pointerdown", onDown);
+    rail.removeEventListener("pointermove", onMove);
+    rail.removeEventListener("pointerup", onUp);
+    rail.removeEventListener("pointercancel", onCancel);
+  };
+}

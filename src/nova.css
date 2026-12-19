@@ -319,20 +319,48 @@
     box-shadow var(--nova-quick),
     transform var(--nova-quick) var(--nova-spring);
 }
+.nova-dock-mark {
+  position: absolute;
+  top: 5px;
+  left: -8px;
+  z-index: 1;
+  width: 3px;
+  height: 46px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgb(var(--izk-c)) 100%);
+  box-shadow: 0 0 12px rgba(var(--izk-c), 0.7);
+  opacity: 0.9;
+  transition: transform 420ms var(--nova-spring);
+  pointer-events: none;
+}
 .nova-dock-btn > svg {
   flex: none;
 }
-.nova-dock-btn span {
+.nova-dock-label {
   font: 600 13px/1 var(--nova-text);
+  opacity: 0;
+  transition: opacity var(--nova-quick);
+}
+.nova-dock-key {
+  margin-left: auto;
+  padding: 2px 5px;
+  border: 1px solid rgba(238, 243, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(8, 17, 31, 0.16);
+  font: 600 9px/1.2 var(--nova-text);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
   opacity: 0;
   transition: opacity var(--nova-quick);
 }
 .nova-dock:hover .nova-dock-btn,
 .nova-dock:has(:focus-visible) .nova-dock-btn {
-  width: 126px;
+  width: 152px;
 }
-.nova-dock:hover .nova-dock-btn span,
-.nova-dock:has(:focus-visible) .nova-dock-btn span {
+.nova-dock:hover .nova-dock-label,
+.nova-dock:hover .nova-dock-key,
+.nova-dock:has(:focus-visible) .nova-dock-label,
+.nova-dock:has(:focus-visible) .nova-dock-key {
   opacity: 1;
 }
 .nova-dock-btn:hover {
@@ -350,7 +378,7 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.46);
   transform: none;
 }
-.nova-dock-btn[aria-current="page"] span {
+.nova-dock-btn[aria-current="page"] .nova-dock-label {
   font-weight: 650;
 }
 .nova-dock-btn:active {
@@ -358,6 +386,7 @@
 }
 .nova-dock-btn:focus-visible,
 .nova-subnav button:focus-visible,
+.nova-tabdeck-arrow:focus-visible,
 .nova-mission:focus-visible,
 .nova-stop:focus-visible,
 .nova-ghost:focus-visible,
@@ -433,6 +462,7 @@
   padding: 4px;
   overflow-x: auto;
   overflow-y: hidden;
+  user-select: none;
   border: 1px solid rgba(238, 243, 255, 0.11);
   border-radius: 16px;
   background:
@@ -450,6 +480,10 @@
 .nova-subnav::-webkit-scrollbar {
   display: none;
 }
+.nova-subnav[data-dragging="true"],
+.nova-subnav[data-dragging="true"] button {
+  cursor: grabbing;
+}
 .nova-subthumb {
   position: absolute;
   top: 4px;
@@ -457,6 +491,7 @@
   left: 0;
   z-index: 0;
   width: 0;
+  overflow: hidden;
   border-radius: 11px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%),
@@ -471,6 +506,44 @@
     width 380ms var(--nova-spring),
     opacity var(--nova-quick);
   pointer-events: none;
+}
+/* A single light sweep when the picked tab changes, never a loop. */
+.nova-subthumb i {
+  position: absolute;
+  inset: -2px;
+  background: linear-gradient(105deg, transparent 28%, rgba(255, 255, 255, 0.58) 48%, transparent 68%);
+  transform: translateX(-130%);
+  animation: nova-tab-sheen 760ms cubic-bezier(0.22, 1, 0.36, 1) 60ms 1 both;
+  pointer-events: none;
+}
+@keyframes nova-tab-sheen {
+  to { transform: translateX(130%); }
+}
+.nova-tabdeck-arrow {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 38px;
+  border: 1px solid rgba(238, 243, 255, 0.14);
+  border-radius: 11px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 100%),
+    rgba(10, 16, 32, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 18px rgba(0, 0, 0, 0.24);
+  color: var(--nova-ink-2);
+  transition: color var(--nova-quick), background var(--nova-quick), transform var(--nova-quick) var(--nova-spring);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+.nova-tabdeck-arrow:hover {
+  color: var(--nova-ink);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%),
+    rgba(18, 26, 50, 0.92);
+}
+.nova-tabdeck-arrow:active {
+  transform: scale(0.94);
 }
 .nova-subnav button {
   position: relative;
@@ -580,6 +653,11 @@
   .nova-tabdeck-seal svg {
     width: 17px;
     height: 17px;
+  }
+  .nova-tabdeck-arrow {
+    width: 26px;
+    height: 32px;
+    border-radius: 9px;
   }
   .nova-subnav {
     padding: 3px;
@@ -1415,6 +1493,9 @@
   .nova-stage *::before,
   .nova-stage *::after {
     transition-duration: 1ms !important;
+  }
+  .nova-subthumb i {
+    display: none !important;
   }
 }
 

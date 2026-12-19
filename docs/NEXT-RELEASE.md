@@ -5,3 +5,4 @@ words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - PC tabs are easier to see and click: a glass tab deck with a sliding gradient pick, a bigger dock that opens its labels when reached, and each page's section links stay in one slim row that scrolls sideways. [Freebuff]
+- PC tabs, pass two: shortcut keys on the dock (Alt+1 to 4), Alt+Left/Right to move between tabs, slide-or-drag tab and section rows with the mouse, edge arrows on a narrow tab deck, and a sliding gradient pill under the active section. [Freebuff]
