@@ -76,4 +76,51 @@ assert.match(media, /reopen_if_changed/);
 assert.match(media, /CoUninitialize/);
 assert.match(media, /island-audio-level/);
 
+// The live mic reading used by the chat orb and waveform: fresh readings are
+// live, stale ones fall back, and bad input is silence.
+const { readMicLevel, setMicLevel } = loaded.exports;
+setMicLevel(0.6, 1000);
+assert.deepEqual(readMicLevel(1100), { level: 0.6, live: true });
+assert.deepEqual(readMicLevel(1400), { level: 0.6, live: false }, "a stale reading is no longer live");
+setMicLevel(Number.NaN, 2000);
+assert.equal(readMicLevel(2000).level, 0, "a bad reading settles to silence");
+setMicLevel(4, 3000);
+assert.equal(readMicLevel(3000).level, 1, "a loud reading is clamped");
+
+// Pillars wear the gradient at every size. Short strips (the chat waveform,
+// 24 px high) used to be painted in the canvas's default black because the
+// fill style was only set inside the bloom branch.
+const pillarsSource = fs.readFileSync(path.join(root, "docs/app/pillars.js"), "utf8");
+const pillarsJs = ts.transpileModule(pillarsSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, allowJs: true },
+  fileName: "pillars.js",
+}).outputText;
+const pillars = { exports: {} };
+new Function("exports", "module", pillarsJs)(pillars.exports, pillars);
+for (const size of [{ width: 44, height: 16 }, { width: 156, height: 24 }]) {
+  const fills = [];
+  const gradient = { addColorStop() {} };
+  const fake = {
+    globalAlpha: 1,
+    fillStyle: "#000",
+    clearRect() {},
+    beginPath() {},
+    roundRect() {},
+    fill() { fills.push(fake.fillStyle); },
+    createLinearGradient() { return gradient; },
+  };
+  pillars.exports.drawPillars(fake, {
+    width: size.width,
+    height: size.height,
+    count: 9,
+    barWidth: 2,
+    live: true,
+    sample: () => 0.5,
+    colors: pillars.exports.PILLAR_COLORS,
+    state: {},
+  });
+  assert.ok(fills.length >= 9, `pillars draw bars at ${size.width}×${size.height}`);
+  assert.ok(fills.every((f) => f === gradient), `pillars wear their gradient at ${size.width}×${size.height}, not black`);
+}
+
 console.log("audio-wave: all checks passed");

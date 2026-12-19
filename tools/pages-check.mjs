@@ -1,6 +1,7 @@
-// Chat and Settings on the stage layout: the compact stage readout, and the
-// Talk composer's Send on the same row as its box at 760. Also writes the
-// shots used in the PR. Usage:
+// Chat and Settings on the stage layout: the compact stage readout, the Talk
+// box (writing row, quiet tool rail, live mic strip that flows with the real
+// voice), and the Settings jump bar's Send. Also writes the shots used in the
+// PR. Usage:
 //   npx vite preview --port 8139
 //   node tools/pages-check.mjs
 import assert from 'node:assert/strict';
@@ -26,8 +27,8 @@ const evaluate = async (expression) => {
   if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 };
-const wait = async (expression) => {
-  const until = Date.now() + 30000;
+const wait = async (expression, timeout = 30000) => {
+  const until = Date.now() + timeout;
   while (Date.now() < until) {
     try { if (await evaluate(`Boolean(${expression})`)) return; } catch { /* loading */ }
     await pause(150);
@@ -39,6 +40,16 @@ const shot = async (name) => {
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, name), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 };
+const press = async (key, code, vk) => {
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await pause(160);
+};
+const realClick = async (pt) => {
+  await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', buttons: 1, clickCount: 1 });
+  await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', buttons: 0, clickCount: 1 });
+  await pause(200);
+};
 const clickDock = async (label) => {
   await evaluate(`[...document.querySelectorAll('.nova-dock-btn')].find((b) => b.title === ${JSON.stringify(label)})?.click()`);
   await pause(900);
@@ -49,6 +60,49 @@ const noSideways = async (width) => {
   const scrollW = await evaluate('document.documentElement.scrollWidth');
   assert.ok(scrollW <= width, `no sideways scroll at ${width} (got ${scrollW})`);
 };
+const setDraft = (text) => evaluate(`(() => { const el = document.querySelector('.izk-chat-composer textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+const clickMic = async () => {
+  const pt = await evaluate(`(() => { const b = document.querySelector('.izk-chat-composer button[aria-label="Talk instead"], .izk-chat-composer button[aria-label="Done talking"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  assert(pt, 'the Talk mic button is there to click');
+  await realClick(pt);
+};
+// The live waveform, read from the real canvas: bar heights at the centre
+// (which follow the newest mic level) and the average colour of the lit bars.
+const waveStats = () => evaluate(`(() => {
+  const c = document.querySelector('.izk-chat-composer canvas');
+  if (!c) return null;
+  const ctx = c.getContext('2d');
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  const cols = [];
+  let lit = 0, r = 0, g = 0, b = 0;
+  for (let x = 0; x < c.width; x++) {
+    let h = 0;
+    for (let y = 0; y < c.height; y++) {
+      const i = (y * c.width + x) * 4;
+      if (d[i + 3] > 40) { h++; lit++; r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    }
+    cols.push(h);
+  }
+  const mid = cols.slice(Math.floor(cols.length * 0.3), Math.ceil(cols.length * 0.7));
+  const center = mid.length ? Math.max(...mid) : 0;
+  return { w: c.width, h: c.height, lit, peak: Math.max(0, ...cols), center, avg: lit ? [Math.round(r / lit), Math.round(g / lit), Math.round(b / lit)] : [0, 0, 0] };
+})()`);
+const orbInfo = () => evaluate(`(() => {
+  const orb = document.querySelector('.izk-chat-composer .izk-voice-orb');
+  if (!orb) return null;
+  const svg = orb.querySelector('svg');
+  const halo = orb.querySelector('.izk-voice-orb-halo');
+  const ring = svg?.querySelector('.izk-voice-orb-ring');
+  const mic = orb.querySelector('.izk-voice-orb-mic');
+  return {
+    inner: svg?.querySelectorAll('path')[1]?.getAttribute('d')?.slice(0, 90) || '',
+    stops: svg ? [...svg.querySelectorAll('stop')].map((s) => getComputedStyle(s).stopColor) : [],
+    ring: ring ? getComputedStyle(ring).stroke : '',
+    halo: halo ? getComputedStyle(halo).backgroundImage : '',
+    scale: halo ? parseFloat((halo.style.transform || 'scale(1)').replace(/[^0-9.]/g, '')) : 0,
+    micColor: mic ? getComputedStyle(mic).color : '',
+  };
+})()`);
 
 (async () => {
   try {
@@ -92,19 +146,263 @@ const noSideways = async (width) => {
     await shot('chat-1280.png');
     await noSideways(1280);
 
+    // The rebuilt box: one glass surface, the writing line with Send on its
+    // right, and a quiet tool rail under it.
+    const idle = await evaluate(`(() => {
+      const box = document.querySelector('.izk-chat-box');
+      const r = box.getBoundingClientRect();
+      const field = document.querySelector('.izk-chat-composer textarea').getBoundingClientRect();
+      const send = document.querySelector('.izk-chat-composer button[aria-label="Send"]');
+      const sr = send.getBoundingClientRect();
+      const s = getComputedStyle(send);
+      const input = getComputedStyle(document.querySelector('.izk-chat-input'));
+      const rail = document.querySelector('.izk-composer-tools').getBoundingClientRect();
+      const mic = document.querySelector('.izk-chat-tool[aria-label="Talk instead"]');
+      return {
+        box: { x: r.x, y: r.y, w: r.width, h: r.height, bottom: r.bottom, right: r.right },
+        field: { x: field.x, y: field.y, w: field.width, h: field.height },
+        send: { x: sr.x, y: sr.y, w: sr.width, h: sr.height },
+        railY: rail.y,
+        micLabel: mic?.getAttribute('aria-label') || '',
+        micPressed: mic?.getAttribute('aria-pressed') || '',
+        sendBg: s.backgroundImage,
+        inputBg: input.backgroundColor,
+        inputBorder: input.borderTopWidth,
+        chips: [...document.querySelectorAll('.izk-mode-chip')].map((c) => c.textContent.trim()),
+      };
+    })()`);
+    assert.ok(idle.box.w >= 400, 'Talk keeps a roomy chat box');
+    assert.ok(Math.abs(idle.send.y - idle.field.y) <= 6, `Send sits on the writing row (field ${Math.round(idle.field.y)}, send ${Math.round(idle.send.y)})`);
+    assert.ok(idle.send.x >= idle.field.x + idle.field.w, 'Send sits to the right of the words');
+    assert.ok(idle.railY >= idle.field.y + idle.field.h + 4, 'the tool rail sits under the writing row');
+    assert.equal(idle.micLabel, 'Talk instead', 'the mic rests as Talk instead');
+    assert.equal(idle.micPressed, 'false', 'the resting mic is not pressed');
+    assert.equal(idle.sendBg, 'none', 'an empty Send is a quiet glass key, not a dimmed gradient');
+    assert.equal(idle.inputBg, 'rgba(0, 0, 0, 0)', 'the writing area is seamless inside the glass box');
+    assert.equal(idle.inputBorder, '0px', 'no second box inside the box');
+    assert.deepEqual(idle.chips, ['Ask', 'Deep', 'Code'], 'the three mode chips sit on the quiet rail');
+    await setDraft('Hello');
+    const sendReady = await evaluate(`(() => { const b = document.querySelector('.izk-chat-composer button[aria-label="Send"]'); const s = getComputedStyle(b); return { disabled: b.disabled, bg: s.backgroundImage }; })()`);
+    assert.equal(sendReady.disabled, false, 'typing readies Send');
+    assert.match(sendReady.bg, /linear-gradient/, 'a ready Send wears the theme gradient');
+    await setDraft('');
+
     await size(760, 620);
     await pause(900);
     await shot('chat-760.png');
     await noSideways(760);
+    const box760 = await box('.izk-chat-box');
+    assert.ok(box760 && box760.bottom <= 620, `the Talk box stays inside the 620-high window without scrolling (bottom ${Math.round(box760?.bottom ?? 999)})`);
+    assert.ok(box760.x >= 0 && box760.right <= 760, 'the Talk box stays inside the window width at 760');
     const field = await box('.izk-chat-composer textarea');
     const send = await box('.izk-chat-composer button[aria-label="Send"]');
     assert(field && send, 'Talk has its box and Send');
-    assert.ok(Math.abs(send.y - field.y) <= 10, `Send sits on the box's row (field ${Math.round(field.y)}, send ${Math.round(send.y)})`);
+    assert.ok(Math.abs(send.y - field.y) <= 6, `Send sits on the box's row (field ${Math.round(field.y)}, send ${Math.round(send.y)})`);
     assert.ok(send.bottom <= 620, `Send is inside the 620-high window (bottom ${Math.round(send.bottom)})`);
     assert.equal(await evaluate(`document.querySelector('.nova-live') === null`), true, 'no stage column at 760');
     await evaluate(`(() => { const c = document.querySelector('.nova-content'); c.scrollTop = c.scrollHeight; })()`);
     await pause(400);
     await shot('chat-760-bottom.png');
+    const box760b = await box('.izk-chat-box');
+    assert.ok(box760b.bottom <= 620, 'the Talk box stays on screen at the bottom of the scroll too');
+
+    await size(460, 700);
+    await pause(800);
+    await noSideways(460);
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(400);
+    await shot('chat-460.png');
+    const box460 = await box('.izk-chat-box');
+    assert.ok(box460 && box460.right <= 460 && box460.bottom <= 700, `the Talk box fits a 460-wide, 700-high window (${JSON.stringify(box460)})`);
+    const field460 = await box('.izk-chat-composer textarea');
+    const send460 = await box('.izk-chat-composer button[aria-label="Send"]');
+    assert.ok(field460 && send460 && Math.abs(send460.y - field460.y) <= 6, 'Send stays on the writing row at 460');
+    const inside460 = await evaluate(`(() => { const b = document.querySelector('.izk-chat-box').getBoundingClientRect(); return [...document.querySelectorAll('.izk-mode-chip, .izk-chat-tool')].every((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= b.left - 1 && r.right <= b.right + 1; }); })()`);
+    assert.ok(inside460, 'every tool and mode chip stays inside the box at 460');
+
+    // --- The mic in the Talk box ---
+    await size(1280, 900);
+    await pause(700);
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(300);
+    // 1) A refused permission shows a plain note and leaves the typed draft alone.
+    await setDraft('Open');
+    await evaluate(`(() => { window.__micReal = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Permission denied', 'NotAllowedError'); }; })()`);
+    await clickMic();
+    let refused = null;
+    for (let i = 0; i < 40; i++) {
+      refused = await evaluate(`(() => { const n = document.querySelector('.izk-chat-mic-note'); if (!n) return null; return { text: n.textContent.replace(/\\s+/g, ' ').trim(), tone: n.getAttribute('data-tone'), pressed: document.querySelector('.izk-chat-composer button[aria-label="Talk instead"]')?.getAttribute('aria-pressed'), value: document.querySelector('.izk-chat-input')?.value, status: document.querySelector('.izk-chat-composer > [role="status"]')?.textContent?.trim() || '' }; })()`);
+      if (refused && /refused/i.test(refused.text)) break;
+      await pause(150);
+    }
+    assert.ok(refused && /Microphone access was refused/i.test(refused.text), `a refused mic says why (got ${JSON.stringify(refused)})`);
+    assert.equal(refused.tone, 'error', 'a refused mic is marked as a problem');
+    assert.equal(refused.pressed, 'false', 'the mic returns to rest after a refused open');
+    assert.equal(refused.value, 'Open', 'a refused mic leaves the typed draft alone');
+    assert.match(refused.status, /Microphone access was refused/i, 'screen readers hear the refused message');
+    await shot('chat-mic-refused-1280.png');
+    await evaluate(`document.querySelector('.izk-chat-mic-dismiss')?.click()`);
+    await pause(250);
+    assert.equal(await evaluate(`!!document.querySelector('.izk-chat-mic-note')`), false, 'the microphone note can be put away');
+    await setDraft('');
+    await wait(`document.querySelector('.izk-composer-modes .izk-mode-chip')`);
+
+    // 2) A fake live microphone with a real tone: the orb, the waveform and
+    // the live strip must follow it, then settle when the voice gets soft.
+    await evaluate(`(() => {
+      window.__micCtxs = [];
+      window.__micGains = [];
+      window.__gainNow = 0.12;
+      window.__setGain = (v) => { window.__gainNow = v; for (const g of window.__micGains) g.gain.value = v; };
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext();
+        window.__micCtxs.push(ctx);
+        const dest = ctx.createMediaStreamDestination();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 210;
+        gain.gain.value = window.__gainNow;
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start();
+        await ctx.resume().catch(() => undefined);
+        window.__micGains.push(gain);
+        return dest.stream;
+      };
+    })()`);
+    await clickMic();
+    await wait(`document.querySelector('.izk-chat-composer button[aria-label="Done talking"]')?.getAttribute('aria-pressed') === 'true'`, 8000);
+    await wait(`!!document.querySelector('.izk-chat-wave canvas')`, 5000);
+    let toneWave = null, toneOrb = null;
+    // Let the tone run to a steady loud level before measuring it.
+    await pause(1100);
+    for (let i = 0; i < 45; i++) {
+      toneWave = await waveStats();
+      toneOrb = await orbInfo();
+      if (toneWave && toneWave.center >= 16 && toneOrb && toneOrb.scale >= 1.25) break;
+      await pause(150);
+    }
+    assert.ok(toneWave && toneWave.lit > 300 && toneWave.peak >= 14, `the waveform draws real bars with the tone (got ${JSON.stringify(toneWave)})`);
+    assert.ok(toneWave.center >= 15, `the centre bars rise with the voice (got ${toneWave.center})`);
+    assert.ok(toneWave.avg[0] + toneWave.avg[1] + toneWave.avg[2] > 240 && toneWave.avg[1] > 70 && toneWave.avg[2] > 110, `the bars wear the app colours, not black (got rgb(${toneWave.avg.join(', ')}))`);
+    assert.ok(toneOrb && toneOrb.scale >= 1.2, `the voice orb swells with the real level (got ${toneOrb?.scale})`);
+    assert.ok(toneOrb.stops.includes('rgb(78, 205, 196)') && toneOrb.stops.includes('rgb(91, 141, 255)'), `the orb wears the app colours (got ${toneOrb.stops.join(' / ')})`);
+    assert.match(toneOrb.ring, /78, 205, 196/, 'the orb ring uses the theme mint, not a fixed sky blue');
+    const orbA = (await orbInfo()).inner;
+    await pause(320);
+    const orbB = (await orbInfo()).inner;
+    assert.notEqual(orbA, orbB, 'the voice orb keeps moving while you speak');
+    const liveUi = await evaluate(`(() => {
+      const b = document.querySelector('.izk-chat-composer button[aria-label="Done talking"]');
+      const strip = document.querySelector('.izk-chat-listen');
+      const box = document.querySelector('.izk-chat-box');
+      const hint = document.querySelector('.izk-chat-listen-hint');
+      return {
+        pressed: b?.getAttribute('aria-pressed'),
+        listening: box?.getAttribute('data-listening'),
+        voice: box?.getAttribute('data-voice'),
+        stripText: strip?.textContent.replace(/\\s+/g, ' ').trim() || '',
+        placeholder: document.querySelector('.izk-chat-input')?.getAttribute('placeholder') || '',
+        status: document.querySelector('.izk-chat-composer > [role="status"]')?.textContent?.trim() || '',
+        hint: hint ? getComputedStyle(hint).display : 'none',
+        otherTools: getComputedStyle(document.querySelector('.izk-composer-tools-left button[aria-label="Add a picture or file"]')).display,
+        modes: getComputedStyle(document.querySelector('.izk-composer-modes')).display,
+        focus: document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName || '',
+        border: getComputedStyle(box).borderColor,
+      };
+    })()`);
+    assert.equal(liveUi.pressed, 'true', 'the mic shows it is listening');
+    assert.equal(liveUi.listening, 'true', 'the box wears the listening edge');
+    assert.equal(liveUi.voice, 'true', 'the tool rail switches to the live voice strip');
+    assert.match(liveUi.stripText, /Listening…/, 'the strip says it is listening');
+    assert.match(liveUi.stripText, /Esc to stop/, 'the strip says how to stop');
+    assert.equal(liveUi.placeholder, 'Listening… speak, or type here', 'the box says it is listening');
+    assert.equal(liveUi.status, 'Listening. Speak now.', 'screen readers hear one calm listening line');
+    assert.equal(liveUi.hint, 'block', 'the Esc hint shows at 1280');
+    assert.equal(liveUi.otherTools, 'none', 'the other tools step aside while listening');
+    assert.equal(liveUi.modes, 'none', 'the mode chips step aside while listening');
+    assert.equal(liveUi.focus, 'Done talking', 'focus stays on the mic button');
+    assert.ok(!/rgb\(103, 232, 249\)/.test(liveUi.border), 'the listening edge uses the app colours');
+    await shot('chat-listen-1280.png');
+
+    await size(760, 620);
+    await pause(700);
+    await noSideways(760);
+    const listen760 = await evaluate(`(() => { const b = document.querySelector('.izk-chat-box').getBoundingClientRect(); const hint = document.querySelector('.izk-chat-listen-hint'); const c = document.querySelector('.izk-chat-wave canvas'); return { bottom: Math.round(b.bottom), right: Math.round(b.right), hint: hint ? getComputedStyle(hint).display : 'none', waveW: c ? c.width : 0 }; })()`);
+    assert.ok(listen760.bottom <= 620 && listen760.right <= 760, `the listening box stays inside 760×620 (${JSON.stringify(listen760)})`);
+    assert.equal(listen760.hint, 'block', 'the Esc hint shows at 760');
+    assert.ok(listen760.waveW >= 88, 'the live waveform has room at 760');
+    await shot('chat-listen-760.png');
+
+    await size(460, 700);
+    await pause(700);
+    await noSideways(460);
+    const listen460 = await evaluate(`(() => { const b = document.querySelector('.izk-chat-box').getBoundingClientRect(); const hint = document.querySelector('.izk-chat-listen-hint'); const c = document.querySelector('.izk-chat-wave canvas'); return { bottom: Math.round(b.bottom), right: Math.round(b.right), hint: hint ? getComputedStyle(hint).display : 'none', waveW: c ? c.width : 0, text: document.querySelector('.izk-chat-listen-text')?.textContent?.trim() || '' }; })()`);
+    assert.ok(listen460.bottom <= 700 && listen460.right <= 460, `the listening box stays inside 460×700 (${JSON.stringify(listen460)})`);
+    assert.equal(listen460.hint, 'none', 'the Esc hint steps aside when the box is narrow');
+    assert.ok(listen460.waveW >= 88, 'the live waveform still has room at 460');
+    assert.match(listen460.text, /Listening…/, 'the strip keeps its words at 460');
+    await shot('chat-listen-460.png');
+
+    await size(1280, 900);
+    await pause(600);
+
+    // Soft voice: the bars and the orb settle, and the listen stays open.
+    await evaluate(`window.__setGain(0.015)`);
+    await pause(520);
+    const softWave = await waveStats();
+    const softOrb = await orbInfo();
+    assert.equal(await evaluate(`document.querySelector('.izk-chat-composer button[aria-label="Done talking"]')?.getAttribute('aria-pressed')`), 'true', 'a soft voice keeps the listen open');
+    assert.ok(softWave && softWave.center <= toneWave.center - 3, `the bars settle when the voice is soft (${toneWave.center} → ${softWave?.center})`);
+    assert.ok(softOrb && softOrb.scale <= toneOrb.scale - 0.08, `the orb settles when the voice is soft (${toneOrb.scale} → ${softOrb?.scale})`);
+    await evaluate(`window.__setGain(0.12)`);
+    let againWave = null, againOrb = null;
+    for (let i = 0; i < 30; i++) {
+      await pause(150);
+      againWave = await waveStats();
+      againOrb = await orbInfo();
+      if (againWave && againWave.center >= softWave.center + 3 && againOrb && againOrb.scale >= softOrb.scale + 0.08) break;
+    }
+    assert.ok(againWave.center >= softWave.center + 3, `the bars rise again with the voice (${softWave.center} → ${againWave.center})`);
+    assert.ok(againOrb.scale >= softOrb.scale + 0.08, `the orb rises again with the voice (${softOrb.scale} → ${againOrb.scale})`);
+
+    // Esc stops listening, puts the strip away and keeps the draft.
+    await evaluate(`(() => { const el = document.querySelector('.izk-chat-input'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, 'Keep these words'); el.dispatchEvent(new Event('input', { bubbles: true })); el.focus(); })()`);
+    await press('Escape', 'Escape', 27);
+    await wait(`!!document.querySelector('.izk-chat-composer button[aria-label="Talk instead"]')`, 5000);
+    const afterEsc = await evaluate(`(() => { const b = document.querySelector('.izk-chat-composer button[aria-label="Talk instead"]'); const box = document.querySelector('.izk-chat-box'); return { pressed: b?.getAttribute('aria-pressed'), listening: box?.hasAttribute('data-listening'), voice: box?.hasAttribute('data-voice'), strip: !!document.querySelector('.izk-chat-listen'), value: document.querySelector('.izk-chat-input')?.value, note: !!document.querySelector('.izk-chat-mic-note'), status: document.querySelector('.izk-chat-composer > [role="status"]')?.textContent?.trim() || '', tools: getComputedStyle(document.querySelector('.izk-composer-tools-left button[aria-label="Add a picture or file"]')).display }; })()`);
+    assert.equal(afterEsc.pressed, 'false', 'Esc ends the listen');
+    assert.equal(afterEsc.listening, false, 'the box leaves its listening state');
+    assert.equal(afterEsc.voice, false, 'the tool rail comes back');
+    assert.equal(afterEsc.strip, false, 'the live strip goes away');
+    assert.equal(afterEsc.value, 'Keep these words', 'Esc keeps the typed draft');
+    assert.equal(afterEsc.note, false, 'Esc shows no error note');
+    assert.equal(afterEsc.status, '', 'Esc clears the screen-reader status line');
+    assert.notEqual(afterEsc.tools, 'none', 'the other tools come back after Esc');
+    await setDraft('');
+
+    // 3) Stopping a silent listen says so calmly, and the note can be closed.
+    await evaluate(`window.__setGain(0)`);
+    await clickMic();
+    await wait(`document.querySelector('.izk-chat-composer button[aria-label="Done talking"]')?.getAttribute('aria-pressed') === 'true'`, 8000);
+    await pause(400);
+    await clickMic();
+    await wait(`/Didn't hear anything/.test(document.querySelector('.izk-chat-mic-note')?.textContent || '')`, 6000);
+    const quiet = await evaluate(`(() => { const n = document.querySelector('.izk-chat-mic-note'); return { text: n.textContent.replace(/\\s+/g, ' ').trim(), tone: n.getAttribute('data-tone'), value: document.querySelector('.izk-chat-input')?.value, pressed: document.querySelector('.izk-chat-composer button[aria-label="Talk instead"]')?.getAttribute('aria-pressed'), status: document.querySelector('.izk-chat-composer > [role="status"]')?.textContent?.trim() || '', tools: getComputedStyle(document.querySelector('.izk-composer-tools-left button[aria-label="Add a picture or file"]')).display }; })()`);
+    assert.equal(quiet.tone, 'notice', 'an empty listen is a calm notice, not an error');
+    assert.match(quiet.text, /Didn't hear anything/, 'an empty listen says what happened');
+    assert.equal(quiet.value, '', 'an empty listen adds no words');
+    assert.equal(quiet.pressed, 'false', 'the mic returns to rest after an empty listen');
+    assert.match(quiet.status, /Didn't hear anything/, 'screen readers hear the empty-listen note');
+    assert.notEqual(quiet.tools, 'none', 'the tools come back after an empty listen');
+    await evaluate(`document.querySelector('.izk-chat-mic-dismiss')?.click()`);
+    await pause(250);
+    assert.equal(await evaluate(`!!document.querySelector('.izk-chat-mic-note')`), false, 'the empty-listen note can be put away');
+
+    // Cleanup: close the fake audio and put the real getUserMedia back.
+    await evaluate(`(() => { for (const c of window.__micCtxs || []) { try { c.close(); } catch { } } if (window.__micReal) navigator.mediaDevices.getUserMedia = window.__micReal; })()`);
+    await setDraft('');
+    await wait(`document.querySelectorAll('.izk-composer-modes .izk-mode-chip').length === 3`);
 
     // --- Settings ---
     await size(1280, 900);
@@ -124,7 +422,7 @@ const noSideways = async (width) => {
     await shot('settings-760.png');
     await noSideways(760);
 
-    console.log('pages-check: Talk and Settings pass at 1280 and 760; the stage readout steps down off Home; Send stays on its row');
+    console.log('pages-check: Talk box layout and 460 fit pass; the mic strip, orb and waveform follow a fake live voice, settle for a soft voice, stop on Esc and note empty or refused mics; Settings Send still wears the theme gradient; 1280/760/460 pass.');
     console.log(`shots in ${out}`);
   } finally {
     try { ws?.close(); } catch { }

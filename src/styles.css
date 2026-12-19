@@ -1883,18 +1883,350 @@ html.izuki-config[data-backdrop="tabbed"] body {
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(103, 232, 249, 0.08);
 }
 
+/* The voice orb (mic button, quick-ask bar, hold-to-talk badge): wears the
+   app colours, so it never looks like a stray blue lamp in a theme. */
+.izk-voice-orb {
+  display: inline-flex;
+  flex: none;
+  pointer-events: none;
+}
+.izk-voice-orb-halo {
+  opacity: 0.4;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(var(--izk-b), 0.55) 0%, rgba(var(--izk-c), 0.30) 48%, rgba(var(--izk-a), 0) 72%);
+}
+.izk-voice-orb-stop-mid { stop-color: rgb(var(--izk-b)); }
+.izk-voice-orb-stop-edge { stop-color: rgb(var(--izk-c)); }
+.izk-voice-orb-ring { fill: none; stroke: rgba(var(--izk-b), 0.55); }
+.izk-voice-orb-core { stroke: rgba(6, 14, 28, 0.35); }
+.izk-voice-orb-mic { color: #061221; }
+
 .izk-chat-composer {
   border-top-color: rgba(255, 255, 255, 0.09);
   background: linear-gradient(180deg, rgba(4, 6, 12, 0.04), rgba(4, 6, 12, 0.28));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
 }
 
-.izk-chat-composer .izk-field:focus {
-  border-color: rgba(103, 232, 249, 0.45);
+/* The Chat box: one glass surface. The writing line (with Send on its right)
+   sits on top; a quiet tool rail sits under it. While the mic listens the rail
+   becomes a live strip — the theme-coloured voice orb, a waveform that follows
+   the real voice, the words as they are heard, and how to stop. */
+.izk-chat-box {
+  padding: 7px 7px 6px;
+  border-radius: 20px;
+  container-type: inline-size;
+}
+.izk-chat-box[data-listening="true"] {
+  border-color: rgba(var(--izk-c), 0.58);
   box-shadow:
-    0 0 0 3px rgba(103, 232, 249, 0.1),
-    0 0 24px rgba(124, 92, 255, 0.12),
-    inset 0 2px 8px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 0 3px rgba(var(--izk-c), 0.10),
+    0 0 34px rgba(var(--izk-c), 0.16),
+    0 18px 44px rgba(0, 0, 0, 0.42);
+}
+.izk-chat-composer .izk-composer-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 0 0 0 8px;
+}
+.izk-chat-composer .izk-chat-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 200px;
+  padding: 9px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--color-izk-ink);
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+.izk-chat-composer .izk-chat-input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.izk-chat-composer .izk-chat-input::placeholder {
+  color: rgba(212, 218, 236, 0.52);
+}
+.izk-chat-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.izk-chat-send:focus-visible {
+  outline: 2px solid rgb(var(--izk-c));
+  outline-offset: 2px;
+}
+/* Nothing to send yet: a quiet glass key, not a dimmed gradient. */
+.izk-chat-composer .izk-btn-primary.izk-chat-send:disabled {
+  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(238, 243, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  filter: none;
+  opacity: 1;
+  transform: none;
+}
+.izk-chat-composer .izk-btn-primary.izk-chat-send:disabled::before {
+  display: none;
+}
+.izk-chat-stop {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-izk-ink);
+  transition: background 180ms var(--ease-glass), border-color 180ms var(--ease-glass);
+}
+.izk-chat-stop:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+.izk-composer-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.izk-composer-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.izk-composer-tools-left {
+  flex: none;
+}
+.izk-composer-modes {
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.izk-chat-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(244, 244, 247, 0.60);
+  transition:
+    color 160ms var(--ease-glass),
+    background 160ms var(--ease-glass),
+    border-color 160ms var(--ease-glass),
+    box-shadow 160ms var(--ease-glass);
+}
+.izk-chat-tool:hover:not(:disabled) {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+.izk-chat-tool:focus-visible {
+  outline: 2px solid rgb(var(--izk-c));
+  outline-offset: 1px;
+}
+.izk-chat-tool:disabled {
+  opacity: 0.35;
+}
+.izk-chat-mic.is-listening,
+.izk-chat-mic[aria-pressed="true"] {
+  border-color: rgba(var(--izk-c), 0.45);
+  background: rgba(var(--izk-c), 0.12);
+  color: rgb(var(--izk-c));
+  box-shadow: 0 0 0 3px rgba(var(--izk-c), 0.08);
+}
+.izk-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(244, 244, 247, 0.60);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition:
+    color 160ms var(--ease-glass),
+    background 160ms var(--ease-glass),
+    border-color 160ms var(--ease-glass),
+    box-shadow 160ms var(--ease-glass);
+}
+.izk-mode-chip svg {
+  flex: none;
+}
+.izk-mode-chip:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+}
+.izk-mode-chip:focus-visible {
+  outline: 2px solid rgb(var(--izk-c));
+  outline-offset: 1px;
+}
+.izk-mode-chip[aria-pressed="true"] {
+  border-color: rgba(var(--izk-c), 0.38);
+  background: linear-gradient(135deg, rgba(var(--izk-a), 0.26), rgba(var(--izk-c), 0.16));
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.izk-mode-chip.is-auto[aria-pressed="true"] {
+  border-color: rgba(255, 226, 109, 0.42);
+  background: rgba(255, 226, 109, 0.12);
+  color: #ffe9a3;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.izk-mode-chip.is-project {
+  max-width: 136px;
+  border-color: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(238, 243, 255, 0.72);
+}
+.izk-mode-chip.is-project span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* While the mic is on, the rail hides the other tools so the live strip has
+   the whole row. The mic button itself stays mounted, so focus stays on it. */
+.izk-composer[data-voice="true"] .izk-composer-tools-left > :not(.izk-chat-mic),
+.izk-composer[data-voice="true"] .izk-composer-modes {
+  display: none;
+}
+.izk-composer[data-voice="true"] .izk-composer-tools {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.izk-chat-listen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 2px 0 0;
+}
+.izk-chat-listen-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.3;
+  color: rgba(238, 243, 255, 0.62);
+}
+.izk-chat-listen-text b {
+  font-weight: 500;
+  color: rgba(238, 243, 255, 0.78);
+}
+.izk-chat-listen-text em {
+  font-style: normal;
+  font-weight: 500;
+  color: #f4f7ff;
+}
+.izk-chat-listen-hint {
+  flex: none;
+  font-size: 10.5px;
+  color: rgba(238, 243, 255, 0.52);
+  white-space: nowrap;
+}
+/* The waveform in the chat strip: a flowing row of theme-coloured bars drawn
+   at the real width of its slot. */
+.izk-chat-wave {
+  width: clamp(88px, 22vw, 156px);
+  height: 24px;
+  flex: 0 0 auto;
+}
+.izk-chat-wave-canvas {
+  display: block;
+  width: 100%;
+  height: 24px;
+}
+.izk-chat-wave-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding-left: 4px;
+}
+.izk-chat-wave-loading i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgb(var(--izk-c));
+}
+/* A plain microphone note above the box: an empty listen, unclear words or a
+   refused mic. It can be put away, and typing hides it too. */
+.izk-chat-mic-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(238, 243, 255, 0.78);
+}
+.izk-chat-mic-note > svg {
+  flex: none;
+  color: rgb(var(--izk-c));
+}
+.izk-chat-mic-note[data-tone="error"] {
+  border-color: rgba(255, 138, 122, 0.28);
+}
+.izk-chat-mic-note[data-tone="error"] > svg { color: #ff8a7a; }
+.izk-chat-mic-note[data-tone="notice"] > svg { color: rgba(238, 243, 255, 0.72); }
+.izk-chat-mic-note-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.izk-chat-mic-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(238, 243, 255, 0.46);
+}
+.izk-chat-mic-dismiss:hover {
+  color: #eef3ff;
+  background: rgba(255, 255, 255, 0.08);
+}
+.izk-chat-mic-dismiss:focus-visible {
+  outline: 2px solid rgb(var(--izk-c));
+  outline-offset: 1px;
+}
+@container (max-width: 430px) {
+  .izk-chat-listen-hint {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------ command bar */
