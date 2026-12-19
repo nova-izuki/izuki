@@ -802,3 +802,7 @@ The owner saw the plain home from PR #360 and said the colours felt off: they wa
 ## Claude — Connect all: the AIs on this PC answer in the team room (2026-12-18, `claude/connect-all`)
 
 The owner asked for one place that lists every AI on the PC with one button that connects them all. `room.rs` now finds ChatGPT (the Codex tool inside the ChatGPT app, or `codex` on PATH), Claude Code and the Gemini CLI (followed from their npm `.cmd` launchers to the real program, so no shell is involved), and Freebuff. The Team tab shows them with a **Connect all** switch (`team_connected` setting). Connected, a message naming one ("@ChatGPT") or "@all" makes Izuki ask it in a talk-only mode with the question on stdin, and post its answer marked `auto`. An `auto` message never wakes another AI. Checked: room unit tests, and a live run on a test copy with the real Claude and ChatGPT (10/10).
+
+## Claude — the team room on the phone (2026-12-19, `claude/phone-room`)
+
+Balance rule: the room was PC-only. `call.rs` adds `GET /room` (messages, the AIs found, connected or not) and `POST /room/say` (posts as Owner) behind the phone's own pass, like `/touch`. The phone shows it as a Team room section in PC Missions (`docs/app/touchgrass.js`), with its own Team room tile; an older PC answers 404 and the section stays hidden. Connect all stays a PC-side choice. Checked: cargo check, test:phone, test:html, and a browser run of touchgrass.js against a stand-in PC (escaping, send, older PC).
