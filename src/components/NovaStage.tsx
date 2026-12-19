@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Blocks,
@@ -32,6 +32,7 @@ import { StatusToast } from "./StatusToast";
 import { UpdateNotice } from "./UpdateNotice";
 import { ScrollButtons } from "./ScrollButtons";
 import { Recover } from "./Recover";
+import { TabDeck, type TabPlace } from "./TabDeck";
 import { cx } from "./ui";
 
 /**
@@ -46,12 +47,7 @@ import { cx } from "./ui";
  */
 
 /** The dock: four places, each a group of the old tabs. */
-const PLACES: Array<{
-  id: string;
-  label: string;
-  icon: ReactNode;
-  tabs: Array<{ value: TabId; label: string; icon: ReactNode }>;
-}> = [
+const PLACES: TabPlace[] = [
   // Draw first: the owner asked for it at the top of the list.
   {
     id: "draw",
@@ -324,10 +320,76 @@ export function NovaStage({
   const lastIn = useRef<Record<string, TabId>>({});
   const here = placeOf(tab);
   lastIn.current[here.id] = tab;
+  // The dock marker follows the current button's real place and height, so a
+  // change to the dock's size cannot leave it behind.
+  const dockRef = useRef<HTMLElement>(null);
+  const [dockMark, setDockMark] = useState<{ top: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const nav = dockRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const active = nav.querySelector<HTMLElement>('.nova-dock-btn[aria-current="page"]');
+      if (!active) return;
+      const nr = nav.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      const top = ar.top - nr.top - nav.clientTop;
+      setDockMark((prev) => (prev && Math.abs(prev.top - top) < 0.25 && Math.abs(prev.h - ar.height) < 0.25 ? prev : { top, h: ar.height }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    nav.querySelectorAll(".nova-dock-btn").forEach((b) => ro.observe(b));
+    return () => ro.disconnect();
+  }, [here.id]);
   const go = (id: string) => {
     const place = PLACES.find((p) => p.id === id) ?? HOME;
     setTab(lastIn.current[place.id] ?? place.tabs[0].value);
   };
+
+  // Keyboard: Alt+1..4 jumps to a place; Alt+, and Alt+. move through the
+  // tabs of the current place (Alt+←/→ too, where the window sends those
+  // keys; Windows uses them for Back and Forward). Typing in a field and an
+  // open dialog keep their keys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector("dialog[open]")) return;
+      const state = useIzuki.getState();
+      if (/^Digit[1-4]$/.test(e.code)) {
+        const place = PLACES[Number(e.code.slice(-1)) - 1];
+        if (!place) return;
+        e.preventDefault();
+        state.setTab(lastIn.current[place.id] ?? place.tabs[0].value);
+        return;
+      }
+      const step =
+        e.code === "Period" || e.code === "ArrowRight"
+          ? 1
+          : e.code === "Comma" || e.code === "ArrowLeft"
+            ? -1
+            : 0;
+      if (!step) return;
+      const at = placeOf(state.tab);
+      if (at.tabs.length < 2) return;
+      const i = at.tabs.findIndex((t) => t.value === state.tab);
+      if (i < 0) return;
+      const next = at.tabs[(i + step + at.tabs.length) % at.tabs.length];
+      if (!next) return;
+      e.preventDefault();
+      const inTabs = !!el?.closest(".nova-subnav");
+      state.setTab(next.value);
+      if (inTabs) {
+        // Keyboard focus follows the new tab instead of staying on the old one.
+        window.requestAnimationFrame(() => {
+          document.querySelector<HTMLButtonElement>(`.nova-subnav button[data-tab="${next.value}"]`)?.focus({ preventScroll: true });
+        });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="nova-stage" data-wide={wide ? "true" : undefined} data-home={tab === "draw" ? "true" : undefined}>
@@ -355,18 +417,25 @@ export function NovaStage({
         </div>
       </header>
 
-      <nav className="izk-no-drag nova-dock" aria-label="Izuki">
-        {PLACES.map((p) => (
+      <nav ref={dockRef} className="izk-no-drag nova-dock" aria-label="Izuki">
+        <span
+          className="nova-dock-mark"
+          aria-hidden="true"
+          style={dockMark ? { top: `${dockMark.top}px`, height: `${dockMark.h}px` } : undefined}
+        />
+        {PLACES.map((p, i) => (
           <button
             key={p.id}
             type="button"
             className="nova-dock-btn"
             aria-current={p.id === here.id ? "page" : undefined}
+            aria-keyshortcuts={`Alt+${i + 1}`}
             onClick={() => go(p.id)}
             title={p.label}
           >
             {p.icon}
-            <span>{p.label}</span>
+            <span className="nova-dock-label">{p.label}</span>
+            <kbd className="nova-dock-key" aria-hidden="true">Alt {i + 1}</kbd>
           </button>
         ))}
       </nav>
@@ -374,24 +443,7 @@ export function NovaStage({
       <div className="nova-body">
         <section className="nova-main">
           {here.tabs.length > 1 && (
-            <div
-              className="izk-no-drag nova-subnav"
-              role="tablist"
-              aria-label={here.label}
-            >
-              {here.tabs.map((t) => (
-                <button
-                  key={t.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={t.value === tab}
-                  onClick={() => setTab(t.value)}
-                >
-                  {t.icon}
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <TabDeck key={here.id} tab={tab} here={here} onPick={setTab} />
           )}
           {/* One box on every page: say what to do, and it also finds any
               feature as you type. Ctrl+K still opens the full search. Talk
