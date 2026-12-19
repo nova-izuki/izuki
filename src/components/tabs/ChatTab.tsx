@@ -458,6 +458,17 @@ function storedMessages(msgs: Msg[]): Msg[] {
   });
 }
 
+/** The phone's copy of the open chat (livechat.rs), a moment after the last
+ *  change, so a streaming answer isn't written a hundred times. */
+let mirrorTimer: ReturnType<typeof setTimeout> | undefined;
+function mirror(msgs: Msg[]) {
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => {
+    const messages = msgs.filter((m) => !m.note && (m.role === "user" || m.role === "assistant")).slice(-60).map((m) => ({ role: m.role, content: m.content }));
+    void api.chatMirror({ session: chatSessionId, messages }).catch(() => undefined);
+  }, 600);
+}
+
 /** Why a write didn't go through: storage is full, or blocked altogether. */
 type Unsaved = "full" | "blocked";
 
@@ -468,6 +479,7 @@ function failure(e: unknown): Unsaved {
 
 /** The live chat; null when kept. (Private mode or full: the chat still works, it just isn't kept.) */
 function save(msgs: Msg[]): Unsaved | null {
+  mirror(msgs); // even when this PC's storage is full, the phone still sees the chat
   try {
     // One write: the messages, their write number and whose they are
     // together, so a copy is never half-saved.
@@ -538,6 +550,18 @@ function setChatMsgs(next: Msg[] | ((m: Msg[]) => Msg[])) {
   if (chatMsgs.length === 0 && was.length === 0 && typeof next === "function") return;
   unsavedNow.live = save(chatMsgs);
   ping();
+}
+/** Words from the phone (call.rs /chat/say), sent one at a time as if typed
+ *  here, whenever the chat is open and free. */
+const phoneQueue: string[] = [];
+let phoneSend: ((text: string) => void) | null = null;
+function drainPhone() {
+  if (!phoneSend || chatBusy || !phoneQueue.length) return;
+  phoneSend(phoneQueue.shift()!);
+}
+export function fromPhone(text: string) {
+  phoneQueue.push(text);
+  drainPhone();
 }
 /** A fresh, empty chat — the way back if the tab ever fails to draw. */
 export function resetChat() {
@@ -1343,6 +1367,12 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
     },
     [busy, msgs, deep, code, project, pickProject]
   );
+  // The phone's words: sent here once this tab is open and not answering.
+  useEffect(() => {
+    phoneSend = (t) => void send(t);
+    if (!busy) drainPhone();
+    return () => { phoneSend = null; };
+  }, [send, busy]);
 
   const stop = () => {
     void api.cancelTask();

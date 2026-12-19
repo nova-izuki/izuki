@@ -71,6 +71,8 @@
       <section class="bell"><h3>Notifications</h3><div class="muted belltext">Get a buzz on this phone when Izuki needs your yes or your missions finish — even with Izuki closed.</div><button class="push" type="button">🔔 Notify me on this phone</button></section>
       <section class="biz"><h3>Your business <button class="bizgo" type="button" aria-label="Refresh your business" style="float:right;padding:4px 10px;font-size:12px">↻</button></h3><div class="bizbody muted">Loading…</div></section>
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
+      <section class="pcchat" hidden><h3>💻 Your PC chat</h3><div class="muted">The chat open on your PC, live. Write here and Izuki answers there, as if you typed it on the PC.</div><div class="feed" aria-live="polite"></div>
+        <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
       <section class="asks"><h3>Waiting for your yes</h3><div class="list"></div></section>
@@ -109,6 +111,39 @@
     };
     $(".tsend").onclick = send;
     $(".tsay").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    const sendChat = async () => {
+      const text = $(".csay").value.trim();
+      if (!text) return;
+      try {
+        const v = await (await fetch(base + "chat/say", { method: "POST", headers: auth(), body: JSON.stringify({ text }) })).json();
+        if (v.ok === false) return say(`Couldn't: ${v.error}`);
+        $(".csay").value = "";
+        say("Sent to your PC — Izuki is on it.");
+        setTimeout(loadChat, 1200);
+      } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+    };
+    $(".csend").onclick = sendChat;
+    $(".csay").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+  }
+
+  // The PC's open chat (livechat.rs): one conversation on both. An older PC
+  // without it answers 404, and the section stays hidden.
+  let chatSeen = "";
+  async function loadChat() {
+    try {
+      const r = await fetch(base + "chat", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const c = (await r.json()).chat || {};
+      $(".pcchat").hidden = false;
+      const msgs = (c.messages || []).slice(-30);
+      const last = msgs[msgs.length - 1];
+      const seen = `${c.session}|${msgs.length}|${last ? last.content.length : 0}`;
+      if (seen === chatSeen) return;
+      chatSeen = seen;
+      const feed = $(".pcchat .feed");
+      feed.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg${m.role === "user" ? " me" : ""}"><b>${m.role === "user" ? "You" : "Izuki"}</b>${esc(m.content)}</div>`).join("") : `<div class="muted">Nothing in your PC chat yet. Say something!</div>`;
+      feed.scrollTop = feed.scrollHeight;
+    } catch {}
   }
 
   // The team room (room.rs): the same room as the PC's Team tab. An older PC
@@ -126,7 +161,7 @@
       const last = msgs.length ? msgs[msgs.length - 1].at : 0;
       if (last === roomSeen) return;
       roomSeen = last;
-      const feed = $(".feed");
+      const feed = $(".team .feed");
       feed.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg${m.from === "Owner" ? " me" : ""}"><b>${esc(m.from === "Owner" ? "You" : m.from)}</b>${esc(m.text)}</div>`).join("") : `<div class="muted">Nobody's said anything yet.</div>`;
       feed.scrollTop = feed.scrollHeight;
     } catch {}
@@ -182,7 +217,7 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat"]) $(s).hidden = true;
   }
 
   function render(v) {
@@ -314,6 +349,7 @@
       if (r.status === 401) return showPair();
       render(await r.json());
       loadRoom();
+      loadChat();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
@@ -331,6 +367,7 @@
     refresh();
     loadBusiness();
     if (opts.team) loadRoom().then(() => $(".team").scrollIntoView({ block: "start" }));
+    if (opts.chat) loadChat().then(() => $(".pcchat").scrollIntoView({ block: "start" }));
   }
 
   function close() {
