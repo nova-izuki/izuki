@@ -113,7 +113,7 @@
 
   // The team room (room.rs): the same room as the PC's Team tab. An older PC
   // without it answers 404, and the section stays hidden.
-  let roomSeen = 0;
+  let roomSeen = -1; // never a message time, so an empty room still shows its line
   async function loadRoom() {
     try {
       const r = await fetch(base + "room", { headers: auth(), cache: "no-store" });
