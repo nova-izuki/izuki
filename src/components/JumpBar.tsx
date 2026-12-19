@@ -210,6 +210,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     if (!rail) return;
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     rail.scrollBy({ left: dir * Math.max(180, rail.clientWidth * 0.7), behavior: smooth ? "smooth" : "auto" });
+    // An arrow that is about to disappear hands focus to the active chip.
+    if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("izk-jump-arrow")) {
+      rail.querySelector<HTMLElement>('[data-jump][aria-current="location"]')?.focus({ preventScroll: true });
+    }
   };
 
   // Left and right move focus along the chips; Enter or Space jumps.
@@ -254,7 +258,6 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
         <div
           ref={railRef}
           className="izk-jumpbar-rail"
-          data-overflow={edges.left || edges.right ? "true" : undefined}
           onScroll={sync}
           onKeyDown={onRailKeys}
         >

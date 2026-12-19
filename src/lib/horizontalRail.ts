@@ -17,7 +17,9 @@ export function scrollRailOnWheel(rail: HTMLElement, e: WheelEvent) {
 /**
  * Hold the mouse button on a horizontal rail and pull it sideways, like a
  * touch swipe. A press that does not move stays an ordinary click on the
- * button under the mouse; a real drag keeps that click from firing.
+ * button under the mouse; a real drag keeps that click from firing. The moves
+ * and the release are watched on the whole window, so letting go outside the
+ * rail (or with no button down any more) always ends the drag.
  */
 export function dragRailOnMouse(rail: HTMLElement): () => void {
   let id = -1;
@@ -44,7 +46,11 @@ export function dragRailOnMouse(rail: HTMLElement): () => void {
     moved = false;
   };
   const onMove = (e: PointerEvent) => {
-    if (e.pointerId !== id) return;
+    if (id < 0 || e.pointerId !== id) return;
+    if ((e.buttons & 1) === 0) {
+      stop();
+      return;
+    }
     const dx = e.clientX - startX;
     if (!moved) {
       if (Math.abs(dx) < 5) return;
@@ -60,7 +66,7 @@ export function dragRailOnMouse(rail: HTMLElement): () => void {
     rail.scrollLeft = startLeft - dx;
   };
   const onUp = (e: PointerEvent) => {
-    if (e.pointerId !== id) return;
+    if (id < 0 || e.pointerId !== id) return;
     const dragged = moved;
     stop();
     if (!dragged) return;
@@ -76,14 +82,14 @@ export function dragRailOnMouse(rail: HTMLElement): () => void {
     if (e.pointerId === id) stop();
   };
   rail.addEventListener("pointerdown", onDown);
-  rail.addEventListener("pointermove", onMove);
-  rail.addEventListener("pointerup", onUp);
-  rail.addEventListener("pointercancel", onCancel);
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
   return () => {
     stop();
     rail.removeEventListener("pointerdown", onDown);
-    rail.removeEventListener("pointermove", onMove);
-    rail.removeEventListener("pointerup", onUp);
-    rail.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
   };
 }

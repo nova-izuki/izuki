@@ -55,6 +55,9 @@ jobs:
       - run: node tools/browser-check.cjs
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome
+      - run: node tools/tabs-check.mjs
+        env:
+          IZUKI_TEST_BROWSER: /usr/bin/google-chrome
       - name: Release readiness (Android web layer, Quest browser preview, site, in-app browser)
         run: node tools/release-readiness/run.mjs
         env:

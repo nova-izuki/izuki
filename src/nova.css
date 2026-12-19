@@ -330,7 +330,9 @@
   background: linear-gradient(180deg, #ffffff 0%, rgb(var(--izk-c)) 100%);
   box-shadow: 0 0 12px rgba(var(--izk-c), 0.7);
   opacity: 0.9;
-  transition: transform 420ms var(--nova-spring);
+  transition:
+    top 420ms var(--nova-spring),
+    height 420ms var(--nova-spring);
   pointer-events: none;
 }
 .nova-dock-btn > svg {

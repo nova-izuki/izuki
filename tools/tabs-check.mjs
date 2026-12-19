@@ -1,15 +1,17 @@
 // PC tabs: the sub-tab deck, the left dock and the one-row section rail.
-// Runs the real built app in headless Chrome. Usage:
-//   npx vite preview --port 8139 --strictPort --host 127.0.0.1
-//   node tools/tabs-check.mjs
+// Runs the real built app (dist/) in headless Chrome. It serves dist/ itself,
+// so no preview server is needed; IZUKI_HOME_ORIGIN points it at one instead.
+//   npm run -s build && node tools/tabs-check.mjs
 // Shots go to IZUKI_SHOTS when set.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
-const origin = process.env.IZUKI_HOME_ORIGIN || 'http://127.0.0.1:8139';
+let origin = process.env.IZUKI_HOME_ORIGIN || '';
+let staticServer;
 const out = process.env.IZUKI_SHOTS || '';
 const chrome =
   process.env.IZUKI_TEST_BROWSER ||
@@ -71,6 +73,20 @@ const noSideways = async (width) => {
 
 (async () => {
   try {
+    if (!origin) {
+      const dist = path.join(root, 'dist');
+      const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.ico': 'image/x-icon' };
+      staticServer = http.createServer((req, res) => {
+        const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+        let file = path.resolve(dist, '.' + rel);
+        if (file !== dist && !file.startsWith(dist + path.sep)) { res.writeHead(403); res.end(); return; }
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) file = path.join(dist, 'index.html');
+        res.writeHead(200, { 'content-type': types[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+        fs.createReadStream(file).pipe(res);
+      });
+      await new Promise((resolve) => staticServer.listen(0, '127.0.0.1', resolve));
+      origin = `http://127.0.0.1:${staticServer.address().port}`;
+    }
     profile = fs.mkdtempSync(path.join(root, '.work', 'tabs-check-browser-'));
     browser = spawn(chrome, ['--headless=new', '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
     const portFile = path.join(profile, 'DevToolsActivePort');
@@ -194,11 +210,22 @@ const noSideways = async (width) => {
     assert.equal(await evaluate('document.activeElement?.dataset?.tab'), 'apps', 'Home returns to Apps');
     await evaluate('document.activeElement?.blur()');
 
-    // Alt+←/→ moves between the current place's tabs; Alt+1..4 jumps to a place.
+    // Alt+. and Alt+, move between the current place's tabs (Alt+arrows too,
+    // where the window sends those keys); Alt+1..4 jumps to a place.
+    assert.equal(await evaluate(`document.querySelector('.nova-subnav')?.getAttribute('aria-keyshortcuts')`), 'Alt+, Alt+.', 'the tab deck names its shortcuts');
+    await pressAlt('.', 'Period', 190);
+    await waitTab('Notes');
+    await pressAlt(',', 'Comma', 188);
+    await waitTab('Apps');
     await pressAlt('ArrowRight', 'ArrowRight', 39);
     await waitTab('Notes');
     await pressAlt('ArrowLeft', 'ArrowLeft', 37);
     await waitTab('Apps');
+    // Alt stays out of a typing box.
+    await evaluate(`document.querySelector('#draw-command-input')?.focus()`);
+    await pressAlt('4', 'Digit4', 52);
+    assert.equal(await evaluate(`document.querySelector('.nova-dock-btn[aria-current="page"]')?.title`), 'Library', 'Alt shortcuts stay out of a typing box');
+    await evaluate('document.activeElement?.blur()');
     await pressAlt('4', 'Digit4', 52);
     await waitTab('Settings');
     assert.equal(await evaluate(`document.querySelector('.nova-dock-btn[aria-current="page"]')?.title`), 'Settings', 'Alt+4 opens Settings');
@@ -424,6 +451,17 @@ const noSideways = async (width) => {
     const dragBack = await evaluate(`(() => ({ left: document.querySelector('.nova-subnav').scrollLeft, selected: document.querySelector('.nova-subnav button[aria-selected="true"]')?.dataset?.tab }))()`);
     assert.ok(dragBack.left < arrowed, `dragging the tab deck moves it (${arrowed} → ${dragBack.left})`);
     assert.equal(dragBack.selected, 'apps', 'a drag does not also pick a different tab');
+    // A press that leaves the rail and is released outside leaves nothing stuck.
+    const aborted = await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); r.scrollTo({ left: 0, behavior: 'instant' }); const b = r.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    await pause(200);
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: aborted.x, y: aborted.y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: aborted.x, y: aborted.y + 160, button: 'left', buttons: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: aborted.x, y: aborted.y + 160, button: 'left', buttons: 0, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: aborted.x + 80, y: aborted.y, buttons: 0 });
+    await pause(300);
+    const afterAbort = await evaluate(`(() => { const r = document.querySelector('.nova-subnav'); return { left: r.scrollLeft, dragging: r.hasAttribute('data-dragging') }; })()`);
+    assert.equal(afterAbort.dragging, false, 'an aborted press leaves no drag state behind');
+    assert.ok(afterAbort.left <= 2, `hovering after an aborted press does not scroll the rail (got ${afterAbort.left})`);
     await evaluate(`document.querySelector('.nova-subnav').scrollTo({ left: 0, behavior: 'instant' })`);
     await pause(250);
     const tabRailBox = await evaluate(`(() => { const r = document.querySelector('.nova-subnav').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -458,6 +496,7 @@ const noSideways = async (width) => {
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }
+    try { staticServer?.close(); } catch { }
     if (profile) { try { fs.rmSync(profile, { recursive: true, force: true }); } catch { } }
   }
 })().catch((e) => { console.error(e); process.exit(1); });

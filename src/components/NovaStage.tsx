@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Blocks,
@@ -320,13 +320,36 @@ export function NovaStage({
   const lastIn = useRef<Record<string, TabId>>({});
   const here = placeOf(tab);
   lastIn.current[here.id] = tab;
+  // The dock marker follows the current button's real place and height, so a
+  // change to the dock's size cannot leave it behind.
+  const dockRef = useRef<HTMLElement>(null);
+  const [dockMark, setDockMark] = useState<{ top: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const nav = dockRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const active = nav.querySelector<HTMLElement>('.nova-dock-btn[aria-current="page"]');
+      if (!active) return;
+      const nr = nav.getBoundingClientRect();
+      const ar = active.getBoundingClientRect();
+      const top = ar.top - nr.top - nav.clientTop;
+      setDockMark((prev) => (prev && Math.abs(prev.top - top) < 0.25 && Math.abs(prev.h - ar.height) < 0.25 ? prev : { top, h: ar.height }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    nav.querySelectorAll(".nova-dock-btn").forEach((b) => ro.observe(b));
+    return () => ro.disconnect();
+  }, [here.id]);
   const go = (id: string) => {
     const place = PLACES.find((p) => p.id === id) ?? HOME;
     setTab(lastIn.current[place.id] ?? place.tabs[0].value);
   };
 
-  // Keyboard: Alt+1..4 jumps to a place, Alt+←/→ moves through the tabs of
-  // the current place. Typing in a field and an open dialog keep their keys.
+  // Keyboard: Alt+1..4 jumps to a place; Alt+, and Alt+. move through the
+  // tabs of the current place (Alt+←/→ too, where the window sends those
+  // keys; Windows uses them for Back and Forward). Typing in a field and an
+  // open dialog keep their keys.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
@@ -341,15 +364,27 @@ export function NovaStage({
         state.setTab(lastIn.current[place.id] ?? place.tabs[0].value);
         return;
       }
-      if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
-        const at = placeOf(state.tab);
-        if (at.tabs.length < 2) return;
-        const i = at.tabs.findIndex((t) => t.value === state.tab);
-        if (i < 0) return;
-        const next = at.tabs[(i + (e.code === "ArrowRight" ? 1 : -1) + at.tabs.length) % at.tabs.length];
-        if (!next) return;
-        e.preventDefault();
-        state.setTab(next.value);
+      const step =
+        e.code === "Period" || e.code === "ArrowRight"
+          ? 1
+          : e.code === "Comma" || e.code === "ArrowLeft"
+            ? -1
+            : 0;
+      if (!step) return;
+      const at = placeOf(state.tab);
+      if (at.tabs.length < 2) return;
+      const i = at.tabs.findIndex((t) => t.value === state.tab);
+      if (i < 0) return;
+      const next = at.tabs[(i + step + at.tabs.length) % at.tabs.length];
+      if (!next) return;
+      e.preventDefault();
+      const inTabs = !!el?.closest(".nova-subnav");
+      state.setTab(next.value);
+      if (inTabs) {
+        // Keyboard focus follows the new tab instead of staying on the old one.
+        window.requestAnimationFrame(() => {
+          document.querySelector<HTMLButtonElement>(`.nova-subnav button[data-tab="${next.value}"]`)?.focus({ preventScroll: true });
+        });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -382,11 +417,11 @@ export function NovaStage({
         </div>
       </header>
 
-      <nav className="izk-no-drag nova-dock" aria-label="Izuki">
+      <nav ref={dockRef} className="izk-no-drag nova-dock" aria-label="Izuki">
         <span
           className="nova-dock-mark"
           aria-hidden="true"
-          style={{ transform: `translateY(${Math.max(0, PLACES.findIndex((p) => p.id === here.id)) * 50}px)` }}
+          style={dockMark ? { top: `${dockMark.top}px`, height: `${dockMark.h}px` } : undefined}
         />
         {PLACES.map((p, i) => (
           <button

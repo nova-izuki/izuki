@@ -115,6 +115,10 @@ export function TabDeck({
     if (!rail) return;
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     rail.scrollBy({ left: dir * Math.max(132, rail.clientWidth * 0.62), behavior: smooth ? "smooth" : "auto" });
+    // An arrow that is about to disappear hands focus to the picked tab.
+    if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("nova-tabdeck-arrow")) {
+      rail.querySelector<HTMLButtonElement>('button[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -155,8 +159,7 @@ export function TabDeck({
         className="nova-subnav"
         role="tablist"
         aria-label={here.label}
-        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-        data-overflow={edges.left || edges.right ? "true" : undefined}
+        aria-keyshortcuts="Alt+, Alt+."
         onKeyDown={onKeyDown}
         onScroll={sync}
       >
