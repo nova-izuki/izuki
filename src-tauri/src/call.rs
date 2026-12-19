@@ -432,6 +432,42 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 _ => respond(req, 404, "text/plain", b"not here".to_vec()),
             }
         }
+        // Your watchers on the phone: see them and pause or resume one, for a
+        // phone paired with this PC (the same as the PC's Watchers tab).
+        (_, Some(p)) if p == "/watchers" || p == "/watchers/toggle" => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            match (req.method().clone(), p) {
+                (tiny_http::Method::Get, "/watchers") => {
+                    let list: Vec<Value> = crate::state::store()
+                        .watchers()
+                        .iter()
+                        .map(|w| json!({ "id": w.id, "name": w.name, "enabled": w.enabled, "status": w.status, "message": w.message, "last_triggered": w.last_triggered }))
+                        .collect();
+                    json_reply(req, json!({ "ok": true, "watchers": list }))
+                }
+                (tiny_http::Method::Post, "/watchers/toggle") => {
+                    let mut body = String::new();
+                    let _ = req.as_reader().take(4 * 1024).read_to_string(&mut body);
+                    let v = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+                    let (Some(id), Some(on)) = (v["id"].as_str(), v["enabled"].as_bool()) else {
+                        return json_reply(req, json!({ "ok": false, "error": "say which watcher, and on or off" }));
+                    };
+                    if !crate::state::store().watchers().iter().any(|w| w.id == id) {
+                        return json_reply(req, json!({ "ok": false, "error": "that watcher isn't there any more" }));
+                    }
+                    crate::commands::toggle_watcher(app.clone(), id.to_string(), on);
+                    json_reply(req, json!({ "ok": true }))
+                }
+                _ => respond(req, 404, "text/plain", b"not here".to_vec()),
+            }
+        }
         (_, Some(p)) if p == "/room" || p == "/room/say" => {
             let pass = req
                 .headers()

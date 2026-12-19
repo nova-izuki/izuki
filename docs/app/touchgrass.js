@@ -73,6 +73,7 @@
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
       <section class="pcchat" hidden><h3>💻 Your PC chat</h3><div class="muted">The chat open on your PC, live. Write here and Izuki answers there, as if you typed it on the PC.</div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
+      <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
       <section class="asks"><h3>Waiting for your yes</h3><div class="list"></div></section>
@@ -167,6 +168,38 @@
     } catch {}
   }
 
+  // Your watchers (the PC's Watchers tab): pause or resume from here. An
+  // older PC without them answers 404, and the section stays hidden.
+  const WATCH = { watching: "👀 Watching", idle: "⏸ Paused", triggered: "🔔 Spotted it", error: "⚠️ Trouble" };
+  async function loadWatchers() {
+    try {
+      const r = await fetch(base + "watchers", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const ws = (await r.json()).watchers || [];
+      $(".watchers").hidden = !ws.length;
+      const box = $(".wlist");
+      box.innerHTML = "";
+      for (const w of ws) {
+        const row = document.createElement("div");
+        row.className = "m";
+        const state = w.enabled ? WATCH[w.status] || "👀 Watching" : "⏸ Paused";
+        row.innerHTML = `<div class="t"><div>${esc(w.name)}</div><div class="muted">${esc(state)}${w.message ? " — " + esc(w.message) : ""}</div></div><button class="x" type="button"></button>`;
+        const b = row.querySelector("button");
+        b.textContent = w.enabled ? "Pause" : "Resume";
+        b.setAttribute("aria-label", `${w.enabled ? "Pause" : "Resume"} ${w.name}`);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const v = await (await fetch(base + "watchers/toggle", { method: "POST", headers: auth(), body: JSON.stringify({ id: w.id, enabled: !w.enabled }) })).json();
+            if (v.ok === false) say(`Couldn't: ${v.error}`);
+          } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+          loadWatchers();
+        };
+        box.append(row);
+      }
+    } catch {}
+  }
+
   function say(t) { if (root) $(".note").textContent = t || ""; }
 
   async function act(body, done) {
@@ -217,7 +250,7 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers"]) $(s).hidden = true;
   }
 
   function render(v) {
@@ -350,6 +383,7 @@
       render(await r.json());
       loadRoom();
       loadChat();
+      loadWatchers();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
