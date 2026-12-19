@@ -403,6 +403,35 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
         }
         // The team room (room.rs) on the phone: the same room the PC's Team
         // tab shows, for a phone paired with this PC (its own pass).
+        // One chat with the PC (livechat.rs): the phone reads the PC's open
+        // chat and writes into it, for a phone paired with this PC.
+        (_, Some(p)) if p == "/chat" || p == "/chat/say" => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            match (req.method().clone(), p) {
+                (tiny_http::Method::Get, "/chat") => json_reply(req, json!({ "ok": true, "chat": crate::livechat::read() })),
+                (tiny_http::Method::Post, "/chat/say") => {
+                    let mut body = String::new();
+                    let _ = req.as_reader().take(16 * 1024).read_to_string(&mut body);
+                    let text = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["text"].as_str().map(|s| s.trim().chars().take(4000).collect::<String>())).unwrap_or_default();
+                    if text.is_empty() {
+                        return json_reply(req, json!({ "ok": false, "error": "there's nothing to say" }));
+                    }
+                    // Into the Chat tab, as if typed there (ChatTab's fromPhone).
+                    match app.emit("izuki://chat-from-phone", json!({ "text": text })) {
+                        Ok(()) => json_reply(req, json!({ "ok": true })),
+                        Err(e) => json_reply(req, json!({ "ok": false, "error": e.to_string() })),
+                    }
+                }
+                _ => respond(req, 404, "text/plain", b"not here".to_vec()),
+            }
+        }
         (_, Some(p)) if p == "/room" || p == "/room/say" => {
             let pass = req
                 .headers()

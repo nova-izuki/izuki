@@ -1021,6 +1021,8 @@ export const api = {
   extStatus: () => call<boolean>("ext_status", undefined, () => false),
   extInfo: () => call<{ connected: boolean; version: string | null; latest: string; outdated: boolean }>("ext_info", undefined, () => ({ connected: false, version: null, latest: "", outdated: false })),
   /** The team room: the owner and the AIs on this PC (room.rs). */
+  /** The Chat tab's open chat, in words, for the phone (livechat.rs). */
+  chatMirror: (chat: { session: string; messages: { role: string; content: string }[] }) => call<void>("chat_mirror", { chat }, () => undefined),
   roomList: (limit = 200) => call<RoomMsg[]>("room_list", { limit }, () => []),
   roomSay: (text: string) => call<RoomMsg>("room_say", { text }, () => ({ at: Date.now(), from: "Owner", text })),
   roomAgents: () => call<RoomAgent[]>("room_agents", {}, () => [
@@ -1664,6 +1666,8 @@ export const EV = {
   chatPicture: "izuki://chat-picture",
   /** Frontend-only: an Island conversation for Chat to carry on. */
   chatImport: "izuki://chat-import",
+  /** Words sent from the phone into the PC's open chat (call.rs /chat/say). */
+  chatFromPhone: "izuki://chat-from-phone",
   /** A line of progress while FL Studio is being set up. */
   flSetup: "izuki://fl-setup",
   /** Frontend-only: the config panel just saved settings — the overlay
