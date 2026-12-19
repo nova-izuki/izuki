@@ -87,6 +87,7 @@ const noSideways = async (width) => {
       await new Promise((resolve) => staticServer.listen(0, '127.0.0.1', resolve));
       origin = `http://127.0.0.1:${staticServer.address().port}`;
     }
+    fs.mkdirSync(path.join(root, '.work'), { recursive: true });
     profile = fs.mkdtempSync(path.join(root, '.work', 'tabs-check-browser-'));
     browser = spawn(chrome, ['--headless=new', '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
     const portFile = path.join(profile, 'DevToolsActivePort');
