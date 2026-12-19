@@ -2183,6 +2183,25 @@ html.izuki-config[data-backdrop="tabbed"] body {
 }
 /* Reply options: plain labelled buttons under a finished reply. They wrap
    onto a second row in narrow windows instead of squeezing into slivers. */
+.izk-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 4px;
+  color: var(--color-izk-muted);
+  transition:
+    color 160ms var(--ease-glass),
+    background 160ms var(--ease-glass);
+}
+.izk-copy-btn:hover {
+  color: var(--color-izk-ink);
+  background: rgba(255, 255, 255, 0.09);
+}
+.izk-reply-menu {
+  max-width: calc(100vw - 24px);
+}
 .izk-reply-tools {
   display: flex;
   flex-direction: column;

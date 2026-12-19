@@ -219,7 +219,7 @@
   .reply-tools button, .reply-tools summary { font: inherit; font-size: 12.5px; font-weight: 500; color: var(--muted, #9aa3b5); background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.09); padding: 6px 10px; min-height: 32px; border-radius: 999px; cursor: pointer; list-style: none; white-space: nowrap; }
   .reply-tools summary::-webkit-details-marker { display: none; }
   .reply-tools button:active, .reply-tools summary:active { background: rgba(255,255,255,.1); color: var(--ink, #e8ecf4); }
-  .reply-tools .menu { position: absolute; left: 0; bottom: 38px; z-index: 5; display: flex; flex-direction: column; min-width: 190px; padding: 4px; border-radius: 14px; background: #151826; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+  .reply-tools .menu { position: absolute; left: auto; right: 0; bottom: 38px; z-index: 5; display: flex; flex-direction: column; min-width: 190px; max-width: calc(100vw - 24px); padding: 4px; border-radius: 14px; background: #151826; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 10px 30px rgba(0,0,0,.4); }
   .reply-tools .menu button { text-align: left; color: var(--ink, #e8ecf4); font-size: 14px; padding: 9px 10px; border-radius: 10px; border: 0; background: none; min-height: 0; }
   .reply-tools .done { font-size: 12px; color: var(--teal, #5eead4); align-self: center; }
   .reply-tools .done.bad { color: var(--warn, #ffb4a6); }
@@ -4556,11 +4556,13 @@
         hold.style.left = "-9999px";
         hold.style.opacity = "0";
         document.body.appendChild(hold);
-        hold.select();
-        hold.setSelectionRange(0, value.length);
-        const ok = document.execCommand("copy");
-        hold.remove();
-        return ok;
+        try {
+          hold.select();
+          hold.setSelectionRange(0, value.length);
+          return document.execCommand("copy");
+        } finally {
+          hold.remove();
+        }
       } catch {
         return false;
       }
@@ -4589,9 +4591,9 @@
         go.type = "submit";
         go.disabled = true;
         inp.oninput = () => { go.disabled = !inp.value.trim(); };
-        const cancel = btn("Cancel", () => box.remove());
+        const cancel = btn("Cancel", () => { box.remove(); sum.focus(); });
         cancel.type = "button";
-        box.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); box.remove(); } };
+        box.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); box.remove(); sum.focus(); } };
         box.onsubmit = (e) => { e.preventDefault(); const l = inp.value.trim(); if (!l) return; box.remove(); followUp(`Translate this reply into ${l}.`); };
         box.append(inp, go, cancel);
         row.appendChild(box);

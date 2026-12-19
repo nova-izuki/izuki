@@ -1669,7 +1669,7 @@
   color: var(--nova-warn);
 }
 .izk-window[data-layout="stage"] .izk-copy-btn {
-  color: var(--nova-ink-3);
+  color: var(--nova-ink-2);
 }
 .izk-window[data-layout="stage"] .izk-copy-btn:hover {
   color: var(--nova-ink);

@@ -211,6 +211,25 @@ const wantLabels = ['Copy', 'Read aloud', 'Type on my PC', 'Do on my PC', 'Try a
     assert.ok(narrow.rights.every((r) => r <= 460), 'every reply button stays inside the window at 460');
     assert.equal(narrow.overflowX, false, 'no sideways scroll at 460');
     assert.ok(narrow.chips.every((c) => c.right <= 460), 'the three mode chips stay inside the window at 460');
+    // More stays whole and inside the window at 460 and 760 too.
+    const menuBox = () => evaluate(`(() => { const m = document.querySelector('[role="menu"]'); if (!m) return null; const r = m.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), clipped: m.scrollWidth > m.clientWidth + 1 }; })()`);
+    await clickText('.izk-reply-row button', 'More');
+    await wait(`document.querySelector('[role="menu"]')`);
+    await pause(200);
+    const menu460 = await menuBox();
+    assert.ok(menu460.l >= 0 && menu460.r <= 460, `More menu stays inside 460 (got ${menu460.l}..${menu460.r})`);
+    assert.ok(menu460.t >= 0 && menu460.b <= 760, `More menu stays visible at 460 (got ${menu460.t}..${menu460.b})`);
+    assert.equal(menu460.clipped, false, 'More menu is not cut off at 460');
+    await press('Escape', 'Escape', 27);
+    await size(760, 800); await pause(500);
+    await clickText('.izk-reply-row button', 'More');
+    await wait(`document.querySelector('[role="menu"]')`);
+    await pause(200);
+    const menu760 = await menuBox();
+    assert.ok(menu760.l >= 0 && menu760.r <= 760, `More menu stays inside 760 (got ${menu760.l}..${menu760.r})`);
+    assert.ok(menu760.t >= 0 && menu760.b <= 800, `More menu stays visible at 760 (got ${menu760.t}..${menu760.b})`);
+    assert.equal(menu760.clipped, false, 'More menu is not cut off at 760');
+    await press('Escape', 'Escape', 27);
     await size(1280, 900); await pause(400);
 
     // --- 2. Copy works, falls back when the clipboard API is blocked, and says so when both fail.
@@ -239,10 +258,12 @@ const wantLabels = ['Copy', 'Read aloud', 'Type on my PC', 'Do on my PC', 'Try a
     assert.deepEqual(await evaluate(`window.__say[0]`), { text: REPLY_TEXT, reply: true }, 'Read aloud asks Izuki to say this reply');
 
     // --- 4. The user's own message has a visible copy key that copies it.
-    const userCopy = await evaluate(`(() => { const b = document.querySelector('.izk-copy-btn'); if (!b) return null; const r = b.getBoundingClientRect(); return { label: b.getAttribute('aria-label'), title: b.title, op: getComputedStyle(b.parentElement).opacity, w: r.width, h: r.height }; })()`);
+    const userCopy = await evaluate(`(() => { const b = document.querySelector('.izk-copy-btn'); if (!b) return null; const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return { label: b.getAttribute('aria-label'), title: b.title, op: s.opacity, parentOp: getComputedStyle(b.parentElement).opacity, color: s.color, w: r.width, h: r.height }; })()`);
     assert.ok(userCopy, 'the user message has a copy key');
     assert.equal(userCopy.label, 'Copy message', 'user copy key is named plainly');
-    assert.ok(Number(userCopy.op) >= 0.65, `user copy key is visible at rest (got opacity ${userCopy.op})`);
+    assert.ok(Number(userCopy.parentOp) >= 0.99 && Number(userCopy.op) >= 0.99, `user copy key is visible at rest (got ${userCopy.parentOp}/${userCopy.op})`);
+    assert.ok(userCopy.w >= 24 && userCopy.h >= 24, `user copy key is a full-size target (got ${userCopy.w}x${userCopy.h})`);
+    assert.ok(!/rgba\([^)]*,\s*0\.[0-5]\d*\)/.test(userCopy.color), `user copy key is readable, not faint (got ${userCopy.color})`);
     await evaluate(`window.__copied = ''`);
     await clickSel('.izk-copy-btn');
     await wait(`window.__copied.length > 0`);
@@ -314,12 +335,14 @@ const wantLabels = ['Copy', 'Read aloud', 'Type on my PC', 'Do on my PC', 'Try a
     assert.equal(form.disabled, true, 'Translate waits for a language');
     await clickText('.izk-reply-translate button', 'Cancel');
     assert.equal(await evaluate(`document.querySelectorAll('.izk-reply-translate').length`), 0, 'Cancel closes the Translate form');
+    assert.equal(await evaluate(`document.activeElement?.textContent?.replace(/\\s+/g, ' ').trim()`), 'More', 'Cancel puts focus back on More');
     await clickText('.izk-reply-row button', 'More');
     await wait(`document.querySelector('[role="menu"]')`);
     await clickText('[role="menuitem"]', 'Translate reply…');
     await wait(`document.querySelector('.izk-reply-translate')`);
     await press('Escape', 'Escape', 27);
     assert.equal(await evaluate(`document.querySelectorAll('.izk-reply-translate').length`), 0, 'Escape closes the Translate form');
+    assert.equal(await evaluate(`document.activeElement?.textContent?.replace(/\\s+/g, ' ').trim()`), 'More', 'Escape returns focus to More from Translate');
     await clickText('.izk-reply-row button', 'More');
     await wait(`document.querySelector('[role="menu"]')`);
     await clickText('[role="menuitem"]', 'Translate reply…');
@@ -375,6 +398,33 @@ const wantLabels = ['Copy', 'Read aloud', 'Type on my PC', 'Do on my PC', 'Try a
     assert.equal(afterYes.yes, 0, 'pressing Yes removes the offer');
     assert.equal(afterYes.tools, 0, 'pressing Yes leaves no duplicate reply options');
     assert.equal(afterYes.text, true, 'pressing Yes replaces the reply with "On it — watch your screen."');
+    await call('Page.reload', {}, 30000);
+    await wait('document.body.innerText.length > 0'); await pause(900);
+    for (let i = 0; i < 6; i++) {
+      const close = await evaluate(`document.querySelectorAll('button[aria-label="Close"]').length`);
+      if (!close) break;
+      await evaluate(`document.querySelectorAll('button[aria-label="Close"]').forEach((b) => b.click())`);
+      await press('Escape', 'Escape', 27);
+      await pause(400);
+    }
+    await evaluate(`[...document.querySelectorAll('.nova-dock-btn')].find((b) => b.title === 'Talk')?.click()`);
+    await wait(`document.querySelector('.izk-chat-composer textarea')`); await pause(600);
+    const reloaded = await evaluate(`(() => ({ text: document.body.innerText.includes('On it — watch your screen.'), tools: document.querySelectorAll('.izk-reply-tools').length, offers: [...document.querySelectorAll('button')].filter((b) => /Yes, do it on my PC|Do on my PC/.test(b.textContent)).length }))()`);
+    assert.equal(reloaded.text, true, 'the "On it" state survives a reload');
+    assert.equal(reloaded.offers, 0, 'a reload does not bring the Yes offer back');
+    assert.equal(reloaded.tools, 0, 'a reload does not bring duplicate reply options back');
+    // An old "needs your PC" reply is closed once the chat moves on.
+    await seed([
+      { role: 'user', content: 'Clean up my Downloads folder' },
+      { role: 'assistant', content: 'That one needs your PC — want me to do it?', screen: true },
+      { role: 'user', content: 'Thanks, what else?' },
+      { role: 'assistant', content: 'You could empty your Recycle Bin next.' },
+    ], `document.querySelector('.izk-reply-tools')`);
+    const stale = await evaluate(`(() => ({ yes: [...document.querySelectorAll('button')].filter((b) => b.textContent.includes('Yes, do it on my PC')).length, closed: document.body.innerText.includes('This offer is closed'), tools: document.querySelectorAll('.izk-reply-tools').length, labels: [...document.querySelectorAll('.izk-reply-row button')].map((b) => b.textContent.replace(/\\s+/g, ' ').trim()) }))()`);
+    assert.equal(stale.yes, 0, 'an old needs-your-PC reply no longer offers a live Yes button');
+    assert.equal(stale.closed, true, 'an old needs-your-PC reply says the offer is closed');
+    assert.equal(stale.tools, 1, 'only the newest reply has reply options');
+    assert.deepEqual(stale.labels, wantLabels, 'the newest reply keeps its full plain options');
 
     // --- 12. Composer chips work: Ask first ↔ Auto-run, Research, Code.
     await seed(EMAIL, `document.querySelector('.izk-reply-tools')`);
@@ -415,17 +465,15 @@ const wantLabels = ['Copy', 'Read aloud', 'Type on my PC', 'Do on my PC', 'Try a
     await pause(500);
     const gap = await evaluate(`(() => { const t = [...document.querySelectorAll('.izk-reply-tools')].pop(); const b = t.querySelector('button[aria-haspopup="menu"]'); const r = b.getBoundingClientRect(); return { gap: innerHeight - r.bottom, inView: r.top >= 0 && r.bottom <= innerHeight }; })()`);
     assert.ok(gap.inView, 'the last reply options are visible after scrolling to the bottom');
-    if (gap.gap < 270) {
-      const ok = await evaluate(`(() => { const t = [...document.querySelectorAll('.izk-reply-tools')].pop(); const b = t.querySelector('button[aria-haspopup="menu"]'); b.click(); return true; })()`);
-      assert.ok(ok);
-      await wait(`document.querySelector('[role="menu"]')`);
-      await pause(250);
-      const up = await evaluate(`(() => { const m = document.querySelector('[role="menu"]'); const t = [...document.querySelectorAll('.izk-reply-tools')].pop(); const b = t.querySelector('button[aria-haspopup="menu"]'); const mr = m.getBoundingClientRect(), br = b.getBoundingClientRect(), host = t.getBoundingClientRect(); return { menuBottom: Math.round(mr.bottom), hostTop: Math.round(host.top), btnTop: Math.round(br.top), top: Math.round(mr.top), inView: mr.top >= 0 && mr.bottom <= innerHeight, items: m.querySelectorAll('[role="menuitem"]').length }; })()`);
-      assert.ok(up.menuBottom <= up.btnTop, `near the bottom More opens upward (menu bottom ${up.menuBottom}, More top ${up.btnTop})`);
-      assert.ok(up.inView && up.items === 6, 'the upward menu is whole and inside the window');
-    }
+    assert.ok(gap.gap < 270, `the test window puts More near the bottom (gap ${Math.round(gap.gap)})`);
+    await evaluate(`(() => { const t = [...document.querySelectorAll('.izk-reply-tools')].pop(); t.querySelector('button[aria-haspopup="menu"]').click(); })()`);
+    await wait(`document.querySelector('[role="menu"]')`);
+    await pause(250);
+    const up = await evaluate(`(() => { const m = document.querySelector('[role="menu"]'); const t = [...document.querySelectorAll('.izk-reply-tools')].pop(); const b = t.querySelector('button[aria-haspopup="menu"]'); const mr = m.getBoundingClientRect(), br = b.getBoundingClientRect(), host = t.getBoundingClientRect(); return { menuBottom: Math.round(mr.bottom), hostTop: Math.round(host.top), btnTop: Math.round(br.top), top: Math.round(mr.top), left: Math.round(mr.left), right: Math.round(mr.right), inView: mr.top >= 0 && mr.bottom <= innerHeight && mr.left >= 0 && mr.right <= innerWidth, items: m.querySelectorAll('[role="menuitem"]').length }; })()`);
+    assert.ok(up.menuBottom <= up.btnTop, `near the bottom More opens upward (menu bottom ${up.menuBottom}, More top ${up.btnTop})`);
+    assert.ok(up.inView && up.items === 6, 'the upward menu is whole and inside the window');
 
-    console.log('chat-options-check: reply labels, wrapping at 1280/760/460, copy + fallback + failure, read aloud, type note, do on PC, More menu keyboard/translate/notes/share, screen prompt, composer chips and upward menu pass.');
+    console.log('chat-options-check: reply labels, wrapping and menu fit at 1280/760/460, copy + fallback + failure, visible 24px user copy, read aloud, type note, do on PC + reload, More menu keyboard/translate focus/notes/share, closed stale screen offer, composer chips and upward menu pass.');
   } finally {
     try { ws?.close(); } catch {}
     try { browser?.kill(); } catch {}
