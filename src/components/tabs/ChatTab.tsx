@@ -40,6 +40,8 @@ interface Msg {
   content: string;
   /** The reply was "that needs your screen": offer to do it. */
   screen?: boolean;
+  /** The person pressed "Yes, do it on my PC": the offer is used up. */
+  screenRan?: boolean;
   failed?: boolean;
   /** Sign-in links for apps that aren't linked yet. */
   links?: Array<[string, string]>;
@@ -737,13 +739,14 @@ export function ChatTab() {
   const [queued, setQueued] = useState<{ text: string; pics: string[]; docs: ChatAttachment[] } | null>(null);
   const [fileError, setFileError] = useState("");
   /** "Typed it" / "couldn't type" after the keyboard button under the composer. */
-  const [typedNote, setTypedNote] = useState("");
+  const [typedNote, setTypedNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const typedTimer = useRef<number | undefined>(undefined);
   const [readingFiles, setReadingFiles] = useState(false);
   const fileGeneration = useRef(0);
   const readingNow = useRef(false);
   /** When the person last sent a message (a split sentence is joined within a while). */
   const lastUserAt = useRef(0);
-  useEffect(() => () => { fileGeneration.current++; }, []);
+  useEffect(() => () => { fileGeneration.current++; window.clearTimeout(typedTimer.current); }, []);
   const clearAttachments = () => { fileGeneration.current++; readingNow.current = false; setReadingFiles(false); setPics([]); setDocuments([]); setFileError(""); };
   const picker = useRef<HTMLInputElement>(null);
   const addPictures = async (files: Iterable<Blob>) => {
@@ -1617,9 +1620,12 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
   };
 
   const doOnPc = (i: number) => {
+    if (busy) return;
     const ask = [...msgs.slice(0, i)].reverse().find((m) => m.role === "user")?.content;
     if (!ask) return;
-    setMsgs((m) => m.map((x, j) => (j === i ? { ...x, content: "On it — watch your screen. 🖥️", screen: false } : x)));
+    // The offer is used up: neither the big button nor a reply "Do on my PC"
+    // may appear again under the "On it" line.
+    setMsgs((m) => m.map((x, j) => (j === i ? { ...x, content: "On it — watch your screen. 🖥️", screen: false, screenRan: true } : x)));
     // The marker is the user pressing the button: it bypasses the local
     // shortcuts (including the assignment coach) so the screen agent actually
     // does the task instead of turning it into another plan.
@@ -1632,8 +1638,12 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
   const typeText = async (text: string) => {
     if (!text.trim()) return;
     const ok = await api.typeHere(text).catch(() => false);
-    setTypedNote(ok ? "Typed it on your PC — nothing was sent or submitted." : "I couldn't type there — click into the text box first, then try again.");
-    window.setTimeout(() => setTypedNote(""), 4500);
+    setTypedNote({
+      text: ok ? "Typed it on your PC — nothing was sent or submitted." : "I couldn't type there — click into the text box first, then try again.",
+      ok,
+    });
+    window.clearTimeout(typedTimer.current);
+    typedTimer.current = window.setTimeout(() => setTypedNote(null), 5000);
   };
 
   return (
@@ -1956,10 +1966,11 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     : "✕ You said no"}
               </div>
             ) : (
-            <div key={i} className={cx("group flex items-center gap-1", m.role === "user" ? "justify-end" : "justify-start")}>
+            <div key={i} className="group flex flex-col">
+              <div className={cx("flex max-w-full items-center gap-1", m.role === "user" ? "justify-end" : "justify-start")}>
               {m.role === "user" && m.content && (
-                <span className="shrink-0 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
-                  <CopyButton text={m.content} label="Copy prompt" />
+                <span className="shrink-0 opacity-70 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+                  <CopyButton text={m.content} label="Copy message" />
                 </span>
               )}
               <div
@@ -2015,15 +2026,6 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 {m.research?.phase === "done" && m.content && (
                   <ResearchPanel r={m.research} footer text={m.content} onContinue={i === msgs.length - 1 && !busy ? () => void send("continue the research", false, false, [], [], false) : undefined} />
                 )}
-                {m.role === "assistant" && m.content && !m.failed && !(busy && i === msgs.length - 1) && (
-                  <ReplyTools
-                    text={m.content}
-                    onRetry={i === msgs.length - 1 ? () => retry(i) : undefined}
-                    onAsk={i === msgs.length - 1 ? (ask) => void send(ask, false, false, [], [], false) : undefined}
-                    onDo={!m.screen && i === msgs.length - 1 && !busy && msgs.slice(0, i).some((x) => x.role === "user" && x.content.trim()) ? () => doOnPc(i) : undefined}
-                    onType={() => void typeText(m.content)}
-                  />
-                )}
                 {m.setup && i === msgs.length - 1 && (
                   <button
                     type="button"
@@ -2056,12 +2058,26 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                   <button
                     type="button"
                     onClick={() => doOnPc(i)}
-                    className="izk-btn-primary mt-2 flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[11.5px]"
+                    disabled={busy}
+                    title="Let Izuki do this on your PC now — it asks before anything is sent, deleted or submitted"
+                    className="izk-btn-primary izk-no-drag mt-2 flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[11.5px] disabled:opacity-50"
                   >
-                    <MonitorSmartphone size={12} strokeWidth={2.4} /> Do it on my PC
+                    <MonitorSmartphone size={12} strokeWidth={2.4} /> Yes, do it on my PC
                   </button>
                 )}
               </div>
+              </div>
+              {m.role === "assistant" && m.content && !m.failed && !m.screen && !m.screenRan && !(busy && i === msgs.length - 1) && (
+                <div className="izk-reply-slot mt-1.5 w-full max-w-[600px]">
+                  <ReplyTools
+                    text={m.content}
+                    onRetry={i === msgs.length - 1 ? () => retry(i) : undefined}
+                    onAsk={i === msgs.length - 1 ? (ask) => void send(ask, false, false, [], [], false) : undefined}
+                    onDo={i === msgs.length - 1 && !busy && msgs.slice(0, i).some((x) => x.role === "user" && x.content.trim()) ? () => doOnPc(i) : undefined}
+                    onType={() => void typeText(m.content)}
+                  />
+                </div>
+              )}
             </div>
             )
           )}
@@ -2111,7 +2127,11 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
           {documents.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{documents.map((file, i) => <span key={i} className="flex max-w-full items-center gap-2 rounded-lg border border-white/15 px-2 py-1 text-[11px]"><span className="truncate">📎 {file.name}</span><button type="button" aria-label={`Remove ${file.name}`} onClick={() => setDocuments((all) => all.filter((_, j) => j !== i))}><X size={12} /></button></span>)}</div>}
           {readingFiles && <p role="status" className="mb-2 text-[11px] text-izk-muted">Reading your files…</p>}
           {fileError && <p role="alert" className="mb-2 text-[11px] text-izk-danger">{fileError}</p>}
-          {typedNote && <p role="status" className="mb-2 text-[11px] text-izk-teal">{typedNote}</p>}
+          {typedNote && (
+            <p role="status" data-tone={typedNote.ok ? "ok" : "warn"} className={cx("izk-chat-typed-note mb-2 text-[11px]", typedNote.ok ? "text-izk-teal" : "text-amber-200")}>
+              {typedNote.text}
+            </p>
+          )}
           {notKept && (
             <p role="alert" className="mb-2 text-[11px] text-izk-danger">
               {notKept}
@@ -2273,8 +2293,8 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                   type="button"
                   onClick={() => void typeText(draft)}
                   disabled={!draft.trim()}
-                  aria-label="Type it on my PC"
-                  title="Type what's in the box into the app behind Izuki — exactly as written, nothing sent or submitted"
+                  aria-label="Type on my PC"
+                  title="Type what's in the box on your PC, into the app behind Izuki — exactly as written, nothing sent or submitted"
                   className="izk-chat-tool izk-no-drag"
                 >
                   <Keyboard size={15} strokeWidth={2.2} />
@@ -2305,13 +2325,13 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                   aria-pressed={!!settings.chat_auto_run}
                   title={
                     settings.chat_auto_run
-                      ? "Auto: commands and file saves run straight away (you still see each one). Tap for Ask first."
-                      : "Ask first: Izuki shows what it wants to run and waits for your Allow. Tap for Auto."
+                      ? "Auto-run is on: commands and file saves run straight away (you still see each one). Tap for Ask first."
+                      : "Ask first is on: Izuki shows what it wants to run and waits for your Allow. Tap for Auto-run."
                   }
                   className={cx("izk-mode-chip izk-no-drag", settings.chat_auto_run && "is-auto")}
                 >
                   {settings.chat_auto_run ? <Zap size={12} strokeWidth={2.3} /> : <ShieldCheck size={12} strokeWidth={2.3} />}
-                  {settings.chat_auto_run ? "Auto" : "Ask"}
+                  {settings.chat_auto_run ? "Auto-run" : "Ask first"}
                 </button>
                 {/* Deep research: Izuki searches and reads many pages, then answers with sources. */}
                 <button
@@ -2329,7 +2349,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                   title={deep ? "Deep research is on: Izuki searches the web, reads many pages and answers with its sources (about a minute). Tap to turn off." : "Deep research: Izuki searches the web, reads many pages and answers with its sources. Or just type “research …”."}
                   className="izk-mode-chip izk-no-drag"
                 >
-                  <Telescope size={12} strokeWidth={2.3} /> Deep
+                  <Telescope size={12} strokeWidth={2.3} /> Research
                 </button>
                 <button
                   type="button"
@@ -2475,27 +2495,60 @@ function ToolCards({ calls }: { calls: ToolCall[] }) {
   );
 }
 
+/** Copy text, with a fallback for webviews where the clipboard API is
+ *  blocked or missing. True only when the words really copied. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall back below */
+  }
+  try {
+    const hold = document.createElement("textarea");
+    hold.value = text;
+    hold.setAttribute("readonly", "");
+    hold.style.position = "fixed";
+    hold.style.top = "0";
+    hold.style.left = "-9999px";
+    hold.style.opacity = "0";
+    document.body.appendChild(hold);
+    hold.select();
+    hold.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    hold.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<"idle" | "done" | "fail">("idle");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <button
       type="button"
-      title={label}
+      title={done === "done" ? "Copied" : done === "fail" ? "Couldn't copy — select the text and press Ctrl+C" : label}
       aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        void navigator.clipboard.writeText(text).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1200);
-        }).catch(() => {});
+        void copyText(text).then((ok) => {
+          setDone(ok ? "done" : "fail");
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => setDone("idle"), 1600);
+        });
       }}
-      className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink"
+      className={cx("izk-copy-btn rounded p-1 hover:bg-white/10 hover:text-izk-ink", done === "done" ? "text-izk-teal" : done === "fail" ? "text-izk-danger" : "text-izk-muted")}
     >
-      {done ? <Check size={11} className="text-izk-teal" /> : <Copy size={11} />}
+      {done === "done" ? <Check size={11} /> : done === "fail" ? <AlertCircle size={11} /> : <Copy size={11} />}
+      <span className="sr-only" role="status">{done === "done" ? "Copied" : done === "fail" ? "Couldn't copy" : ""}</span>
     </button>
   );
 }
-
 function ToolCard({ call }: { call: ToolCall }) {
   const verdict = verdictOf(call);
   const look = VERDICT[verdict.v];
@@ -2533,7 +2586,7 @@ function ToolCard({ call }: { call: ToolCall }) {
           </button>
         )}
         <CopyButton text={everything} label="Copy all" />
-        <button type="button" title="Expand" aria-label="Expand" onClick={(e) => { e.stopPropagation(); setBig(true); }} className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink">
+        <button type="button" title="Open this in a bigger window" aria-label="Expand" onClick={(e) => { e.stopPropagation(); setBig(true); }} className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink">
           <Maximize2 size={11} />
         </button>
       </div>
@@ -2542,14 +2595,14 @@ function ToolCard({ call }: { call: ToolCall }) {
           <span className="text-[10px] text-izk-muted/70">IN</span>
           <div className="group relative min-w-0">
             <pre className="max-h-[90px] overflow-auto whitespace-pre-wrap break-all pr-6 text-izk-ink/90">{call.input}</pre>
-            <span className="absolute right-0 top-0 opacity-0 transition-opacity group-hover:opacity-100"><CopyButton text={call.input} label="Copy command" /></span>
+            <span className="absolute right-0 top-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><CopyButton text={call.input} label="Copy command" /></span>
           </div>
           {output && (
             <>
               <span className="mt-1 text-[10px] text-izk-muted/70">OUT</span>
               <div className="group relative mt-1 min-w-0">
                 <pre className={"whitespace-pre-wrap break-words rounded-[6px] bg-white/[0.04] p-1.5 pr-7 " + (verdict.v === "error" ? "text-izk-danger/90" : "text-izk-muted")}>{shown}</pre>
-                <span className="absolute right-0.5 top-0.5 opacity-0 transition-opacity group-hover:opacity-100"><CopyButton text={output} label="Copy output" /></span>
+                <span className="absolute right-0.5 top-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><CopyButton text={output} label="Copy output" /></span>
                 {long && (
                   <button type="button" onClick={() => setAll(!all)} className="mt-0.5 font-sans text-[10.5px] text-izk-muted underline-offset-2 hover:text-izk-ink hover:underline">
                     {all ? "Show less" : `Show all (${lines.length} lines)`}
@@ -2591,7 +2644,7 @@ function ToolViewer({ call, output, verdict, onClose }: { call: ToolCall; output
           <span className="font-semibold text-izk-ink">{call.name}</span>
           <span className="min-w-0 flex-1 truncate text-izk-muted">{call.title}</span>
           <span className={`text-[11px] ${look.tone}`}>{look.label}</span>
-          <button type="button" className="izk-pill px-2 py-0.5 text-[11px]" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "Wrap: on" : "Wrap: off"}</button>
+          <button type="button" title="Wrap long lines so they fit the window" className="izk-pill px-2 py-0.5 text-[11px]" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "Wrap: on" : "Wrap: off"}</button>
           <button type="button" title="Close (Esc)" aria-label="Close" onClick={onClose} className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink"><Minimize2 size={14} /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
@@ -2689,140 +2742,228 @@ function ActionCard({
   );
 }
 
-/** Copy, read it out loud, or ask again — under each finished reply — and
- * a ⋯ menu like ChatGPT's: shorter, simpler, more, translate, save, share. */
+/** What you can do with a finished reply: copy it, hear it, put it on your
+ *  PC, ask again, or open the More menu (shorter, simpler, more, translate,
+ *  save to Notes, share). Plain words, plain feedback, works by keyboard. */
 function ReplyTools({ text, onRetry, onAsk, onDo, onType }: { text: string; onRetry?: () => void; onAsk?: (ask: string) => void; onDo?: () => void; onType?: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"idle" | "done" | "fail">("idle");
   const [more, setMore] = useState(false);
-  const [saved, setSaved] = useState("");
+  const [menuUp, setMenuUp] = useState(false);
+  const [saved, setSaved] = useState<{ text: string; ok: boolean } | null>(null);
   const [lang, setLang] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const savedTimer = useRef<number | undefined>(undefined);
   const menu = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!saved) return;
-    const t = setTimeout(() => setSaved(""), 2500);
-    return () => clearTimeout(t);
-  }, [saved]);
+  const moreBtn = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => () => {
+    window.clearTimeout(copyTimer.current);
+    window.clearTimeout(savedTimer.current);
+  }, []);
+  const flash = (next: { text: string; ok: boolean }) => {
+    setSaved(next);
+    window.clearTimeout(savedTimer.current);
+    savedTimer.current = window.setTimeout(() => setSaved(null), 4000);
+  };
   useEffect(() => {
     if (!more) return;
     const away = (e: MouseEvent) => {
       if (!menu.current?.contains(e.target as Node)) setMore(false);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
     document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
+    return () => document.removeEventListener("mousedown", away);
   }, [more]);
-  const btn = "flex h-[22px] items-center gap-1 rounded-full px-1.5 text-[10.5px] text-izk-muted hover:bg-white/10 hover:text-izk-ink";
+  useEffect(() => {
+    if (!more) return;
+    // Keyboard and screen readers land on the first choice.
+    listRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+  }, [more]);
+  const closeMenu = (refocus = true) => {
+    setMore(false);
+    if (refocus) moreBtn.current?.focus();
+  };
+  const copy = () => {
+    void copyText(text).then((ok) => {
+      setCopied(ok ? "done" : "fail");
+      if (ok) {
+        window.clearTimeout(savedTimer.current);
+        setSaved(null);
+      }
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied("idle"), 1800);
+    });
+  };
+  const ask = (q: string) => {
+    if (!onAsk) return;
+    closeMenu();
+    onAsk(q);
+  };
+  const saveNote = () => {
+    closeMenu();
+    void api
+      .notesLesson(text)
+      .then(() => flash({ text: "Saved to Notes", ok: true }))
+      .catch(() => flash({ text: "Couldn't save to Notes — try again in the Izuki app.", ok: false }));
+  };
+  const share = () => {
+    closeMenu();
+    const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> };
+    if (nav.share) {
+      void nav
+        .share({ text })
+        .then(() => flash({ text: "Shared", ok: true }))
+        .catch(() => undefined);
+      return;
+    }
+    void copyText(text).then((ok) =>
+      flash(ok ? { text: "Copied to share", ok: true } : { text: "Couldn't copy to share — select the reply and press Ctrl+C.", ok: false })
+    );
+  };
+  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+    if (!items.length) return;
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu();
+    } else if (e.key === "Tab") {
+      setMore(false);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(at + 1 + items.length) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(at - 1 + items.length) % items.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    }
+  };
+  const showAsk = !!onAsk;
+  const items: Array<{ label: string; run: () => void; ask?: boolean }> = [
+    { label: "Make it shorter", ask: true, run: () => ask("Make that shorter.") },
+    { label: "Explain it simpler", ask: true, run: () => ask("Explain that more simply, like I'm new to it.") },
+    { label: "Tell me more", ask: true, run: () => ask("Tell me more about that.") },
+    { label: "Translate reply…", ask: true, run: () => { closeMenu(false); setLang(""); } },
+    { label: "Save to Notes", run: saveNote },
+    { label: "Share reply", run: share },
+  ];
+  const btn = "izk-reply-btn izk-no-drag";
   return (
-    <div className="-mb-1 mt-1 flex gap-0.5 opacity-70 hover:opacity-100">
-      <button
-        type="button"
-        className={btn}
-        title="Copy"
-        onClick={() =>
-          void navigator.clipboard.writeText(text).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1400);
-          })
-        }
-      >
-        {copied ? <Check size={11} /> : <Copy size={11} />} {copied ? "Copied" : "Copy"}
-      </button>
-      <button type="button" className={btn} title="Read it out loud" onClick={() => void emit(EV.say, { text, reply: true })}>
-        <Volume2 size={11} /> Read aloud
-      </button>
-      {onType && (
-        <button type="button" className={btn} title="Type this into the app behind Izuki — exactly as written, nothing sent" onClick={onType}>
-          <Keyboard size={11} /> Type it
+    <div className="izk-reply-tools">
+      <div className="izk-reply-row" role="group" aria-label="Reply options">
+        <button
+          type="button"
+          className={cx(btn, copied === "done" && "is-done", copied === "fail" && "is-fail")}
+          title={copied === "done" ? "Copied" : copied === "fail" ? "Couldn't copy — select the text and press Ctrl+C" : "Copy this reply"}
+          onClick={copy}
+        >
+          {copied === "done" ? <Check size={12} /> : copied === "fail" ? <AlertCircle size={12} /> : <Copy size={12} />}
+          {copied === "done" ? "Copied" : copied === "fail" ? "Couldn't copy" : "Copy"}
         </button>
-      )}
-      {onDo && (
-        <button type="button" className={btn} title="Actually do this on your PC — Izuki stops before submitting" onClick={onDo}>
-          <MonitorSmartphone size={11} /> Do it
+        <button type="button" className={btn} title="Read this reply out loud" onClick={() => void emit(EV.say, { text, reply: true })}>
+          <Volume2 size={12} /> Read aloud
         </button>
-      )}
-      {onRetry && (
-        <button type="button" className={btn} title="Ask again for a different answer" onClick={onRetry}>
-          <RotateCcw size={11} /> Again
-        </button>
-      )}
-      <span ref={menu} className="relative">
-        <button type="button" className={btn} title="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-          ⋯
-        </button>
-        {more && (
-          <div role="menu" className="absolute left-0 top-[24px] z-20 flex w-[170px] flex-col rounded-xl border border-white/12 bg-[#151826] p-1 text-[11.5px] shadow-xl">
-            {(
-              [
-                ["Make it shorter", () => onAsk?.("Make that shorter.")],
-                ["Explain it simpler", () => onAsk?.("Explain that more simply, like I'm new to it.")],
-                ["Tell me more", () => onAsk?.("Tell me more about that.")],
-                ["Translate…", () => setLang("")],
-                [
-                  "Save as a note",
-                  () =>
-                    void api
-                      .notesLesson(text)
-                      .then(() => setSaved("Saved to Notes ✓"))
-                      .catch(() => setSaved("Couldn't save it")),
-                ],
-                [
-                  "Share",
-                  () => {
-                    const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> };
-                    if (nav.share) void nav.share({ text }).catch(() => undefined);
-                    else
-                      void navigator.clipboard
-                        .writeText(text)
-                        .then(() => setSaved("Copied to share ✓"))
-                        .catch(() => setSaved("Couldn't copy it"));
-                  },
-                ],
-              ] as Array<[string, () => void]>
-            )
-              .filter(([label]) => onAsk || !["Make it shorter", "Explain it simpler", "Tell me more", "Translate…"].includes(label))
-              .map(([label, act]) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="menuitem"
-                  className="rounded-lg px-2 py-1.5 text-left text-izk-ink hover:bg-white/10"
-                  onClick={() => {
-                    setMore(false);
-                    act();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-          </div>
+        {onType && (
+          <button type="button" className={btn} title="Type this reply on your PC, into the app behind Izuki — nothing is sent" onClick={onType}>
+            <Keyboard size={12} /> Type on my PC
+          </button>
         )}
-      </span>
+        {onDo && (
+          <button
+            type="button"
+            className={btn}
+            title="Do this on your PC — Izuki carries out this reply and stops before sending, deleting or submitting anything"
+            onClick={onDo}
+          >
+            <MonitorSmartphone size={12} /> Do on my PC
+          </button>
+        )}
+        {onRetry && (
+          <button type="button" className={btn} title="Ask again for a different answer" onClick={onRetry}>
+            <RotateCcw size={12} /> Try again
+          </button>
+        )}
+        <span ref={menu} className="relative">
+          <button
+            ref={moreBtn}
+            type="button"
+            className={cx(btn, more && "is-open")}
+            title="More options for this reply"
+            aria-haspopup="menu"
+            aria-expanded={more}
+            onClick={() => {
+              const r = moreBtn.current?.getBoundingClientRect();
+              setMenuUp(!!r && window.innerHeight - r.bottom < 270);
+              setMore((v) => !v);
+            }}
+          >
+            More <ChevronDown size={12} className={cx("transition-transform", more && "rotate-180")} />
+          </button>
+          {more && (
+            <div
+              ref={listRef}
+              role="menu"
+              aria-label="More reply options"
+              onKeyDown={onMenuKey}
+              className={cx(
+                "izk-reply-menu absolute left-0 z-30 flex w-[200px] flex-col rounded-xl border border-white/12 bg-[#151826] p-1 text-[12px] shadow-xl",
+                menuUp ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
+              )}
+            >
+              {items
+                .filter((it) => showAsk || !it.ask)
+                .map((it) => (
+                  <button key={it.label} type="button" role="menuitem" className="izk-reply-item rounded-lg px-2 py-1.5 text-left text-izk-ink hover:bg-white/10" onClick={() => it.run()}>
+                    {it.label}
+                  </button>
+                ))}
+            </div>
+          )}
+        </span>
+      </div>
       {lang !== null && (
         <form
-          className="flex items-center gap-1"
+          className="izk-reply-translate"
           onSubmit={(e) => {
             e.preventDefault();
-            if (lang.trim()) onAsk?.(`Translate that into ${lang.trim()}.`);
+            const into = lang.trim();
+            if (!into) return;
             setLang(null);
+            onAsk?.(`Translate this reply into ${into}.`);
           }}
         >
           <input
             autoFocus
             value={lang}
             onChange={(e) => setLang(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setLang(null)}
-            placeholder="Into which language?"
-            aria-label="Translate into which language"
-            className="h-[22px] w-[140px] rounded-md border border-white/12 bg-white/5 px-1.5 text-[11px] text-izk-ink outline-none"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setLang(null);
+              }
+            }}
+            placeholder="Language, e.g. Spanish"
+            aria-label="Language to translate this reply into"
+            className="izk-reply-input"
           />
-          <button type="submit" className={btn}>Go</button>
+          <button type="submit" disabled={!lang.trim()} className="izk-reply-btn is-go">
+            Translate
+          </button>
+          <button type="button" className="izk-reply-btn" onClick={() => setLang(null)}>
+            Cancel
+          </button>
         </form>
       )}
-      {saved && <span className="self-center text-[10.5px] text-izk-teal">{saved}</span>}
+      {saved && (
+        <span role="status" className={cx("izk-reply-status", !saved.ok && "is-bad")}>
+          {saved.text}
+        </span>
+      )}
     </div>
   );
 }

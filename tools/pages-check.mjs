@@ -186,7 +186,7 @@ const orbInfo = () => evaluate(`(() => {
     assert.equal(idle.sendBg, 'none', 'an empty Send is a quiet glass key, not a dimmed gradient');
     assert.equal(idle.inputBg, 'rgba(0, 0, 0, 0)', 'the writing area is seamless inside the glass box');
     assert.equal(idle.inputBorder, '0px', 'no second box inside the box');
-    assert.deepEqual(idle.chips, ['Ask', 'Deep', 'Code'], 'the three mode chips sit on the quiet rail');
+    assert.deepEqual(idle.chips, ['Ask first', 'Research', 'Code'], 'the three mode chips sit on the quiet rail');
     await setDraft('Hello');
     const sendReady = await evaluate(`(() => { const b = document.querySelector('.izk-chat-composer button[aria-label="Send"]'); const s = getComputedStyle(b); return { disabled: b.disabled, bg: s.backgroundImage }; })()`);
     assert.equal(sendReady.disabled, false, 'typing readies Send');
