@@ -28,6 +28,9 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.253", items: [
+    { icon: "👀", title: "Your watchers on your phone", how: "PC Missions on your phone lists what your PC is watching for you. Pause or resume each one from there." },
+  ] },
   { v: "1.0.252", items: [
     { icon: "💻", title: "One chat with your PC", how: "On your phone, open Your PC chat to see the chat open on your PC, live, and write into it. Izuki answers there, as if you typed on the PC." },
     { icon: "🧑‍💻", title: "Copilot can use Izuki's hands", how: "Connect all also plugs Izuki into VS Code, and the Island shows when any AI asks Izuki for something." },
