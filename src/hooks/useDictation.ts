@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/ipc";
+import { setMicLevel } from "../lib/audioVisual";
 import { canListen, listen, preloadSpeechInput, transcribe, transcribePartial, type Listening } from "../lib/speechInput";
 
 /**
@@ -80,7 +81,12 @@ export function useDictation(onFinal: (text: string) => void, opts: DictationOpt
     void preloadSpeechInput().catch(() => undefined);
 
     const s = listen({
-      onLevel: (l) => optsRef.current.onLevel?.(l),
+      // Every dictation feeds the same-window visuals directly; the caller's
+      // own callback still runs too (for example to broadcast EV.voiceLevel).
+      onLevel: (l) => {
+        setMicLevel(l);
+        optsRef.current.onLevel?.(l);
+      },
       onSpeech: () => {
         // A long follow-up wait outlasts the core's 45 s safety restore, so
         // the music may be back up by the time you speak — down again now.
@@ -132,7 +138,10 @@ export function useDictation(onFinal: (text: string) => void, opts: DictationOpt
         finalRef.current(text);
       } catch (e) {
         if (generation.current !== mine) return;
-        setError(`Couldn't make that out — ${e instanceof Error ? e.message : String(e)}`);
+        // Plain words only: the model's own error text (a URL, a status) is
+        // no help to the person and only makes the note look broken.
+        console.warn("dictation transcribe failed", e);
+        setError("Couldn't make that out — try again, or type it.");
         optsRef.current.onNothing?.("error");
       } finally {
         if (generation.current === mine) setTranscribing(false);
@@ -158,12 +167,14 @@ export function useDictation(onFinal: (text: string) => void, opts: DictationOpt
     session.current = null;
     setListening(false);
     setTranscribing(false);
+    setMicLevel(0);
     void api.duckAudio(false).catch(() => undefined);
   }, []);
 
   useEffect(() => () => {
     generation.current++;
     session.current?.cancel();
+    setMicLevel(0);
     void api.duckAudio(false).catch(() => undefined);
   }, []);
 
