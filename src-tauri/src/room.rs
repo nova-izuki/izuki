@@ -59,7 +59,7 @@ pub fn say(from: &str, text: &str) -> anyhow::Result<Msg> {
     post(from, text, false)
 }
 
-fn post(from: &str, text: &str, auto: bool) -> anyhow::Result<Msg> {
+pub(crate) fn post(from: &str, text: &str, auto: bool) -> anyhow::Result<Msg> {
     let from: String = from.trim().chars().filter(|c| !c.is_control()).take(24).collect();
     let text: String = text.trim().chars().take(LONGEST).collect();
     anyhow::ensure!(!from.is_empty(), "say who it's from");
@@ -337,17 +337,27 @@ fn prompt_for(name: &str, room: &[Msg]) -> String {
 /// arguments. The question goes in on stdin.
 fn launcher(name: &str) -> Option<(PathBuf, Vec<String>)> {
     let fixed = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Each also leaves out its Izuki connector (mcp.rs): room text never reaches Izuki's hands.
+    let talk: &[&str] = match name {
+        "ChatGPT" => &["exec", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "-c", "mcp_servers.izuki.enabled=false"],
+        // Safe mode: none of the owner's own plugins or hooks add to the answer.
+        "Claude" => &["-p", "--tools", "", "--no-session-persistence", "--safe-mode", "--strict-mcp-config"],
+        "Gemini" => &["-p", "Reply to the team chat above.", "--approval-mode", "plan", "--allowed-mcp-server-names", "none"],
+        _ => return None,
+    };
+    tool_for(name).map(|(p, mut a)| {
+        a.extend(fixed(talk));
+        (p, a)
+    })
+}
+
+/// The AI's own program, ready for its own arguments (Connect all uses it
+/// to add Izuki to that AI's settings).
+pub(crate) fn tool_for(name: &str) -> Option<(PathBuf, Vec<String>)> {
     match name {
-        "ChatGPT" => codex().map(|p| (p, fixed(&["exec", "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check"]))),
-        "Claude" => npm_tool("claude").map(|(p, mut a)| {
-            // Safe mode: none of the owner's own plugins or hooks add to the answer.
-            a.extend(fixed(&["-p", "--tools", "", "--no-session-persistence", "--safe-mode"]));
-            (p, a)
-        }),
-        "Gemini" => npm_tool("gemini").map(|(p, mut a)| {
-            a.extend(fixed(&["-p", "Reply to the team chat above.", "--approval-mode", "plan"]));
-            (p, a)
-        }),
+        "ChatGPT" => codex().map(|p| (p, Vec::new())),
+        "Claude" => npm_tool("claude"),
+        "Gemini" => npm_tool("gemini"),
         _ => None,
     }
 }
@@ -432,7 +442,7 @@ fn run(program: &std::path::Path, args: &[String], question: &str) -> anyhow::Re
     let dir = std::env::temp_dir().join("izuki-room-ask");
     std::fs::create_dir_all(&dir)?;
     let mut cmd = std::process::Command::new(program);
-    cmd.args(args).current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(args).env(crate::mcp::TALK_ONLY_ENV, "1").current_dir(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
