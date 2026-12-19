@@ -258,6 +258,14 @@ pub fn agents() -> Vec<Agent> {
         };
         out.push(Agent { name, found, answers: found, busy, note });
     }
+    let copilot = crate::mcp::vscode().is_some();
+    out.push(Agent {
+        name: "Copilot",
+        found: copilot,
+        answers: false,
+        busy: false,
+        note: if copilot { "Uses Izuki's hands from VS Code after Connect all".into() } else { "Not on this PC".into() },
+    });
     let freebuff = freebuff_found();
     out.push(Agent {
         name: "Freebuff",

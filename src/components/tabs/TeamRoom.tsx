@@ -13,6 +13,7 @@ const TINT: Record<string, string> = {
   ChatGPT: "rgb(16, 185, 129)",
   Gemini: "rgb(250, 204, 21)",
   Freebuff: "rgb(96, 165, 250)",
+  Copilot: "rgb(167, 139, 250)",
 };
 const tint = (from: string) => TINT[from] ?? "rgb(203, 213, 225)";
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
