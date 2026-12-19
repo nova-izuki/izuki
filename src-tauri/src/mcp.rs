@@ -92,6 +92,8 @@ fn run_tool(app: &AppHandle, tool: &str, args: &Value, from: &str) -> (bool, Str
             // Shown in the room, so the owner sees which AI asked for what.
             // `auto`: a note never wakes another AI.
             let _ = crate::room::post(&from, &format!("🤝 asked Izuki: {}", clip(&text, 400)), true);
+            // And on the PC itself (the Island and the Buddy show it), Team tab open or not.
+            let _ = tauri::Emitter::emit(app, crate::events::STATUS, crate::model::StatusEvent::info(format!("🤝 {from} asked Izuki: {}", clip(&text, 120))));
             let r = crate::companion::respond(app, &text, false, &|_| {});
             let _ = crate::room::post("Izuki", &format!("→ {from}: {}", clip(&r.text, 600)), true);
             let outcome = serde_json::to_value(r.outcome).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
