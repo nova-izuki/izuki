@@ -780,15 +780,20 @@
   border-color: rgba(255, 138, 122, 0.28);
   background: rgba(255, 138, 122, 0.07);
 }
+.nova-ask .nova-mic-note[data-tone="notice"] {
+  border-color: rgba(238, 243, 255, 0.14);
+  background: rgba(238, 243, 255, 0.045);
+}
 .nova-ask .nova-mic-note > svg { color: rgb(var(--izk-c)); }
 .nova-ask .nova-mic-note[data-tone="error"] > svg { color: var(--nova-warn); }
+.nova-ask .nova-mic-note[data-tone="notice"] > svg { color: var(--nova-ink-2); }
 .nova-ask .nova-mic-dot {
   background: rgb(var(--izk-c));
   box-shadow: 0 0 0 3px rgba(var(--izk-c), 0.18), 0 0 12px rgba(var(--izk-c), 0.6);
 }
 .nova-ask .nova-mic-hint {
   font: 400 10.5px/1.2 var(--nova-text);
-  color: var(--nova-ink-3);
+  color: rgba(238, 243, 255, 0.62);
 }
 .nova-ask .nova-mic-dismiss {
   border-radius: 7px;
@@ -1135,7 +1140,6 @@
 /* A short panel (down to its 460×560 minimum): the deck folds to one line
    per key and the greeting's second line goes, so the page below keeps room. */
 @media (max-height: 720px) {
-  .nova-hero p { display: none; }
   .nova-ask .nova-starters { margin-top: 10px; border-radius: 14px; }
   .nova-ask .nova-starters-head { display: none; }
   .nova-ask .izk-starters button {

@@ -271,12 +271,13 @@ const noSideways = async (width) => {
     await evaluate(`document.querySelector('.nova-ask .izk-command-dock button[aria-label="Speak instead"]')?.click()`);
     let micNote = null;
     for (let i = 0; i < 40; i++) {
-      micNote = await evaluate(`(() => { const n = document.querySelector('.nova-ask .nova-mic-note'); if (!n) return null; return { text: n.textContent.trim(), tone: n.getAttribute('data-tone'), role: n.getAttribute('role'), pressed: document.querySelector('.nova-ask button[aria-label="Speak instead"]')?.getAttribute('aria-pressed'), value: document.querySelector('#draw-command-input')?.value }; })()`);
-      if (micNote && /microphone/i.test(micNote.text)) break;
+      micNote = await evaluate(`(() => { const n = document.querySelector('.nova-ask .nova-mic-note'); if (!n) return null; return { text: n.textContent.replace(/\\s+/g, ' ').trim(), tone: n.getAttribute('data-tone'), role: n.getAttribute('role'), status: document.querySelector('#draw-command > [role="status"]')?.textContent?.trim() || '', pressed: document.querySelector('.nova-ask button[aria-label="Speak instead"]')?.getAttribute('aria-pressed'), value: document.querySelector('#draw-command-input')?.value }; })()`);
+      if (micNote && /microphone/i.test(micNote.status)) break;
       await pause(150);
     }
     assert.ok(micNote && /microphone/i.test(micNote.text), `a mic that cannot open says why (got ${JSON.stringify(micNote)})`);
-    assert.equal(micNote.role, 'status', 'the microphone message is announced politely');
+    assert.equal(micNote.role, null, 'the visible note is not its own live region');
+    assert.match(micNote.status, /microphone/i, 'the microphone message is announced politely once');
     assert.equal(micNote.tone, 'error', 'the microphone note is marked as a problem');
     assert.equal(micNote.pressed, 'false', 'the mic returns to rest after it cannot open');
     assert.equal(micNote.value, 'Open ', 'a refused mic leaves the typed words alone');
@@ -284,7 +285,129 @@ const noSideways = async (width) => {
     await evaluate(`document.querySelector('.nova-mic-dismiss')?.click()`);
     await pause(250);
     assert.equal(await evaluate(`!!document.querySelector('.nova-mic-note')`), false, 'the microphone note can be put away');
-    await evaluate(`(() => { if (window.__micReal && navigator.mediaDevices) navigator.mediaDevices.getUserMedia = window.__micReal; var el = document.querySelector('#draw-command-input'); var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const clearCmd2 = `(() => { const el = document.querySelector('#draw-command-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+    await evaluate(clearCmd2);
+    await wait(`document.querySelectorAll('.nova-ask .izk-starters .izk-starter').length === 5`);
+
+    // --- a fake live microphone: listening, real level bars, Esc cancel, a
+    // starter tap ending the mic without losing the sentence, and the calm
+    // "Didn't hear anything" note when a listen stops empty.
+    await evaluate(`(() => {
+      window.__micMode = 'silent';
+      window.__micCtx = [];
+      window.__micDests = [];
+      window.__micTone = (on) => {
+        for (const d of window.__micDests) {
+          if (!on || d.__toned) continue;
+          d.__toned = true;
+          const ctx = d.context;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.frequency.value = 210;
+          gain.gain.value = 0.12;
+          osc.connect(gain);
+          gain.connect(d);
+          osc.start();
+          if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+        }
+      };
+      window.__micStub = async () => {
+        const ctx = new AudioContext();
+        window.__micCtx.push(ctx);
+        const dest = ctx.createMediaStreamDestination();
+        window.__micDests.push(dest);
+        if (window.__micMode === 'tone') window.__micTone(true);
+        await ctx.resume().catch(() => undefined);
+        return dest.stream;
+      };
+      navigator.mediaDevices.getUserMedia = window.__micStub;
+    })()`);
+    const micAt = () => evaluate(`(() => { const b = document.querySelector('.nova-ask .izk-command-dock button[aria-label="Speak instead"], .nova-ask .izk-command-dock button[aria-label="Cancel writing down"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const realClick = async (pt) => {
+      await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', buttons: 1, clickCount: 1 });
+      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', buttons: 0, clickCount: 1 });
+      await pause(220);
+    };
+    const readMicUi = () => evaluate(`(() => {
+      const b = document.querySelector('.nova-ask .izk-command-dock button[aria-label="Speak instead"], .nova-ask .izk-command-dock button[aria-label="Cancel writing down"]');
+      const note = document.querySelector('.nova-ask .nova-mic-note');
+      const bars = b ? b.querySelector('.izk-mic-bars') : null;
+      return {
+        label: b ? b.getAttribute('aria-label') : '',
+        pressed: b ? b.getAttribute('aria-pressed') : '',
+        bars: bars ? bars.querySelectorAll('i').length : 0,
+        scale: bars ? parseFloat(bars.style.getPropertyValue('--mic-scale') || '0') : 0,
+        note: note ? note.textContent.replace(/\\s+/g, ' ').trim() : '',
+        tone: note ? note.getAttribute('data-tone') : '',
+        role: note ? note.getAttribute('role') : null,
+        hint: note && note.querySelector('.nova-mic-hint') ? note.querySelector('.nova-mic-hint').textContent.trim() : '',
+        status: document.querySelector('#draw-command > [role="status"]')?.textContent?.trim() || '',
+        placeholder: document.querySelector('#draw-command-input')?.getAttribute('placeholder') || '',
+        value: document.querySelector('#draw-command-input')?.value ?? '',
+        focus: document.activeElement ? (document.activeElement.id || document.activeElement.getAttribute('data-starter') || document.activeElement.tagName) : '',
+      };
+    })()`);
+    // 1) A listen that stops with nothing heard says so, calmly.
+    await realClick(await micAt());
+    await wait(`document.querySelector('.nova-ask button[aria-label="Speak instead"]')?.getAttribute('aria-pressed') === 'true'`, 6000);
+    await pause(400);
+    const quietLive = await readMicUi();
+    assert.equal(quietLive.pressed, 'true', 'the fake mic starts listening');
+    assert.equal(quietLive.tone, 'live', 'the note shows the live listening state');
+    assert.equal(quietLive.role, null, 'the visible note is not a live region of its own');
+    assert.equal(quietLive.status, 'Listening. Speak now.', 'screen readers hear one calm listening line');
+    assert.equal(quietLive.placeholder, 'Listening… speak now', 'the box says the mic is listening');
+    assert.match(quietLive.hint, /Esc/i, 'the note says how to stop');
+    assert.equal(quietLive.bars, 4, 'the mic button shows four live bars');
+    await realClick(await micAt());
+    await wait(`/Didn't hear anything/.test(document.querySelector('.nova-ask .nova-mic-note')?.textContent || '')`, 5000);
+    const quietStop = await readMicUi();
+    assert.equal(quietStop.pressed, 'false', 'stopping an empty listen returns the mic to rest');
+    assert.equal(quietStop.tone, 'notice', 'the empty-listen note is a calm notice, not an error');
+    assert.match(quietStop.status, /Didn't hear anything/, 'screen readers hear the empty-listen note');
+    assert.equal(quietStop.value, '', 'an empty listen adds no words');
+    assert.equal(quietStop.bars, 0, 'the bars go back to the microphone icon');
+    await evaluate(`document.querySelector('.nova-mic-dismiss')?.click()`);
+    await pause(200);
+    assert.equal(await evaluate(`!!document.querySelector('.nova-ask .nova-mic-note')`), false, 'the empty-listen note can be put away');
+
+    // 2) Give the same (still open) fake mic a tone: real level moves the bars.
+    await evaluate(`window.__micMode = 'tone'; window.__micTone(true)`);
+    await realClick(await micAt());
+    await wait(`document.querySelector('.nova-ask button[aria-label="Speak instead"]')?.getAttribute('aria-pressed') === 'true'`, 6000);
+    let loud = await readMicUi();
+    for (let i = 0; i < 30 && loud.scale <= 0.4; i++) {
+      await pause(150);
+      loud = await readMicUi();
+    }
+    assert.ok(loud.scale > 0.4, `real microphone loudness moves the bars (got --mic-scale ${loud.scale})`);
+    assert.equal(loud.tone, 'live', 'the live note stays while a tone is heard');
+    // Esc stops listening at once and leaves the box as it was.
+    await press('Escape', 'Escape', 27);
+    await pause(300);
+    const afterEsc = await readMicUi();
+    assert.equal(afterEsc.pressed, 'false', 'Esc stops listening');
+    assert.equal(afterEsc.note, '', 'Esc puts the listening note away');
+    assert.equal(afterEsc.value, '', 'Esc adds no words');
+    assert.equal(afterEsc.status, '', 'Esc clears the screen-reader status line');
+
+    // 3) Tapping a starter while the mic is on stops the mic and keeps the sentence.
+    await realClick(await micAt());
+    await wait(`document.querySelector('.nova-ask button[aria-label="Speak instead"]')?.getAttribute('aria-pressed') === 'true'`, 6000);
+    await pause(250);
+    await evaluate(`document.querySelector('.izk-starter[data-starter="use-my-pc"]')?.click()`);
+    await pause(900);
+    const afterStarter = await readMicUi();
+    assert.equal(afterStarter.pressed, 'false', 'tapping a starter stops the mic');
+    assert.match(afterStarter.value, /^Open/, 'a starter tapped while listening keeps its sentence');
+    assert.equal(afterStarter.note, '', 'no stale microphone note stays after a starter tap');
+    assert.equal(afterStarter.focus, 'draw-command-input', 'the starter puts the cursor in the box');
+    await pause(500);
+    assert.equal(await evaluate(`document.querySelector('#draw-command-input')?.value`), 'Open ', 'later speech never overwrites a starter sentence');
+
+    // Cleanup: close fake audio and put the real getUserMedia back.
+    await evaluate(`(() => { for (const c of window.__micCtx || []) { try { c.close(); } catch { } } if (window.__micReal && navigator.mediaDevices) navigator.mediaDevices.getUserMedia = window.__micReal; })()`);
+    await evaluate(clearCmd2);
     await wait(`document.querySelectorAll('.nova-ask .izk-starters .izk-starter').length === 5`);
 
     // --- Library: a real dock click opens it, and the labels fold back once the pointer leaves.
@@ -645,7 +768,7 @@ const noSideways = async (width) => {
     await shot('tabs-home-starters-460');
     await noSideways(460);
 
-    console.log('tabs-check: trusted dock click/fold, dock marker and Alt shortcuts, sliding tab deck with sheen/arrows/drag, quick-start deck with ideas tray and Escape, click-to-talk mic with refused-permission note, all five Library pages, arrow keys, sliding section pill, mouse drag and wheel/arrows with edge fall-through, bottom spy, jump landing and 1280/760/460 layouts pass.');
+    console.log('tabs-check: trusted dock click/fold, dock marker and Alt shortcuts, sliding tab deck with sheen/arrows/drag, quick-start deck with ideas tray and Escape, click-to-talk mic with refused-permission note, fake live mic listening/bars/Esc/starter-tap/empty-stop, all five Library pages, arrow keys, sliding section pill, mouse drag and wheel/arrows with edge fall-through, bottom spy, jump landing and 1280/760/460 layouts pass.');
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }

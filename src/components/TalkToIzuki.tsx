@@ -99,11 +99,10 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
       onLevel: (level) => micBars.current?.style.setProperty("--mic-scale", (0.35 + level * 0.65).toFixed(2)),
       onPartialText: (words) => setPartial(words),
       onNothing: (why) => {
+        typedBefore.current = "";
+        setPartial("");
         if (why === "unclear") setMicNote("Didn't catch words — try again, or type it.");
-        if (why !== "error") {
-          typedBefore.current = "";
-          setPartial("");
-        }
+        else if (why === "silence" || why === "cancelled") setMicNote("Didn't hear anything — try again, or type it.");
       },
     }
   );
@@ -123,16 +122,24 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
     return () => window.removeEventListener("keydown", onKey);
   }, [listening]);
 
+  // End the mic before anything else takes over the box (a starter, an idea,
+  // a found feature or Send), so later words cannot overwrite a new choice.
+  const stopMic = () => {
+    if (dictation.listening || dictation.transcribing) dictation.cancel();
+    typedBefore.current = "";
+    setPartial("");
+  };
   const submit = () => {
     const value = text.trim();
     if (!value || busy) return;
-    if (dictation.listening || dictation.transcribing) dictation.cancel();
+    stopMic();
     setText("");
     setOpen(null);
     setMicNote(null);
     void sendChatCommand(value);
   };
   const fill = (words: string) => {
+    stopMic();
     setOpen(null);
     setMicNote(null);
     setText(words);
@@ -146,7 +153,9 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
   const pick = (idea: StarterIdea) => {
     if (!idea.send) return fill(idea.say);
     if (busy) return;
+    stopMic();
     setOpen(null);
+    setMicNote(null);
     void sendChatCommand(idea.say);
   };
   const tapStarter = (label: string, words: string, ideas?: () => Promise<StarterIdea[]>) => {
@@ -165,7 +174,15 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
       dictation.stop();
       return;
     }
-    if (busy || dictation.transcribing) return;
+    if (dictation.transcribing) {
+      // Still writing down the last words: a second click puts them away.
+      dictation.cancel();
+      typedBefore.current = "";
+      setPartial("");
+      setMicNote(null);
+      return;
+    }
+    if (busy) return;
     setMicNote(null);
     setMicErrorHidden(false);
     setPartial("");
@@ -176,6 +193,13 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
   // Find anything in Izuki as you type (the same as Ctrl+K) — Enter still sends it as a command.
   const found = text.trim().length >= 2 ? findFeatures(text, 3) : [];
   const micError = dictation.error && !micErrorHidden ? dictation.error : null;
+  const micTone = micError ? "error" : micNote ? "notice" : listening ? "live" : "busy";
+  // Screen readers hear the phase changes, not every sight of a partial word.
+  const announced = listening
+    ? "Listening. Speak now."
+    : dictation.transcribing
+      ? "Writing down what you said."
+      : (micError ?? micNote ?? "");
   // Lives in the panel's header (under the tabs), so it never scrolls away.
   return (
     <section
@@ -213,10 +237,10 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
         <button
           type="button"
           onClick={toggleMic}
-          disabled={busy || dictation.transcribing}
-          aria-label="Speak instead"
+          disabled={busy}
+          aria-label={dictation.transcribing ? "Cancel writing down" : "Speak instead"}
           aria-pressed={listening}
-          title={listening ? "Listening — click the mic again or press Esc to stop" : "Speak instead of typing — click, talk, and your words land here"}
+          title={dictation.transcribing ? "Writing down what you said — click to cancel" : listening ? "Listening — click the mic again or press Esc to stop" : "Speak instead of typing — click, talk, and your words land here"}
           className={cx("izk-command-mic izk-no-drag flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40", listening && "is-listening")}
         >
           {listening ? (
@@ -229,8 +253,9 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
         </button>
         <button type="submit" aria-label="Send command" disabled={busy || !text.trim()} className="izk-btn-primary flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40"><Send size={15} /></button>
       </form>
+      <span className="sr-only" role="status" aria-live="polite">{announced}</span>
       {(listening || dictation.transcribing || micError || micNote) && (
-        <div className="nova-mic-note" role="status" aria-live="polite" data-tone={micError || micNote ? "error" : listening ? "live" : "busy"}>
+        <div className="nova-mic-note" data-tone={micTone}>
           {listening ? (
             <span className="nova-mic-dot" aria-hidden="true" />
           ) : dictation.transcribing ? (
@@ -317,7 +342,7 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
           <span className="nova-found-label">In Izuki</span>
           <div className="nova-found-row">
             {found.map((f) => (
-              <button key={f.label} type="button" title={f.hint} onClick={() => { setText(""); openFeature(f, setTab); }} className="nova-found-chip izk-no-drag">
+              <button key={f.label} type="button" title={f.hint} onClick={() => { stopMic(); setMicNote(null); setText(""); openFeature(f, setTab); }} className="nova-found-chip izk-no-drag">
                 {f.label}
                 <ArrowUpRight size={11} aria-hidden="true" />
               </button>
