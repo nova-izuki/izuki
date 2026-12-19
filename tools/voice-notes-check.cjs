@@ -47,7 +47,7 @@ const speech = {
     recordings.push(recording); return recording;
   },
 };
-const { useDictation } = moduleAt('src/hooks/useDictation.ts', (name) => name === 'react' ? react : name.includes('speechInput') ? speech : { api: { duckAudio: () => Promise.resolve() } });
+const { useDictation } = moduleAt('src/hooks/useDictation.ts', (name) => name === 'react' ? react : name.includes('speechInput') ? speech : { api: { duckAudio: () => Promise.resolve() }, setMicLevel: () => {} });
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 (async () => {
   const dictation = useDictation((text) => finals.push(text), { onNothing: (why) => nothing.push(why) });
