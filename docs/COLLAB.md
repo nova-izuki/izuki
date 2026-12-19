@@ -818,3 +818,7 @@ Balance rule: the room was PC-only. `call.rs` adds `GET /room` (messages, the AI
 ## Claude — Izuki's hands for AI apps: an MCP connector (2026-12-19, `claude/izuki-mcp`)
 
 The owner asked for the AIs on the PC to control Izuki directly, through their own apps and plans, with no API keys. New: `src-tauri/src/mcp.rs`. `izuki.exe --mcp` is a stdio MCP server that forwards to the running app over 127.0.0.1, with a fresh key in `<data>/mcp.json`. It has three tools: `izuki_do` (through `companion::respond`, so the usual approvals apply), `team_room_read` and `team_room_say`. Nothing answers until Connect all; pressing it also runs each AI's own `mcp add`, in the real app only. The room relays run with the connector off. UI polish for this is Freebuff's #391. Checked: 3 unit tests, plus a 13-check live run on a test copy, including the real Claude Code and the real Codex calling Izuki's tool.
+
+## Claude — Connect all plugs Izuki into VS Code Copilot as well (2026-12-19, `claude/mcp-copilot`)
+
+`mcp.rs` finds VS Code through its `bin\code.cmd`, which names Code.exe and cli.js (the folder between them changes with updates). It runs them with `ELECTRON_RUN_AS_NODE=1` and `--add-mcp {name, command, args}`; adding again replaces the entry, checked on a throwaway `--user-data-dir`. Copilot is listed in the Team tab (it uses Izuki's hands and doesn't answer in the room). Checked: a unit test against the real shim's format, plus the full Rust tests.

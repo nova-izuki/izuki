@@ -15,7 +15,7 @@
 //! room.rs starts it with [`TALK_ONLY_ENV`] and with its Izuki connector off.
 
 use std::io::{BufRead, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -250,9 +250,16 @@ pub fn plug_in_everywhere() -> Vec<&'static str> {
     let exe = exe.to_string_lossy().to_string();
     let mut done = Vec::new();
     for (ai, remove, add) in plug_commands(&exe) {
-        let Some((program, pre)) = crate::room::tool_for(ai) else { continue };
+        let Some((program, pre)) = (if ai == "Copilot" { vscode() } else { crate::room::tool_for(ai) }) else { continue };
         let run = |args: &[String]| {
+            if args.is_empty() {
+                return true;
+            }
             let mut cmd = std::process::Command::new(&program);
+            // VS Code's command line is its own app run as Node (code.cmd does the same).
+            if ai == "Copilot" {
+                cmd.env("ELECTRON_RUN_AS_NODE", "1");
+            }
             cmd.args(pre.iter().chain(args)).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             #[cfg(windows)]
             {
@@ -270,13 +277,33 @@ pub fn plug_in_everywhere() -> Vec<&'static str> {
     done
 }
 
-/// (AI, remove Izuki, add Izuki) as each AI's own command line.
+/// VS Code, for Copilot: Code.exe and its cli.js, read from `bin\code.cmd`
+/// (the folder between them changes with every VS Code update).
+pub(crate) fn vscode() -> Option<(PathBuf, Vec<String>)> {
+    let shims = [("LOCALAPPDATA", r"Programs\Microsoft VS Code\bin\code.cmd"), ("ProgramFiles", r"Microsoft VS Code\bin\code.cmd")];
+    shims.iter().find_map(|(root, rest)| {
+        let shim = PathBuf::from(std::env::var_os(root)?).join(rest);
+        let (exe, cli) = vscode_from(&std::fs::read_to_string(&shim).ok()?, shim.parent()?)?;
+        (exe.is_file() && cli.is_file()).then(|| (exe, vec![cli.to_string_lossy().to_string()]))
+    })
+}
+
+/// `"%~dp0..\Code.exe" "%~dp0..\<id>\resources\app\out\cli.js" %*` → the two paths.
+fn vscode_from(shim: &str, bin: &Path) -> Option<(PathBuf, PathBuf)> {
+    let line = shim.lines().find(|l| l.contains("Code.exe") && l.contains("cli.js"))?;
+    let mut paths = line.split('"').filter_map(|p| p.strip_prefix("%~dp0")).map(|p| bin.join(p));
+    Some((paths.next()?, paths.next()?))
+}
+
+/// (AI, remove Izuki, add Izuki) as each AI's own command line. An empty
+/// remove: adding again already replaces it.
 fn plug_commands(exe: &str) -> Vec<(&'static str, Vec<String>, Vec<String>)> {
     let s = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     vec![
         ("Claude", s(&["mcp", "remove", "--scope", "user", NAME]), s(&["mcp", "add", "--scope", "user", NAME, "--", exe, "--mcp"])),
         ("ChatGPT", s(&["mcp", "remove", NAME]), s(&["mcp", "add", NAME, "--", exe, "--mcp"])),
         ("Gemini", s(&["mcp", "remove", "--scope", "user", NAME]), s(&["mcp", "add", "--scope", "user", NAME, exe, "--mcp"])),
+        ("Copilot", Vec::new(), vec!["--add-mcp".into(), json!({ "name": NAME, "command": exe, "args": ["--mcp"] }).to_string()]),
     ]
 }
 
@@ -327,5 +354,12 @@ mod tests {
         assert_eq!(claude.2, ["mcp", "add", "--scope", "user", "izuki", "--", r"C:\Izuki\izuki.exe", "--mcp"]);
         assert_eq!(cmds[1].2, ["mcp", "add", "izuki", "--", r"C:\Izuki\izuki.exe", "--mcp"]);
         assert_eq!(cmds[2].2, ["mcp", "add", "--scope", "user", "izuki", r"C:\Izuki\izuki.exe", "--mcp"]);
+        assert_eq!(cmds[3].2, ["--add-mcp", r#"{"args":["--mcp"],"command":"C:\\Izuki\\izuki.exe","name":"izuki"}"#]);
+        // VS Code's own launcher, as installed (its middle folder changes with updates).
+        let shim = "@echo off\r\nsetlocal\r\nset ELECTRON_RUN_AS_NODE=1\r\n\"%~dp0..\\Code.exe\" \"%~dp0..\\b0a88f1ae0\\resources\\app\\out\\cli.js\" %*\r\n";
+        let (exe, cli) = vscode_from(shim, Path::new(r"C:\VS\bin")).unwrap();
+        assert_eq!(exe, Path::new(r"C:\VS\bin\..\Code.exe"));
+        assert_eq!(cli, Path::new(r"C:\VS\bin\..\b0a88f1ae0\resources\app\out\cli.js"));
+        assert!(vscode_from("@echo off", Path::new("C:/")).is_none());
     }
 }
