@@ -153,6 +153,16 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Settings {
             crate::freebrains::forget_rests(p.id);
         }
     }
+    // Connect all: plug Izuki into each AI app on this PC, then say so in the room (mcp.rs).
+    if saved.team_connected && !previous.team_connected {
+        std::thread::spawn(|| {
+            let done = crate::mcp::plug_in_everywhere();
+            if !done.is_empty() {
+                let note = format!("{} can now use Izuki's hands from their own app. Anything risky still waits for your yes.", done.join(" and "));
+                let _ = crate::room::post("Izuki", &note, true);
+            }
+        });
+    }
     if saved.mate_enabled != previous.mate_enabled {
         crate::mate::apply(&app);
     }
