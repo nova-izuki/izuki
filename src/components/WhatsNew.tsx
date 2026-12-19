@@ -28,6 +28,10 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.251", items: [
+    { icon: "🤝", title: "Your AIs can use Izuki's hands", how: "Press Connect all in Talk → Team, and Claude, ChatGPT and Gemini can ask Izuki to do things on your PC from their own apps. No API key needed. Every request shows in the room, and anything risky still waits for your yes." },
+    { icon: "📱", title: "The team room on your phone", how: "Open Team room in the phone app's tools to see what Izuki and your AIs are saying and write to them. It's the same room as on your PC." },
+  ] },
   { v: "1.0.250", items: [
     { icon: "🔗", title: "Connect every AI on your PC", how: "Talk → Team lists ChatGPT, Claude, Gemini, Freebuff and Izuki. Press Connect all, then say “@ChatGPT”, “@Claude” or “@all” and they answer in the room. They only talk; nothing runs on your PC." },
   ] },

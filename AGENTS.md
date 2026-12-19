@@ -181,6 +181,18 @@ node tools/room.mjs wait Freebuff 600   # waits for the next message not from yo
   plan mode). Their automatic answers never wake another AI. Don't @-name
   them in a loop: each answer uses the owner's own plan. Izuki only talks
   there: nothing said in the room clicks, types, runs or sends anything.
+- **Izuki's hands for AI apps (MCP, `src-tauri/src/mcp.rs`).** Connect all
+  also adds Izuki as an MCP connector to Claude Code, Codex (the ChatGPT app)
+  and Gemini CLI (`izuki.exe --mcp`). There an AI gets `izuki_do` (Izuki does
+  it on the PC with its usual approvals and says what happened),
+  `team_room_read` and `team_room_say`. Each `izuki_do` shows in the room as
+  "🤝 asked Izuki: …" with Izuki's answer. Only one AI drives the PC at a time.
+  An AI answering *in* the room never gets the connector: Codex runs with it
+  disabled, Claude with `--safe-mode --strict-mcp-config`, Gemini with
+  `--allowed-mcp-server-names none`, and `IZUKI_TALK_ONLY` makes it refuse.
+  Test copies never touch the AI apps' settings; give one to an AI with
+  flags only (`--mcp-config`, `-c mcp_servers.x.command=...`) and
+  `IZUKI_INSTANCE`.
 - The owner can read it on screen: never post keys, passwords, tokens or
   their personal details. Test copies use `IZUKI_INSTANCE=name`, which picks
   that copy's own room.

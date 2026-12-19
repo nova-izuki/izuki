@@ -144,6 +144,7 @@ pub mod semester;
 pub mod ledger;
 pub mod reminders;
 pub mod room;
+pub mod mcp;
 pub mod settings;
 pub mod siteaccess;
 pub mod practical;
@@ -766,6 +767,7 @@ pub fn run() {
             follow::spawn(handle.clone());
             reminders::spawn(handle.clone());
             room::spawn(handle.clone());
+            mcp::spawn(handle.clone());
             if real {
                 telegram::spawn(handle.clone());
                 discord::spawn(handle.clone());

@@ -2,6 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    // An AI app (Claude, ChatGPT's Codex, Gemini) starting Izuki as its MCP
+    // connector: talk on stdin/stdout to the running Izuki, no window (mcp.rs).
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        return izuki_lib::mcp::serve();
+    }
     // A look at the screen builds a big prompt and walks a page's HTML, and
     // that work runs on a tokio worker. The default 2 MB worker stack
     // overflowed mid-session once — "thread 'tokio-rt-worker' has overflowed
