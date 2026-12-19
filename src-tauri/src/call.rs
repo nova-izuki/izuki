@@ -401,6 +401,34 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 _ => respond(req, 404, "text/plain", b"not here".to_vec()),
             }
         }
+        // The team room (room.rs) on the phone: the same room the PC's Team
+        // tab shows, for a phone paired with this PC (its own pass).
+        (_, Some(p)) if p == "/room" || p == "/room/say" => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            match (req.method().clone(), p) {
+                (tiny_http::Method::Get, "/room") => {
+                    let on = crate::state::try_store().is_some_and(|s| s.settings().team_connected);
+                    json_reply(req, json!({ "ok": true, "msgs": crate::room::list(200), "agents": crate::room::agents(), "connected": on }))
+                }
+                (tiny_http::Method::Post, "/room/say") => {
+                    let mut body = String::new();
+                    let _ = req.as_reader().take(16 * 1024).read_to_string(&mut body);
+                    let text = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["text"].as_str().map(str::to_string)).unwrap_or_default();
+                    match crate::room::say(crate::room::OWNER, &text) {
+                        Ok(m) => json_reply(req, json!({ "ok": true, "msg": m })),
+                        Err(e) => json_reply(req, json!({ "ok": false, "error": e.to_string() })),
+                    }
+                }
+                _ => respond(req, 404, "text/plain", b"not here".to_vec()),
+            }
+        }
         // The phone as a remote (remote.rs): only a phone you allowed on this
         // PC (its own pass, not just this link), only while "Let my phone
         // control this PC" is on, never while the PC is locked.

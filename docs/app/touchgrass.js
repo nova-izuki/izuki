@@ -50,6 +50,10 @@
   .izt .m .t div:first-child{overflow-wrap:anywhere}
   .izt .m .x{padding:4px 8px;font-size:12px}
   .izt .note{margin:0 12px;min-height:18px;font-size:12.5px;color:#ffd27a}
+  .izt .feed{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}
+  .izt .feed .msg{padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.25);overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.35}
+  .izt .feed .msg.me{background:rgba(94,231,255,.14);align-self:flex-end}
+  .izt .feed .msg b{font-size:12px;color:#9fe9ff;margin-right:6px}
   .izt .safe{height:env(safe-area-inset-bottom)}`;
 
   function build() {
@@ -67,6 +71,8 @@
       <section class="bell"><h3>Notifications</h3><div class="muted belltext">Get a buzz on this phone when Izuki needs your yes or your missions finish — even with Izuki closed.</div><button class="push" type="button">🔔 Notify me on this phone</button></section>
       <section class="biz"><h3>Your business <button class="bizgo" type="button" aria-label="Refresh your business" style="float:right;padding:4px 10px;font-size:12px">↻</button></h3><div class="bizbody muted">Loading…</div></section>
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
+      <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
+        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
       <section class="asks"><h3>Waiting for your yes</h3><div class="list"></div></section>
       <section class="ms"><h3>Missions</h3>
         <div class="row"><input class="new" maxlength="400" placeholder="Add a mission — e.g. summarise my unread emails" aria-label="New mission"><button class="add" type="button" style="flex:0">Add</button></div>
@@ -91,6 +97,39 @@
     };
     $(".add").onclick = add;
     $(".new").addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
+    const send = async () => {
+      const text = $(".tsay").value.trim();
+      if (!text) return;
+      try {
+        const v = await (await fetch(base + "room/say", { method: "POST", headers: auth(), body: JSON.stringify({ text }) })).json();
+        if (v.ok === false) return say(`Couldn't: ${v.error}`);
+        $(".tsay").value = "";
+        loadRoom();
+      } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+    };
+    $(".tsend").onclick = send;
+    $(".tsay").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+  }
+
+  // The team room (room.rs): the same room as the PC's Team tab. An older PC
+  // without it answers 404, and the section stays hidden.
+  let roomSeen = -1; // never a message time, so an empty room still shows its line
+  async function loadRoom() {
+    try {
+      const r = await fetch(base + "room", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const v = await r.json();
+      $(".team").hidden = false;
+      const here = (v.agents || []).filter((a) => a.found).map((a) => a.busy ? `${a.name} (thinking…)` : a.name);
+      $(".who").textContent = (v.connected ? "Connected: " : "Not connected — press Connect all in the PC's Team tab. Here: ") + (here.join(", ") || "no AIs found");
+      const msgs = (v.msgs || []).slice(-40);
+      const last = msgs.length ? msgs[msgs.length - 1].at : 0;
+      if (last === roomSeen) return;
+      roomSeen = last;
+      const feed = $(".feed");
+      feed.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg${m.from === "Owner" ? " me" : ""}"><b>${esc(m.from === "Owner" ? "You" : m.from)}</b>${esc(m.text)}</div>`).join("") : `<div class="muted">Nobody's said anything yet.</div>`;
+      feed.scrollTop = feed.scrollHeight;
+    } catch {}
   }
 
   function say(t) { if (root) $(".note").textContent = t || ""; }
@@ -143,7 +182,7 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team"]) $(s).hidden = true;
   }
 
   function render(v) {
@@ -274,6 +313,7 @@
       const r = await fetch(base + "touch/status", { headers: auth(), cache: "no-store" });
       if (r.status === 401) return showPair();
       render(await r.json());
+      loadRoom();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
@@ -290,6 +330,7 @@
     if (!pass) return showPair();
     refresh();
     loadBusiness();
+    if (opts.team) loadRoom().then(() => $(".team").scrollIntoView({ block: "start" }));
   }
 
   function close() {
