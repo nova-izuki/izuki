@@ -28,6 +28,12 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.252", items: [
+    { icon: "💻", title: "One chat with your PC", how: "On your phone, open Your PC chat to see the chat open on your PC, live, and write into it. Izuki answers there, as if you typed on the PC." },
+    { icon: "🧑‍💻", title: "Copilot can use Izuki's hands", how: "Connect all also plugs Izuki into VS Code, and the Island shows when any AI asks Izuki for something." },
+    { icon: "🗂️", title: "Easier PC tabs", how: "A glass tab deck, a bigger dock with Alt+1 to 4, and section links in one row you can slide sideways." },
+    { icon: "🌌", title: "Midnight glass on the phone", how: "The phone app now has the same soft aurora light and frosted cards as the PC home." },
+  ] },
   { v: "1.0.251", items: [
     { icon: "🤝", title: "Your AIs can use Izuki's hands", how: "Press Connect all in Talk → Team, and Claude, ChatGPT and Gemini can ask Izuki to do things on your PC from their own apps. No API key needed. Every request shows in the room, and anything risky still waits for your yes." },
     { icon: "📱", title: "The team room on your phone", how: "Open Team room in the phone app's tools to see what Izuki and your AIs are saying and write to them. It's the same room as on your PC." },
