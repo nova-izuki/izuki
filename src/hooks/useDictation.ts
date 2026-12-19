@@ -138,7 +138,10 @@ export function useDictation(onFinal: (text: string) => void, opts: DictationOpt
         finalRef.current(text);
       } catch (e) {
         if (generation.current !== mine) return;
-        setError(`Couldn't make that out — ${e instanceof Error ? e.message : String(e)}`);
+        // Plain words only: the model's own error text (a URL, a status) is
+        // no help to the person and only makes the note look broken.
+        console.warn("dictation transcribe failed", e);
+        setError("Couldn't make that out — try again, or type it.");
         optsRef.current.onNothing?.("error");
       } finally {
         if (generation.current === mine) setTranscribing(false);

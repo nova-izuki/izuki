@@ -1916,6 +1916,15 @@ html.izuki-config[data-backdrop="tabbed"] body {
   border-radius: 20px;
   container-type: inline-size;
 }
+/* Keyboard focus on the writing area rings the whole box in the theme mint;
+   the listening edge keeps its own glow instead. */
+.izk-chat-box:has(.izk-chat-input:focus-visible):not([data-listening="true"]) {
+  border-color: rgba(var(--izk-b), 0.62);
+  box-shadow:
+    0 0 0 2px rgba(var(--izk-b), 0.42),
+    0 0 0 5px rgba(var(--izk-c), 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
 .izk-chat-box[data-listening="true"] {
   border-color: rgba(var(--izk-c), 0.58);
   box-shadow:
@@ -2196,12 +2205,12 @@ html.izuki-config[data-backdrop="tabbed"] body {
 }
 .izk-chat-mic-note[data-tone="error"] > svg { color: #ff8a7a; }
 .izk-chat-mic-note[data-tone="notice"] > svg { color: rgba(238, 243, 255, 0.72); }
+/* Wrap rather than cut with an ellipsis: in a narrow window the refused-mic
+   note must still say which setting to check. */
 .izk-chat-mic-note-text {
   min-width: 0;
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .izk-chat-mic-dismiss {
   display: inline-flex;

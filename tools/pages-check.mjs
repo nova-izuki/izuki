@@ -83,7 +83,10 @@ const waveStats = () => evaluate(`(() => {
     }
     cols.push(h);
   }
-  const mid = cols.slice(Math.floor(cols.length * 0.3), Math.ceil(cols.length * 0.7));
+  // The bars nearest the middle read the newest level (the edges echo older
+  // moments of the same sound), so the middle 10 columns are the live height.
+  const midX = Math.floor(cols.length / 2) - 5;
+  const mid = cols.slice(midX, midX + 10);
   const center = mid.length ? Math.max(...mid) : 0;
   return { w: c.width, h: c.height, lit, peak: Math.max(0, ...cols), center, avg: lit ? [Math.round(r / lit), Math.round(g / lit), Math.round(b / lit)] : [0, 0, 0] };
 })()`);
@@ -145,6 +148,9 @@ const orbInfo = () => evaluate(`(() => {
     assert.ok((await box('.nova-live')).h <= 100, 'Talk gets the compact live header');
     await shot('chat-1280.png');
     await noSideways(1280);
+    // The theme colours the mic visuals and focus ring must wear, read from
+    // the page itself so a theme change cannot make this test stale.
+    const theme = await evaluate(`(() => { const s = getComputedStyle(document.documentElement); const rgb = (v) => { const parts = s.getPropertyValue(v).trim().split(/\\s*,\\s*/); return { css: 'rgb(' + parts.join(', ') + ')', inner: parts.join(', ') }; }; return { b: rgb('--izk-b'), c: rgb('--izk-c') }; })()`);
 
     // The rebuilt box: one glass surface, the writing line with Send on its
     // right, and a quiet tool rail under it.
@@ -185,6 +191,14 @@ const orbInfo = () => evaluate(`(() => {
     const sendReady = await evaluate(`(() => { const b = document.querySelector('.izk-chat-composer button[aria-label="Send"]'); const s = getComputedStyle(b); return { disabled: b.disabled, bg: s.backgroundImage }; })()`);
     assert.equal(sendReady.disabled, false, 'typing readies Send');
     assert.match(sendReady.bg, /linear-gradient/, 'a ready Send wears the theme gradient');
+    // A clear keyboard focus ring on the whole box, in the theme mint.
+    const fieldPoint = await evaluate(`(() => { const r = document.querySelector('.izk-chat-composer textarea').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await realClick(fieldPoint);
+    await pause(180);
+    const focusedBox = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.izk-chat-box')); return { border: s.borderColor, shadow: s.boxShadow, active: document.activeElement?.className || '' }; })()`);
+    assert.match(focusedBox.active, /izk-chat-input/, 'clicking the words focuses the writing area');
+    assert.ok(focusedBox.shadow.includes(theme.b.inner) || focusedBox.border.includes(theme.b.inner), `the focused box wears a clear theme ring (got ${focusedBox.shadow})`);
+    await evaluate(`document.querySelector('.izk-chat-input').blur()`);
     await setDraft('');
 
     await size(760, 620);
@@ -241,6 +255,19 @@ const orbInfo = () => evaluate(`(() => {
     assert.equal(refused.value, 'Open', 'a refused mic leaves the typed draft alone');
     assert.match(refused.status, /Microphone access was refused/i, 'screen readers hear the refused message');
     await shot('chat-mic-refused-1280.png');
+    // The same note in a narrow window must wrap, never cut off the fix.
+    await size(460, 700);
+    await pause(700);
+    await noSideways(460);
+    const note460 = await evaluate(`(() => { const n = document.querySelector('.izk-chat-mic-note'); const t = n?.querySelector('.izk-chat-mic-note-text'); if (!n || !t) return null; const nr = n.getBoundingClientRect(); const br = document.querySelector('.izk-chat-box').getBoundingClientRect(); const tr = t.getBoundingClientRect(); return { text: t.textContent, clipped: t.scrollWidth > t.clientWidth + 1, wrapped: tr.height > parseFloat(getComputedStyle(t).lineHeight) * 1.6, right: Math.round(nr.right), boxRight: Math.round(br.right), boxBottom: Math.round(br.bottom) }; })()`);
+    assert.ok(note460, 'the refused note is still shown at 460');
+    assert.equal(note460.clipped, false, `the refused note is not cut off at 460 (${JSON.stringify(note460)})`);
+    assert.ok(/Privacy › Microphone/.test(note460.text), 'the whole refused note text is there at 460');
+    assert.equal(note460.wrapped, true, 'the refused note wraps onto a second line at 460');
+    assert.ok(note460.right <= 460 && note460.boxRight <= 460 && note460.boxBottom <= 700, `the refused note and box stay inside 460×700 (${JSON.stringify(note460)})`);
+    await shot('chat-mic-refused-460.png');
+    await size(1280, 900);
+    await pause(600);
     await evaluate(`document.querySelector('.izk-chat-mic-dismiss')?.click()`);
     await pause(250);
     assert.equal(await evaluate(`!!document.querySelector('.izk-chat-mic-note')`), false, 'the microphone note can be put away');
@@ -286,8 +313,8 @@ const orbInfo = () => evaluate(`(() => {
     assert.ok(toneWave.center >= 15, `the centre bars rise with the voice (got ${toneWave.center})`);
     assert.ok(toneWave.avg[0] + toneWave.avg[1] + toneWave.avg[2] > 240 && toneWave.avg[1] > 70 && toneWave.avg[2] > 110, `the bars wear the app colours, not black (got rgb(${toneWave.avg.join(', ')}))`);
     assert.ok(toneOrb && toneOrb.scale >= 1.2, `the voice orb swells with the real level (got ${toneOrb?.scale})`);
-    assert.ok(toneOrb.stops.includes('rgb(78, 205, 196)') && toneOrb.stops.includes('rgb(91, 141, 255)'), `the orb wears the app colours (got ${toneOrb.stops.join(' / ')})`);
-    assert.match(toneOrb.ring, /78, 205, 196/, 'the orb ring uses the theme mint, not a fixed sky blue');
+    assert.ok(toneOrb.stops.includes(theme.b.css) && toneOrb.stops.includes(theme.c.css), `the orb wears the app colours (got ${toneOrb.stops.join(' / ')})`);
+    assert.ok(toneOrb.ring.includes(theme.b.inner), `the orb ring uses the theme mint, not a fixed sky blue (got ${toneOrb.ring})`);
     const orbA = (await orbInfo()).inner;
     await pause(320);
     const orbB = (await orbInfo()).inner;
@@ -322,7 +349,7 @@ const orbInfo = () => evaluate(`(() => {
     assert.equal(liveUi.otherTools, 'none', 'the other tools step aside while listening');
     assert.equal(liveUi.modes, 'none', 'the mode chips step aside while listening');
     assert.equal(liveUi.focus, 'Done talking', 'focus stays on the mic button');
-    assert.ok(!/rgb\(103, 232, 249\)/.test(liveUi.border), 'the listening edge uses the app colours');
+    assert.ok(liveUi.border.includes(theme.c.inner) || liveUi.border.includes(theme.b.inner), `the listening edge uses the app colours (got ${liveUi.border})`);
     await shot('chat-listen-1280.png');
 
     await size(760, 620);
@@ -349,7 +376,7 @@ const orbInfo = () => evaluate(`(() => {
 
     // Soft voice: the bars and the orb settle, and the listen stays open.
     await evaluate(`window.__setGain(0.015)`);
-    await pause(520);
+    await pause(700);
     const softWave = await waveStats();
     const softOrb = await orbInfo();
     assert.equal(await evaluate(`document.querySelector('.izk-chat-composer button[aria-label="Done talking"]')?.getAttribute('aria-pressed')`), 'true', 'a soft voice keeps the listen open');
@@ -399,6 +426,24 @@ const orbInfo = () => evaluate(`(() => {
     await pause(250);
     assert.equal(await evaluate(`!!document.querySelector('.izk-chat-mic-note')`), false, 'the empty-listen note can be put away');
 
+    // 4) Stopping a listen with real sound: this test browser has no speech
+    // model, so transcription fails. The note must stay plain — no raw
+    // "Failed to fetch" — and be a calm notice, not a mic problem.
+    await evaluate(`window.__setGain(0.12)`);
+    await clickMic();
+    await wait(`document.querySelector('.izk-chat-composer button[aria-label="Done talking"]')?.getAttribute('aria-pressed') === 'true'`, 8000);
+    await pause(700);
+    await clickMic();
+    await wait(`!!document.querySelector('.izk-chat-mic-note')`, 8000);
+    const failedNote = await evaluate(`(() => { const n = document.querySelector('.izk-chat-mic-note'); const t = n?.querySelector('.izk-chat-mic-note-text'); return { text: t?.textContent?.trim() || '', tone: n?.getAttribute('data-tone'), pressed: document.querySelector('.izk-chat-composer button[aria-label="Talk instead"]')?.getAttribute('aria-pressed') }; })()`);
+    assert.match(failedNote.text, /try again, or type it/i, `a failed transcription gives plain words (got ${JSON.stringify(failedNote.text)})`);
+    assert.ok(!/fetch|error|failed|network/i.test(failedNote.text), `no raw technical error reaches the note (got ${failedNote.text})`);
+    assert.equal(failedNote.tone, 'notice', 'a word-model failure is a calm notice, not a mic problem');
+    assert.equal(failedNote.pressed, 'false', 'the mic returns to rest after a failed transcription');
+    await evaluate(`document.querySelector('.izk-chat-mic-dismiss')?.click()`);
+    await pause(250);
+    assert.equal(await evaluate(`!!document.querySelector('.izk-chat-mic-note')`), false, 'the failed-transcription note can be put away');
+
     // Cleanup: close the fake audio and put the real getUserMedia back.
     await evaluate(`(() => { for (const c of window.__micCtxs || []) { try { c.close(); } catch { } } if (window.__micReal) navigator.mediaDevices.getUserMedia = window.__micReal; })()`);
     await setDraft('');
@@ -422,7 +467,7 @@ const orbInfo = () => evaluate(`(() => {
     await shot('settings-760.png');
     await noSideways(760);
 
-    console.log('pages-check: Talk box layout and 460 fit pass; the mic strip, orb and waveform follow a fake live voice, settle for a soft voice, stop on Esc and note empty or refused mics; Settings Send still wears the theme gradient; 1280/760/460 pass.');
+    console.log('pages-check: Talk box layout and 460 fit pass; the focus ring wears the theme; the mic strip, orb and waveform follow a fake live voice, settle for a soft voice, stop on Esc and note empty, refused or failed mics in plain words (the refused note wraps at 460); Settings Send still wears the theme gradient; 1280/760/460 pass.');
     console.log(`shots in ${out}`);
   } finally {
     try { ws?.close(); } catch { }

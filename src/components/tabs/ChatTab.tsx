@@ -1570,6 +1570,9 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
     }
   );
   const micError = dictation.error && !micErrorHidden ? dictation.error : null;
+  // Only a microphone/permission problem wears the problem colour; words the
+  // model could not make out stay a calm notice.
+  const micTone = micError && /^(Microphone|No microphone|Couldn't open)/.test(micError) ? "error" : "notice";
   const micNotice = micError ?? micNote;
   const announced = dictation.listening
     ? "Listening. Speak now."
@@ -2135,7 +2138,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
           />
           <span className="sr-only" role="status" aria-live="polite">{announced}</span>
           {micNotice && (
-            <div className="izk-chat-mic-note" data-tone={micError ? "error" : "notice"}>
+            <div className="izk-chat-mic-note" data-tone={micTone}>
               <AlertCircle size={13} aria-hidden="true" />
               <span className="izk-chat-mic-note-text">{micNotice}</span>
               <button

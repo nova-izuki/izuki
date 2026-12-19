@@ -1505,6 +1505,14 @@
     0 0 26px rgba(var(--izk-a), 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
+.izk-window[data-layout="stage"] .izk-chat-box:has(.izk-chat-input:focus-visible):not([data-listening="true"]) {
+  border-color: rgba(var(--izk-b), 0.66);
+  box-shadow:
+    0 0 0 2px rgba(var(--izk-b), 0.42),
+    0 0 0 5px rgba(var(--izk-c), 0.10),
+    0 0 28px rgba(var(--izk-a), 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
 .izk-window[data-layout="stage"] .izk-chat-box[data-listening="true"] {
   border-color: rgba(var(--izk-c), 0.68);
   background:
