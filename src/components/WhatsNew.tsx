@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.256", items: [
+    { icon: "📱", title: "Free up space from your phone", how: "PC Missions on your phone shows how full your PC is. One tap clears old temp files and caches there." },
+    { icon: "🧠", title: "My Skills on your phone", how: "PC Missions lists what Izuki learned to do on your PC. Tap Do it now and it runs there, asking first as usual." },
+    { icon: "💬", title: "Just say who you mean", how: "In Talk → Team, start with an AI's name (\"ChatGPT, you there?\") and that AI answers. No @ needed.", try: { label: "Open Team", tab: "team" } },
+  ] },
   { v: "1.0.255", items: [
     { icon: "🧹", title: "Free up space in one tap", how: "Files tab: see how full C: is, clear old temp files and caches in one tap, and switch on Keep it clean by itself.", try: { label: "Open Files", tab: "files" } },
     { icon: "💬", title: "The Team room always answers", how: "Write anything in Talk → Team and Izuki replies. Name an AI (@ChatGPT) or say @all for the others." },
