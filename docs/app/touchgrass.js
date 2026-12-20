@@ -75,7 +75,7 @@
         <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
       <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
-        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
+        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — start with an AI's name to ask it" aria-label="Message the team room"><button class="tmic" type="button" style="flex:0" aria-label="Talk instead of typing" hidden>🎤</button><button class="tsend" type="button" style="flex:0">Send</button></div></section>
       <section class="asks"><h3>Waiting for your yes</h3><div class="list"></div></section>
       <section class="ms"><h3>Missions</h3>
         <div class="row"><input class="new" maxlength="400" placeholder="Add a mission — e.g. summarise my unread emails" aria-label="New mission"><button class="add" type="button" style="flex:0">Add</button></div>
@@ -111,6 +111,45 @@
       } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
     };
     $(".tsend").onclick = send;
+    // Talk instead of typing: Android's own recognizer in the app, the
+    // browser's elsewhere. The words land in the box to check, then Send.
+    const native = window.IzukiNative?.canListen?.() ? window.IzukiNative : null;
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const mic = $(".tmic");
+    mic.hidden = !native && !Rec;
+    let rec = null;
+    const heard = (words, done) => {
+      const box = $(".tsay");
+      box.placeholder = done ? "Say something — start with an AI's name to ask it" : words || "Listening…";
+      if (done && words) { box.value = (box.value.trim() ? box.value.trim() + " " : "") + words; box.focus(); }
+    };
+    const stopMic = () => { mic.textContent = "🎤"; mic.setAttribute("aria-label", "Talk instead of typing"); mic.removeAttribute("aria-pressed"); };
+    mic.onclick = async () => {
+      if (mic.getAttribute("aria-pressed")) {
+        if (native) return void native.stopListening(true);
+        return void rec?.stop();
+      }
+      mic.textContent = "⏹";
+      mic.setAttribute("aria-label", "Done talking");
+      mic.setAttribute("aria-pressed", "true");
+      heard("", false);
+      if (native) {
+        native.micBusy?.(true);
+        const r = await native.listen((w) => heard(w, false));
+        native.micBusy?.(false);
+        stopMic();
+        heard(r?.text || "", true);
+        if (!r?.text && r?.error && r.error !== "cancelled") say(r.error === "permission" ? "Izuki needs the microphone: allow it in your phone's settings." : "Didn't hear anything. Try again, or type it.");
+        return;
+      }
+      rec = new Rec();
+      rec.interimResults = true;
+      let last = "";
+      rec.onresult = (e) => { last = [...e.results].map((r) => r[0].transcript).join(" ").trim(); heard(last, false); };
+      rec.onerror = (e) => { if (e.error === "not-allowed") say("Izuki needs the microphone: allow it for this page."); };
+      rec.onend = () => { stopMic(); heard(last, true); rec = null; };
+      try { rec.start(); } catch { stopMic(); heard("", true); }
+    };
     $(".tsay").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
     const sendChat = async () => {
       const text = $(".csay").value.trim();

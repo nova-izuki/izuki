@@ -144,7 +144,9 @@ pub fn spawn(app: AppHandle) {
             let mut last_answer: Option<Instant> = None;
             let mut size = 0;
             loop {
-                std::thread::sleep(Duration::from_millis(1500));
+                // A look is one file-size check: four a second costs nothing,
+                // and an answer shows within a blink of being written.
+                std::thread::sleep(Duration::from_millis(250));
                 // Nothing written since the last look: don't read the file again.
                 let now = std::fs::metadata(path()).map(|m| m.len()).unwrap_or(0);
                 if now == size {
@@ -173,19 +175,30 @@ pub fn spawn(app: AppHandle) {
                 if !new.iter().any(for_izuki) || last_answer.is_some_and(|t| t.elapsed() < QUIET) {
                     continue;
                 }
+                if IZUKI_BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
                 last_answer = Some(Instant::now());
-                let recent = &all[all.len().saturating_sub(20)..];
-                match answer(recent) {
-                    Ok(text) if !text.trim().is_empty() => {
+                let recent = all[all.len().saturating_sub(20)..].to_vec();
+                let _ = app.emit(AGENTS_EVENT, ());
+                // Izuki thinks on its own thread: the room keeps showing what
+                // the others post meanwhile, instead of waiting on Izuki.
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    match answer(&recent) {
                         // The next look shows it, in file order with anything
                         // posted while Izuki was thinking.
-                        if post(IZUKI, &text, true).is_ok() {
-                            eprintln!("[room] Izuki answered");
+                        Ok(text) if !text.trim().is_empty() => {
+                            if post(IZUKI, &text, true).is_ok() {
+                                eprintln!("[room] Izuki answered");
+                            }
                         }
+                        Ok(_) => {}
+                        Err(e) => eprintln!("[room] couldn't answer: {}", crate::brain::plain_error(&e.to_string())),
                     }
-                    Ok(_) => {}
-                    Err(e) => eprintln!("[room] couldn't answer: {}", crate::brain::plain_error(&e.to_string())),
-                }
+                    IZUKI_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+                    let _ = app.emit(AGENTS_EVENT, ());
+                });
             }
         })
         .ok();
@@ -247,8 +260,12 @@ fn connected() -> bool {
 }
 
 /// Every AI the Team tab shows, found or not.
+/// Izuki is writing a room answer (one at a time).
+static IZUKI_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn agents() -> Vec<Agent> {
-    let mut out = vec![Agent { name: IZUKI, found: true, answers: true, busy: false, note: "Answers @Izuki".into() }];
+    let busy = IZUKI_BUSY.load(std::sync::atomic::Ordering::SeqCst);
+    let mut out = vec![Agent { name: IZUKI, found: true, answers: true, busy, note: "Answers @Izuki".into() }];
     for (name, _) in ASKED {
         let found = launcher(name).is_some();
         let (busy, trouble) = with_asking(name, |a| (a.busy, a.trouble.clone()));

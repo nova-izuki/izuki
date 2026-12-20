@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Send, Users } from "lucide-react";
-import { api, EV, on, type RoomAgent, type RoomMsg } from "../../lib/ipc";
+import { Loader2, Mic, Send, Users } from "lucide-react";
+import { useDictation } from "../../hooks/useDictation";
+import { api, emit, EV, on, type RoomAgent, type RoomMsg } from "../../lib/ipc";
 import { useIzuki } from "../../lib/store";
-import { EmptyState, Section } from "../ui";
+import { cx, EmptyState, Section } from "../ui";
+import { VoiceOrb } from "../VoiceOrb";
 
 /** Each voice in the room gets its own steady colour. */
 const TINT: Record<string, string> = {
@@ -47,20 +49,69 @@ export function TeamRoom() {
     end.current?.scrollIntoView({ block: "end" });
   }, [msgs.length]);
 
-  const send = async () => {
-    const text = draft.trim();
+  const send = async (said?: string) => {
+    const text = (said ?? draft).trim();
     if (!text || sending) return;
     setSending(true);
     setError("");
     try {
       const m = await api.roomSay(text);
       setMsgs((all) => [...all, m]);
-      setDraft("");
+      if (said === undefined) setDraft("");
     } catch (e) {
       setError(String(e));
     } finally {
       setSending(false);
     }
+  };
+
+  // Who's writing an answer right now, shown under the chat like "typing…".
+  const [thinking, setThinking] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      void api
+        .roomAgents()
+        .then((a) => live && setThinking(a.filter((x) => x.busy).map((x) => x.name)))
+        .catch(() => undefined);
+    load();
+    const off = on<void>(EV.roomAgents, load);
+    return () => {
+      live = false;
+      void off.then((f) => f());
+    };
+  }, []);
+  useEffect(() => {
+    if (thinking.length) end.current?.scrollIntoView({ block: "end" });
+  }, [thinking.length]);
+
+  // Talk instead of typing, with the Chat tab's own speech-to-text: the words
+  // land in the box to check, or go straight out with "send when heard" on.
+  const autosend = useIzuki((s) => s.settings?.dictation_autosend ?? false);
+  const [heard, setHeard] = useState("");
+  const [micNote, setMicNote] = useState("");
+  const mic = useDictation(
+    (words) => {
+      const said = words.trim();
+      setHeard("");
+      if (!said) return;
+      if (autosend) void send(said);
+      else setDraft((d) => (d.trim() ? `${d.trim()} ${said}` : said));
+    },
+    {
+      onLevel: (level) => void emit(EV.voiceLevel, level),
+      onPartialText: setHeard,
+      onNothing: (why) => {
+        setHeard("");
+        if (why !== "error") setMicNote("Didn't hear anything. Try again, or type it.");
+      },
+    },
+  );
+  const toggleMic = () => {
+    setMicNote("");
+    if (mic.listening) return mic.stop();
+    if (mic.transcribing) return mic.cancel();
+    mic.start();
   };
 
   return (
@@ -88,6 +139,12 @@ export function TeamRoom() {
             </div>
           ))
         )}
+        {thinking.length > 0 && (
+          <p className="flex items-center gap-1.5 px-1 text-[11.5px] text-izk-muted" aria-live="polite">
+            <Loader2 size={11} className="animate-spin" />
+            {thinking.join(" and ")} {thinking.length === 1 ? "is" : "are"} typing…
+          </p>
+        )}
         <div ref={end} />
       </div>
       <form
@@ -105,10 +162,25 @@ export function TeamRoom() {
           maxLength={4000}
           onChange={(e) => setDraft(e.target.value)}
         />
+        <button
+          type="button"
+          onClick={toggleMic}
+          disabled={!mic.available || sending}
+          aria-label={mic.listening ? "Done talking" : mic.transcribing ? "Cancel writing down" : "Talk instead of typing"}
+          aria-pressed={mic.listening}
+          title={mic.listening ? "Listening. Click again when you're done." : mic.transcribing ? "Writing down what you said. Click to cancel." : "Talk instead of typing"}
+          className={cx("izk-pill izk-chat-mic izk-no-drag flex h-[38px] w-[38px] shrink-0 items-center justify-center", mic.listening && "is-listening")}
+        >
+          {mic.listening ? <VoiceOrb size={26} mic /> : mic.transcribing ? <Loader2 size={15} className="animate-spin" /> : <Mic size={15} strokeWidth={2.2} />}
+        </button>
         <button type="submit" className="izk-btn-primary izk-no-drag flex h-[38px] items-center gap-1.5 px-3.5 text-[12.5px]" disabled={!draft.trim() || sending}>
           {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send
         </button>
       </form>
+      {(mic.listening || mic.transcribing) && (
+        <p className="mt-2 text-[11.5px] text-izk-muted" aria-live="polite">{mic.listening ? heard || "Listening…" : "Writing down what you said…"}</p>
+      )}
+      {(micNote || mic.error) && !mic.listening && <p className="mt-2 text-[11.5px] text-izk-muted">{mic.error ?? micNote}</p>}
       {error && <p className="mt-2 text-[11.5px] text-red-300" role="alert">{error}</p>}
     </Section>
   );
