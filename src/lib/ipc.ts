@@ -1081,6 +1081,11 @@ export const api = {
   organizerUndo: () => call<OrganizerRestored>("organizer_undo", undefined, () => ({ restored: 0, problems: [] })),
   /** The last organization that can still be undone. */
   organizerLast: () => call<OrganizerLast | null>("organizer_last", undefined, () => null),
+  /** C:'s free space and what can safely go (storage.rs). */
+  spaceOverview: () =>
+    call<{ free_gb: number; total_gb: number; safe_mb: number }>("space_overview", undefined, () => ({ free_gb: 0, total_gb: 0, safe_mb: 0 })),
+  /** Clear old temp files, crash reports and old caches; plain words back. */
+  spaceClean: () => call<string>("space_clean", undefined, () => "This only works inside Izuki on your PC."),
   /** Apps linked through Composio ("gmail", "googlecalendar"…). */
   appsConnected: () => call<string[]>("apps_connected", undefined, () => ["gmail"]),
   /** A sign-in page for linking one app. */

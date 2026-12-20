@@ -3555,6 +3555,20 @@ pub async fn organizer_last() -> Option<crate::organizer::Last> {
     blocking(crate::organizer::last).await.ok().flatten()
 }
 
+// ---- Free up space (storage.rs): the Files tab's cleaner ----
+
+/// C:'s free space and what can safely go. Reads only.
+#[tauri::command]
+pub async fn space_overview() -> R<crate::storage::Space> {
+    blocking(crate::storage::space).await
+}
+
+/// Clear old temp files, crash reports and old caches. Never the owner's files.
+#[tauri::command]
+pub async fn space_clean() -> R<String> {
+    blocking(crate::storage::clear_safe).await
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
