@@ -215,10 +215,12 @@ export function GlassConfigPanel() {
           type="button"
           onClick={() => void tuckIzuki()}
           title={`Tuck Izuki away — Izuki keeps working. Press ${tuck.key || DEFAULT_TUCK_KEY} to bring it back from any app.`}
-          className="izk-tuck-btn flex h-[32px] shrink-0 items-center gap-1.5 rounded-full border border-izk-teal/45 bg-izk-teal/12 px-3 text-[11.5px] font-semibold text-izk-ink transition-colors duration-200 hover:border-izk-teal/70 hover:bg-izk-teal/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-izk-teal active:scale-95"
+          className="izk-tuck-btn"
         >
-          <ChevronsDown size={14} strokeWidth={2.5} aria-hidden="true" />
-          Tuck Izuki away
+          <span className="izk-tuck-orb" aria-hidden="true">
+            <ChevronsDown size={12} strokeWidth={3} />
+          </span>
+          <span>Tuck Izuki away</span>
         </button>
       )}
       <WinButton
@@ -402,11 +404,9 @@ function WinButton({
       title={title ?? label}
       onClick={onClick}
       className={cx(
-        "flex h-[32px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[11.5px] font-semibold transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-izk-teal",
-        showLabel ? "gap-1.5 px-3 text-izk-ink" : "w-[32px] text-izk-muted",
-        danger
-          ? "hover:border-izk-danger/45 hover:bg-izk-danger/20"
-          : "hover:border-white/20 hover:bg-white/12 hover:text-izk-ink"
+        "izk-key",
+        showLabel ? "izk-key--word" : "izk-key--icon",
+        danger && "izk-key--danger"
       )}
     >
       {children}
