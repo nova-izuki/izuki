@@ -75,9 +75,10 @@ pub(crate) fn post(from: &str, text: &str, auto: bool) -> anyhow::Result<Msg> {
 }
 
 /// Someone asked Izuki something: "@Izuki" (or "@all"), never Izuki itself
-/// and never another AI's automatic answer.
+/// and never another AI's automatic answer. The owner writing with no @name
+/// at all ("heyy") also gets Izuki, so a plain message is never left hanging.
 fn for_izuki(m: &Msg) -> bool {
-    wakes(m, IZUKI, &["izuki"])
+    wakes(m, IZUKI, &["izuki"]) || (m.from == OWNER && !m.auto && !m.text.contains('@'))
 }
 
 /// Does this message call on `name`: "@alias" or "@all"/"@everyone", from
@@ -525,6 +526,11 @@ mod tests {
         assert!(!wakes(&m("Claude", "@ChatGPT your turn", true), "ChatGPT", chatgpt));
         assert!(!for_izuki(&m("ChatGPT", "@Izuki agree?", true)));
         assert!(for_izuki(&m("Owner", "@everyone hello", false)));
+        // The owner's plain message gets Izuki; naming someone else doesn't, and agents need the @.
+        assert!(for_izuki(&m("Owner", "heyy", false)));
+        assert!(!for_izuki(&m("Owner", "@ChatGPT what do you think?", false)));
+        assert!(!for_izuki(&m("Claude", "pushed the fix", false)));
+        assert!(!wakes(&m("Owner", "heyy", false), "ChatGPT", chatgpt), "other AIs still need their name");
     }
 
     #[test]

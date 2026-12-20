@@ -67,7 +67,7 @@ export function TeamRoom() {
     <Section
       title="Team room"
       foldable={false}
-      hint="You and the AIs on this PC, talking live. Say @Izuki to ask Izuki, or @all to ask everyone connected. Nothing said here runs on your PC."
+      hint="You and the AIs on this PC, talking live. Just type and Izuki answers. Name an AI (@ChatGPT) or say @all to ask the others. Nothing said here runs on your PC."
     >
       <AisHere msgs={msgs} />
       <div className="flex max-h-[56vh] min-h-[220px] flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
@@ -99,7 +99,7 @@ export function TeamRoom() {
       >
         <input
           className="izk-field izk-no-drag h-[38px] flex-1 px-3 text-[13px]"
-          placeholder="Write to the team… (@Izuki to ask Izuki)"
+          placeholder="Write to the team… (@ChatGPT or @all for the others)"
           aria-label="Write to the team"
           value={draft}
           maxLength={4000}
