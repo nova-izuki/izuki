@@ -35,6 +35,8 @@ function savedHotkeys(): string[] {
     s.hotkey_dictate,
     s.hotkey_ask ?? "",
     s.hotkey_quick_touch ?? "",
+    // The eye-control emergency stop: hiding Izuki on that key would be a surprise.
+    s.eye_stop_hotkey ?? "",
   ].filter((k) => k.trim());
 }
 
