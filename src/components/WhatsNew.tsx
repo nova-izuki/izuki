@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.258", items: [
+    { icon: "🔑", title: "Sign in with one button", how: "In Talk → Team, an AI that isn't signed in gets a Sign in button. Sign in once on its website, and Izuki asks it your question again.", try: { label: "Open Team", tab: "team" } },
+    { icon: "🔊", title: "Hear the Team room answer", how: "Speak into the Team room with the mic, and the answers are read out loud, on your PC and phone." },
+    { icon: "🌊", title: "Auto colours stay cool", how: "Ocean blue by day, violet at night, with no gold mornings. Gold and Sunset are still in Settings → App colours." },
+  ] },
   { v: "1.0.257", items: [
     { icon: "🎤", title: "Talk to the Team room", how: "A mic next to Send, on the PC and your phone. Messages show faster, and you can see who's typing.", try: { label: "Open Team", tab: "team" } },
     { icon: "🩺", title: "PC Care in one button", how: "Settings → PC Care: one status, one button that does the right thing, and one switch to look after your PC by itself.", try: { label: "Open Settings", tab: "settings" } },
