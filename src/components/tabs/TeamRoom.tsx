@@ -67,7 +67,7 @@ export function TeamRoom() {
     <Section
       title="Team room"
       foldable={false}
-      hint="You and the AIs on this PC, talking live. Just type and Izuki answers. Name an AI (@ChatGPT) or say @all to ask the others. Nothing said here runs on your PC."
+      hint="You and the AIs on this PC, talking live. Just type and Izuki answers. Start with an AI's name (ChatGPT, Claude, Gemini) or say @all to ask the others. Nothing said here runs on your PC."
     >
       <AisHere msgs={msgs} />
       <div className="flex max-h-[56vh] min-h-[220px] flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
