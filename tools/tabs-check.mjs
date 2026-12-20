@@ -372,8 +372,14 @@ const noSideways = async (width) => {
       await pause(150);
     }
     assert.ok(settingsLand.secTop >= settingsLand.navBottom + 4 && settingsLand.secTop <= settingsLand.navBottom + 40, `Settings Shortcuts lands below the rail (${JSON.stringify(settingsLand)})`);
-    await pause(450);
-    const settingsPill = await evaluate(`(() => { const t = document.querySelector('.izk-jump-thumb'); const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); if (!t || !a) return null; const tr = t.getBoundingClientRect(), ar = a.getBoundingClientRect(); return { left: tr.left, aligned: Math.abs(tr.left - ar.left) <= 1.5 && Math.abs(tr.width - ar.width) <= 1.5 }; })()`);
+    // The pill slides with a spring; under a slow CI runner it can take a
+    // moment to settle, so wait for it to line up instead of one fixed pause.
+    let settingsPill = null;
+    for (let i = 0; i < 30; i++) {
+      settingsPill = await evaluate(`(() => { const t = document.querySelector('.izk-jump-thumb'); const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); if (!t || !a) return null; const tr = t.getBoundingClientRect(), ar = a.getBoundingClientRect(); return { left: tr.left, aligned: Math.abs(tr.left - ar.left) <= 1.5 && Math.abs(tr.width - ar.width) <= 1.5 }; })()`);
+      if (settingsPill && settingsPill.aligned) break;
+      await pause(150);
+    }
     assert.ok(settingsPill && settingsPill.aligned, `the section pill slides under the picked Settings chip (${JSON.stringify(settingsPill)})`);
     await shot('tabs-settings-jump-1280');
     // The last Settings section is marked at the bottom, and the active chip scrolls into the rail.
