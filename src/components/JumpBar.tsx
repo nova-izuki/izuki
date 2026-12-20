@@ -65,12 +65,16 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     // Compare the chips laid out end to end with the rail width, so "wide"
     // stays true while the bar is open (wrapped) and the All/Minimise key
     // never drops out of the page and back in when the bar folds.
+    const cs = getComputedStyle(rail);
+    const gap = parseFloat(cs.columnGap) || 4;
+    const padLeft = parseFloat(cs.paddingLeft) || 0;
     const chips = rail.querySelectorAll<HTMLElement>("[data-jump]");
-    let need = 9;
+    // Laid out folded: left padding + chip widths + gaps + the 8px right pad.
+    let need = padLeft + 8;
     chips.forEach((c, i) => {
-      need += c.offsetWidth + (i ? 4 : 0);
+      need += c.getBoundingClientRect().width + (i ? gap : 0);
     });
-    const wide = need > rail.clientWidth + 2;
+    const wide = need > rail.clientWidth + 0.5;
     const left = !expanded && rail.scrollLeft > 2;
     const right = !expanded && wide && rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
     setEdges((prev) => (prev.left === left && prev.right === right && prev.wide === wide ? prev : { left, right, wide }));
@@ -309,7 +313,9 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
       <div ref={topRef} id={topId} className="h-0" aria-hidden />
       {/* One glass row that follows you down the page. When a tab has more
           parts than fit, the edge arrows or the mouse wheel move the rail;
-          All N opens it into wrapped rows so every part is one press away. */}
+          All N opens it into wrapped rows so every part is one press away.
+          The key comes before the rail in the page so Tab from it walks
+          straight into the chips; order: 2 in CSS keeps it on the right. */}
       <nav
         ref={navRef}
         aria-label="Jump to"
@@ -317,6 +323,32 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
         data-expanded={expanded ? "true" : undefined}
         className="izk-no-drag izk-jumpbar"
       >
+        {showToggle && (
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={railId}
+            aria-label={expanded ? "Minimise sections" : `Show all ${jumps.length} sections`}
+            title={expanded ? "Minimise sections — back to one slim row" : "Show all sections instead of scrolling sideways"}
+            onClick={() => setExpanded((v) => !v)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && expanded) {
+                event.preventDefault();
+                event.stopPropagation();
+                setExpanded(false);
+              }
+            }}
+            className="izk-jump-toggle"
+          >
+            {expanded ? (
+              <ChevronUp size={14} strokeWidth={2.4} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+            )}
+            <span>{expanded ? "Minimise" : `All ${jumps.length}`}</span>
+          </button>
+        )}
         <div
           ref={railRef}
           id={railId}
@@ -360,32 +392,6 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
             className="izk-jump-arrow is-right"
           >
             <ChevronRight size={14} strokeWidth={2.4} />
-          </button>
-        )}
-        {showToggle && (
-          <button
-            ref={toggleRef}
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={railId}
-            aria-label={expanded ? "Minimise sections" : `Show all ${jumps.length} sections`}
-            title={expanded ? "Minimise sections — back to one slim row" : "Show all sections instead of scrolling sideways"}
-            onClick={() => setExpanded((v) => !v)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && expanded) {
-                event.preventDefault();
-                event.stopPropagation();
-                setExpanded(false);
-              }
-            }}
-            className="izk-jump-toggle"
-          >
-            {expanded ? (
-              <ChevronUp size={14} strokeWidth={2.4} aria-hidden="true" />
-            ) : (
-              <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
-            )}
-            <span>{expanded ? "Minimise" : `All ${jumps.length}`}</span>
           </button>
         )}
       </nav>

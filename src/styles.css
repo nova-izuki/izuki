@@ -1467,6 +1467,7 @@ html[data-backdrop="tabbed"] .izk-card {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  order: 2;
   gap: 4px;
   flex: none;
   height: 30px;

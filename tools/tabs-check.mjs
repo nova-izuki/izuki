@@ -357,6 +357,28 @@ const noSideways = async (width) => {
     }
     assert.ok(openPill && openPill.opacity === '1' && openPill.dx <= 1.5 && openPill.dy <= 1.5 && openPill.dw <= 1.5, `the section pill sits on the active chip's wrapped row (${JSON.stringify(openPill)})`);
     await shot('tabs-library-apps-expanded-1280');
+    // Up and Down move between wrapped rows.
+    await evaluate(`document.querySelectorAll('.izk-jump-chip')[0]?.focus()`);
+    const firstTop = await evaluate(`document.querySelectorAll('.izk-jump-chip')[0].getBoundingClientRect().top`);
+    await press('ArrowDown', 'ArrowDown', 40);
+    const downChip = await evaluate(`(() => { const a = document.activeElement; const chips = [...document.querySelectorAll('.izk-jump-chip')]; return { chip: chips.includes(a), text: a?.textContent?.trim() || '', top: a?.getBoundingClientRect().top ?? 0 }; })()`);
+    assert.ok(downChip.chip && downChip.top > firstTop + 8, `Arrow Down moves to a chip on the next wrapped row (${JSON.stringify(downChip)})`);
+    await press('ArrowUp', 'ArrowUp', 38);
+    const upChip = await evaluate(`(() => { const a = document.activeElement; const chips = [...document.querySelectorAll('.izk-jump-chip')]; return { chip: chips.includes(a), top: a?.getBoundingClientRect().top ?? 0 }; })()`);
+    assert.ok(upChip.chip && Math.abs(upChip.top - firstTop) < 4, `Arrow Up moves back to the first wrapped row (${JSON.stringify(upChip)})`);
+    await evaluate(`document.activeElement?.blur()`);
+    // The wheel scrolls the page under the open bar, not the rail sideways.
+    const openRailBox = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 16 }; })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: openRailBox.x, y: openRailBox.y });
+    await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); window.__openWheelPrevented = null; window.addEventListener('wheel', (e) => { window.__openWheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: openRailBox.x, y: openRailBox.y, deltaX: 0, deltaY: 140 });
+    await pause(450);
+    const openWheel = await evaluate(`(() => ({ prevented: window.__openWheelPrevented, page: document.querySelector('.nova-content').scrollTop, railLeft: document.querySelector('.izk-jumpbar-rail').scrollLeft }))()`);
+    assert.equal(openWheel.prevented, false, 'the wheel falls through to the page while the bar is open');
+    assert.ok(openWheel.page > 10, `the page scrolls under the open bar (got ${openWheel.page})`);
+    assert.ok(openWheel.railLeft <= 1, `the open rail does not scroll sideways on the wheel (got ${openWheel.railLeft})`);
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(350);
     // Picking a section from the open bar folds it and lands below the slim row.
     await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Money'))?.click()`);
     await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded !== 'true'`);
@@ -373,10 +395,14 @@ const noSideways = async (width) => {
     // Escape folds the open bar too, and puts focus back on the key.
     await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); })()`);
     await pause(350);
-    await evaluate(`document.querySelector('.izk-jump-toggle')?.click()`);
+    // Opening with the key focused: Tab then walks into the revealed chips,
+    // not out to whatever button sits after the bar on the page.
+    await evaluate(`(() => { const t = document.querySelector('.izk-jump-toggle'); t?.focus(); t?.click(); })()`);
     await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded === 'true'`);
     await pause(300);
-    await evaluate(`document.querySelector('.izk-jump-chip')?.focus()`);
+    await press('Tab', 'Tab', 9);
+    const tabbed = await evaluate(`(() => { const a = document.activeElement; return { chip: !!a?.classList?.contains('izk-jump-chip'), text: a?.textContent?.trim() || '' }; })()`);
+    assert.ok(tabbed.chip, `Tab from the open key lands on a section chip, not the page behind (${JSON.stringify(tabbed)})`);
     await press('Escape', 'Escape', 27);
     await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded !== 'true'`);
     const escaped = await evaluate(`(() => { const nav = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const t = document.querySelector('.izk-jump-toggle'); return { h: nav.height, expanded: t?.getAttribute('aria-expanded'), focused: document.activeElement === t }; })()`);
