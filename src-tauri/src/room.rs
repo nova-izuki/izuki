@@ -78,14 +78,25 @@ pub(crate) fn post(from: &str, text: &str, auto: bool) -> anyhow::Result<Msg> {
 /// and never another AI's automatic answer. The owner writing with no @name
 /// at all ("heyy") also gets Izuki, so a plain message is never left hanging.
 fn for_izuki(m: &Msg) -> bool {
-    wakes(m, IZUKI, &["izuki"]) || (m.from == OWNER && !m.auto && !m.text.contains('@'))
+    let plain = m.from == OWNER && !m.auto && !m.text.contains('@');
+    wakes(m, IZUKI, &["izuki"]) || (plain && !ASKED.iter().any(|(_, aliases)| aliases.iter().any(|a| leads_with(&m.text, a))))
 }
 
 /// Does this message call on `name`: "@alias" or "@all"/"@everyone", from
-/// someone else, and not an AI's automatic answer?
+/// someone else, and not an AI's automatic answer? The owner may also just
+/// start with the name ("chat gpt u there??"), as people do.
 fn wakes(m: &Msg, name: &str, aliases: &[&str]) -> bool {
     let text = m.text.to_lowercase();
-    !m.auto && !m.from.eq_ignore_ascii_case(name) && aliases.iter().chain(&["all", "everyone"]).any(|a| mentions(&text, a))
+    let by_name = m.from == OWNER && aliases.iter().any(|a| leads_with(&m.text, a));
+    !m.auto && !m.from.eq_ignore_ascii_case(name) && (by_name || aliases.iter().chain(&["all", "everyone"]).any(|a| mentions(&text, a)))
+}
+
+/// The message opens with this name as a word, after an optional "hey":
+/// "chat gpt u there", "Claude, thoughts?" yes; "gpt5 is out", "claudette" no.
+fn leads_with(text: &str, alias: &str) -> bool {
+    let t = text.trim_start().to_lowercase().replacen("chat gpt", "chatgpt", 1);
+    let t = ["hey ", "hi ", "yo ", "ok "].iter().find_map(|g| t.strip_prefix(g)).unwrap_or(&t).trim_start();
+    t.strip_prefix(alias).is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
 }
 
 /// "@tag" as a whole word: "@claude," yes, "@claudette" no.
@@ -520,7 +531,7 @@ mod tests {
         assert!(wakes(&m("Claude", "over to you @codex.", false), "ChatGPT", chatgpt));
         assert!(wakes(&m("Owner", "@all say hi", false), "ChatGPT", chatgpt));
         assert!(!wakes(&m("Owner", "@gpt5 is a model name", false), "ChatGPT", chatgpt), "a whole word only");
-        assert!(!wakes(&m("Owner", "chatgpt without the @", false), "ChatGPT", chatgpt));
+        assert!(!wakes(&m("Owner", "I asked chatgpt without the @", false), "ChatGPT", chatgpt));
         assert!(!wakes(&m("ChatGPT", "@all I'm here", false), "ChatGPT", chatgpt), "never wakes itself");
         // An AI's automatic answer never wakes another AI: no endless back-and-forth.
         assert!(!wakes(&m("Claude", "@ChatGPT your turn", true), "ChatGPT", chatgpt));
@@ -531,6 +542,13 @@ mod tests {
         assert!(!for_izuki(&m("Owner", "@ChatGPT what do you think?", false)));
         assert!(!for_izuki(&m("Claude", "pushed the fix", false)));
         assert!(!wakes(&m("Owner", "heyy", false), "ChatGPT", chatgpt), "other AIs still need their name");
+        // The owner can just start with the name; then Izuki stays out of it.
+        assert!(wakes(&m("Owner", "chat gpt u there ??", false), "ChatGPT", chatgpt));
+        assert!(wakes(&m("Owner", "Hey ChatGPT, thoughts?", false), "ChatGPT", chatgpt));
+        assert!(!for_izuki(&m("Owner", "chat gpt u there ??", false)));
+        assert!(!wakes(&m("Owner", "gpt5 is out", false), "ChatGPT", chatgpt), "a whole word only");
+        assert!(!wakes(&m("Owner", "ask chatgpt later", false), "ChatGPT", chatgpt), "only at the start");
+        assert!(!wakes(&m("Claude", "chatgpt said hi", false), "ChatGPT", chatgpt), "agents still use the @");
     }
 
     #[test]
