@@ -497,6 +497,7 @@ pub fn run() {
             commands::room_list,
             commands::room_say,
             commands::room_agents,
+            commands::room_sign_in,
             commands::chat_mirror,
             commands::notes_delete,
             commands::notes_jot,

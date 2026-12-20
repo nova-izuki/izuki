@@ -196,6 +196,14 @@ function AisHere({ msgs }: { msgs: RoomMsg[] }) {
   const [list, setList] = useState<RoomAgent[] | null>(null);
   const connected = useIzuki((s) => s.settings?.team_connected ?? false);
   const patch = useIzuki((s) => s.patchSettings);
+  const [signing, setSigning] = useState("");
+
+  const signIn = (name: string) => {
+    api.roomSignIn(name).then(
+      () => setSigning(`${name}'s sign-in is open. ${name === "Gemini" ? "Pick Sign in with Google, " : ""}finish it in your browser, then close that window.`),
+      (e) => setSigning(String(e)),
+    );
+  };
 
   useEffect(() => {
     let live = true;
@@ -248,13 +256,19 @@ function AisHere({ msgs }: { msgs: RoomMsg[] }) {
                 />
                 <b className="w-[64px] shrink-0" style={{ color: a.found ? tint(a.name) : "rgba(148,163,184,0.6)" }}>{a.name}</b>
                 <span className={"min-w-0 truncate " + (a.found ? "text-white/70" : "text-white/35")} title={a.busy ? "Thinking…" : last ?? a.note}>
-                  {!a.found ? "Not on this PC" : on_ || a.name === "Izuki" ? doing : "Found — connect to let it answer"}
+                  {!a.found ? "Not on this PC" : a.sign_in ? "Not signed in yet" : on_ || a.name === "Izuki" ? doing : "Found — connect to let it answer"}
                 </span>
+                {a.sign_in && (
+                  <button type="button" className="izk-btn-primary izk-no-drag ml-auto h-[26px] shrink-0 px-3 text-[11.5px]" onClick={() => signIn(a.name)} aria-label={`Sign in to ${a.name}`}>
+                    Sign in
+                  </button>
+                )}
               </li>
             );
           })}
         </ul>
       )}
+      {signing && <div className="mt-2 text-[11.5px] leading-snug text-izk-muted" role="status">{signing}</div>}
     </div>
   );
 }

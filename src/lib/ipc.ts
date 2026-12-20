@@ -1024,6 +1024,8 @@ export const api = {
   /** The Chat tab's open chat, in words, for the phone (livechat.rs). */
   chatMirror: (chat: { session: string; messages: { role: string; content: string }[] }) => call<void>("chat_mirror", { chat }, () => undefined),
   roomList: (limit = 200) => call<RoomMsg[]>("room_list", { limit }, () => []),
+  /** Opens that AI's own sign-in in a window of its own (room.rs). */
+  roomSignIn: (name: string) => call<void>("room_sign_in", { name }, () => undefined),
   roomSay: (text: string) => call<RoomMsg>("room_say", { text }, () => ({ at: Date.now(), from: "Owner", text })),
   roomAgents: () => call<RoomAgent[]>("room_agents", {}, () => [
     { name: "Izuki", found: true, answers: true, busy: false, note: "Answers @Izuki" },
@@ -1613,7 +1615,8 @@ export const api = {
 /** One message in the team room. */
 export type RoomMsg = { at: number; from: string; text: string; auto?: boolean };
 /** An AI on this PC the team room can connect (room.rs `Agent`). */
-export type RoomAgent = { name: string; found: boolean; answers: boolean; busy: boolean; note: string };
+/** sign_in: its last answer failed because it isn't signed in. */
+export type RoomAgent = { name: string; found: boolean; answers: boolean; busy: boolean; note: string; sign_in?: boolean };
 
 export const EV = {
   /** New messages in the team room (room.rs). */
