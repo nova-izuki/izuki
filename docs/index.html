@@ -2505,6 +2505,45 @@
     .final > * { position: relative; z-index: 1; }
     .final-meta span { background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), rgba(8, 13, 26, 0.55) !important; border: 1px solid rgba(241, 245, 255, 0.12) !important; border-radius: 999px !important; color: #b9c8de !important;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important; }
+    /* New in Izuki: the app's glass edge and highlight on the cards, plus the live My Skills preview. */
+    .nw-card { border-radius: 20px !important; }
+    .nw-card:hover { border-color: rgba(157, 185, 255, 0.34) !important;
+      box-shadow: 0 30px 64px -28px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(157, 185, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important; }
+    .nw-skills { grid-column: span 6; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: clamp(20px, 3vw, 36px); align-items: center; padding: clamp(22px, 3vw, 32px); }
+    .nw-skills-copy { min-width: 0; }
+    .nw-preview-tag { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 12px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(165, 243, 252, 0.28); background: rgba(103, 232, 249, 0.08); color: #a5f3fc;
+      font: 600 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; }
+    .nw-preview-tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #67e8f9; box-shadow: 0 0 8px #67e8f9; }
+    .nw-skills-copy h3 { font-size: clamp(22px, 2.4vw, 30px); line-height: 1.12; letter-spacing: -0.02em; }
+    .nw-skills-copy p { max-width: 34em; }
+    .nw-skills-try { margin-top: 18px; min-height: 44px; }
+    .nw-skills-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+    .nw-skill { border: 1px solid rgba(241, 245, 255, 0.10); border-radius: 16px; padding: 13px 15px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)), rgba(8, 13, 26, 0.55);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+    .nw-skill-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .nw-skill-name { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+    .nw-trust { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid transparent; font: 600 12px/1.25 var(--body); white-space: nowrap; }
+    .nw-trust::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+    .nw-trust.learning { color: #fde68a; background: rgba(251, 191, 36, 0.10); border-color: rgba(251, 191, 36, 0.32); }
+    .nw-trust.trusted { color: #99f6e4; background: rgba(45, 212, 191, 0.12); border-color: rgba(45, 212, 191, 0.36); }
+    .nw-trust.needs { color: #fecaca; background: rgba(248, 113, 113, 0.10); border-color: rgba(248, 113, 113, 0.34); }
+    .nw-skill-steps { display: grid; gap: 7px; margin: 11px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+    .nw-skill-steps li { display: flex; align-items: center; gap: 8px; opacity: 0.6; transition: opacity 0.25s, color 0.25s; }
+    .nw-step-tick { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(241, 245, 255, 0.26); font-size: 10px; line-height: 1; color: transparent;
+      transition: background 0.25s, border-color 0.25s, color 0.25s; }
+    .nw-skill-steps li.done { opacity: 1; color: #e6f0ff; }
+    .nw-skill-steps li.done .nw-step-tick { background: linear-gradient(135deg, #5fd6cd, #6f9bff); border-color: transparent; color: #071022; }
+    .nw-skill-check { display: none; align-items: center; gap: 7px; margin: 10px 0 0; font-size: 13.5px; font-weight: 700; color: #86efac; }
+    .nw-skill-check.on { display: inline-flex; animation: nwIn 0.35s ease; }
+    .nw-skill-check::before { content: "✓"; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: rgba(34, 197, 94, 0.2); border: 1px solid rgba(134, 239, 172, 0.55); font-size: 11px; line-height: 1; }
+    @media (max-width: 860px) {
+      .nw-skills { grid-column: auto; grid-template-columns: 1fr; padding: 22px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .nw-card, .nw-skill-steps li, .nw-step-tick { transition: none !important; }
+      .nw-skill-check.on { animation: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -2933,6 +2972,33 @@
               <button type="button" class="btn ghost small" id="nw-think" aria-pressed="false">Make it think</button>
             </div>
           </div>
+        </article>
+
+        <!-- My Skills: a live preview with made-up skills -->
+        <article class="nw-card nw-skills rv" id="nw-skills" aria-labelledby="nw-skills-title">
+          <div class="nw-skills-copy">
+            <div class="nw-preview-tag">Preview · made-up skills</div>
+            <h3 id="nw-skills-title">My Skills you can trust</h3>
+            <p>Show Izuki a task once and it saves the steps. After it works 3 times, it becomes <b>Trusted</b> and runs straight from your steps. This demo uses made-up skills; the real list lives in the app.</p>
+            <button type="button" class="btn primary small nw-skills-try" id="nw-skills-try" aria-controls="nw-skill-trusted" aria-busy="false">Try it</button>
+          </div>
+          <ul class="nw-skills-list" aria-label="Example skills">
+            <li class="nw-skill">
+              <div class="nw-skill-head"><span class="nw-skill-name">File my downloads</span><span class="nw-trust learning">Learning · 1 of 1</span></div>
+            </li>
+            <li class="nw-skill" id="nw-skill-trusted">
+              <div class="nw-skill-head"><span class="nw-skill-name">Open my work apps</span><span class="nw-trust trusted">Trusted · worked 4 of 4</span></div>
+              <ol class="nw-skill-steps">
+                <li><span class="nw-step-tick" aria-hidden="true">✓</span>Opens File Explorer</li>
+                <li><span class="nw-step-tick" aria-hidden="true">✓</span>Opens Slack and your browser</li>
+                <li><span class="nw-step-tick" aria-hidden="true">✓</span>Sees both windows are open</li>
+              </ol>
+              <p class="nw-skill-check" id="nw-skill-check" role="status"></p>
+            </li>
+            <li class="nw-skill">
+              <div class="nw-skill-head"><span class="nw-skill-name">Tidy my desktop</span><span class="nw-trust needs">Needs a look</span></div>
+            </li>
+          </ul>
         </article>
 
         <!-- the Island -->
@@ -5152,6 +5218,43 @@ if (hudBox && wakeBtn) {
     }, { threshold: .2 });
     observer.observe(scene);
   }
+})();
+</script>
+
+<script>
+/* New in Izuki: the My Skills preview. Made-up skills only; the Try it button
+   ticks off each step of the trusted skill, then shows the Checked line. */
+(() => {
+  const btn = document.getElementById("nw-skills-try");
+  const skill = document.getElementById("nw-skill-trusted");
+  const check = document.getElementById("nw-skill-check");
+  if (!btn || !skill || !check) return;
+  const steps = [...skill.querySelectorAll(".nw-skill-steps li")];
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timers = [];
+  const finish = () => {
+    steps.forEach((s) => s.classList.add("done"));
+    check.textContent = "Checked — all three steps worked.";
+    check.classList.add("on");
+    btn.disabled = false;
+    btn.textContent = "Try again";
+    btn.setAttribute("aria-busy", "false");
+  };
+  const run = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    steps.forEach((s) => s.classList.remove("done"));
+    check.classList.remove("on");
+    check.textContent = "";
+    btn.disabled = true;
+    btn.textContent = "Running…";
+    btn.setAttribute("aria-busy", "true");
+    if (reduce) { finish(); return; }
+    const gap = 430;
+    steps.forEach((s, i) => timers.push(setTimeout(() => s.classList.add("done"), 350 + i * gap)));
+    timers.push(setTimeout(finish, 350 + steps.length * gap + 250));
+  };
+  btn.addEventListener("click", run);
 })();
 </script>
 
