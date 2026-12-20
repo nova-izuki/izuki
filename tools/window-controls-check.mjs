@@ -52,6 +52,8 @@ const clickSel = async (selector, nth = 0) => {
   await pause(250);
 };
 const sendStatus = (detail) => evaluate(`window.dispatchEvent(new CustomEvent('izuki-preview:izuki://status', { detail: ${JSON.stringify(detail)} }))`);
+const centerOf = (label) => evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === ${JSON.stringify(label)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+const mouseAt = (x, y) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
 const closeOverlays = async () => {
   for (let i = 0; i < 6; i++) {
     const state = await evaluate(`(() => ({ close: document.querySelectorAll('button[aria-label="Close"]').length, setup: document.body.innerText.includes('How should Izuki think?') }))()`);
@@ -151,6 +153,27 @@ const winInfo = () => evaluate(`(() => {
     assert.equal(wide.overflowX, false, 'no sideways scroll at 1280');
     assert.ok(wide.controlsRight <= 1280, 'the controls stay inside the window at 1280');
 
+    // Keyboard focus ring, hover glass and reduced motion on the keys.
+    const focusRing = await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Minimise'); b.focus(); const s = getComputedStyle(b); const r = { visible: b.matches(':focus-visible'), width: s.outlineWidth, style: s.outlineStyle, offset: s.outlineOffset }; b.blur(); return r; })()`);
+    assert.ok(focusRing.visible, 'Minimise shows a keyboard focus ring');
+    assert.equal(focusRing.width, '2px', 'the focus ring is 2px wide');
+    assert.equal(focusRing.style, 'solid', 'the focus ring is solid');
+    assert.equal(focusRing.offset, '2px', 'the focus ring sits clear of the key');
+    const borderOf = (label) => evaluate(`getComputedStyle([...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === ${JSON.stringify(label)})).borderColor`);
+    const closeAt = await centerOf('Close to tray');
+    const closeRest = await borderOf('Close to tray');
+    await mouseAt(closeAt.x, closeAt.y); await pause(320);
+    const closeHover = await borderOf('Close to tray');
+    await mouseAt(640, 500); await pause(260);
+    assert.notEqual(closeRest, closeHover, 'Close to tray changes on hover');
+    assert.match(closeHover, /255, 95, 122/, 'Close to tray flushes warm rose on hover');
+    await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await pause(120);
+    const calm = await evaluate(`getComputedStyle([...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Minimise')).transitionDuration`);
+    await call('Emulation.setEmulatedMedia', { features: [] });
+    await pause(120);
+    assert.ok(parseFloat(calm) <= 0.01, `reduced motion turns off the key transitions (got ${calm})`);
+
     await size(760, 800); await pause(500);
     const mid = await winInfo();
     assert.equal(mid.min?.text, 'Minimise', 'Minimise keeps its word at 760');
@@ -185,6 +208,16 @@ const winInfo = () => evaluate(`(() => {
     assert.match(work.tuck.title, /Tuck Izuki away/, 'the tuck key has a plain title');
     assert.match(work.tuck.title, /Ctrl\+Alt\+H/, 'the tuck key title names the bring-back shortcut');
     assert.ok(work.tuck.h >= 32 && work.tuck.w >= 120, `Tuck Izuki away is a full-size key (got ${work.tuck.w}x${work.tuck.h})`);
+    const tuckShape = await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('Tuck Izuki away')); const orb = b.querySelector('.izk-tuck-orb'); const o = orb?.getBoundingClientRect(); return { orb: o ? { w: Math.round(o.width), h: Math.round(o.height), animations: orb.getAnimations().length } : null, animated: b.getAnimations().length }; })()`);
+    assert.ok(tuckShape.orb && tuckShape.orb.w === 20 && tuckShape.orb.h === 20, 'Tuck has its 20px app-colour orb');
+    assert.equal(tuckShape.orb.animations + tuckShape.animated, 0, 'the Tuck orb glow is still, so nothing repaints while Izuki waits');
+    const tuckAt = await centerOf('Tuck Izuki away');
+    const tuckRest = await borderOf('Tuck Izuki away');
+    await mouseAt(tuckAt.x, tuckAt.y); await pause(320);
+    const tuckHover = await borderOf('Tuck Izuki away');
+    await mouseAt(640, 500); await pause(260);
+    assert.notEqual(tuckRest, tuckHover, 'Tuck changes on hover');
+    assert.match(tuckHover, /91, 141, 255/, 'Tuck glows in the app colour on hover');
     assert.ok(work.tuck.x >= 0 && work.tuck.right <= 1280 && work.min.right <= 1280 && work.close.right <= 1280, 'all keys stay inside the 1280 window while working');
     assert.equal(work.overflowX, false, 'no sideways scroll at 1280 while working');
     assert.equal(await evaluate('window.__tucked'), 0, 'nothing tucks Izuki before the key is pressed');

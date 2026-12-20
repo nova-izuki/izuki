@@ -211,17 +211,17 @@ export function GlassConfigPanel() {
     <div className="izk-no-drag ml-auto flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1.5">
       <WhatsNewButton onOpen={whatsNew.show} />
       {taskWorking && (
-        <button
-          type="button"
+        <WinButton
           onClick={() => void tuckIzuki()}
+          label="Tuck Izuki away"
+          showLabel
+          tone="tuck"
           title={`Tuck Izuki away — Izuki keeps working. Press ${tuck.key || DEFAULT_TUCK_KEY} to bring it back from any app.`}
-          className="izk-tuck-btn"
         >
           <span className="izk-tuck-orb" aria-hidden="true">
             <ChevronsDown size={12} strokeWidth={3} />
           </span>
-          <span>Tuck Izuki away</span>
-        </button>
+        </WinButton>
       )}
       <WinButton
         onClick={() => void tuckIzuki()}
@@ -237,7 +237,7 @@ export function GlassConfigPanel() {
       >
         {maxed ? <Minimize2 size={13} strokeWidth={2.6} aria-hidden="true" /> : <Maximize2 size={13} strokeWidth={2.6} aria-hidden="true" />}
       </WinButton>
-      <span className="izk-win-apart flex items-center">
+      <span className="izk-win-apart">
         <WinButton
           onClick={() => void windowAction("hide")}
           label="Close to tray"
@@ -387,6 +387,7 @@ function WinButton({
   danger,
   showLabel,
   title,
+  tone,
 }: {
   children: React.ReactNode;
   onClick: () => void;
@@ -396,6 +397,8 @@ function WinButton({
   showLabel?: boolean;
   /** A longer plain explanation; the label stays the spoken name. */
   title?: string;
+  /** The lit working key (Tuck Izuki away). */
+  tone?: "tuck";
 }) {
   return (
     <button
@@ -406,7 +409,8 @@ function WinButton({
       className={cx(
         "izk-key",
         showLabel ? "izk-key--word" : "izk-key--icon",
-        danger && "izk-key--danger"
+        danger && "izk-key--danger",
+        tone === "tuck" && "izk-tuck-btn"
       )}
     >
       {children}
