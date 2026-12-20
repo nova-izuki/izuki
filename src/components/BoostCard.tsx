@@ -1,59 +1,73 @@
-import { useEffect, useRef, useState } from "react";
-import { BellRing, Copy, Gauge, Ghost, Loader2, RefreshCw, Rocket, ShieldCheck, Stethoscope, Trash2, Undo2, Wand2, Zap } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BellRing, Check, CircleCheck, Gauge, Ghost, Loader2, RefreshCw, Rocket, ShieldCheck, Sparkles, Stethoscope, Trash2, TriangleAlert, Undo2, Wand2, Zap } from "lucide-react";
 import { Row, Section, Toggle } from "./ui";
 import { useIzuki } from "../lib/store";
 import { api, emit, EV, IS_TAURI, type BackgroundService, type BoostHealth, type CareCheck, type CareReport, type DeepReport } from "../lib/ipc";
 
 /**
- * PC Care: the health check (pccare.rs — antivirus, firewall, drive health,
- * space, a restart Windows is waiting for, with alerts on the Island) and
- * PC Boost (boost.rs): notice a struggling PC and offer to speed it up —
- * old temp files cleared, hogging background helpers closed, and the heavy
- * app named. Never closes a window you're using.
+ * PC Care: one clear status and one button that does what the PC needs, a row
+ * of health chips (antivirus, firewall, drive, space, updates — each with its
+ * one-tap fix), and one "Look after my PC by itself" switch. The rest sits
+ * under "Choose what it does" and "More tools".
+ *
+ * The engine is unchanged: pccare.rs (health check + alerts), smartcare.rs
+ * (what's slowing the PC and the safe fixes), boost.rs (temp files, background
+ * helpers, bloat, startup, power plan). Never closes a window you're using.
  */
 export function BoostCard() {
   const settings = useIzuki((s) => s.settings);
   const patch = useIzuki((s) => s.patchSettings);
+  /** Still on screen (a check takes seconds; the card may close first). */
+  const mounted = useRef(true);
+  useEffect(() => () => void (mounted.current = false), []);
+
   const [health, setHealth] = useState<BoostHealth | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [report, setReport] = useState<DeepReport | null>(null);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [working, setWorking] = useState("");
-  /** The Recycle Bin: [items, MB] (null until read). */
-  const [bin, setBin] = useState<[number, number] | null>(null);
-  const readBin = () => void api.recycleBinInfo().then(setBin).catch(() => undefined);
-  useEffect(readBin, []);
-  const emptyBin = async () => {
-    // The size right now, not when the card opened.
-    const fresh = await api.recycleBinInfo().catch(() => bin);
-    if (fresh) setBin(fresh);
-    const [items, mb] = fresh ?? [0, 0];
-    if (!items) return;
-    const size = mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
-    if (!window.confirm(`Empty the Recycle Bin for good? ${items} item${items === 1 ? "" : "s"} (${size}) — they can't be restored after this.`)) return;
-    setResult(await api.recycleBinEmpty().catch((e) => String(e)));
-    readBin();
-  };
-  /** Smart Care's diagnosis (null until asked), and the fix being run. */
+
+  /** Smart Care's diagnosis (null until the first look), and the fix being run. */
   const [diag, setDiag] = useState<CareReport | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
+  const [diagFailed, setDiagFailed] = useState(false);
   const [fixing, setFixing] = useState("");
   const [fixSaid, setFixSaid] = useState("");
-  const diagnose = async () => {
+
+  /** The health check (null until read). */
+  const [care, setCare] = useState<CareCheck[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [careFailed, setCareFailed] = useState(false);
+
+  const runCare = async () => {
+    setChecking(true);
+    try {
+      const fresh = await api.pcCareCheck();
+      if (mounted.current) { setCare(fresh); setCareFailed(false); }
+    } catch (e) {
+      if (mounted.current) { setCareFailed(true); setResult(String(e)); }
+    } finally {
+      if (mounted.current) setChecking(false);
+    }
+  };
+
+  const diagnose = async (keepSaid = false) => {
     setDiagnosing(true);
-    setFixSaid("");
+    if (!keepSaid) setFixSaid("");
     try {
       const r = await api.smartcareNow();
-      if (mounted.current) setDiag(r);
+      if (mounted.current) { setDiag(r); setDiagFailed(false); }
     } catch (e) {
-      if (mounted.current) setFixSaid(String(e));
+      if (mounted.current) { setDiagFailed(true); setFixSaid(String(e)); }
     } finally {
       if (mounted.current) setDiagnosing(false);
     }
   };
+
   const runFix = async (op: string) => {
     setFixing(op);
+    setFixSaid("");
     try {
       const said = await api.smartcareFix(op);
       if (mounted.current) setFixSaid(said);
@@ -62,33 +76,55 @@ export function BoostCard() {
     } finally {
       if (mounted.current) setFixing("");
     }
-  };
-  /** The health check (null until read). */
-  const [care, setCare] = useState<CareCheck[] | null>(null);
-  const [checking, setChecking] = useState(false);
-  /** Still on screen (a check takes seconds; the card may close first). */
-  const mounted = useRef(true);
-  useEffect(() => () => void (mounted.current = false), []);
-  const runCare = async () => {
-    setChecking(true);
-    try {
-      const fresh = await api.pcCareCheck();
-      if (mounted.current) setCare(fresh);
-    } catch (e) {
-      if (mounted.current) setResult(String(e));
-    } finally {
-      if (mounted.current) setChecking(false);
+    if (mounted.current) {
+      // A fresh look shows whether the fix helped; keep its result line.
+      void diagnose(true);
+      void runCare();
     }
   };
-  // The last check at once; a fresh one if none has run yet.
+
+  /** A health-check fix: an Island action, or a word to Chat when it needs one. */
+  const applyCareFix = async (c: CareCheck) => {
+    if (!c.fix) return;
+    const op = c.fix[1];
+    if (op.startsWith("ask:")) {
+      emit(EV.runChat, { id: Date.now(), text: op.slice(4) });
+      return;
+    }
+    setFixing("care");
+    setFixSaid("");
+    try {
+      const said = await api.activityDo(op);
+      if (mounted.current) setFixSaid(said || "Done.");
+    } catch (e) {
+      if (mounted.current) setFixSaid(String(e));
+    } finally {
+      if (mounted.current) setFixing("");
+    }
+    if (mounted.current) void runCare();
+  };
+
+  const recheckAll = async () => {
+    setFixSaid("");
+    await Promise.all([runCare(), diagnose(true)]);
+    void api.boostHealth().then((h) => mounted.current && setHealth(h)).catch(() => undefined);
+  };
+
+  // The last health check at once; a fresh one if none has run yet. Also look
+  // for what might be slowing the PC, so the top status knows the answer.
   useEffect(() => {
     void api.pcCareLast().then((last) => {
       if (!mounted.current) return;
       if (last) setCare(last);
       else void runCare();
-    }).catch(() => undefined);
+    }).catch(() => {
+      // If the saved check can't be read, run a fresh one instead of waiting forever.
+      if (mounted.current) void runCare();
+    });
+    void diagnose();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   /** Background services worth turning off (null until looked for). */
   const [svcs, setSvcs] = useState<BackgroundService[] | null>(null);
   const [svcPick, setSvcPick] = useState<Record<string, boolean>>({});
@@ -130,12 +166,8 @@ export function BoostCard() {
     } finally {
       if (mounted.current) setSvcBusy(false);
     }
-    void findServices();
   };
-  const fixIt = (op: string) => {
-    if (op.startsWith("ask:")) void emit(EV.runChat, { id: Date.now(), text: op.slice(4) });
-    else void api.activityDo(op);
-  };
+
   /** 24/7 PC fast, live (refreshed while the card is open). */
   const [live, setLive] = useState<{ looked_secs_ago: number | null; done_secs_ago: number | null; done: string | null } | null>(null);
   useEffect(() => {
@@ -145,6 +177,7 @@ export function BoostCard() {
     return () => clearInterval(t);
   }, []);
   const ago = (s: number) => (s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`);
+
   const [powerPlan, setPowerPlan] = useState("loading");
   const [powerBusy, setPowerBusy] = useState(false);
   const changingPower = useRef(false);
@@ -152,25 +185,46 @@ export function BoostCard() {
 
   // Read Windows itself; a saved checkbox is not proof of the active plan.
   useEffect(() => {
-    let alive=true;
-    const read=()=>{ if(changingPower.current)return; const generation=++powerGeneration.current; void api.boostActivePowerPlan().then(plan=>{
-      if(alive&&generation===powerGeneration.current) { setPowerPlan(plan); patch({pc_boost_power_plan:plan==="high"}); }
-    }).catch(()=>{if(alive&&generation===powerGeneration.current)setPowerPlan("unknown");}); };
-    read();window.addEventListener("focus",read);
-    return()=>{alive=false;window.removeEventListener("focus",read);};
-  },[patch]);
+    let alive = true;
+    const read = () => {
+      if (changingPower.current) return;
+      const generation = ++powerGeneration.current;
+      void api.boostActivePowerPlan().then((plan) => {
+        if (alive && generation === powerGeneration.current) {
+          setPowerPlan(plan);
+          patch({ pc_boost_power_plan: plan === "high" });
+        }
+      }).catch(() => {
+        if (alive && generation === powerGeneration.current) setPowerPlan("unknown");
+      });
+    };
+    read();
+    window.addEventListener("focus", read);
+    return () => { alive = false; window.removeEventListener("focus", read); };
+  }, [patch]);
+
   const changePower = async (on: boolean) => {
-    if(changingPower.current)return;
-    changingPower.current=true;powerGeneration.current++;setPowerBusy(true);setResult("");
+    if (changingPower.current) return;
+    changingPower.current = true;
+    powerGeneration.current++;
+    setPowerBusy(true);
+    setResult("");
     try {
-      const actual=await api.boostPowerPlan(on);
-      setPowerPlan(actual);patch({pc_boost_power_plan:actual==="high"});
-      setResult(actual==="high" ? "Windows confirmed High Performance. This can use more battery and increase heat." : "Windows confirmed Balanced.");
-    } catch(e) {
+      const actual = await api.boostPowerPlan(on);
+      setPowerPlan(actual);
+      patch({ pc_boost_power_plan: actual === "high" });
+      setResult(actual === "high" ? "Windows confirmed High Performance. This can use more battery and increase heat." : "Windows confirmed Balanced.");
+    } catch (e) {
       setResult(String(e));
-      try { const actual=await api.boostActivePowerPlan();setPowerPlan(actual);patch({pc_boost_power_plan:actual==="high"}); }
-      catch { setPowerPlan("unknown"); }
-    } finally { changingPower.current=false;setPowerBusy(false); }
+      try {
+        const actual = await api.boostActivePowerPlan();
+        setPowerPlan(actual);
+        patch({ pc_boost_power_plan: actual === "high" });
+      } catch { setPowerPlan("unknown"); }
+    } finally {
+      changingPower.current = false;
+      setPowerBusy(false);
+    }
   };
 
   // A live look while the card is open (two samples to measure the processor).
@@ -246,7 +300,7 @@ export function BoostCard() {
         <div className="mb-1 text-[11px] font-semibold text-izk-ink">{title}</div>
         <div className="flex flex-wrap gap-1">
           {items.map((i) => (
-            <label key={i.id} className={`izk-pill izk-no-drag flex cursor-pointer items-center gap-1 px-2 py-0.5 text-[10.5px] ${picked[i.id] ? "border-izk-teal/60 bg-izk-teal/10" : ""}`} title={i.scope === "all" ? "For all users — needs Windows' permission (Deeper clean)" : undefined}>
+            <label key={i.id} className={`izk-pill izk-no-drag flex cursor-pointer items-center gap-1 px-2 py-0.5 text-[10.5px] ${picked[i.id] ? "border-izk-teal/60 bg-izk-teal/10" : ""}`} title={i.scope === "all" ? "For all users (asks for permission)" : undefined}>
               <input type="checkbox" checked={!!picked[i.id]} onChange={(e) => setPicked((p) => ({ ...p, [i.id]: e.target.checked }))} className="accent-izk-teal" />
               {i.name}{i.scope === "all" ? " 🔒" : ""}
             </label>
@@ -273,208 +327,156 @@ export function BoostCard() {
     </div>
   );
 
+  // One clear status and one main button, chosen in the same order: what
+  // Smart Care found comes first, then a failed health check, then a
+  // struggling PC, and "healthy" only when everything is fine. The button
+  // always does the fix for the problem the status names (or a full speed-up
+  // when that problem has no one-tap fix).
+  const failed = (care ?? []).filter((c) => !c.ok);
+  const serious = (diag?.causes ?? []).filter((c) => c.key !== "fine" && (c.level === "bad" || c.level === "warn"));
+  const topCause = serious.find((c) => c.level === "bad") ?? serious[0] ?? null;
+  const causeFix = topCause?.fix ?? null;
+  const careFix = failed.find((c) => c.fix) ?? null;
+  const waiting = (care === null && checking) || (diag === null && diagnosing);
+
+  let tone: "ok" | "warn" | "bad" | "wait" | "error" = "wait";
+  let title = "Checking your PC…";
+  let sub = "A quick look at speed and safety.";
+  if (topCause) {
+    tone = topCause.level === "bad" ? "bad" : "warn";
+    title = topCause.title;
+    sub = topCause.why;
+  } else if (failed.length > 0) {
+    const first = failed[0];
+    tone = "warn";
+    title = first.key.startsWith("space") ? `${first.label.replace(/^Space on\s+/i, "")} is nearly full` : `${first.label} needs attention`;
+    sub = failed.length > 1 ? `${first.detail} And ${failed.length - 1} more to look at.` : first.detail;
+  } else if (health?.lagging) {
+    tone = "warn";
+    title = "Your PC is struggling right now";
+    sub = health.hogs.length > 0 ? `${health.hogs[0].name} is using the most memory.` : "Memory or the processor is under pressure.";
+  } else if (care !== null && diag !== null) {
+    tone = "ok";
+    title = "Your PC is healthy";
+    sub = "Antivirus, firewall, drive, space and updates look good. Nothing is slowing it down.";
+  }
+  if (waiting && tone === "wait") sub = "This takes a few seconds.";
+  // A check that failed (and nothing else to show) must say so, never spin.
+  if (!waiting && tone === "wait" && ((care === null && careFailed) || (diag === null && diagFailed))) {
+    tone = "error";
+    title = "Couldn't check your PC";
+    sub = "Something went wrong. Press Check again.";
+  }
+
+  const hero: { ring: string; icon: ReactNode } =
+    tone === "ok"
+      ? { ring: "bg-izk-teal/15 text-izk-teal", icon: <CircleCheck size={18} strokeWidth={2.3} /> }
+      : tone === "warn"
+        ? { ring: "bg-amber-300/15 text-amber-300", icon: <TriangleAlert size={18} strokeWidth={2.3} /> }
+        : tone === "bad" || tone === "error"
+          ? { ring: "bg-izk-danger/15 text-izk-danger", icon: <TriangleAlert size={18} strokeWidth={2.3} /> }
+          : { ring: "bg-white/10 text-izk-muted", icon: <Loader2 size={18} className="animate-spin" /> };
+
+  // The one main button: the fix for the problem named above. If Smart Care's
+  // top cause has no one-tap fix, it is a full speed-up instead of quietly
+  // fixing something else.
+  const mainAction: { kind: string; label: string; icon: ReactNode; spinning: boolean; disabled: boolean; run: () => Promise<void> | void } = causeFix
+    ? {
+        kind: "cause",
+        label: fixing === causeFix.op ? "Fixing…" : causeFix.label,
+        icon: <Sparkles size={13} strokeWidth={2.4} />,
+        spinning: fixing === causeFix.op,
+        disabled: !!fixing || busy,
+        run: () => runFix(causeFix.op),
+      }
+    : topCause
+      ? {
+          kind: "boost",
+          label: busy ? "Cleaning…" : "Make my PC fast",
+          icon: <Rocket size={13} strokeWidth={2.4} />,
+          spinning: busy,
+          disabled: !!fixing || busy || working === "remove",
+          run: boost,
+        }
+      : careFix
+        ? {
+            kind: "care",
+            label: fixing === "care" ? "Fixing…" : careFix.fix![0],
+            icon: <Sparkles size={13} strokeWidth={2.4} />,
+            spinning: fixing === "care",
+            disabled: !!fixing || busy,
+            run: () => applyCareFix(careFix),
+          }
+        : {
+            kind: "boost",
+            label: busy ? "Cleaning…" : "Make my PC fast",
+            icon: <Rocket size={13} strokeWidth={2.4} />,
+            spinning: busy,
+            disabled: !!fixing || busy || working === "remove",
+            run: boost,
+          };
+
+  // "Look after my PC by itself" owns the PC-speed care only: Smart Care's
+  // auto-care (`pc_boost_auto`) and closing helpers left behind
+  // (`close_orphans_auto`). Duplicate downloads, old Recycle Bin items and
+  // temp files belong to "Keep it clean by itself" on the Files tab, so the
+  // two switches never fight over the same setting.
+  const autoOn = settings.pc_boost_auto && settings.close_orphans_auto;
+  const autoSome = settings.pc_boost_auto || settings.close_orphans_auto;
+  const setAuto = (v: boolean) => patch({ pc_boost_auto: v, close_orphans_auto: v });
+
   return (
-    <Section id="settings-boost" title="PC Care" hint="Keeps your PC safe and quick: watches antivirus, firewall, drives and space, notices when it's struggling and speeds it up — never closes a window you're using.">
-      <div className="izk-inset mb-2 rounded-[14px] p-2.5">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[12px] font-semibold">
-            <ShieldCheck size={14} strokeWidth={2.3} className="text-izk-teal" /> Health check
-          </span>
-          <button type="button" onClick={() => void runCare()} disabled={checking} className="izk-pill izk-no-drag flex h-[26px] items-center gap-1 px-2.5 text-[11px] disabled:opacity-60">
-            {checking ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} {checking ? "Checking…" : "Check now"}
+    <Section id="settings-boost" title="PC Care" hint="One button does what your PC needs. It never closes a window you're using or deletes your files.">
+      {/* One clear status at the top. */}
+      <div
+        className={`izk-inset mb-2 rounded-[14px] p-3 ${tone === "ok" ? "border border-izk-teal/25" : tone === "warn" ? "border border-amber-300/25" : (tone === "bad" || tone === "error") ? "border border-izk-danger/30" : ""}`}
+        data-izk-pc-status={tone}
+      >
+        <div className="flex items-start gap-2.5">
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${hero.ring}`} aria-hidden>{hero.icon}</span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold leading-snug text-izk-ink" data-izk-pc-title="">{title}</div>
+            <div className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">{sub}</div>
+          </div>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void mainAction.run()}
+            disabled={mainAction.disabled}
+            data-izk-pc-main={mainAction.kind}
+            className="izk-btn-primary izk-no-drag flex h-[32px] items-center gap-1.5 rounded-full px-3.5 text-[12px] disabled:opacity-50"
+          >
+            {mainAction.spinning ? <Loader2 size={13} className="animate-spin" /> : mainAction.icon}
+            {mainAction.label}
+          </button>
+          <button type="button" onClick={() => void recheckAll()} disabled={checking || diagnosing} className="izk-pill izk-no-drag flex h-[30px] items-center gap-1.5 px-3 text-[11.5px] disabled:opacity-40">
+            {checking || diagnosing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} strokeWidth={2.4} />}
+            Check again
           </button>
         </div>
-        {care === null ? (
-          <div className="py-1 text-[11px] text-izk-muted">{checking ? "Asking Windows…" : "Not checked yet."}</div>
-        ) : (
-          care.map((c) => (
-            <div key={c.key} className="flex items-start gap-2 border-t border-white/5 py-1.5 first:border-t-0">
-              <span className="mt-[1px] text-[12px]" aria-hidden>{c.ok ? "✅" : "⚠️"}</span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[11.5px] font-medium">{c.label}</div>
-                <div className={"text-[10.5px] leading-snug " + (c.ok ? "text-izk-muted" : "text-amber-300/90")}>{c.detail}</div>
-              </div>
-              {c.fix && (
-                <button type="button" onClick={() => fixIt(c.fix![1])} className="izk-pill izk-no-drag h-[24px] shrink-0 px-2 text-[10.5px] font-semibold">
-                  {c.fix[0]}
-                </button>
-              )}
-            </div>
-          ))
+        {fixSaid && <div className="mt-2 whitespace-pre-line text-[11.5px] leading-snug text-izk-ink" role="status">{fixSaid}</div>}
+        {health && (
+          <div className="mt-3 flex gap-3 border-t border-white/5 pt-2.5">
+            {meter("Processor", health.cpu)}
+            {meter("Memory", health.ram)}
+          </div>
         )}
-      </div>
-      <div className="izk-inset mb-2 rounded-[14px] p-2.5">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[12px] font-semibold">
-            <ShieldCheck size={14} strokeWidth={2.3} className="text-izk-teal" /> Background services
-          </span>
-          <button type="button" onClick={() => void findServices()} disabled={svcBusy} className="izk-pill izk-no-drag flex h-[26px] items-center gap-1 px-2.5 text-[11px] disabled:opacity-60">
-            {svcBusy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} {svcs ? "Look again" : "Find unneeded ones"}
-          </button>
-        </div>
-        <p className="mb-1.5 text-[10.5px] leading-snug text-izk-muted">
-          Every service running in the background that you don't use is one more way in for an attacker. Izuki only ever touches a short, known list: each one starts only when something needs it, and the ones that just open a door (like Remote Registry) are switched off. Windows asks your permission once, and Undo puts them back.
-        </p>
-        {svcs && svcs.length === 0 && <div className="py-1 text-[11px] text-izk-muted">✅ Already lean — none of the usual unneeded services are running.</div>}
-        {svcs?.map((s) => (
-          <label key={s.id} className="flex cursor-pointer items-start gap-2 border-t border-white/5 py-1.5 first:border-t-0">
-            <input type="checkbox" className="mt-[3px]" checked={!!svcPick[s.id]} onChange={(e) => setSvcPick((p) => ({ ...p, [s.id]: e.target.checked }))} />
-            <div className="min-w-0 flex-1">
-              <div className="text-[11.5px] font-medium">
-                {s.name} <span className="text-[10px] font-normal text-izk-muted">· {s.kind}{s.running ? " · running" : ""}</span>
-              </div>
-              <div className="text-[10.5px] leading-snug text-izk-muted">{s.why}</div>
-              {s.only_if && <div className="text-[10.5px] leading-snug text-amber-300/90">{s.only_if}</div>}
-            </div>
-          </label>
-        ))}
-        {svcs && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {svcs.length > 0 && (
-              <button type="button" onClick={() => void quietServices()} disabled={svcBusy || !svcs.some((s) => svcPick[s.id])} className="izk-pill izk-no-drag h-[28px] px-3 text-[11px] font-semibold disabled:opacity-50">
-                Turn off {svcs.filter((s) => svcPick[s.id]).length}
-              </button>
-            )}
-            <button type="button" onClick={() => void undoServices()} disabled={svcBusy} className="izk-pill izk-no-drag flex h-[28px] items-center gap-1 px-3 text-[11px] disabled:opacity-50">
-              <Undo2 size={12} /> Undo
-            </button>
+        {health && health.hogs.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {health.hogs.slice(0, 4).map((h) => (
+              <span key={`${h.name}-${h.window}`} className="izk-inset rounded-full px-2 py-0.5 text-[10.5px] text-izk-muted">
+                {h.window ? "🪟" : "⚙️"} {h.name} · {h.mem_mb >= 1024 ? `${(h.mem_mb / 1024).toFixed(1)} GB` : `${h.mem_mb} MB`}
+                {h.cpu >= 5 ? ` · ${Math.round(h.cpu)}%` : ""}
+              </span>
+            ))}
           </div>
         )}
       </div>
-      <Row label="Alert me when something needs attention" hint="Antivirus or firewall off, a drive filling up or failing, a restart Windows is waiting for — the Island says so, with the fix. Checked quietly every few hours." icon={<BellRing size={14} strokeWidth={2.3} />}>
-        <Toggle checked={settings.pc_care_alerts} onChange={(v) => patch({ pc_care_alerts: v })} />
-      </Row>
-      <div className="izk-divider" />
-      <div className="izk-inset mb-2 rounded-[14px] p-2.5">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[12px] font-semibold">
-            <Stethoscope size={14} strokeWidth={2.3} className="text-izk-teal" /> What's slowing my PC?
-          </span>
-          <button type="button" onClick={() => void diagnose()} disabled={diagnosing} className="izk-pill izk-no-drag flex h-[26px] items-center gap-1 px-2.5 text-[11px] disabled:opacity-60">
-            {diagnosing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} {diagnosing ? "Looking…" : diag ? "Look again" : "Find out"}
-          </button>
-        </div>
-        {!diag && !diagnosing && (
-          <p className="text-[10.5px] leading-snug text-izk-muted">
-            Looks at the disk, memory, the processor over the last minute, which apps are behind each, and Izuki's own share, then says what would actually help. It changes nothing.
-          </p>
-        )}
-        {diag?.causes.map((c, i) => (
-          <div key={`${c.key}-${i}`} className="flex items-start gap-2 border-t border-white/5 py-1.5 first:border-t-0">
-            <span className="mt-[1px] text-[12px]" aria-hidden>{c.level === "bad" ? "🔴" : c.level === "warn" ? "🟡" : c.key === "fine" ? "✅" : "ℹ️"}</span>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11.5px] font-medium">{c.title}</div>
-              <div className="text-[10.5px] leading-snug text-izk-muted">{c.why}</div>
-            </div>
-            {c.fix && (
-              <button type="button" onClick={() => void runFix(c.fix!.op)} disabled={!!fixing} title={c.fix.risk === "look" ? "Only looks or opens a settings page" : c.fix.risk === "safe" ? "Undoes itself" : "Asks first"} className="izk-pill izk-no-drag h-[24px] shrink-0 px-2 text-[10.5px] font-semibold disabled:opacity-50">
-                {fixing === c.fix.op ? <Loader2 size={11} className="animate-spin" /> : c.fix.label}
-              </button>
-            )}
-          </div>
-        ))}
-        {diag && diag.readings.looks < 6 && (
-          <p className="mt-1 text-[10.5px] leading-snug text-izk-muted">Smart Care hasn't watched for a minute yet, so the processor reading is a single look: turn on Smart Care below for a steadier one.</p>
-        )}
-        {fixSaid && <p className="mt-1.5 whitespace-pre-line text-[11px] leading-snug text-izk-ink">{fixSaid}</p>}
-      </div>
-      {health && (
-        <div className="mb-2 flex gap-3">
-          {meter("Processor", health.cpu)}
-          {meter("Memory", health.ram)}
-        </div>
-      )}
-      {health && health.hogs.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-1">
-          {health.hogs.slice(0, 4).map((h) => (
-            <span key={`${h.name}-${h.window}`} className="izk-inset rounded-full px-2 py-0.5 text-[10.5px] text-izk-muted">
-              {h.window ? "🪟" : "⚙️"} {h.name} · {h.mem_mb >= 1024 ? `${(h.mem_mb / 1024).toFixed(1)} GB` : `${h.mem_mb} MB`}
-              {h.cpu >= 5 ? ` · ${Math.round(h.cpu)}%` : ""}
-            </span>
-          ))}
-        </div>
-      )}
-      <Row label="Smart Care: watch and explain" hint="A few cheap readings every 5 seconds, nothing more. When the PC stays slow, the Island says what's behind it (a full drive, memory, a busy app) and what would help. A build or test run isn't flagged: that's work. Changes nothing by itself." icon={<Gauge size={14} strokeWidth={2.3} />}>
-        <Toggle checked={settings.pc_boost} onChange={(v) => patch({ pc_boost: v })} />
-      </Row>
-      <div className="izk-divider" />
-      <Row
-        label="Auto Care: fix the safe things by itself"
-        hint="When your PC stays slow, Izuki fixes only the safe causes it finds: closes a background updater that's hogging it (they restart when needed) and frees memory from idle apps when memory is short. A minute later it checks whether that helped, and stops doing what doesn't. It never deletes your files, stops a build or closes a window. Plus a quiet tidy of old temp files once a day."
-        icon={<Wand2 size={14} strokeWidth={2.3} />}
-      >
-        <Toggle checked={settings.pc_boost_auto} onChange={(v) => patch({ pc_boost_auto: v })} />
-      </Row>
-      {settings.pc_boost_auto && live && (
-        <div className="-mt-1 mb-2 flex items-start gap-1.5 pl-7 text-[10.5px] leading-snug text-izk-muted">
-          <span className={"mt-[3px] inline-block h-1.5 w-1.5 shrink-0 rounded-full " + (live.looked_secs_ago !== null && live.looked_secs_ago < 30 ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" : "bg-amber-400")} />
-          <span>
-            {live.looked_secs_ago === null ? "Starting up…" : live.looked_secs_ago < 30 ? `Running — checked ${live.looked_secs_ago}s ago` : "No recent check — it may be paused"}
-            {live.done && live.done_secs_ago !== null ? ` · last clean ${ago(live.done_secs_ago)}: ${live.done.replace(/^Done — /, "").split(". ")[0]}` : " · nothing needed cleaning yet"}
-          </span>
-        </div>
-      )}
-      <Row
-        label="Clear duplicate downloads"
-        hint="Once a day, and when you press Make my PC fast, extra copies of a download (like “report (1).pdf” next to “report.pdf”) go to the Recycle Bin, so you can restore them. Files you named differently are never touched."
-        icon={<Copy size={14} strokeWidth={2.3} />}
-      >
-        <Toggle checked={settings.tidy_dupes_auto} onChange={(v) => patch({ tidy_dupes_auto: v })} />
-      </Row>
-      <Row
-        label="Clear old Recycle Bin items"
-        hint="Once a day, anything that has sat in the Recycle Bin for 30 days or more is deleted for good. Newer things stay, so you always have a month to change your mind."
-        icon={<Trash2 size={14} strokeWidth={2.3} />}
-      >
-        <Toggle checked={settings.tidy_recycle_auto} onChange={(v) => patch({ tidy_recycle_auto: v })} />
-      </Row>
-      <Row
-        label="Close helpers left behind"
-        hint="A background helper that has had no window at all for ten minutes is closed — the kind left over when its app crashed or shut down. They start again when they're needed, and nothing with a window, plus every system and security process, is ever touched."
-        icon={<Ghost size={14} strokeWidth={2.3} />}
-      >
-        <Toggle checked={settings.close_orphans_auto} onChange={(v) => patch({ close_orphans_auto: v })} />
-      </Row>
-      {bin && bin[0] > 0 && (
-        <div className="mt-1 flex items-center justify-between gap-2 rounded-[12px] bg-white/[0.04] px-3 py-2 text-[11.5px] text-izk-muted">
-          <span>Recycle Bin: {bin[0]} item{bin[0] === 1 ? "" : "s"} · {bin[1] >= 1024 ? `${(bin[1] / 1024).toFixed(1)} GB` : `${bin[1]} MB`}</span>
-          <button type="button" onClick={() => void emptyBin()} className="rounded-full bg-izk-danger/12 px-2.5 py-1 text-[11px] font-semibold text-izk-danger hover:bg-izk-danger/22">Empty it</button>
-        </div>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void boost()}
-          disabled={busy}
-          className="izk-btn-primary izk-no-drag flex h-[32px] items-center gap-1.5 rounded-full px-3.5 text-[12px] disabled:opacity-50"
-        >
-          {busy ? <Loader2 size={13} className="animate-spin" /> : <Rocket size={13} strokeWidth={2.4} />} {busy ? "Cleaning…" : "Make my PC fast"}
-        </button>
-        <button type="button" onClick={() => void deeper()} disabled={!!working || busy} title="Windows' own temp, old update downloads, delivery cache — Windows asks permission once" className="izk-pill izk-no-drag flex h-[32px] items-center gap-1.5 px-3 text-[11.5px] disabled:opacity-50">
-          {working === "admin" ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />} Deeper clean
-        </button>
-        <span className="flex items-center gap-1 text-[10.5px] text-izk-muted">
-          <Zap size={11} strokeWidth={2.4} /> Or say "make my PC fast" · "remove the bloatware"
-        </span>
-      </div>
-      {/* Power plan toggle */}
-      <Row
-        label="High Performance mode"
-        hint="Manual Windows plan: on selects High Performance; off selects Balanced. May use more battery and produce more heat; speed gains depend on your PC."
-        icon={<Zap size={14} strokeWidth={2.3} />}
-      >
-        <Toggle
-          checked={powerPlan==="high"}
-          disabled={!IS_TAURI || powerBusy || powerPlan==="loading" || powerPlan==="unknown"}
-          onChange={v=>void changePower(v)}
-        />
-      </Row>
-      <p className="mt-1 text-[10.5px] text-izk-muted" role="status">
-        {powerBusy ? "Checking the Windows change…" : powerPlan==="loading" ? "Reading Windows power plan…" : powerPlan==="high" ? "Active plan: High Performance" : powerPlan==="balanced" ? "Active plan: Balanced" : powerPlan==="other" ? "Active plan: another Windows plan (unchanged)." : "Power plan unavailable. Reopen this settings page to retry."}
-      </p>
-      {result && <p className="mt-2 text-[11.5px] leading-snug text-izk-ink">{result}</p>}
+
+      {result && <p className="mb-2 text-[11.5px] leading-snug text-izk-ink" role="status">{result}</p>}
       {report && (report.bloat.length > 0 || report.startup.length > 0) && (
-        <div className="mt-2 rounded-[12px] border border-white/10 bg-white/5 p-2.5">
+        <div className="mb-2 rounded-[12px] border border-white/10 bg-white/5 p-2.5">
           {list("Bloatware (removed for you — reinstall from the Store any time)", report.bloat)}
           {list("Slowing your startup (switched off like Task Manager does — undo any time)", report.startup)}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -484,9 +486,184 @@ export function BoostCard() {
           </div>
         </div>
       )}
-      <button type="button" onClick={() => void undo()} disabled={!!working} className="mt-2 flex items-center gap-1 text-[10.5px] text-izk-muted underline-offset-2 hover:text-izk-ink hover:underline">
-        <Undo2 size={11} /> Turn the startup apps I switched off back on
-      </button>
+
+      {/* PC Care's checks: one chip each, with its one-tap fix. */}
+      <div className="mb-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="PC health checks" data-izk-pc-chips={care ? care.length : 0}>
+        {care === null ? (
+          <span className="text-[11px] text-izk-muted">{checking ? "Asking Windows…" : "Not checked yet."}</span>
+        ) : (
+          care.map((c) =>
+            c.ok ? (
+              <span key={c.key} title={c.detail} data-izk-pc-chip="ok" className="izk-pill flex items-center gap-1 px-2 py-1 text-[10.5px] text-izk-muted">
+                <Check size={11} strokeWidth={2.6} className="text-izk-teal" aria-hidden /> {c.label}
+              </span>
+            ) : (
+              <button
+                key={c.key}
+                type="button"
+                title={c.detail}
+                aria-label={c.fix ? `${c.label} ${c.fix[0]}` : c.label}
+                disabled={!c.fix || !!fixing}
+                onClick={() => void applyCareFix(c)}
+                data-izk-pc-chip="fix"
+                className="izk-pill izk-no-drag flex items-center gap-1 border-amber-300/40 bg-amber-300/10 px-2 py-1 text-[10.5px] font-medium text-amber-200 disabled:opacity-60"
+              >
+                {fixing === "care" ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <TriangleAlert size={11} strokeWidth={2.4} aria-hidden />}
+                {c.label}{c.fix ? ` · ${c.fix[0]}` : ""}
+              </button>
+            ),
+          )
+        )}
+      </div>
+
+      {/* The one everyday switch. */}
+      <Row
+        label="Look after my PC by itself"
+        hint="Safe fixes on its own: closes a background updater that's hogging your PC, frees memory when it's short, and closes helpers left behind. Your own files are never deleted."
+        icon={<Wand2 size={14} strokeWidth={2.3} />}
+      >
+        <Toggle checked={autoOn} label="Look after my PC by itself" onChange={setAuto} />
+      </Row>
+      {autoSome && !autoOn && (
+        <div className="-mt-1 mb-1 pl-7 text-[10.5px] text-izk-muted">Partly on — choose what it does below.</div>
+      )}
+      {settings.pc_boost_auto && live && (
+        <div className="-mt-1 mb-2 flex items-start gap-1.5 pl-7 text-[10.5px] leading-snug text-izk-muted">
+          <span className={"mt-[3px] inline-block h-1.5 w-1.5 shrink-0 rounded-full " + (live.looked_secs_ago !== null && live.looked_secs_ago < 30 ? "bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" : "bg-amber-400")} />
+          <span>
+            {live.looked_secs_ago === null ? "Starting up…" : live.looked_secs_ago < 30 ? `Running — checked ${live.looked_secs_ago}s ago` : "No recent check — it may be paused"}
+            {live.done && live.done_secs_ago !== null ? ` · last clean ${ago(live.done_secs_ago)}: ${live.done.replace(/^Done — /, "").split(". ")[0]}` : " · nothing needed cleaning yet"}
+          </span>
+        </div>
+      )}
+
+      <details className="group izk-inset mb-2 rounded-[14px] px-2.5 py-1.5" data-izk-pc-choose="">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-[11.5px] font-semibold text-izk-ink [&::-webkit-details-marker]:hidden">
+          <span aria-hidden className="text-[10px] text-izk-muted transition-transform group-open:rotate-90">▶</span>
+          Choose what it does
+        </summary>
+        <div className="pb-1">
+          <Row label="Smart Care: watch and explain" hint="Looks at speed every few seconds. When the PC stays slow, Izuki says why. Changes nothing by itself." icon={<Gauge size={14} strokeWidth={2.3} />}>
+            <Toggle checked={settings.pc_boost} label="Smart Care: watch and explain" onChange={(v) => patch({ pc_boost: v })} />
+          </Row>
+          <Row label="Close helpers left behind" hint="A background helper with no window for ten minutes is closed. It starts again when needed." icon={<Ghost size={14} strokeWidth={2.3} />}>
+            <Toggle checked={settings.close_orphans_auto} label="Close helpers left behind" onChange={(v) => patch({ close_orphans_auto: v })} />
+          </Row>
+          <Row label="Alert me when something needs attention" hint="Antivirus or firewall off, a drive failing, a restart waiting: the Island tells you, with the fix." icon={<BellRing size={14} strokeWidth={2.3} />}>
+            <Toggle checked={settings.pc_care_alerts} label="Alert me when something needs attention" onChange={(v) => patch({ pc_care_alerts: v })} />
+          </Row>
+          <p className="mx-1 my-1.5 text-[10.5px] leading-snug text-izk-muted">
+            Duplicate downloads, old Recycle Bin items and temp files are tidied by “Keep it clean by itself” in Free up space on the Files tab.
+          </p>
+        </div>
+      </details>
+
+      <details className="group izk-inset rounded-[14px] px-2.5 py-1.5" data-izk-pc-more="">
+        <summary className="flex cursor-pointer list-none items-center gap-1.5 py-1 text-[11.5px] font-semibold text-izk-ink [&::-webkit-details-marker]:hidden">
+          <span aria-hidden className="text-[10px] text-izk-muted transition-transform group-open:rotate-90">▶</span>
+          More tools
+          <span className="ml-1 min-w-0 flex-1 truncate text-[10.5px] font-normal text-izk-muted">Why it's slow · Deep clean · Background services · Power plan</span>
+        </summary>
+        <div className="pb-1">
+          <div className="border-b border-white/5 pb-2">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-izk-ink">
+                <Stethoscope size={13} strokeWidth={2.3} className="text-izk-teal" /> What's slowing my PC?
+              </span>
+              <button type="button" onClick={() => void diagnose()} disabled={diagnosing} className="izk-pill izk-no-drag flex h-[26px] items-center gap-1 px-2.5 text-[11px] disabled:opacity-60">
+                {diagnosing ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} {diagnosing ? "Looking…" : "Look again"}
+              </button>
+            </div>
+            {diag ? (
+              diag.causes.map((c, i) => (
+                <div key={`${c.key}-${i}`} className="flex items-start gap-2 border-t border-white/5 py-1.5 first:border-t-0">
+                  <span className="mt-[1px] text-[12px]" aria-hidden>{c.level === "bad" ? "🔴" : c.level === "warn" ? "🟡" : c.key === "fine" ? "✅" : "ℹ️"}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11.5px] font-medium">{c.title}</div>
+                    <div className="text-[10.5px] leading-snug text-izk-muted">{c.why}</div>
+                  </div>
+                  {c.fix && (
+                    <button type="button" onClick={() => void runFix(c.fix!.op)} disabled={!!fixing} title={c.fix.risk === "look" ? "Only looks or opens a settings page" : c.fix.risk === "safe" ? "Undoes itself" : "Asks first"} className="izk-pill izk-no-drag flex h-[24px] shrink-0 items-center gap-1 px-2 text-[10.5px] font-semibold disabled:opacity-50">
+                      {fixing === c.fix!.op ? <Loader2 size={11} className="animate-spin" /> : c.fix.label}
+                    </button>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="py-1 text-[11px] text-izk-muted">{diagnosing ? "Looking at the disk, memory and apps…" : "Not looked yet."}</div>
+            )}
+            {diag && diag.readings.looks < 6 && (
+              <p className="mt-1 text-[10.5px] leading-snug text-izk-muted">Smart Care hasn't watched for a minute yet, so the processor reading is a single look. Turn on Smart Care under Choose what it does for a steadier one.</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-b border-white/5 py-2">
+            <button type="button" onClick={() => void deeper()} disabled={!!working || busy} title="Windows' own temp, old update downloads, delivery cache — Windows asks permission once" className="izk-pill izk-no-drag flex h-[30px] items-center gap-1.5 px-3 text-[11.5px] disabled:opacity-50">
+              {working === "admin" ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} strokeWidth={2.4} />} Deeper clean
+            </button>
+            <span className="text-[10.5px] leading-snug text-izk-muted">Windows' own temp files and old update downloads. Windows asks once.</span>
+          </div>
+
+          <div className="border-b border-white/5 py-2">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-izk-ink">
+                <ShieldCheck size={13} strokeWidth={2.3} className="text-izk-teal" /> Background services
+              </span>
+              <button type="button" onClick={() => void findServices()} disabled={svcBusy} className="izk-pill izk-no-drag flex h-[26px] items-center gap-1 px-2.5 text-[11px] disabled:opacity-60">
+                {svcBusy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} {svcs ? "Look again" : "Find unneeded ones"}
+              </button>
+            </div>
+            <p className="mb-1.5 text-[10.5px] leading-snug text-izk-muted">
+              A background service you don't use is one more way in for an attacker. Izuki only touches a short, known list; each one starts again when something needs it.
+            </p>
+            {svcs && svcs.length === 0 && <div className="py-1 text-[11px] text-izk-muted">✅ Already lean — none of the usual unneeded services are running.</div>}
+            {svcs?.map((s) => (
+              <label key={s.id} className="flex cursor-pointer items-start gap-2 border-t border-white/5 py-1.5 first:border-t-0">
+                <input type="checkbox" className="mt-[3px]" checked={!!svcPick[s.id]} onChange={(e) => setSvcPick((p) => ({ ...p, [s.id]: e.target.checked }))} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11.5px] font-medium">
+                    {s.name} <span className="text-[10px] font-normal text-izk-muted">· {s.kind}{s.running ? " · running" : ""}</span>
+                  </div>
+                  <div className="text-[10.5px] leading-snug text-izk-muted">{s.why}</div>
+                  {s.only_if && <div className="text-[10.5px] leading-snug text-amber-300/90">{s.only_if}</div>}
+                </div>
+              </label>
+            ))}
+            {svcs && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {svcs.length > 0 && (
+                  <button type="button" onClick={() => void quietServices()} disabled={svcBusy || !svcs.some((s) => svcPick[s.id])} className="izk-pill izk-no-drag h-[28px] px-3 text-[11px] font-semibold disabled:opacity-50">
+                    Turn off {svcs.filter((s) => svcPick[s.id]).length}
+                  </button>
+                )}
+                <button type="button" onClick={() => void undoServices()} disabled={svcBusy} className="izk-pill izk-no-drag flex h-[28px] items-center gap-1 px-3 text-[11px] disabled:opacity-50">
+                  <Undo2 size={12} /> Undo
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Power plan toggle */}
+          <Row
+            label="High Performance mode"
+            hint="Manual Windows plan: on selects High Performance; off selects Balanced. May use more battery and produce more heat; speed gains depend on your PC."
+            icon={<Zap size={14} strokeWidth={2.3} />}
+          >
+            <Toggle
+              checked={powerPlan === "high"}
+              label="High Performance mode"
+              disabled={!IS_TAURI || powerBusy || powerPlan === "loading" || powerPlan === "unknown"}
+              onChange={(v) => void changePower(v)}
+            />
+          </Row>
+          <p className="mb-1 text-[10.5px] text-izk-muted" role="status">
+            {powerBusy ? "Checking the Windows change…" : powerPlan === "loading" ? "Reading Windows power plan…" : powerPlan === "high" ? "Active plan: High Performance" : powerPlan === "balanced" ? "Active plan: Balanced" : powerPlan === "unknown" ? "Couldn't read the Windows power plan." : ""}
+          </p>
+          <button type="button" onClick={() => void undo()} disabled={!!working} className="mt-1 flex items-center gap-1 text-[10.5px] text-izk-muted underline-offset-2 hover:text-izk-ink hover:underline">
+            <Undo2 size={11} /> Turn the startup apps I switched off back on
+          </button>
+        </div>
+      </details>
     </Section>
   );
 }
