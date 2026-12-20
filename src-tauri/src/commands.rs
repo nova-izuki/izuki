@@ -1838,6 +1838,12 @@ pub async fn room_agents() -> R<Vec<crate::room::Agent>> {
     blocking(crate::room::agents).await
 }
 
+/// Sign in on an AI's card in the Team tab: opens that AI's own sign-in.
+#[tauri::command]
+pub async fn room_sign_in(app: AppHandle, name: String) -> R<()> {
+    crate::room::sign_in(&app, &name)
+}
+
 /// Nova Notes, newest first.
 #[tauri::command]
 pub async fn notes_list() -> R<Vec<crate::notes::Note>> {

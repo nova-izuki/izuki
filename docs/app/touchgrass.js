@@ -12,6 +12,9 @@
   "use strict";
   let root = null, base = "", pass = "", timer = 0, onPair = () => {}, lastWaiting = new Set();
   let vapid = "", pushOn = false;
+  // Spoke into the team room: its answers are read out for a few minutes
+  // (one after another, never over each other), with the app's own voice.
+  let speakOut = null, voicedUntil = 0, spoken = Promise.resolve();
   const $ = (sel) => root.querySelector(sel);
   const auth = () => ({ Authorization: "Bearer " + pass, "Content-Type": "application/json" });
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -123,7 +126,7 @@
     const heard = (words, done) => {
       const box = $(".tsay");
       box.placeholder = done ? "Say something — start with an AI's name to ask it" : words || "Listening…";
-      if (done && words) { box.value = (box.value.trim() ? box.value.trim() + " " : "") + words; box.focus(); }
+      if (done && words) { box.value = (box.value.trim() ? box.value.trim() + " " : "") + words; box.focus(); voicedUntil = Date.now() + 180000; }
     };
     const stopMic = () => { mic.textContent = "🎤"; mic.setAttribute("aria-label", "Talk instead of typing"); mic.removeAttribute("aria-pressed"); };
     mic.onclick = async () => {
@@ -213,7 +216,10 @@
       const msgs = (v.msgs || []).slice(-40);
       const last = msgs.length ? msgs[msgs.length - 1].at : 0;
       if (last === roomSeen) return;
+      const prev = roomSeen;
       roomSeen = last;
+      const fresh = prev > 0 && Date.now() < voicedUntil ? msgs.filter((m) => m.at > prev && m.from !== "Owner") : [];
+      if (fresh.length && speakOut) spoken = spoken.then(() => speakOut(fresh.map((m) => `${m.from}: ${m.text}`).join("\n"))).catch(() => {});
       const feed = $(".team .feed");
       feed.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg${m.from === "Owner" ? " me" : ""}"><b>${esc(m.from === "Owner" ? "You" : m.from)}</b>${esc(m.text)}</div>`).join("") : `<div class="muted">Nobody's said anything yet.</div>`;
       feed.scrollTop = feed.scrollHeight;
@@ -505,6 +511,7 @@
     base = pcLink.endsWith("/") ? pcLink : pcLink + "/";
     pass = opts.pass || "";
     onPair = opts.onPair || (() => {});
+    speakOut = opts.speak || null;
     if (!root) build();
     root.hidden = false;
     say("");

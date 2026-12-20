@@ -246,6 +246,9 @@ pub struct Agent {
     pub busy: bool,
     /// One plain line for the Team tab.
     pub note: String,
+    /// Its last answer failed because it isn't signed in: the Team tab
+    /// offers its own sign-in.
+    pub sign_in: bool,
 }
 
 #[derive(Default)]
@@ -286,16 +289,17 @@ impl Drop for Done {
 
 pub fn agents() -> Vec<Agent> {
     let busy = IZUKI_BUSY.load(std::sync::atomic::Ordering::SeqCst);
-    let mut out = vec![Agent { name: IZUKI, found: true, answers: true, busy, note: "Answers @Izuki".into() }];
+    let mut out = vec![Agent { name: IZUKI, found: true, answers: true, busy, note: "Answers @Izuki".into(), sign_in: false }];
     for (name, _) in ASKED {
         let found = launcher(name).is_some();
         let (busy, trouble) = with_asking(name, |a| (a.busy, a.trouble.clone()));
+        let sign_in = found && trouble.as_deref() == Some(NOT_SIGNED_IN);
         let note = match (found, trouble) {
             (false, _) => "Not on this PC".to_string(),
             (true, Some(t)) => format!("Couldn't answer last time: {t}"),
             (true, None) => format!("Answers @{name}"),
         };
-        out.push(Agent { name, found, answers: found, busy, note });
+        out.push(Agent { name, found, answers: found, busy, note, sign_in });
     }
     let copilot = crate::mcp::vscode().is_some();
     out.push(Agent {
@@ -304,6 +308,7 @@ pub fn agents() -> Vec<Agent> {
         answers: false,
         busy: false,
         note: if copilot { "Uses Izuki's hands from VS Code after Connect all".into() } else { "Not on this PC".into() },
+        sign_in: false,
     });
     let freebuff = freebuff_found();
     out.push(Agent {
@@ -312,6 +317,7 @@ pub fn agents() -> Vec<Agent> {
         answers: false,
         busy: false,
         note: if freebuff { "Posts here by itself while it works".into() } else { "Not on this PC".into() },
+        sign_in: false,
     });
     out
 }
@@ -354,14 +360,70 @@ fn ask_in_background(app: &AppHandle, name: &'static str, room: &[Msg]) {
     });
 }
 
+/// Why an AI couldn't answer, when the reason is its sign-in.
+const NOT_SIGNED_IN: &str = "it isn't signed in yet. Press Sign in next to it in the Team tab on your PC, then ask again";
+
 /// One plain line about why an AI couldn't answer.
 fn short(t: &str) -> String {
     let lower = t.to_lowercase();
     if lower.contains("auth method") || lower.contains("not logged in") || lower.contains("please log in") || lower.contains("/login") {
-        return "it isn't signed in yet. Sign in to it once in its own app or terminal, then try again".into();
+        return NOT_SIGNED_IN.into();
     }
     let line = t.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
     line.chars().take(160).collect()
+}
+
+/// The owner pressed Sign in on an AI's card: its own sign-in opens in a
+/// window of its own and sends the owner to its website. The owner types
+/// their details there, never into Izuki. Fixed arguments, no shell.
+pub fn sign_in(app: &AppHandle, name: &str) -> Result<(), String> {
+    // A test copy never touches the AIs' own accounts or settings.
+    if crate::instance::name().is_some() {
+        return Err("A test copy doesn't sign in to the AIs. Use the real Izuki.".into());
+    }
+    let Some(&(name, _)) = ASKED.iter().find(|(n, _)| *n == name) else {
+        return Err(format!("{name} signs in in its own app."));
+    };
+    let (program, mut args) = tool_for(name).ok_or_else(|| format!("{name} isn't on this PC."))?;
+    // Gemini has no login command: opened once, it asks how to sign in
+    // ("Sign in with Google").
+    args.extend(sign_in_args(name).iter().map(|a| a.to_string()));
+    let dir = std::env::temp_dir().join("izuki-room-ask");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new(&program);
+    cmd.args(&args).current_dir(&dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE: a window the owner sees
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("Couldn't open {name}'s sign-in: {e}"))?;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        // Window closed: the card stops saying it isn't signed in, and the AI
+        // is asked the room's question again, so nobody has to retype it.
+        // Still not signed in: it says so, and Sign in comes back.
+        with_asking(name, |a| {
+            if a.trouble.as_deref() == Some(NOT_SIGNED_IN) {
+                a.trouble = None;
+            }
+        });
+        let _ = app.emit(AGENTS_EVENT, ());
+        if connected() {
+            ask_in_background(&app, name, &list(20));
+        }
+    });
+    Ok(())
+}
+
+/// Each AI's own sign-in command.
+fn sign_in_args(name: &str) -> &'static [&'static str] {
+    match name {
+        "ChatGPT" => &["login"],
+        "Claude" => &["auth", "login"],
+        _ => &[],
+    }
 }
 
 /// What the AI is told: who it is, that it only talks, and the last few
@@ -591,6 +653,10 @@ mod tests {
         assert!(args[0].ends_with("gemini.js"));
         assert!(from_shim("@echo off", dir).is_none());
         assert!(short("Please set an Auth method in your C:\\x\\.gemini\\settings.json").contains("isn't signed in"), "plain words, no file path");
+        assert_eq!(short("Error: not logged in"), NOT_SIGNED_IN, "the Team tab knows to offer Sign in");
+        assert_eq!(sign_in_args("ChatGPT"), ["login"]);
+        assert_eq!(sign_in_args("Claude"), ["auth", "login"]);
+        assert!(sign_in_args("Gemini").is_empty(), "Gemini asks how to sign in when it opens");
     }
 
     #[test]
