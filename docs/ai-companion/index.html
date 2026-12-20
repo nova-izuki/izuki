@@ -92,93 +92,587 @@
   ]
 }</script>
   <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #eef0ff; background: #04050c; }
+    @font-face { font-family: "Sora"; src: url("../fonts/sora.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
+    @font-face { font-family: "Manrope"; src: url("../fonts/manrope.woff2") format("woff2"); font-weight: 400 700; font-style: normal; font-display: swap; }
+    @font-face { font-family: "JetBrains Mono"; src: url("../fonts/jetbrains-mono-500.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+    :root {
+      color-scheme: dark;
+      --display: "Sora", ui-sans-serif, system-ui, sans-serif;
+      --body: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+      --ground: #05070f;
+      --ink: #f1f5ff;
+      --muted: #a3b2c9;
+      --faint: #74849c;
+      --violet: #9a7dff;
+      --blue: #6f9bff;
+      --teal: #5fd6cd;
+      --grad: linear-gradient(120deg, #9a7dff 0%, #6f9bff 52%, #5fd6cd 100%);
+      --shine: linear-gradient(100deg, #e6f8ff, #a7dcff 48%, #c3b2ff);
+      --line: rgba(241, 245, 255, 0.10);
+      --glass: linear-gradient(160deg, rgba(27, 39, 68, 0.72) 0%, rgba(14, 22, 42, 0.80) 52%, rgba(9, 14, 28, 0.86) 100%);
+      --ease: cubic-bezier(0.16, 1, 0.3, 1);
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; background: radial-gradient(ellipse at top left, #22173d, transparent 65%); }
-    a { color: #91e5f5; text-underline-offset: 4px; }
-    a:focus-visible { outline: 3px solid #91e5f5; outline-offset: 5px; }
-    nav, main, footer { width: min(860px, calc(100% - 40px)); margin: auto; }
-    nav { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 24px 0; }
-    .brand { display: flex; align-items: center; gap: 12px; color: #eef0ff; font-weight: 800; letter-spacing: .2em; text-decoration: none; }
-    .brand img { border-radius: 50%; }
-    header { padding: 40px 0 20px; }
-    .eyebrow { color: #bda6fc; font-size: 13px; letter-spacing: .15em; text-transform: uppercase; }
-    h1 { font-size: clamp(32px, 5.5vw, 54px); line-height: 1.08; letter-spacing: -.035em; margin: 14px 0 18px; }
-    header p, section p, li, footer { color: #c3c7e0; line-height: 1.7; font-size: 16px; }
-    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 8px; padding: 0; list-style: none; }
-    .toc a { display: inline-block; padding: 7px 14px; border: 1px solid #ffffff24; border-radius: 999px; color: #eef0ff; text-decoration: none; font-size: 14px; }
-    .toc a:hover { border-color: #91e5f5; }
-    section { padding: 34px 0; border-top: 1px solid #ffffff14; scroll-margin-top: 16px; }
-    h2 { margin: 0 0 14px; font-size: 26px; letter-spacing: -.02em; }
-    h3 { margin: 22px 0 6px; font-size: 17px; color: #eef0ff; }
-    ol, ul { padding-left: 22px; }
-    li { margin: 6px 0; }
-    b, strong { color: #eef0ff; }
-    code, kbd { font-family: ui-monospace, Consolas, monospace; font-size: .92em; background: #ffffff12; border: 1px solid #ffffff1c; border-radius: 6px; padding: 1px 6px; color: #eef0ff; }
-    .note { border-left: 3px solid #bda6fc; padding: 4px 0 4px 16px; }
-    .btn { display: inline-block; margin-top: 6px; padding: 11px 20px; border-radius: 12px; background: linear-gradient(135deg, #7c5cff, #4ecdc4); color: #fff; font-weight: 700; text-decoration: none; }
-    footer { padding: 44px 0; font-size: 14px; border-top: 1px solid #ffffff14; }
-    @media (max-width: 560px) { header { padding-top: 16px; } nav { font-size: 14px; } h2 { font-size: 22px; } }
+    html { scroll-behavior: smooth; background: var(--ground); }
+    body { margin: 0; font-family: var(--body); color: var(--ink); background: var(--ground); overflow-x: hidden; -webkit-font-smoothing: antialiased; line-height: 1.6; }
+    ::selection { background: rgba(154, 125, 255, 0.34); color: #fff; }
+    a { color: #bcefff; text-underline-offset: 4px; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid #bcd2ff; outline-offset: 3px; border-radius: 8px; }
+    h1, h2, h3 { font-family: var(--display); }
+
+    /* one fixed studio light behind the page */
+    .studio-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+      background:
+        radial-gradient(56% 46% at 78% -4%, rgba(124, 92, 255, 0.26) 0%, rgba(124, 92, 255, 0) 62%),
+        radial-gradient(42% 38% at 6% 12%, rgba(78, 205, 196, 0.11) 0%, rgba(78, 205, 196, 0) 66%),
+        radial-gradient(46% 40% at 94% 58%, rgba(91, 141, 255, 0.11) 0%, rgba(91, 141, 255, 0) 70%),
+        radial-gradient(70% 50% at 50% 108%, rgba(138, 108, 255, 0.10) 0%, rgba(138, 108, 255, 0) 70%),
+        linear-gradient(180deg, #070b18 0%, #05070f 46%, #05070f 100%); }
+    .studio-bg::before { content: ""; position: absolute; inset: 0;
+      background-image:
+        radial-gradient(circle at 18% 22%, rgba(255,255,255,0.55) 0 1px, transparent 1.6px),
+        radial-gradient(circle at 74% 12%, rgba(157,185,255,0.45) 0 1px, transparent 1.7px),
+        radial-gradient(circle at 88% 58%, rgba(167,139,250,0.35) 0 1px, transparent 1.6px),
+        radial-gradient(circle at 34% 78%, rgba(255,255,255,0.30) 0 1px, transparent 1.5px);
+      background-size: 211px 197px, 269px 241px, 331px 307px, 187px 173px;
+      opacity: 0.42; mix-blend-mode: screen;
+      mask-image: radial-gradient(120% 80% at 50% 0%, #000 0%, rgba(0,0,0,0.35) 55%, transparent 100%);
+      -webkit-mask-image: radial-gradient(120% 80% at 50% 0%, #000 0%, rgba(0,0,0,0.35) 55%, transparent 100%); }
+    .studio-bg i { position: absolute; border-radius: 999px; filter: blur(70px); opacity: 0.5; }
+    .studio-bg i:nth-child(1) { width: 480px; height: 320px; left: -80px; top: 30%; background: rgba(91, 141, 255, 0.16); }
+    .studio-bg i:nth-child(2) { width: 420px; height: 300px; right: -60px; top: 6%; background: rgba(138, 108, 255, 0.20); }
+    .studio-bg i:nth-child(3) { width: 360px; height: 360px; right: 22%; bottom: -120px; background: rgba(78, 205, 196, 0.12); }
+    @media (prefers-reduced-motion: no-preference) {
+      .studio-bg i:nth-child(1) { animation: drift 26s ease-in-out infinite alternate; }
+      .studio-bg i:nth-child(2) { animation: drift 32s ease-in-out -8s infinite alternate-reverse; }
+    }
+    @keyframes drift { to { transform: translate3d(36px, -22px, 0) scale(1.08); } }
+
+    .wrap { position: relative; z-index: 1; width: min(1160px, calc(100% - 32px)); margin-inline: auto; }
+
+    /* nav */
+    .nav-wrap { position: sticky; top: 10px; z-index: 20; padding-top: 10px; }
+    nav.nav-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 10px 9px 16px; border-radius: 18px;
+      background: linear-gradient(180deg, rgba(20, 28, 48, 0.78), rgba(9, 14, 27, 0.82));
+      border: 1px solid rgba(241, 245, 255, 0.12);
+      box-shadow: 0 18px 44px -18px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(124, 92, 255, 0.05);
+      backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); }
+    .brand { display: flex; align-items: center; gap: 11px; color: #f1f5ff; font: 700 14px/1 var(--display); letter-spacing: 0.2em; text-decoration: none; white-space: nowrap; }
+    .brand img { width: 30px; height: 30px; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 6px 18px rgba(138, 108, 255, 0.30); }
+    .nav-links { display: flex; align-items: center; gap: 26px; font-size: 14px; font-weight: 600; }
+    .nav-links a { color: #b9c6dc; text-decoration: none; transition: color 0.2s; }
+    .nav-links a:hover { color: #eef5ff; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 20px; border-radius: 12px; font: 700 15px/1.2 var(--body); text-decoration: none; white-space: nowrap;
+      transition: transform 0.22s var(--ease), box-shadow 0.25s, border-color 0.2s, background 0.2s; }
+    .btn:hover { transform: translateY(-1px); }
+    .btn.primary { color: #071022; background: var(--grad);
+      box-shadow: 0 12px 34px -10px rgba(98, 124, 255, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(5, 12, 26, 0.25); }
+    .btn.primary:hover, .btn.primary:focus-visible { box-shadow: 0 16px 40px -10px rgba(98, 124, 255, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.55); }
+    .btn.ghost { color: #eef3ff; background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.028)); border: 1px solid rgba(241, 245, 255, 0.16);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 10px 24px -16px rgba(0, 0, 0, 0.8); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .btn.ghost:hover { border-color: rgba(157, 185, 255, 0.42); background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.045)); }
+    .btn.small { padding: 9px 16px; font-size: 13.5px; border-radius: 11px; }
+    .btn svg { width: 15px; height: 15px; flex: none; }
+
+    /* hero */
+    .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); align-items: center; gap: clamp(22px, 3.8vw, 54px);
+      padding-block: clamp(38px, 5vw, 68px) clamp(34px, 4vw, 54px); }
+    .eyebrow { display: inline-flex; align-items: center; gap: 9px; padding: 7px 14px 7px 12px; border-radius: 999px; font: 500 11.5px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: #c7d4e8;
+      background: linear-gradient(180deg, rgba(255,255,255,0.075), rgba(255,255,255,0.02)), rgba(10, 16, 30, 0.55); border: 1px solid rgba(241, 245, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+    .eyebrow b { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #9df3ff; box-shadow: 0 0 10px #67e8f9, 0 0 22px rgba(103, 232, 249, 0.45); }
+    h1 { margin: 20px 0 0; font-size: clamp(38px, min(4.9vw, 8vh), 66px); line-height: 1.0; letter-spacing: -0.048em; font-weight: 800; color: #f6f9ff; text-wrap: balance; }
+    .shine { color: transparent; background: var(--shine); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+    .hero .lede { margin: 20px 0 0; max-width: 40em; font-size: clamp(16px, 1.3vw, 18px); line-height: 1.68; color: #b7c4da; text-wrap: pretty; }
+    .hero .lede b { color: #f4f9ff; }
+    .ctas { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+    .fine { margin: 14px 0 0; font-size: 13.5px; color: #8796ad; }
+    .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 0; padding: 0; list-style: none; }
+    .toc a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px 8px 10px; border-radius: 999px; color: #dfe8f8; text-decoration: none; font-size: 13.5px; font-weight: 600;
+      background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.025)), rgba(8, 13, 26, 0.55); border: 1px solid rgba(241, 245, 255, 0.11);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 22px -16px rgba(0, 0, 0, 0.8); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); transition: border-color 0.2s, color 0.2s; }
+    .toc a:hover { border-color: rgba(157, 185, 255, 0.42); color: #fff; }
+    .toc a span { font: 500 10.5px/1 var(--mono); color: #a9bdff; letter-spacing: 0.04em; }
+
+    /* hero visual: pearl orb in a glass studio */
+    .hero-visual { position: relative; min-width: 0; display: flex; justify-content: center; }
+    .stage { position: relative; width: min(100%, 510px); aspect-ratio: 1 / 1.02; display: grid; place-items: center; }
+    .halo { position: absolute; inset: 3%; border-radius: 50%;
+      background: radial-gradient(circle at 52% 44%, rgba(138, 108, 255, 0.33) 0%, rgba(111, 155, 255, 0.18) 34%, rgba(95, 214, 205, 0.10) 54%, transparent 70%);
+      filter: blur(26px); }
+    .orb { position: relative; z-index: 2; width: 74%; aspect-ratio: 1; }
+    .orb canvas { display: block; width: 100%; height: 100%; }
+    .ring { position: absolute; z-index: 1; left: 50%; top: 50%; width: 95%; height: 38%; border-radius: 50%;
+      border: 1px solid rgba(190, 206, 255, 0.28); box-shadow: 0 0 22px rgba(124, 92, 255, 0.12), inset 0 0 18px rgba(190, 206, 255, 0.06); transform: translate(-50%, -50%) rotate(-20deg); }
+    .ring.r2 { width: 84%; height: 32%; border-color: rgba(95, 214, 205, 0.24); transform: translate(-50%, -50%) rotate(24deg); }
+    .ring::after { content: ""; position: absolute; top: 50%; right: -3px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #e3d9ff; box-shadow: 0 0 12px rgba(190, 206, 255, 0.9); }
+    .ring.r2::after { right: auto; left: -3px; background: #8fe8dd; box-shadow: 0 0 12px rgba(95, 214, 205, 0.85); }
+    .floor { position: absolute; z-index: 0; left: 50%; bottom: 4%; width: 62%; height: 34px; transform: translateX(-50%); border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(154, 125, 255, 0.34) 0%, rgba(111, 155, 255, 0.10) 46%, transparent 72%); filter: blur(10px); }
+    .chip { position: absolute; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px;
+      background: linear-gradient(160deg, rgba(30, 42, 72, 0.86) 0%, rgba(12, 19, 36, 0.88) 60%, rgba(9, 14, 28, 0.90) 100%);
+      border: 1px solid rgba(241, 245, 255, 0.14);
+      box-shadow: 0 24px 52px -18px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 0 1px rgba(124, 92, 255, 0.06);
+      backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
+      animation: float 7s ease-in-out infinite alternate; }
+    .chip .txt { display: grid; gap: 2px; line-height: 1.2; }
+    .chip b { font: 700 13px/1.2 var(--display); letter-spacing: -0.01em; color: #f4f8ff; }
+    .chip small { font: 500 11px/1.25 var(--body); color: #92a6c6; letter-spacing: 0.01em; }
+    .chip .ico { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 10px; color: #071022;
+      background: linear-gradient(140deg, #9a7dff 0%, #5b8dff 55%, #4ecdc4 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px -6px rgba(98, 124, 255, 0.75); }
+    .chip .ico.teal { background: linear-gradient(140deg, #7ef0d8 0%, #5fd6cd 55%, #6f9bff 100%); }
+    .chip .ico svg { width: 16px; height: 16px; display: block; }
+    .chip-voice { left: -1%; top: 8%; }
+    .chip-see { right: -1%; bottom: 12%; animation-delay: -3.5s; }
+    .chip-note { left: 4%; bottom: 2%; padding: 8px 12px; gap: 7px; border-radius: 999px; animation-delay: -1.6s; font: 600 11.5px/1 var(--body); color: #cbd8ee; }
+    .chip-note svg { width: 13px; height: 13px; color: #b7a6ff; flex: none; }
+    .eq { display: flex; align-items: center; gap: 2.5px; height: 18px; margin-left: 2px; }
+    .eq i { width: 3px; height: 7px; border-radius: 2px; background: linear-gradient(180deg, #c9b8ff, #8fe8dd); box-shadow: 0 0 8px rgba(143, 232, 221, 0.45); animation: eq 1.1s ease-in-out infinite alternate; }
+    .eq i:nth-child(2) { animation-delay: -0.5s; } .eq i:nth-child(3) { animation-delay: -0.2s; } .eq i:nth-child(4) { animation-delay: -0.75s; } .eq i:nth-child(5) { animation-delay: -0.35s; }
+    @keyframes float { to { transform: translate3d(0, -9px, 0); } }
+    @keyframes eq { from { transform: scaleY(0.55); } to { transform: scaleY(2.1); } }
+
+    /* sections */
+    section { padding-block: clamp(56px, 7.5vw, 96px) 0; scroll-margin-top: 84px; }
+    .sec-head { max-width: 760px; }
+    .kicker { font: 500 12px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: #a99bff; }
+    h2 { margin: 14px 0 0; font-size: clamp(30px, 4.2vw, 52px); line-height: 1.04; letter-spacing: -0.04em; font-weight: 800; color: #f6f9ff; max-width: 18ch; text-wrap: balance; }
+    .sub { margin: 16px 0 0; font-size: clamp(16px, 1.4vw, 18px); color: var(--muted); max-width: 44em; line-height: 1.65; }
+    .panel { padding: 26px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line);
+      box-shadow: 0 26px 56px -28px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+      backdrop-filter: blur(18px) saturate(135%); -webkit-backdrop-filter: blur(18px) saturate(135%); }
+    .panel p { margin: 0; color: #b7c4da; font-size: 16.5px; line-height: 1.72; }
+    .panel p b { color: #f4f9ff; }
+
+    /* why a companion: five glass cards */
+    .cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-top: 34px; }
+    .card { grid-column: span 2; display: flex; flex-direction: column; gap: 12px; padding: 24px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line);
+      box-shadow: 0 26px 56px -28px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+      backdrop-filter: blur(18px) saturate(135%); -webkit-backdrop-filter: blur(18px) saturate(135%);
+      transition: transform 0.35s var(--ease), border-color 0.3s, box-shadow 0.3s; }
+    .card:nth-child(4), .card:nth-child(5) { grid-column: span 3; }
+    .card:hover { transform: translateY(-3px); border-color: rgba(157, 185, 255, 0.34);
+      box-shadow: 0 30px 64px -28px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(157, 185, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
+    .card .ico, .tile .ico, .device .ico { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 13px; color: #eaf1ff;
+      background: radial-gradient(120% 120% at 20% 12%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(145deg, rgba(154, 125, 255, 0.42) 0%, rgba(111, 155, 255, 0.30) 55%, rgba(95, 214, 205, 0.30) 100%);
+      border: 1px solid rgba(241, 245, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px -10px rgba(98, 124, 255, 0.55); }
+    .card:nth-child(2) .ico { background: radial-gradient(120% 120% at 20% 12%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(145deg, rgba(111, 155, 255, 0.44) 0%, rgba(154, 125, 255, 0.28) 55%, rgba(95, 214, 205, 0.28) 100%); }
+    .card:nth-child(3) .ico { background: radial-gradient(120% 120% at 20% 12%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(145deg, rgba(95, 214, 205, 0.40) 0%, rgba(111, 155, 255, 0.30) 55%, rgba(154, 125, 255, 0.28) 100%); }
+    .card:nth-child(5) .ico { background: radial-gradient(120% 120% at 20% 12%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 55%), linear-gradient(145deg, rgba(124, 92, 255, 0.46) 0%, rgba(95, 214, 205, 0.30) 100%); }
+    .ico svg { width: 20px; height: 20px; display: block; }
+    .card h3 { margin: 4px 0 0; font-size: 20px; line-height: 1.25; letter-spacing: -0.02em; color: #f4f8ff; }
+    .card p { margin: 0; color: var(--muted); font-size: 15.5px; line-height: 1.65; }
+
+    /* everywhere */
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 34px; align-items: stretch; }
+    .split .panel { display: flex; flex-direction: column; justify-content: center; gap: 18px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: 999px; font: 600 13px/1 var(--body); color: #dbe6f8;
+      background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.025)), rgba(8, 13, 26, 0.55); border: 1px solid rgba(241, 245, 255, 0.11);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10); }
+    .pill i { width: 7px; height: 7px; border-radius: 50%; background: #9a7dff; box-shadow: 0 0 10px rgba(154, 125, 255, 0.8); flex: none; }
+    .pill.blue i { background: #6f9bff; box-shadow: 0 0 10px rgba(111, 155, 255, 0.8); }
+    .pill.teal i { background: #5fd6cd; box-shadow: 0 0 10px rgba(95, 214, 205, 0.8); }
+    .pill.pink i { background: #f0a6ff; box-shadow: 0 0 10px rgba(240, 166, 255, 0.8); }
+    .device-list { display: grid; gap: 10px; }
+    .device { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 18px; background: var(--glass); border: 1px solid var(--line);
+      box-shadow: 0 22px 46px -26px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+      backdrop-filter: blur(18px) saturate(135%); -webkit-backdrop-filter: blur(18px) saturate(135%); transition: border-color 0.25s, transform 0.3s var(--ease); }
+    .device:hover { border-color: rgba(157, 185, 255, 0.32); transform: translateX(3px); }
+    .device .ico { width: 38px; height: 38px; border-radius: 12px; }
+    .device .ico svg { width: 18px; height: 18px; }
+    .device b { display: block; font: 700 15.5px/1.25 var(--display); letter-spacing: -0.01em; color: #f4f8ff; }
+    .device small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+    /* team */
+    .team-panel { margin-top: 34px; display: flex; flex-direction: column; gap: 22px; }
+    .team-panel .pills { gap: 10px; }
+    .team-panel .pill { padding: 10px 15px; font-size: 14px; }
+    .team-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 18px; border-top: 1px solid rgba(241, 245, 255, 0.09); font-size: 14px; color: var(--muted); }
+    .tag-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 9px; font: 600 12.5px/1 var(--body); color: #071022; background: var(--grad);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 16px -8px rgba(98, 124, 255, 0.7); }
+    .tag-btn svg { width: 12px; height: 12px; }
+
+    /* care */
+    .care-panel { margin-top: 34px; }
+    .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    .tile { padding: 18px; border-radius: 16px; background: linear-gradient(160deg, rgba(27, 39, 68, 0.60) 0%, rgba(12, 19, 36, 0.76) 100%); border: 1px solid var(--line);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 18px 38px -24px rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); display: flex; flex-direction: column; gap: 10px; }
+    .tile .ico { width: 36px; height: 36px; border-radius: 11px; }
+    .tile .ico svg { width: 17px; height: 17px; }
+    .tile b { font: 700 14.5px/1.3 var(--display); letter-spacing: -0.01em; color: #f1f6ff; }
+
+    /* faq */
+    .faq-list { margin-top: 30px; display: grid; gap: 10px; }
+    details { border-radius: 14px; background: linear-gradient(160deg, rgba(24, 35, 62, 0.6), rgba(9, 14, 28, 0.75)); border: 1px solid rgba(241, 245, 255, 0.09);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); overflow: hidden; transition: border-color 0.25s; }
+    details:hover, details[open] { border-color: rgba(157, 185, 255, 0.30); }
+    summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; cursor: pointer; list-style: none; font: 700 17px/1.35 var(--display); letter-spacing: -0.01em; color: #f2f7ff; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: "+"; flex: none; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; font: 500 16px/1 var(--mono); color: #dbe6f8;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(241, 245, 255, 0.10); transition: background 0.2s, color 0.2s; }
+    details[open] summary::after { content: "−"; background: var(--grad); color: #071022; border-color: transparent; }
+    details .body { padding: 0 20px 20px; }
+    details p { margin: 0; color: #b7c4da; font-size: 15.5px; line-height: 1.7; }
+
+    .cta { position: relative; margin-top: 26px; padding: clamp(26px, 4vw, 44px); border-radius: 22px; overflow: hidden; text-align: center;
+      background: linear-gradient(160deg, rgba(34, 46, 86, 0.74) 0%, rgba(16, 24, 48, 0.86) 55%, rgba(9, 14, 28, 0.9) 100%); border: 1px solid rgba(241, 245, 255, 0.12);
+      box-shadow: 0 34px 80px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(18px) saturate(135%); -webkit-backdrop-filter: blur(18px) saturate(135%); }
+    .cta::before { content: ""; position: absolute; left: 50%; top: -42%; width: min(660px, 110%); aspect-ratio: 1.5; transform: translateX(-50%); pointer-events: none;
+      background: radial-gradient(closest-side, rgba(138, 108, 255, 0.34), rgba(95, 214, 205, 0.10) 52%, transparent 76%); filter: blur(24px); }
+    .cta > * { position: relative; }
+    .cta h2 { margin: 0 auto; max-width: 16ch; font-size: clamp(28px, 3.8vw, 46px); }
+    .cta p { margin: 14px auto 0; max-width: 34em; color: #b7c4da; font-size: 15.5px; }
+    .cta .ctas { justify-content: center; margin-top: 24px; }
+    .cta .fine { margin-top: 14px; }
+
+    footer { position: relative; z-index: 1; width: min(1160px, calc(100% - 32px)); margin: clamp(56px, 7vw, 88px) auto 0; padding: 28px 0 40px; border-top: 1px solid rgba(241, 245, 255, 0.09);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; color: var(--muted); font-size: 14px; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+    footer a { color: #b9c6dc; text-decoration: none; }
+    footer a:hover { color: #eef5ff; }
+    .foot-brand { display: flex; align-items: center; gap: 9px; font: 700 12px/1 var(--display); letter-spacing: 0.18em; color: #dbe6f8; }
+    .foot-brand img { width: 22px; height: 22px; border-radius: 7px; }
+
+    @media (max-width: 1000px) {
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .card, .card:nth-child(4), .card:nth-child(5) { grid-column: span 1; }
+      .card:nth-child(5) { grid-column: span 2; }
+      .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 960px) {
+      .nav-links { display: none; }
+      .hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 34px 40px; text-align: center; }
+      .hero .copy { display: flex; flex-direction: column; align-items: center; }
+      .hero .lede { margin-inline: auto; }
+      .ctas, .toc { justify-content: center; }
+      .hero-visual { margin-top: 8px; }
+      .stage { width: min(100%, 430px); }
+      .split { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 640px) {
+      .cards { grid-template-columns: minmax(0, 1fr); }
+      .card:nth-child(5) { grid-column: span 1; }
+      .tiles { grid-template-columns: minmax(0, 1fr); }
+      .panel { padding: 20px; }
+      .card { padding: 20px; }
+      summary { padding: 15px 16px; font-size: 15.5px; }
+      details .body { padding: 0 16px 16px; }
+    }
+    @media (max-width: 560px) {
+      .wrap { width: calc(100% - 24px); }
+      .nav-wrap { top: 6px; padding-top: 6px; }
+      .brand { font-size: 13px; letter-spacing: 0.17em; gap: 9px; }
+      .brand img { width: 27px; height: 27px; }
+      .nav-in { padding: 8px 8px 8px 12px; }
+      h1 { font-size: clamp(34px, 10vw, 44px); }
+      .stage { width: min(100%, 340px); }
+      .chip { padding: 8px 10px; gap: 8px; border-radius: 14px; }
+      .chip .ico { width: 26px; height: 26px; border-radius: 9px; }
+      .chip b { font-size: 12px; } .chip small { font-size: 10px; }
+      .chip-voice { left: 0; top: 4%; } .chip-see { right: 0; bottom: 9%; }
+      .chip-note { left: 2%; bottom: -1%; font-size: 10.5px; padding: 7px 10px; }
+      .btn { padding: 11px 16px; font-size: 14px; }
+      .ctas .btn { flex: 1 1 auto; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .chip, .eq i, .studio-bg i { animation: none !important; }
+      .card, .device, .btn { transition: none !important; }
+    }
   </style>
 </head>
 <body>
-  <nav aria-label="Main navigation"><a class="brand" href="../"><img src="../icon-96.png" width="36" height="36" alt="" /> IZUKI</a><a href="https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe">Download</a></nav>
-  <main>
-    <header>
-      <div class="eyebrow">AI companion</div>
-      <h1>Izuki: a free AI companion that lives on your PC</h1>
-      <p>Izuki (also called IZUKI NOVA or Nova Izuki) is a free AI companion for Windows 10 and 11. Say “Hey Nova” and talk. It sees your screen, answers out loud, remembers what you teach it, and does the work for you: opening apps, clicking, typing and filling in forms. It comes with you on your phone and in VR, and it asks before anything that sends, pays or deletes.</p>
-      <a class="btn" href="https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe">Download Izuki free for Windows</a>
-      <ul class="toc" aria-label="On this page">
-        <li><a href="#companion">Why a companion</a></li>
-        <li><a href="#everywhere">PC, phone and VR</a></li>
-        <li><a href="#team">With your other AIs</a></li>
-        <li><a href="#care">Looks after your PC</a></li>
-        <li><a href="#faq">Questions</a></li>
-      </ul>
+  <div class="studio-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="wrap nav-wrap">
+    <nav class="nav-in" aria-label="Main navigation">
+      <a class="brand" href="../"><img src="../icon-96.png" width="30" height="30" alt="" /> IZUKI NOVA</a>
+      <div class="nav-links">
+        <a href="../">Home</a>
+        <a href="../#everything">Capabilities</a>
+        <a href="../app/">Phone app</a>
+        <a href="../help/">Help</a>
+      </div>
+      <a class="btn primary small" href="https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+        Download
+      </a>
+    </nav>
+  </div>
+  <main class="wrap">
+    <header class="hero">
+      <div class="copy">
+        <div class="eyebrow"><b></b> AI companion · Windows 10 &amp; 11 · Free</div>
+        <h1>Izuki: a free AI companion that <span class="shine">lives on your PC</span></h1>
+        <p class="lede">Izuki (also called IZUKI NOVA or Nova Izuki) is a free AI companion for Windows 10 and 11. Say “Hey Nova” and talk. It sees your screen, answers out loud, remembers what you teach it, and does the work for you: opening apps, clicking, typing and filling in forms. It comes with you on your phone and in VR, and it asks before anything that sends, pays or deletes.</p>
+        <div class="ctas">
+          <a class="btn primary" href="https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+            Download Izuki free for Windows
+          </a>
+          <a class="btn ghost" href="#companion">Why a companion</a>
+        </div>
+        <p class="fine">Free forever · No account · Your own AI key</p>
+        <ul class="toc" aria-label="On this page">
+          <li><a href="#companion"><span>01</span>Why a companion</a></li>
+          <li><a href="#everywhere"><span>02</span>PC, phone and VR</a></li>
+          <li><a href="#team"><span>03</span>With your other AIs</a></li>
+          <li><a href="#care"><span>04</span>Looks after your PC</a></li>
+          <li><a href="#faq"><span>05</span>Questions</a></li>
+        </ul>
+      </div>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="stage">
+          <div class="halo"></div>
+          <div class="ring r1"></div>
+          <div class="ring r2"></div>
+          <div class="floor"></div>
+          <div class="orb"><canvas id="comp-orb" width="560" height="560"></canvas></div>
+          <div class="chip chip-voice">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+            <span class="txt"><b>&ldquo;Hey Nova&rdquo;</b><small>Listening · answers aloud</small></span>
+            <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="chip chip-see">
+            <span class="ico teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+            <span class="txt"><b>Sees your screen</b><small>Circle it and ask</small></span>
+          </div>
+          <div class="chip chip-note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+            Learns what you teach it
+          </div>
+        </div>
+      </div>
     </header>
 
     <section id="companion" aria-labelledby="companion-h">
-      <h2 id="companion-h">More than a chatbot</h2>
-      <ul>
-        <li><b>Talk, don't type:</b> say “Hey Nova”, or hold a key, and speak. Izuki answers in a natural voice.</li>
-        <li><b>It sees what you see:</b> circle anything on your screen and ask about it, or let Izuki point and explain.</li>
-        <li><b>It does the work:</b> open an app, fill in a form, tidy your Downloads, write in Notepad. You watch each step, and it stops before anything final.</li>
-        <li><b>It learns you:</b> show it a task once and it can do it again. It remembers what you tell it, on your PC.</li>
-        <li><b>It keeps watch:</b> ask it to tell you when a price drops, an email arrives or a download finishes.</li>
-      </ul>
+      <div class="sec-head">
+        <div class="kicker">01 · Why a companion</div>
+        <h2 id="companion-h">More than a chatbot</h2>
+      </div>
+      <div class="cards">
+        <article class="card">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+          <h3>Talk, don't type</h3>
+          <p>Say “Hey Nova”, or hold a key, and speak. Izuki answers in a natural voice.</p>
+        </article>
+        <article class="card">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg></span>
+          <h3>It sees what you see</h3>
+          <p>Circle anything on your screen and ask about it, or let Izuki point and explain.</p>
+        </article>
+        <article class="card">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l7 16 2.2-6.8L20 11 4 4z"/><path d="M13.2 13.2L20 20"/></svg></span>
+          <h3>It does the work</h3>
+          <p>Open an app, fill in a form, tidy your Downloads, write in Notepad. You watch each step, and it stops before anything final.</p>
+        </article>
+        <article class="card">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg></span>
+          <h3>It learns you</h3>
+          <p>Show it a task once and it can do it again. It remembers what you tell it, on your PC.</p>
+        </article>
+        <article class="card">
+          <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/><circle cx="12" cy="8" r="1" fill="currentColor"/></svg></span>
+          <h3>It keeps watch</h3>
+          <p>Ask it to tell you when a price drops, an email arrives or a download finishes.</p>
+        </article>
+      </div>
     </section>
 
     <section id="everywhere" aria-labelledby="everywhere-h">
-      <h2 id="everywhere-h">On your PC, your phone and in VR</h2>
-      <p>The Izuki phone app pairs with your PC. Open <b>Your PC chat</b> to see and continue the chat that's open on your PC, call Izuki hands-free, check what your PC is watching for you, and join the Team room. The same app runs on a Meta Quest headset.</p>
+      <div class="sec-head">
+        <div class="kicker">02 · Everywhere</div>
+        <h2 id="everywhere-h">On your PC, your phone and in VR</h2>
+      </div>
+      <div class="split">
+        <div class="panel">
+          <p>The Izuki phone app pairs with your PC. Open <b>Your PC chat</b> to see and continue the chat that's open on your PC, call Izuki hands-free, check what your PC is watching for you, and join the Team room. The same app runs on a Meta Quest headset.</p>
+          <div class="pills">
+            <span class="pill"><i></i>Phone app</span>
+            <span class="pill blue"><i></i>Hands-free</span>
+            <span class="pill teal"><i></i>Meta Quest</span>
+          </div>
+        </div>
+        <div class="device-list">
+          <div class="device">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+            <span><b>Your PC chat</b><small>See and continue the chat that's open on your PC.</small></span>
+          </div>
+          <div class="device">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+            <span><b>Hands-free calls</b><small>Call Izuki from your phone, and talk out loud.</small></span>
+          </div>
+          <div class="device">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.4"/><path d="M16 15.2a5 5 0 0 1 5 4.8"/></svg></span>
+            <span><b>Team room</b><small>Join the same group chat from your phone or headset.</small></span>
+          </div>
+          <div class="device">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c2.5-2.6 5.4-3.9 9-3.9S18.5 6.4 21 9l-2 2.2c-1.8-1.8-3.9-2.7-7-2.7s-5.2.9-7 2.7L3 9z"/><path d="M7.2 13.4c1.3-1.2 2.9-1.8 4.8-1.8s3.5.6 4.8 1.8"/><circle cx="12" cy="18.2" r="1.6"/></svg></span>
+            <span><b>Meta Quest</b><small>The same app runs on a Meta Quest headset.</small></span>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="team" aria-labelledby="team-h">
-      <h2 id="team-h">Works with ChatGPT, Claude, Gemini and Copilot</h2>
-      <p>Already use another AI? Keep it. Press <b>Connect all</b> in Izuki's Team room and the AI apps on your PC join one group chat with you and Izuki. They can also ask Izuki to do things on your PC from their own app, using your own plans, with no extra keys. Anything risky still waits for your yes.</p>
+      <div class="sec-head">
+        <div class="kicker">03 · Team room</div>
+        <h2 id="team-h">Works with ChatGPT, Claude, Gemini and Copilot</h2>
+      </div>
+      <div class="panel team-panel">
+        <p>Already use another AI? Keep it. Press <b>Connect all</b> in Izuki's Team room and the AI apps on your PC join one group chat with you and Izuki. They can also ask Izuki to do things on your PC from their own app, using your own plans, with no extra keys. Anything risky still waits for your yes.</p>
+        <div class="pills">
+          <span class="pill teal"><i></i>ChatGPT · Codex</span>
+          <span class="pill"><i></i>Claude Code</span>
+          <span class="pill blue"><i></i>Gemini CLI</span>
+          <span class="pill pink"><i></i>VS Code Copilot</span>
+          <span class="pill"><i></i>Izuki</span>
+        </div>
+        <div class="team-foot">
+          <span class="tag-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>Connect all</span>
+          <span>One group chat with you and Izuki. Anything risky still waits for your yes.</span>
+        </div>
+      </div>
     </section>
 
     <section id="care" aria-labelledby="care-h">
-      <h2 id="care-h">It looks after your PC too</h2>
-      <p>Izuki notices when your PC is slow and says why, frees up space in one tap, keeps your Desktop and Downloads tidy, and tells you when your antivirus, firewall or drive needs attention. Your own files are never deleted.</p>
+      <div class="sec-head">
+        <div class="kicker">04 · PC care</div>
+        <h2 id="care-h">It looks after your PC too</h2>
+      </div>
+      <div class="panel care-panel">
+        <p>Izuki notices when your PC is slow and says why, frees up space in one tap, keeps your Desktop and Downloads tidy, and tells you when your antivirus, firewall or drive needs attention. Your own files are never deleted.</p>
+        <div class="tiles">
+          <div class="tile">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16a8 8 0 1 1 16 0"/><path d="M12 16l3.5-4.5"/><circle cx="12" cy="16" r="1.2" fill="currentColor"/></svg></span>
+            <b>Says why it's slow</b>
+          </div>
+          <div class="tile">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg></span>
+            <b>Frees up space in one tap</b>
+          </div>
+          <div class="tile">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M9 13.5l2 2 4-4"/></svg></span>
+            <b>Keeps Desktop and Downloads tidy</b>
+          </div>
+          <div class="tile">
+            <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.4-3.2 7.6-8 9-4.8-1.4-8-4.6-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></span>
+            <b>Watches antivirus, firewall and drives</b>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="faq" aria-labelledby="faq-h">
-      <h2 id="faq-h">Questions</h2>
-      <h3>Is Izuki free?</h3>
-      <p>Yes. Izuki is free and open source, with no account or subscription. It runs on free AI keys such as Google Gemini's and Groq's, or on an AI running on your own PC.</p>
-      <h3>What makes Izuki an AI companion and not just a chatbot?</h3>
-      <p>A chatbot answers in a window. Izuki lives on your screen: you talk to it out loud, it sees what you see, it remembers what you teach it, and it does the work on your PC — opening apps, clicking, typing and filling in forms — asking before anything that sends, pays or deletes.</p>
-      <h3>Does Izuki work with ChatGPT, Claude and Gemini?</h3>
-      <p>Yes. Press Connect all in Izuki's Team room and the AI apps on your PC (ChatGPT's Codex, Claude Code, Gemini CLI and VS Code Copilot) can talk with you and each other, and ask Izuki to do things on your PC, using your own plans.</p>
-      <h3>Can I use Izuki on my phone or in VR?</h3>
-      <p>Yes. The Izuki phone app chats with your PC, shows the same chat, lets you call Izuki hands-free and see what your PC is watching for you. The same app runs on a Meta Quest headset.</p>
-      <h3>Is my data private?</h3>
-      <p>Izuki runs on your PC. Your chats, memory and files stay there; only what you ask about goes to the AI service you picked. Keys, passwords and payment details are never typed by Izuki.</p>
-      <p><a class="btn" href="https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe">Get Izuki free</a></p>
+      <div class="sec-head">
+        <div class="kicker">05 · Questions</div>
+        <h2 id="faq-h">Questions</h2>
+      </div>
+      <div class="faq-list">
+        <details open>
+          <summary>Is Izuki free?</summary>
+          <div class="body"><p>Yes. Izuki is free and open source, with no account or subscription. It runs on free AI keys such as Google Gemini's and Groq's, or on an AI running on your own PC.</p></div>
+        </details>
+        <details>
+          <summary>What makes Izuki an AI companion and not just a chatbot?</summary>
+          <div class="body"><p>A chatbot answers in a window. Izuki lives on your screen: you talk to it out loud, it sees what you see, it remembers what you teach it, and it does the work on your PC — opening apps, clicking, typing and filling in forms — asking before anything that sends, pays or deletes.</p></div>
+        </details>
+        <details>
+          <summary>Does Izuki work with ChatGPT, Claude and Gemini?</summary>
+          <div class="body"><p>Yes. Press Connect all in Izuki's Team room and the AI apps on your PC (ChatGPT's Codex, Claude Code, Gemini CLI and VS Code Copilot) can talk with you and each other, and ask Izuki to do things on your PC, using your own plans.</p></div>
+        </details>
+        <details>
+          <summary>Can I use Izuki on my phone or in VR?</summary>
+          <div class="body"><p>Yes. The Izuki phone app chats with your PC, shows the same chat, lets you call Izuki hands-free and see what your PC is watching for you. The same app runs on a Meta Quest headset.</p></div>
+        </details>
+        <details>
+          <summary>Is my data private?</summary>
+          <div class="body"><p>Izuki runs on your PC. Your chats, memory and files stay there; only what you ask about goes to the AI service you picked. Keys, passwords and payment details are never typed by Izuki.</p></div>
+        </details>
+      </div>
+      <div class="cta">
+        <h2>Put your PC on voice command.</h2>
+        <p>Free forever, no account, and your own AI key. It asks before anything that sends, pays or deletes.</p>
+        <div class="ctas">
+          <a class="btn primary" href="https://github.com/nova-izuki/izuki/releases/latest/download/Izuki-Setup.exe">Get Izuki free</a>
+          <a class="btn ghost" href="../app/">Use it on your phone</a>
+        </div>
+        <p class="fine">Windows 10 &amp; 11 · MIT licensed · Open source</p>
+      </div>
     </section>
   </main>
-  <footer><a href="../">Discover Izuki</a> · <a href="../help/">Help</a> · <a href="../screenshots/">Screenshots</a> · <a href="../app/">Phone app</a> · <a href="https://github.com/nova-izuki/izuki">Source on GitHub</a></footer>
+
+  <footer>
+    <a class="foot-brand" href="../"><img src="../icon-96.png" width="22" height="22" alt="" /> IZUKI NOVA</a>
+    <nav aria-label="Footer">
+      <a href="../">Discover Izuki</a>
+      <a href="../help/">Help</a>
+      <a href="../screenshots/">Screenshots</a>
+      <a href="../app/">Phone app</a>
+      <a href="https://github.com/nova-izuki/izuki">Source on GitHub</a>
+    </nav>
+  </footer>
+
+  <script type="module">
+    import { drawGlassOrb } from "../app/glass-orb.js";
+    import { createOrbMotion, stepOrbMotion } from "../app/orb-motion.js";
+    const canvas = document.getElementById("comp-orb");
+    if (canvas) {
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const ctx = canvas.getContext("2d");
+      const motion = createOrbMotion();
+      let S = 0, dpr = 1, raf = 0, seen = true, last = 0;
+      const size = () => {
+        const r = canvas.getBoundingClientRect();
+        S = Math.max(220, Math.round(r.width || 360));
+        dpr = Math.min(2, devicePixelRatio || 1);
+        canvas.width = canvas.height = Math.round(S * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      // Pearl glass sphere for browsers without WebGL.
+      const fallback = () => {
+        ctx.clearRect(0, 0, S, S);
+        const r = S * 0.32, cx = S / 2, cy = S / 2;
+        const halo = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, S * 0.5);
+        halo.addColorStop(0, "rgba(154,125,255,0.32)"); halo.addColorStop(1, "rgba(154,125,255,0)");
+        ctx.fillStyle = halo; ctx.fillRect(0, 0, S, S);
+        const g = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.45, r * 0.08, cx, cy, r);
+        g.addColorStop(0, "rgba(255,246,252,0.95)"); g.addColorStop(0.35, "rgba(214,190,255,0.78)"); g.addColorStop(0.72, "rgba(120,170,230,0.78)"); g.addColorStop(1, "rgba(18,26,58,0.9)");
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx - r * 0.34, cy - r * 0.42, r * 0.32, r * 0.17, -0.6, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fill();
+      };
+      const paint = (now, dt) => {
+        if (!S) size();
+        const idle = reduce ? 0 : 0.16 + Math.sin(now / 3400) * 0.05;
+        stepOrbMotion(motion, reduce ? 0 : dt, idle, "idle", 1);
+        ctx.clearRect(0, 0, S, S);
+        const ok = drawGlassOrb(ctx, S, "ripple", reduce ? 0 : motion.time, motion.energy, motion.waiting, 0.1);
+        if (!ok) { fallback(); return false; }
+        return true;
+      };
+      const draw = (now) => {
+        raf = 0;
+        if (!seen || document.hidden) return;
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (!paint(now, dt)) return;
+        raf = requestAnimationFrame(draw);
+      };
+      const wake = () => {
+        if (reduce) { paint(performance.now(), 0); return; }
+        if (!raf && seen && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(draw); }
+      };
+      size();
+      paint(performance.now(), 1 / 60);
+      new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); }).observe(canvas);
+      document.addEventListener("visibilitychange", wake);
+      addEventListener("resize", () => { size(); if (!raf) paint(performance.now(), 1 / 60); });
+      wake();
+    }
+  </script>
 </body>
 </html>

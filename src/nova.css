@@ -110,7 +110,14 @@
 }
 .nova-stage .izk-pill:hover {
   color: var(--nova-ink);
-  background: var(--nova-pressed);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.025)), var(--nova-pressed);
+  border-color: rgba(238, 243, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+.nova-stage .izk-pill:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: 2px;
 }
 .nova-stage .izk-pill[aria-pressed="true"] {
   color: var(--nova-ink);
@@ -153,9 +160,10 @@
 }
 .nova-stage::before {
   background:
-    radial-gradient(56% 38% at 14% -6%, rgba(var(--izk-a), 0.26) 0%, rgba(var(--izk-a), 0) 72%),
-    radial-gradient(44% 34% at 88% -2%, rgba(var(--izk-b), 0.17) 0%, rgba(var(--izk-b), 0) 74%),
-    radial-gradient(38% 42% at 56% 108%, rgba(var(--izk-c), 0.12) 0%, rgba(var(--izk-c), 0) 72%);
+    radial-gradient(56% 38% at 14% -6%, rgba(var(--izk-a), 0.28) 0%, rgba(var(--izk-a), 0) 72%),
+    radial-gradient(44% 34% at 88% -2%, rgba(var(--izk-b), 0.20) 0%, rgba(var(--izk-b), 0) 74%),
+    radial-gradient(38% 42% at 56% 108%, rgba(var(--izk-c), 0.13) 0%, rgba(var(--izk-c), 0) 72%),
+    radial-gradient(30% 26% at 4% 36%, rgba(var(--izk-c), 0.06) 0%, rgba(var(--izk-c), 0) 72%);
 }
 .nova-stage::after {
   opacity: 0.55;
@@ -234,12 +242,18 @@
   height: 28px;
   max-width: 220px;
   padding: 0 12px;
-  border: 1px solid var(--nova-glass-rim);
+  border: 1px solid rgba(238, 243, 255, 0.13);
   border-radius: 999px;
-  background: rgba(14, 20, 38, 0.48);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background:
+    radial-gradient(120% 170% at 100% 0%, rgba(var(--izk-c), 0.16) 0%, rgba(var(--izk-c), 0) 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.02)),
+    rgba(10, 16, 30, 0.56);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
+    0 8px 20px -14px rgba(0, 0, 0, 0.7);
   font: 500 12px/1 var(--nova-text);
   color: var(--nova-ink-2);
   white-space: nowrap;
@@ -802,6 +816,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .nova-ask .izk-starters button:active { transform: none; }
+  .nova-stage[data-home] .nova-ask .izk-starters svg,
+  .nova-stage[data-home] .nova-ask .izk-starters button:hover svg { transition: none; transform: none; }
 }
 /* A short panel (down to its 460×560 minimum): the tiles shrink to one line
    each and the greeting's second line goes, so the page below keeps room. */
@@ -987,10 +1003,29 @@
   outline-offset: 3px;
 }
 .nova-stage[data-home] .nova-ask .izk-starters svg {
-  width: 17px;
-  height: 17px;
-  color: rgb(var(--izk-c));
-  filter: drop-shadow(0 0 8px rgba(var(--izk-c), 0.35));
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  border-radius: 9px;
+  color: #f2f7ff;
+  background:
+    radial-gradient(120% 120% at 22% 12%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(145deg, rgba(var(--izk-a), 0.48) 0%, rgba(var(--izk-c), 0.34) 55%, rgba(var(--izk-b), 0.30) 100%);
+  border: 1px solid rgba(238, 243, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 6px 14px -8px rgba(var(--izk-a), 0.65);
+  filter: none;
+  transition: transform var(--nova-quick) var(--nova-spring), border-color var(--nova-quick), box-shadow var(--nova-quick);
+}
+.nova-stage[data-home] .nova-ask .izk-starters button:hover svg {
+  color: #fff;
+  border-color: rgba(var(--izk-c), 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 8px 18px -7px rgba(var(--izk-c), 0.75);
+  transform: translateY(-1px);
 }
 .nova-stage[data-home] .nova-ask .izk-starters b {
   font: 650 15px/1.15 var(--nova-display);
@@ -1025,6 +1060,12 @@
     padding: 9px 8px 9px 0;
   }
   .nova-stage[data-home] .nova-ask .izk-starters button + button { padding-left: 12px; }
+  .nova-stage[data-home] .nova-ask .izk-starters svg {
+    width: 24px;
+    height: 24px;
+    padding: 5px;
+    border-radius: 8px;
+  }
 }
 /* Search stays (Ctrl+K opens it); the box above already finds features as
    you type, so a second bar on screen would only be one more thing to read. */
@@ -1051,7 +1092,8 @@
   -webkit-backdrop-filter: blur(22px) saturate(145%);
   box-shadow:
     inset 0 0 0 1px var(--nova-glass-rim),
-    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 42px 90px -64px rgba(var(--izk-a), 0.42),
     0 20px 50px rgba(0, 0, 0, 0.34);
 }
 
@@ -1059,6 +1101,8 @@
 .nova-live {
   padding: 20px 22px 18px;
   border-bottom: 1px solid var(--nova-hair);
+  background: radial-gradient(120% 170% at 100% 0%, rgba(var(--izk-c), 0.10) 0%, rgba(var(--izk-c), 0) 62%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 /* On every page but Home the stage is a readout, not a second title: the
    state steps down so the page's own heading stays the loudest thing. */
