@@ -401,14 +401,18 @@ pub fn sign_in(app: &AppHandle, name: &str) -> Result<(), String> {
     let app = app.clone();
     std::thread::spawn(move || {
         let _ = child.wait();
-        // Window closed: the card stops saying it isn't signed in, and the
-        // next question shows whether it worked.
+        // Window closed: the card stops saying it isn't signed in, and the AI
+        // is asked the room's question again, so nobody has to retype it.
+        // Still not signed in: it says so, and Sign in comes back.
         with_asking(name, |a| {
             if a.trouble.as_deref() == Some(NOT_SIGNED_IN) {
                 a.trouble = None;
             }
         });
         let _ = app.emit(AGENTS_EVENT, ());
+        if connected() {
+            ask_in_background(&app, name, &list(20));
+        }
     });
     Ok(())
 }
