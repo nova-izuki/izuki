@@ -73,6 +73,8 @@
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
       <section class="pcchat" hidden><h3>💻 Your PC chat</h3><div class="muted">The chat open on your PC, live. Write here and Izuki answers there, as if you typed it on the PC.</div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
+      <section class="space" hidden><h3>🧹 Free up space</h3><div class="muted spacenow">…</div><button class="spacego" type="button">Free up space on my PC</button><div class="muted spacesaid" aria-live="polite"></div></section>
+      <section class="skills" hidden><h3>🧠 My Skills</h3><div class="muted">What Izuki has learned to do on your PC. Tap Do it now and it runs there, asking first as usual.</div><div class="klist"></div></section>
       <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — start with an AI's name to ask it" aria-label="Message the team room"><button class="tmic" type="button" style="flex:0" aria-label="Talk instead of typing" hidden>🎤</button><button class="tsend" type="button" style="flex:0">Send</button></div></section>
@@ -163,6 +165,17 @@
       } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
     };
     $(".csend").onclick = sendChat;
+    $(".spacego").onclick = async () => {
+      const b = $(".spacego");
+      b.disabled = true;
+      $(".spacesaid").textContent = "Clearing…";
+      try {
+        const v = await (await fetch(base + "space/clean", { method: "POST", headers: auth() })).json();
+        $(".spacesaid").textContent = v.ok === false ? `Couldn't: ${v.error}` : v.said || "Done.";
+      } catch { $(".spacesaid").textContent = "Can't reach your PC — is it on, with Izuki running?"; }
+      b.disabled = false;
+      loadSpace(true);
+    };
     $(".csay").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
   }
 
@@ -239,6 +252,62 @@
     } catch {}
   }
 
+  // Free up space on the PC (the Files tab's card). Measuring takes a few
+  // seconds, so it's read once a minute, not on every 4-second refresh. An
+  // older PC without it answers 404, and the section stays hidden.
+  let spaceAt = 0;
+  async function loadSpace(force) {
+    if (!force && Date.now() - spaceAt < 60000) return;
+    spaceAt = Date.now();
+    try {
+      const r = await fetch(base + "space", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return void (spaceAt = r.status === 404 ? spaceAt : 0);
+      const s = (await r.json()).space;
+      if (!s || !s.total_gb) return;
+      $(".space").hidden = false;
+      const left = s.safe_mb >= 1024 ? `${(s.safe_mb / 1024).toFixed(1)} GB` : `${s.safe_mb} MB`;
+      $(".spacenow").textContent = `C: has ${s.free_gb.toFixed(1)} GB free of ${Math.round(s.total_gb)} GB.` + (s.safe_mb > 0 ? ` About ${left} of old temp files can go.` : " Nothing old to clear right now.");
+    } catch { spaceAt = 0; }
+  }
+
+  // My Skills (the PC's My Skills tab): what Izuki learned, with its record.
+  // Do it now sends the skill's task to the PC chat (/chat/say), so it runs
+  // through the PC's usual pipeline and approvals, one at a time. Redrawn
+  // only when the list changes, so a tap isn't lost to the 4-second refresh.
+  let skillsSeen = "";
+  async function loadSkills() {
+    try {
+      const r = await fetch(base + "skills", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const ks = (await r.json()).skills || [];
+      const key = JSON.stringify(ks);
+      if (key === skillsSeen) return;
+      skillsSeen = key;
+      $(".skills").hidden = !ks.length;
+      const box = $(".klist");
+      box.innerHTML = "";
+      for (const k of ks) {
+        const row = document.createElement("div");
+        row.className = "m";
+        const app = (k.app || "").replace(/\.exe$/i, "");
+        const record = k.wins ? `worked ${k.wins}×` : k.at ? "worked once" : "not run yet";
+        row.innerHTML = `<div class="t"><div>${esc(k.task)}</div><div class="muted">${esc([app && "in " + app, `${k.steps} step${k.steps === 1 ? "" : "s"}`, record, k.fails ? `${k.fails} didn't finish` : ""].filter(Boolean).join(" · "))}</div></div><button class="x" type="button">Do it now</button>`;
+        const b = row.querySelector("button");
+        b.setAttribute("aria-label", `Do it now: ${k.task}`);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const v = await (await fetch(base + "chat/say", { method: "POST", headers: auth(), body: JSON.stringify({ text: k.task }) })).json();
+            say(v.ok === false ? `Couldn't: ${v.error}` : "Sent to your PC — Izuki is on it. Its answer shows in Your PC chat.");
+            if (v.ok !== false) setTimeout(loadChat, 1200);
+          } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+          b.disabled = false;
+        };
+        box.append(row);
+      }
+    } catch {}
+  }
+
   function say(t) { if (root) $(".note").textContent = t || ""; }
 
   async function act(body, done) {
@@ -289,7 +358,8 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers", ".space", ".skills"]) $(s).hidden = true;
+    skillsSeen = "";
   }
 
   function render(v) {
@@ -423,6 +493,8 @@
       loadRoom();
       loadChat();
       loadWatchers();
+      loadSpace();
+      loadSkills();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
