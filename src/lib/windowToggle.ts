@@ -102,14 +102,15 @@ async function toggleIzuki(): Promise<void> {
   if (!IS_TAURI) return;
   try {
     const win = await windowNow();
-    const [visible, minimized] = await Promise.all([
-      win.isVisible().catch(() => true),
-      win.isMinimized().catch(() => false),
-    ]);
+    const visible = await win.isVisible();
+    const minimized = await win.isMinimized();
     if (tuckOrBringBack(visible, minimized) === "tuck") await tuckIzuki();
     else await bringBackIzuki();
   } catch {
-    /* nothing more to do */
+    // If the window state cannot be read, use the old focused rule: a focused
+    // Izuki tucks, anything else comes back. Never trap Izuki in the taskbar.
+    if (document.hasFocus()) await tuckIzuki();
+    else await bringBackIzuki();
   }
 }
 
