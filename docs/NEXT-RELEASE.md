@@ -3,3 +3,4 @@
 Codex and Freebuff: add one line per change you pushed. Write it in plain
 words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
+- In the Team room, a message with no @name now gets an answer from Izuki, so you're never left hanging. The other AIs still answer only when you name them or say @all. [Claude]
