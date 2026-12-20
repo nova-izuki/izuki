@@ -73,6 +73,7 @@
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
       <section class="pcchat" hidden><h3>💻 Your PC chat</h3><div class="muted">The chat open on your PC, live. Write here and Izuki answers there, as if you typed it on the PC.</div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
+      <section class="space" hidden><h3>🧹 Free up space</h3><div class="muted spacenow">…</div><button class="spacego" type="button">Free up space on my PC</button><div class="muted spacesaid" aria-live="polite"></div></section>
       <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
@@ -124,6 +125,17 @@
       } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
     };
     $(".csend").onclick = sendChat;
+    $(".spacego").onclick = async () => {
+      const b = $(".spacego");
+      b.disabled = true;
+      $(".spacesaid").textContent = "Clearing…";
+      try {
+        const v = await (await fetch(base + "space/clean", { method: "POST", headers: auth() })).json();
+        $(".spacesaid").textContent = v.ok === false ? `Couldn't: ${v.error}` : v.said || "Done.";
+      } catch { $(".spacesaid").textContent = "Can't reach your PC — is it on, with Izuki running?"; }
+      b.disabled = false;
+      loadSpace(true);
+    };
     $(".csay").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
   }
 
@@ -200,6 +212,24 @@
     } catch {}
   }
 
+  // Free up space on the PC (the Files tab's card). Measuring takes a few
+  // seconds, so it's read once a minute, not on every 4-second refresh. An
+  // older PC without it answers 404, and the section stays hidden.
+  let spaceAt = 0;
+  async function loadSpace(force) {
+    if (!force && Date.now() - spaceAt < 60000) return;
+    spaceAt = Date.now();
+    try {
+      const r = await fetch(base + "space", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return void (spaceAt = r.status === 404 ? spaceAt : 0);
+      const s = (await r.json()).space;
+      if (!s || !s.total_gb) return;
+      $(".space").hidden = false;
+      const left = s.safe_mb >= 1024 ? `${(s.safe_mb / 1024).toFixed(1)} GB` : `${s.safe_mb} MB`;
+      $(".spacenow").textContent = `C: has ${s.free_gb.toFixed(1)} GB free of ${Math.round(s.total_gb)} GB.` + (s.safe_mb > 0 ? ` About ${left} of old temp files can go.` : " Nothing old to clear right now.");
+    } catch { spaceAt = 0; }
+  }
+
   function say(t) { if (root) $(".note").textContent = t || ""; }
 
   async function act(body, done) {
@@ -250,7 +280,7 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers", ".space"]) $(s).hidden = true;
   }
 
   function render(v) {
@@ -384,6 +414,7 @@
       loadRoom();
       loadChat();
       loadWatchers();
+      loadSpace();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
