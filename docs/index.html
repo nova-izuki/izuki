@@ -2529,19 +2529,20 @@
     .nw-trust.trusted { color: #99f6e4; background: rgba(45, 212, 191, 0.12); border-color: rgba(45, 212, 191, 0.36); }
     .nw-trust.needs { color: #fecaca; background: rgba(248, 113, 113, 0.10); border-color: rgba(248, 113, 113, 0.34); }
     .nw-skill-steps { display: grid; gap: 7px; margin: 11px 0 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
-    .nw-skill-steps li { display: flex; align-items: center; gap: 8px; opacity: 0.6; transition: opacity 0.25s, color 0.25s; }
+    .nw-skill-steps li { display: flex; align-items: center; gap: 8px; transition: color 0.25s; }
     .nw-step-tick { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(241, 245, 255, 0.26); font-size: 10px; line-height: 1; color: transparent;
       transition: background 0.25s, border-color 0.25s, color 0.25s; }
-    .nw-skill-steps li.done { opacity: 1; color: #e6f0ff; }
+    .nw-skill-steps li.done { color: #e6f0ff; }
     .nw-skill-steps li.done .nw-step-tick { background: linear-gradient(135deg, #5fd6cd, #6f9bff); border-color: transparent; color: #071022; }
-    .nw-skill-check { display: none; align-items: center; gap: 7px; margin: 10px 0 0; font-size: 13.5px; font-weight: 700; color: #86efac; }
-    .nw-skill-check.on { display: inline-flex; animation: nwIn 0.35s ease; }
-    .nw-skill-check::before { content: "✓"; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: rgba(34, 197, 94, 0.2); border: 1px solid rgba(134, 239, 172, 0.55); font-size: 11px; line-height: 1; }
+    .nw-skill-check { display: inline-flex; align-items: center; gap: 7px; min-height: 19px; margin: 10px 0 0; font-size: 13.5px; font-weight: 700; color: transparent; }
+    .nw-skill-check.on { color: #86efac; animation: nwIn 0.35s ease; }
+    .nw-skill-check::before { content: "✓"; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: rgba(34, 197, 94, 0.2); border: 1px solid rgba(134, 239, 172, 0.55); font-size: 11px; line-height: 1; opacity: 0; transition: opacity 0.25s; }
+    .nw-skill-check.on::before { opacity: 1; }
     @media (max-width: 860px) {
       .nw-skills { grid-column: auto; grid-template-columns: 1fr; padding: 22px; }
     }
     @media (prefers-reduced-motion: reduce) {
-      .nw-card, .nw-skill-steps li, .nw-step-tick { transition: none !important; }
+      .nw-card, .nw-skill-steps li, .nw-step-tick, .nw-skill-check::before { transition: none !important; }
       .nw-skill-check.on { animation: none !important; }
     }
   </style>
