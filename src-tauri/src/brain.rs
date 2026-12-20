@@ -2053,6 +2053,8 @@ pub fn model_gone(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
     ["410 gone", "\"status\":410", "(410"].iter().any(|w| e.contains(w))
         || e.contains("denied access to model")
+        // OpenRouter, when a ":free" model went paid-only (404).
+        || e.contains("unavailable for free")
         || ["end of life", "decommissioned", "has been deprecated", "is deprecated", "no longer available", "no longer supported", "model_not_found", "model not found"]
             .iter()
             .any(|w| e.contains(w))
@@ -2061,9 +2063,11 @@ pub fn model_gone(err: &str) -> bool {
 /// `model_gone`, and about this very model: the error names it. A lane can
 /// fall back to another model inside one request (Groq's fast chat model,
 /// Gemini's lite one); a retirement notice about that one mustn't bench the
-/// model that was chosen.
+/// model that was chosen. "Unavailable for free" never names the model, but
+/// it's only ever said about the one that was asked for.
 pub fn model_gone_for(cfg: &crate::settings::ProviderConfig, err: &str) -> bool {
-    model_gone(err) && !cfg.model.trim().is_empty() && err.to_ascii_lowercase().contains(&cfg.model.to_ascii_lowercase())
+    let e = err.to_ascii_lowercase();
+    model_gone(err) && !cfg.model.trim().is_empty() && (e.contains(&cfg.model.to_ascii_lowercase()) || e.contains("unavailable for free"))
 }
 
 /// Rest a model its provider took away, for a day: the key's other models
@@ -9187,6 +9191,9 @@ mod honesty_tests {
         };
         assert!(!super::model_gone_for(&other, "The model `llama-3.1-8b-instant` has been decommissioned"), "another model's notice");
         assert!(super::model_gone_for(&other, "The model `qwen/qwen3.8-27b` has been decommissioned"));
+        // OpenRouter's paid-only notice (seen in the owner's log on every message).
+        assert!(super::model_gone_for(&other, r#"HTTP 404 Not Found: {"error":{"message":"This model is unavailable for free. The paid version is available now - use this slug instead: meta-llama/llama-4-maverick"}}"#));
+        assert!(!super::model_gone_for(&other, "HTTP 404 Not Found: no such route"), "a plain 404 isn't a retirement");
         let cfg = crate::settings::ProviderConfig {
             id: crate::settings::ProviderId::Nvidia,
             label: "NVIDIA NIM (free tier)".into(),
