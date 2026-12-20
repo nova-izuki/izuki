@@ -1344,6 +1344,17 @@ html[data-backdrop="tabbed"] .izk-card {
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 0 0 1px rgba(var(--izk-c), 0.06);
 }
+/* All N: the same glass bar opens into wrapped rows so every section is on
+   screen at once instead of hiding behind sideways scrolling. */
+.izk-jumpbar[data-expanded="true"] {
+  align-items: flex-start;
+}
+.izk-jumpbar[data-expanded="true"] .izk-jumpbar-rail {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding: 1px 2px 1px 1px;
+  row-gap: 4px;
+}
 .izk-jumpbar-rail {
   position: relative;
   display: flex;
@@ -1364,7 +1375,7 @@ html[data-backdrop="tabbed"] .izk-card {
 }
 .izk-jump-thumb {
   position: absolute;
-  top: 1px;
+  top: 0;
   left: 0;
   z-index: 0;
   height: 30px;
@@ -1452,14 +1463,51 @@ html[data-backdrop="tabbed"] .izk-card {
 .izk-jump-arrow.is-left {
   order: -1;
 }
+.izk-jump-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(238, 243, 255, 0.10);
+  border-radius: 10px;
+  background: rgba(238, 243, 255, 0.055);
+  color: var(--color-izk-ink);
+  font: 600 11.5px/1 var(--font-sans);
+  white-space: nowrap;
+  transition:
+    background 160ms var(--ease-glass),
+    border-color 160ms var(--ease-glass),
+    color 160ms var(--ease-glass),
+    transform 160ms var(--ease-spring);
+}
+.izk-jump-toggle:hover {
+  background: rgba(238, 243, 255, 0.13);
+}
+.izk-jump-toggle:active {
+  transform: scale(0.96);
+}
+.izk-jump-toggle:focus-visible {
+  outline: 2px solid rgb(var(--izk-c));
+  outline-offset: 1px;
+}
+.izk-jump-toggle[aria-expanded="true"] {
+  border-color: rgba(var(--izk-b), 0.48);
+  background: rgba(var(--izk-b), 0.16);
+  color: #fff;
+}
 @media (prefers-reduced-motion: reduce) {
   .izk-jump-thumb,
   .izk-jump-chip,
-  .izk-jump-arrow {
+  .izk-jump-arrow,
+  .izk-jump-toggle {
     transition-duration: 1ms;
   }
   .izk-jump-chip:active,
-  .izk-jump-arrow:active {
+  .izk-jump-arrow:active,
+  .izk-jump-toggle:active {
     transform: none;
   }
 }

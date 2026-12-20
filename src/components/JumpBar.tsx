@@ -1,6 +1,6 @@
 import { requestStyleSection } from "../lib/styleNav";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { useIzuki, type TabId } from "../lib/store";
 import { revealSection } from "../lib/sections";
 import { dragRailOnMouse, scrollRailOnWheel } from "../lib/horizontalRail";
@@ -24,24 +24,30 @@ export function jumpTo(id: string) {
 
 /**
  * The quick-jump bar at the top of a long tab: every part of it one press
- * away in one slim row that follows you down the page. Each tab passes its
- * own sections.
+ * away in one slim row that follows you down the page. When the chips are
+ * wider than the window, All N opens the bar into wrapped rows so nothing
+ * has to be found by scrolling sideways; Minimise puts the slim row back.
+ * Each tab passes its own sections.
  */
 export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; tab?: TabId }[]; topId: string }) {
   const setTab = useIzuki((s) => s.setTab);
   const topRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const railId = useId();
   const jumpsRef = useRef(jumps);
   jumpsRef.current = jumps;
   /** Scrolled past the top: the bar is following you down the page. */
   const [stuck, setStuck] = useState(false);
   /** The part of the page you are looking at now. */
   const [activeId, setActiveId] = useState("");
-  /** More chips than fit: show the edge arrows. */
-  const [edges, setEdges] = useState({ left: false, right: false });
+  /** More chips than fit: wide wins the All N key; the edge arrows show when the rail can move that way. */
+  const [edges, setEdges] = useState({ left: false, right: false, wide: false });
+  /** All sections open in wrapped rows instead of sideways scrolling. */
+  const [expanded, setExpanded] = useState(false);
   /** The gradient pill under the active chip. */
-  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
+  const [thumb, setThumb] = useState<{ x: number; y: number; w: number } | null>(null);
   const jumpKey = jumps.map((j) => `${j.id}:${j.label}`).join("|");
 
   useEffect(() => {
@@ -56,10 +62,19 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
   const sync = useCallback(() => {
     const rail = railRef.current;
     if (!rail) return;
-    const left = rail.scrollLeft > 2;
-    const right = rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
-    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
+    // Compare the chips laid out end to end with the rail width, so "wide"
+    // stays true while the bar is open (wrapped) and the All/Minimise key
+    // never drops out of the page and back in when the bar folds.
+    const chips = rail.querySelectorAll<HTMLElement>("[data-jump]");
+    let need = 9;
+    chips.forEach((c, i) => {
+      need += c.offsetWidth + (i ? 4 : 0);
+    });
+    const wide = need > rail.clientWidth + 2;
+    const left = !expanded && rail.scrollLeft > 2;
+    const right = !expanded && wide && rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
+    setEdges((prev) => (prev.left === left && prev.right === right && prev.wide === wide ? prev : { left, right, wide }));
+  }, [expanded]);
 
   const placeThumb = useCallback(() => {
     const rail = railRef.current;
@@ -72,8 +87,9 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     const rr = rail.getBoundingClientRect();
     const ar = active.getBoundingClientRect();
     const x = ar.left - rr.left + rail.scrollLeft;
+    const y = ar.top - rr.top + rail.scrollTop;
     setThumb((prev) =>
-      prev && Math.abs(prev.x - x) < 0.5 && Math.abs(prev.w - ar.width) < 0.5 ? prev : { x, w: ar.width },
+      prev && Math.abs(prev.x - x) < 0.5 && Math.abs(prev.y - y) < 0.5 && Math.abs(prev.w - ar.width) < 0.5 ? prev : { x, y, w: ar.width },
     );
   }, []);
 
@@ -89,9 +105,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
       ro.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [jumpKey, sync]);
+  }, [jumpKey, expanded, sync]);
 
   // The gradient pill slides under the active chip, like the tab deck's pill.
+  // It also moves down to whichever wrapped row the chip is on when open.
   useLayoutEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
@@ -114,14 +131,15 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
       ro.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [activeId, jumpKey, placeThumb]);
+  }, [activeId, jumpKey, expanded, placeThumb]);
 
   // The mouse wheel moves the rail sideways while it can; at the ends the
   // event falls through so the page keeps scrolling. Pulling the rail with
-  // the mouse also moves it sideways.
+  // the mouse also moves it sideways. When the bar is open every chip is
+  // already on screen, so the page keeps the wheel.
   useEffect(() => {
     const rail = railRef.current;
-    if (!rail) return;
+    if (!rail || expanded) return;
     const onWheel = (e: WheelEvent) => scrollRailOnWheel(rail, e);
     rail.addEventListener("wheel", onWheel, { passive: false });
     const stopDrag = dragRailOnMouse(rail);
@@ -129,7 +147,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
       rail.removeEventListener("wheel", onWheel);
       stopDrag();
     };
-  }, []);
+  }, [expanded]);
 
   // Highlight the part of the page that is in view (just below the bar).
   useEffect(() => {
@@ -183,10 +201,11 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
   // Keep the active chip inside the rail without moving the page. The edge
   // arrows can change the rail width while they appear, so check again once
   // they and the smooth scroll have settled; a hand-scrolled rail changes no
-  // active chip, so it is never pulled back.
+  // active chip, so it is never pulled back. When the bar is open every chip
+  // is already visible; folding it brings the active chip back into view.
   const keepActiveInView = useCallback(() => {
     const rail = railRef.current;
-    if (!rail || !activeId) return;
+    if (!rail || !activeId || expanded) return;
     const chip = rail.querySelector<HTMLElement>(`[data-jump="${activeId}"]`);
     if (!chip) return;
     const rr = rail.getBoundingClientRect();
@@ -198,7 +217,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     } else if (cr.right > rr.right - pad) {
       rail.scrollTo({ left: rail.scrollLeft + (cr.right - (rr.right - pad)), behavior: smooth ? "smooth" : "auto" });
     }
-  }, [activeId]);
+  }, [activeId, expanded]);
   useEffect(() => {
     keepActiveInView();
     const later = window.setTimeout(keepActiveInView, 480);
@@ -216,8 +235,41 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     }
   };
 
-  // Left and right move focus along the chips; Enter or Space jumps.
+  // Left and right move focus along the chips; Enter or Space jumps. In the
+  // open bar, up and down move to the nearest chip on the next row, and
+  // Escape folds the bar back to one slim row.
   const onRailKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && expanded) {
+      event.preventDefault();
+      setExpanded(false);
+      toggleRef.current?.focus();
+      return;
+    }
+    if (expanded && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      const rail = railRef.current;
+      if (!rail) return;
+      const chips = Array.from(rail.querySelectorAll<HTMLButtonElement>("[data-jump]"));
+      const at = chips.indexOf(document.activeElement as HTMLButtonElement);
+      if (at < 0) return;
+      event.preventDefault();
+      const from = chips[at].getBoundingClientRect();
+      const down = event.key === "ArrowDown";
+      let best = -1;
+      let bestScore = Infinity;
+      chips.forEach((c, i) => {
+        if (i === at) return;
+        const r = c.getBoundingClientRect();
+        const dy = down ? r.top - from.top : from.top - r.top;
+        if (dy < 8) return;
+        const score = dy * 1000 + Math.abs(r.left - from.left);
+        if (score < bestScore) {
+          bestScore = score;
+          best = i;
+        }
+      });
+      if (best >= 0) chips[best]?.focus();
+      return;
+    }
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     const rail = railRef.current;
     if (!rail) return;
@@ -234,29 +286,40 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     chips[next]?.focus();
   };
 
-  // A jump into another tab: open it, then scroll once it's drawn.
+  // A jump into another tab: open it, then scroll once it's drawn. Picking
+  // from the open bar folds it first, so the jump lands under the slim row.
   const go = (j: { id: string; tab?: TabId }) => {
     setActiveId(j.id);
-    if (!j.tab) return jumpTo(j.id);
-    setTab(j.tab);
-    requestStyleSection(j.id);
-    let tries = 0;
-    const look = () => { if (document.getElementById(j.id)) jumpTo(j.id); else if (tries++ < 20) setTimeout(look, 60); };
-    setTimeout(look, 60);
+    const foldFirst = expanded;
+    if (foldFirst) setExpanded(false);
+    const jump = () => {
+      if (!j.tab) return jumpTo(j.id);
+      setTab(j.tab);
+      requestStyleSection(j.id);
+      let tries = 0;
+      const look = () => { if (document.getElementById(j.id)) jumpTo(j.id); else if (tries++ < 20) setTimeout(look, 60); };
+      setTimeout(look, 60);
+    };
+    if (foldFirst) window.setTimeout(jump, 0);
+    else jump();
   };
+  const showToggle = expanded || edges.wide;
   return (
     <>
       <div ref={topRef} id={topId} className="h-0" aria-hidden />
       {/* One glass row that follows you down the page. When a tab has more
-          parts than fit, the edge arrows or the mouse wheel move the rail. */}
+          parts than fit, the edge arrows or the mouse wheel move the rail;
+          All N opens it into wrapped rows so every part is one press away. */}
       <nav
         ref={navRef}
         aria-label="Jump to"
         data-stuck={stuck ? "true" : undefined}
+        data-expanded={expanded ? "true" : undefined}
         className="izk-no-drag izk-jumpbar"
       >
         <div
           ref={railRef}
+          id={railId}
           className="izk-jumpbar-rail"
           onScroll={sync}
           onKeyDown={onRailKeys}
@@ -264,7 +327,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
           <span
             className="izk-jump-thumb"
             aria-hidden="true"
-            style={thumb ? { width: `${thumb.w}px`, transform: `translate3d(${thumb.x}px,0,0)`, opacity: 1 } : undefined}
+            style={thumb ? { width: `${thumb.w}px`, transform: `translate3d(${thumb.x}px,${thumb.y}px,0)`, opacity: 1 } : undefined}
           />
           {jumps.map((j) => (
             <button
@@ -279,7 +342,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
             </button>
           ))}
         </div>
-        {edges.left && (
+        {!expanded && edges.left && (
           <button
             type="button"
             aria-label="Scroll sections left"
@@ -289,7 +352,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
             <ChevronLeft size={14} strokeWidth={2.4} />
           </button>
         )}
-        {edges.right && (
+        {!expanded && edges.right && (
           <button
             type="button"
             aria-label="Scroll sections right"
@@ -297,6 +360,32 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
             className="izk-jump-arrow is-right"
           >
             <ChevronRight size={14} strokeWidth={2.4} />
+          </button>
+        )}
+        {showToggle && (
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={railId}
+            aria-label={expanded ? "Minimise sections" : `Show all ${jumps.length} sections`}
+            title={expanded ? "Minimise sections — back to one slim row" : "Show all sections instead of scrolling sideways"}
+            onClick={() => setExpanded((v) => !v)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && expanded) {
+                event.preventDefault();
+                event.stopPropagation();
+                setExpanded(false);
+              }
+            }}
+            className="izk-jump-toggle"
+          >
+            {expanded ? (
+              <ChevronUp size={14} strokeWidth={2.4} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+            )}
+            <span>{expanded ? "Minimise" : `All ${jumps.length}`}</span>
           </button>
         )}
       </nav>
