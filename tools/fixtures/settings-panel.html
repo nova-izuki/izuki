@@ -7,6 +7,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { SettingsTab } from '/src/components/tabs/SettingsTab.tsx';
 import { StatusToast } from '/src/components/StatusToast.tsx';
+import { api } from '/src/lib/ipc.ts';
 import { useIzuki } from '/src/lib/store.ts';
 import '/src/styles.css';
 
@@ -16,6 +17,24 @@ useIzuki.setState({
   tab: 'settings',
   status: { kind: 'error', message: 'Stopped.', detail: 'I stopped when you asked.' },
 });
+
+// Hooks for tools/pc-care-check.mjs: count the checks, allow a fake failure
+// (?fail=1), and let the test hand Smart Care a cause to show.
+window.__izuki = useIzuki;
+window.__pcCare = { calls: { now: 0, check: 0 }, failAll: new URLSearchParams(location.search).has('fail'), cause: null };
+const realNow = api.smartcareNow;
+const realCheck = api.pcCareCheck;
+api.smartcareNow = async () => {
+  window.__pcCare.calls.now++;
+  if (window.__pcCare.failAll) throw new Error('Smart Care is unavailable right now.');
+  const report = await realNow();
+  return window.__pcCare.cause ? { ...report, causes: [window.__pcCare.cause] } : report;
+};
+api.pcCareCheck = async () => {
+  window.__pcCare.calls.check++;
+  if (window.__pcCare.failAll) throw new Error('The health check could not run.');
+  return realCheck();
+};
 
 const main = React.createElement('main', {
   id: 'settings-main',

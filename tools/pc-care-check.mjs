@@ -14,7 +14,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const edge = process.env.IZUKI_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const shots = process.env.IZUKI_SHOTS || '';
-let browser, ws, profile, server;
+let browser, ws, profile, server, cacheDir;
 
 let seq = 0;
 const pending = new Map();
@@ -64,7 +64,7 @@ const scrollTo = (selector, pad = 70) => evaluate(`(() => {
   try {
     const { createServer } = await import('vite');
     fs.mkdirSync(path.join(root, '.work'), { recursive: true });
-    const cacheDir = fs.mkdtempSync(path.join(root, '.work', 'vite-pccare-'));
+    cacheDir = fs.mkdtempSync(path.join(root, '.work', 'vite-pccare-'));
     server = await createServer({
       configFile: path.join(root, 'vite.config.ts'),
       cacheDir,
@@ -157,16 +157,67 @@ const scrollTo = (selector, pad = 70) => evaluate(`(() => {
     assert.match(folded.moreText, /More tools/);
     assert.equal(folded.visible, 0, 'folded tools are not on screen until opened');
 
-    // The one everyday switch turns on the safe care only.
+    // The one main button does the fix it names: here, the failing drive's
+    // "Free up space" asks Chat, and the failing chip's fix does the same.
+    await evaluate(`(() => {
+      window.__pcCareChats = [];
+      window.addEventListener('izuki-preview:izuki://run-chat', (e) => window.__pcCareChats.push(e.detail && e.detail.text));
+      return true;
+    })()`);
+    await evaluate(`document.querySelector('[data-izk-pc-main]').click()`);
+    await wait(`window.__pcCareChats.length === 1`);
+    assert.match(await evaluate(`window.__pcCareChats[0]`), /make my pc fast/i, 'the main button sends the fix for the named problem');
+    await evaluate(`document.querySelector('[data-izk-pc-chip="fix"]').click()`);
+    await wait(`window.__pcCareChats.length === 2`);
+    assert.match(await evaluate(`window.__pcCareChats[1]`), /make my pc fast/i, 'the failing chip sends its own fix');
+
+    const clickAgain = () => evaluate(`(() => {
+      [...document.querySelectorAll('#settings-boost button')].find((b) => b.textContent.trim() === 'Check again').click();
+      return true;
+    })()`);
+
+    // Smart Care's top cause leads both the status and the main button.
+    await evaluate(`(() => {
+      window.__pcCare.cause = { key: 'memory', level: 'bad', title: 'Memory is 92% used (1.2 GB free)', why: 'Something is holding a lot of memory.', fix: { label: 'Turn on Memory Saver', op: 'memory_saver:chrome', risk: 'safe' } };
+      return true;
+    })()`);
+    await clickAgain();
+    await wait(`document.querySelector('[data-izk-pc-title]')?.textContent.includes('Memory is 92% used') && document.querySelector('[data-izk-pc-main]')?.dataset.izkPcMain === 'cause'`);
+    const causeTop = await evaluate(`(() => { const s = document.querySelector('[data-izk-pc-status]'); const m = document.querySelector('[data-izk-pc-main]'); return { tone: s.dataset.izkPcStatus, title: s.querySelector('[data-izk-pc-title]').textContent.trim(), mainKind: m.dataset.izkPcMain, mainLabel: m.textContent.trim() }; })()`);
+    assert.equal(causeTop.tone, 'bad', 'a bad Smart Care cause leads the status');
+    assert.match(causeTop.title, /Memory is 92% used/);
+    assert.equal(causeTop.mainKind, 'cause', "the main button offers Smart Care's fix");
+    assert.match(causeTop.mainLabel, /Turn on Memory Saver/);
+
+    // A top cause with no one-tap fix keeps the status and offers a full speed-up.
+    await evaluate(`(() => {
+      window.__pcCare.cause = { key: 'cpu', level: 'bad', title: 'The processor has been 96% busy for the last minute', why: 'No single app stands out: it is spread across many.', fix: null };
+      return true;
+    })()`);
+    await clickAgain();
+    await wait(`document.querySelector('[data-izk-pc-title]')?.textContent.includes('processor has been 96% busy') && document.querySelector('[data-izk-pc-main]')?.dataset.izkPcMain === 'boost'`);
+    assert.match(await evaluate(`document.querySelector('[data-izk-pc-main]').textContent.trim()`), /Make my PC fast/, 'a cause with no one-tap fix falls back to a full speed-up');
+
+    // Back to the failing drive: clear the made-up cause and check again.
+    await evaluate(`(() => { window.__pcCare.cause = null; return true; })()`);
+    await clickAgain();
+    await wait(`document.querySelector('[data-izk-pc-status]')?.dataset.izkPcStatus === 'warn' && document.querySelector('[data-izk-pc-title]')?.textContent.includes('C: is nearly full') && document.querySelector('[data-izk-pc-main]')?.dataset.izkPcMain === 'care'`);
+
+    // The one everyday switch turns on the PC-speed care only; the Files tab's
+    // "Keep it clean by itself" keeps owning duplicate and Recycle Bin clean-up.
     const masterLabel = 'Look after my PC by itself';
     assert.equal(await switchState(masterLabel), 'false', 'master switch starts off');
     const smartBefore = await switchState('Smart Care: watch and explain');
     await clickSwitch(masterLabel);
     await wait(`document.querySelector('#settings-boost').innerText.includes('Running') || document.querySelector('#settings-boost').innerText.includes('Starting up')`);
     assert.equal(await switchState(masterLabel), 'true', 'master switch turns on');
-    assert.equal(await switchState('Clear duplicate downloads'), 'true', 'master turns on duplicate cleanup');
     assert.equal(await switchState('Close helpers left behind'), 'true', 'master turns on helper cleanup');
-    assert.equal(await switchState('Clear old Recycle Bin items'), 'false', 'the 30-day Recycle Bin delete stays off until asked for');
+    const readSettings = () => evaluate(`(() => { const s = window.__izuki.getState().settings; return { pc_boost_auto: s.pc_boost_auto, close_orphans_auto: s.close_orphans_auto, tidy_dupes_auto: s.tidy_dupes_auto, tidy_recycle_auto: s.tidy_recycle_auto }; })()`);
+    const afterMaster = await readSettings();
+    assert.equal(afterMaster.pc_boost_auto, true, 'master turns on Smart Care auto-care');
+    assert.equal(afterMaster.close_orphans_auto, true, 'master turns on helper cleanup (saved)');
+    assert.equal(afterMaster.tidy_dupes_auto, false, 'master leaves duplicate cleanup to the Files tab switch');
+    assert.equal(afterMaster.tidy_recycle_auto, false, 'the 30-day Recycle Bin delete stays off until asked for');
     assert.equal(await switchState('Smart Care: watch and explain'), smartBefore, 'Smart Care watch stays its own choice');
 
     // Open "Choose what it does": every separate switch is there.
@@ -177,26 +228,31 @@ const scrollTo = (selector, pad = 70) => evaluate(`(() => {
       return { open: d.open, switches: [...d.querySelectorAll('button[role=switch]')].map((b) => b.getAttribute('aria-label')), text: d.innerText };
     })()`);
     assert.equal(choose.open, true, '"Choose what it does" opens');
-    for (const label of ['Smart Care: watch and explain', 'Clear duplicate downloads', 'Close helpers left behind', 'Clear old Recycle Bin items', 'Alert me when something needs attention']) {
+    for (const label of ['Smart Care: watch and explain', 'Close helpers left behind', 'Alert me when something needs attention']) {
       assert(choose.switches.includes(label), `missing switch: ${label}`);
     }
-    assert.match(choose.text, /can't be undone/, 'the Recycle Bin delete says it cannot be undone');
+    assert(!choose.switches.includes('Clear duplicate downloads') && !choose.switches.includes('Clear old Recycle Bin items'), `duplicate and Recycle Bin clean-up stay on the Files tab: ${JSON.stringify(choose.switches)}`);
+    assert.match(choose.text, /Keep it clean by itself/, 'a note points to the Files tab switch for clean-up');
+    assert.match(choose.text, /Files tab/, 'the note names the Files tab');
 
-    // Turning one piece off shows "Partly on"; the master puts all safe ones back on.
-    await clickSwitch('Clear duplicate downloads');
+    // Turning one piece off shows "Partly on"; the master puts the safe ones back on.
+    await clickSwitch('Close helpers left behind');
     await pause(150);
-    assert.equal(await switchState('Clear duplicate downloads'), 'false', 'a separate switch still works on its own');
+    assert.equal(await switchState('Close helpers left behind'), 'false', 'a separate switch still works on its own');
     assert.equal(await switchState(masterLabel), 'false', 'master reads off when one piece is off');
     assert.match(await evaluate(`document.querySelector('#settings-boost').innerText`), /Partly on/);
     await clickSwitch(masterLabel);
     await pause(150);
     assert.equal(await switchState(masterLabel), 'true', 'master turns the safe ones back on');
-    assert.equal(await switchState('Clear duplicate downloads'), 'true');
+    assert.equal(await switchState('Close helpers left behind'), 'true');
     await clickSwitch(masterLabel);
     await pause(150);
     assert.equal(await switchState(masterLabel), 'false');
-    assert.equal(await switchState('Clear old Recycle Bin items'), 'false', 'turning the master off leaves the separate Recycle Bin choice alone');
-
+    const afterOff = await readSettings();
+    assert.equal(afterOff.pc_boost_auto, false);
+    assert.equal(afterOff.close_orphans_auto, false);
+    assert.equal(afterOff.tidy_dupes_auto, false, 'turning the master off leaves the Files tab clean-up alone');
+    assert.equal(afterOff.tidy_recycle_auto, false, 'turning the master off leaves the Recycle Bin delete off');
     // Open "More tools": the rest of PC Care is still there, folded out of sight.
     await evaluate(`document.querySelector('[data-izk-pc-more] summary').click()`);
     await pause(250);
@@ -236,12 +292,31 @@ const scrollTo = (selector, pad = 70) => evaluate(`(() => {
     const narrow = await spill();
     assert(narrow.worst <= 1 && narrow.mainOverflow <= 1, `PC Care spills sideways at 460: ${JSON.stringify(narrow)}`);
 
+    // First load with failing checks: say so (no endless spinner), then recover.
+    await call('Page.navigate', { url: origin + '/tools/fixtures/settings-panel.html?fail=1' }, 90000);
+    await wait('window.testReady');
+    await wait(`document.querySelector('#settings-boost')`);
+    await evaluate(`(() => { const sec = document.querySelector('#settings-boost'); const toggle = sec.querySelector('[data-izk-section-toggle]'); if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click(); return true; })()`);
+    await wait(`document.querySelector('[data-izk-pc-status]')?.dataset.izkPcStatus === 'error'`);
+    const failedCheck = await evaluate(`(() => { const s = document.querySelector('[data-izk-pc-status]'); const again = [...document.querySelectorAll('#settings-boost button')].find((b) => b.textContent.trim() === 'Check again'); return { title: s.querySelector('[data-izk-pc-title]')?.textContent.trim() || '', text: s.innerText, spin: !!s.querySelector('.animate-spin'), againDisabled: again?.disabled }; })()`);
+    assert.match(failedCheck.title, /Couldn't check your PC/, 'a failed check says so');
+    assert(!failedCheck.text.includes('Checking your PC'), 'a failed check is not stuck on Checking');
+    assert.equal(failedCheck.spin, false, 'no spinner is left after a failed check');
+    assert.equal(failedCheck.againDisabled, false, 'Check again is ready after a failed check');
+    await evaluate(`(() => {
+      window.__pcCare.failAll = false;
+      [...document.querySelectorAll('#settings-boost button')].find((b) => b.textContent.trim() === 'Check again').click();
+      return true;
+    })()`);
+    await wait(`document.querySelector('[data-izk-pc-status]')?.dataset.izkPcStatus === 'warn' && document.querySelector('[data-izk-pc-title]')?.textContent.includes('C: is nearly full')`);
+    assert.match(await evaluate(`document.querySelector('[data-izk-pc-main]').textContent.trim()`), /Free up space/, 'Check again recovers after a failed check');
+
     console.log('OK: PC Care shows one status and one button, health chips with fixes, one master switch, and folded tools that stay in reach.');
     console.log(JSON.stringify({ top, choose: choose.switches, wide, narrow }, null, 2));
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }
     try { await server?.close(); } catch { }
-    for (const dir of [profile]) if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { } }
+    for (const dir of [profile, cacheDir]) if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { } }
   }
 })().catch((e) => { console.error(e); process.exit(1); });

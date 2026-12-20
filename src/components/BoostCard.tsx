@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BellRing, Check, CircleCheck, Copy, Gauge, Ghost, Loader2, RefreshCw, Rocket, ShieldCheck, Sparkles, Stethoscope, Trash2, TriangleAlert, Undo2, Wand2, Zap } from "lucide-react";
+import { BellRing, Check, CircleCheck, Gauge, Ghost, Loader2, RefreshCw, Rocket, ShieldCheck, Sparkles, Stethoscope, Trash2, TriangleAlert, Undo2, Wand2, Zap } from "lucide-react";
 import { Row, Section, Toggle } from "./ui";
 import { useIzuki } from "../lib/store";
 import { api, emit, EV, IS_TAURI, type BackgroundService, type BoostHealth, type CareCheck, type CareReport, type DeepReport } from "../lib/ipc";
@@ -31,20 +31,22 @@ export function BoostCard() {
   /** Smart Care's diagnosis (null until the first look), and the fix being run. */
   const [diag, setDiag] = useState<CareReport | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
+  const [diagFailed, setDiagFailed] = useState(false);
   const [fixing, setFixing] = useState("");
   const [fixSaid, setFixSaid] = useState("");
 
   /** The health check (null until read). */
   const [care, setCare] = useState<CareCheck[] | null>(null);
   const [checking, setChecking] = useState(false);
+  const [careFailed, setCareFailed] = useState(false);
 
   const runCare = async () => {
     setChecking(true);
     try {
       const fresh = await api.pcCareCheck();
-      if (mounted.current) setCare(fresh);
+      if (mounted.current) { setCare(fresh); setCareFailed(false); }
     } catch (e) {
-      if (mounted.current) setResult(String(e));
+      if (mounted.current) { setCareFailed(true); setResult(String(e)); }
     } finally {
       if (mounted.current) setChecking(false);
     }
@@ -55,9 +57,9 @@ export function BoostCard() {
     if (!keepSaid) setFixSaid("");
     try {
       const r = await api.smartcareNow();
-      if (mounted.current) setDiag(r);
+      if (mounted.current) { setDiag(r); setDiagFailed(false); }
     } catch (e) {
-      if (mounted.current) setFixSaid(String(e));
+      if (mounted.current) { setDiagFailed(true); setFixSaid(String(e)); }
     } finally {
       if (mounted.current) setDiagnosing(false);
     }
@@ -115,7 +117,10 @@ export function BoostCard() {
       if (!mounted.current) return;
       if (last) setCare(last);
       else void runCare();
-    }).catch(() => undefined);
+    }).catch(() => {
+      // If the saved check can't be read, run a fresh one instead of waiting forever.
+      if (mounted.current) void runCare();
+    });
     void diagnose();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -322,27 +327,30 @@ export function BoostCard() {
     </div>
   );
 
-  // One clear status: a failed health check first, then what Smart Care
-  // found, then a struggling PC, and "healthy" only when everything is fine.
+  // One clear status and one main button, chosen in the same order: what
+  // Smart Care found comes first, then a failed health check, then a
+  // struggling PC, and "healthy" only when everything is fine. The button
+  // always does the fix for the problem the status names (or a full speed-up
+  // when that problem has no one-tap fix).
   const failed = (care ?? []).filter((c) => !c.ok);
   const serious = (diag?.causes ?? []).filter((c) => c.key !== "fine" && (c.level === "bad" || c.level === "warn"));
   const topCause = serious.find((c) => c.level === "bad") ?? serious[0] ?? null;
-  const causeFix = serious.find((c) => c.fix)?.fix ?? null;
+  const causeFix = topCause?.fix ?? null;
   const careFix = failed.find((c) => c.fix) ?? null;
   const waiting = (care === null && checking) || (diag === null && diagnosing);
 
-  let tone: "ok" | "warn" | "bad" | "wait" = "wait";
+  let tone: "ok" | "warn" | "bad" | "wait" | "error" = "wait";
   let title = "Checking your PC…";
   let sub = "A quick look at speed and safety.";
-  if (failed.length > 0) {
+  if (topCause) {
+    tone = topCause.level === "bad" ? "bad" : "warn";
+    title = topCause.title;
+    sub = topCause.why;
+  } else if (failed.length > 0) {
     const first = failed[0];
     tone = "warn";
     title = first.key.startsWith("space") ? `${first.label.replace(/^Space on\s+/i, "")} is nearly full` : `${first.label} needs attention`;
     sub = failed.length > 1 ? `${first.detail} And ${failed.length - 1} more to look at.` : first.detail;
-  } else if (topCause) {
-    tone = topCause.level === "bad" ? "bad" : "warn";
-    title = topCause.title;
-    sub = topCause.why;
   } else if (health?.lagging) {
     tone = "warn";
     title = "Your PC is struggling right now";
@@ -353,18 +361,25 @@ export function BoostCard() {
     sub = "Antivirus, firewall, drive, space and updates look good. Nothing is slowing it down.";
   }
   if (waiting && tone === "wait") sub = "This takes a few seconds.";
+  // A check that failed (and nothing else to show) must say so, never spin.
+  if (!waiting && tone === "wait" && ((care === null && careFailed) || (diag === null && diagFailed))) {
+    tone = "error";
+    title = "Couldn't check your PC";
+    sub = "Something went wrong. Press Check again.";
+  }
 
   const hero: { ring: string; icon: ReactNode } =
     tone === "ok"
       ? { ring: "bg-izk-teal/15 text-izk-teal", icon: <CircleCheck size={18} strokeWidth={2.3} /> }
       : tone === "warn"
         ? { ring: "bg-amber-300/15 text-amber-300", icon: <TriangleAlert size={18} strokeWidth={2.3} /> }
-        : tone === "bad"
+        : tone === "bad" || tone === "error"
           ? { ring: "bg-izk-danger/15 text-izk-danger", icon: <TriangleAlert size={18} strokeWidth={2.3} /> }
           : { ring: "bg-white/10 text-izk-muted", icon: <Loader2 size={18} className="animate-spin" /> };
 
-  // The one main button: the fix Smart Care names, else the health check's
-  // fix, else a full speed-up. One press, the right thing.
+  // The one main button: the fix for the problem named above. If Smart Care's
+  // top cause has no one-tap fix, it is a full speed-up instead of quietly
+  // fixing something else.
   const mainAction: { kind: string; label: string; icon: ReactNode; spinning: boolean; disabled: boolean; run: () => Promise<void> | void } = causeFix
     ? {
         kind: "cause",
@@ -374,35 +389,47 @@ export function BoostCard() {
         disabled: !!fixing || busy,
         run: () => runFix(causeFix.op),
       }
-    : careFix
+    : topCause
       ? {
-          kind: "care",
-          label: fixing === "care" ? "Fixing…" : careFix.fix![0],
-          icon: <Sparkles size={13} strokeWidth={2.4} />,
-          spinning: fixing === "care",
-          disabled: fixing === "care",
-          run: () => applyCareFix(careFix),
-        }
-      : {
           kind: "boost",
           label: busy ? "Cleaning…" : "Make my PC fast",
           icon: <Rocket size={13} strokeWidth={2.4} />,
           spinning: busy,
-          disabled: busy || working === "remove",
+          disabled: !!fixing || busy || working === "remove",
           run: boost,
-        };
+        }
+      : careFix
+        ? {
+            kind: "care",
+            label: fixing === "care" ? "Fixing…" : careFix.fix![0],
+            icon: <Sparkles size={13} strokeWidth={2.4} />,
+            spinning: fixing === "care",
+            disabled: !!fixing || busy,
+            run: () => applyCareFix(careFix),
+          }
+        : {
+            kind: "boost",
+            label: busy ? "Cleaning…" : "Make my PC fast",
+            icon: <Rocket size={13} strokeWidth={2.4} />,
+            spinning: busy,
+            disabled: !!fixing || busy || working === "remove",
+            run: boost,
+          };
 
-  // "Look after my PC by itself" turns on the safe, undoable care only. The
-  // Recycle Bin's 30-day delete can't be undone, so it stays its own switch.
-  const autoOn = settings.pc_boost_auto && settings.tidy_dupes_auto && settings.close_orphans_auto;
-  const autoSome = settings.pc_boost_auto || settings.tidy_dupes_auto || settings.close_orphans_auto;
-  const setAuto = (v: boolean) => patch({ pc_boost_auto: v, tidy_dupes_auto: v, close_orphans_auto: v });
+  // "Look after my PC by itself" owns the PC-speed care only: Smart Care's
+  // auto-care (`pc_boost_auto`) and closing helpers left behind
+  // (`close_orphans_auto`). Duplicate downloads, old Recycle Bin items and
+  // temp files belong to "Keep it clean by itself" on the Files tab, so the
+  // two switches never fight over the same setting.
+  const autoOn = settings.pc_boost_auto && settings.close_orphans_auto;
+  const autoSome = settings.pc_boost_auto || settings.close_orphans_auto;
+  const setAuto = (v: boolean) => patch({ pc_boost_auto: v, close_orphans_auto: v });
 
   return (
     <Section id="settings-boost" title="PC Care" hint="One button does what your PC needs. It never closes a window you're using or deletes your files.">
       {/* One clear status at the top. */}
       <div
-        className={`izk-inset mb-2 rounded-[14px] p-3 ${tone === "ok" ? "border border-izk-teal/25" : tone === "warn" ? "border border-amber-300/25" : tone === "bad" ? "border border-izk-danger/30" : ""}`}
+        className={`izk-inset mb-2 rounded-[14px] p-3 ${tone === "ok" ? "border border-izk-teal/25" : tone === "warn" ? "border border-amber-300/25" : (tone === "bad" || tone === "error") ? "border border-izk-danger/30" : ""}`}
         data-izk-pc-status={tone}
       >
         <div className="flex items-start gap-2.5">
@@ -475,7 +502,7 @@ export function BoostCard() {
                 key={c.key}
                 type="button"
                 title={c.detail}
-                aria-label={c.fix ? `${c.label}: ${c.fix[0]}` : c.label}
+                aria-label={c.fix ? `${c.label} ${c.fix[0]}` : c.label}
                 disabled={!c.fix || !!fixing}
                 onClick={() => void applyCareFix(c)}
                 data-izk-pc-chip="fix"
@@ -487,15 +514,12 @@ export function BoostCard() {
             ),
           )
         )}
-        <button type="button" onClick={() => void recheckAll()} disabled={checking || diagnosing} className="izk-pill izk-no-drag ml-auto flex h-[26px] items-center gap-1 px-2.5 text-[10.5px] text-izk-muted disabled:opacity-60">
-          {checking ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} {checking ? "Checking…" : "Check now"}
-        </button>
       </div>
 
       {/* The one everyday switch. */}
       <Row
         label="Look after my PC by itself"
-        hint="Safe fixes on its own: closes a background updater that's hogging your PC, frees memory when it's short, tidies duplicate downloads and helpers left behind. Your own files are never deleted."
+        hint="Safe fixes on its own: closes a background updater that's hogging your PC, frees memory when it's short, and closes helpers left behind. Your own files are never deleted."
         icon={<Wand2 size={14} strokeWidth={2.3} />}
       >
         <Toggle checked={autoOn} label="Look after my PC by itself" onChange={setAuto} />
@@ -522,18 +546,15 @@ export function BoostCard() {
           <Row label="Smart Care: watch and explain" hint="Looks at speed every few seconds. When the PC stays slow, Izuki says why. Changes nothing by itself." icon={<Gauge size={14} strokeWidth={2.3} />}>
             <Toggle checked={settings.pc_boost} label="Smart Care: watch and explain" onChange={(v) => patch({ pc_boost: v })} />
           </Row>
-          <Row label="Clear duplicate downloads" hint="Extra copies of a download (like “report (1).pdf”) go to the Recycle Bin once a day." icon={<Copy size={14} strokeWidth={2.3} />}>
-            <Toggle checked={settings.tidy_dupes_auto} label="Clear duplicate downloads" onChange={(v) => patch({ tidy_dupes_auto: v })} />
-          </Row>
           <Row label="Close helpers left behind" hint="A background helper with no window for ten minutes is closed. It starts again when needed." icon={<Ghost size={14} strokeWidth={2.3} />}>
             <Toggle checked={settings.close_orphans_auto} label="Close helpers left behind" onChange={(v) => patch({ close_orphans_auto: v })} />
-          </Row>
-          <Row label="Clear old Recycle Bin items" hint="Deletes what sat in the Recycle Bin for 30 days or more. This can't be undone, so it stays off until you turn it on." icon={<Trash2 size={14} strokeWidth={2.3} />}>
-            <Toggle checked={settings.tidy_recycle_auto} label="Clear old Recycle Bin items" onChange={(v) => patch({ tidy_recycle_auto: v })} />
           </Row>
           <Row label="Alert me when something needs attention" hint="Antivirus or firewall off, a drive failing, a restart waiting: the Island tells you, with the fix." icon={<BellRing size={14} strokeWidth={2.3} />}>
             <Toggle checked={settings.pc_care_alerts} label="Alert me when something needs attention" onChange={(v) => patch({ pc_care_alerts: v })} />
           </Row>
+          <p className="mx-1 my-1.5 text-[10.5px] leading-snug text-izk-muted">
+            Duplicate downloads, old Recycle Bin items and temp files are tidied by “Keep it clean by itself” in Free up space on the Files tab.
+          </p>
         </div>
       </details>
 
