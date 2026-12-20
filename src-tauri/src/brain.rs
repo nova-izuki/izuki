@@ -2024,6 +2024,23 @@ pub fn chat_chain() -> Vec<crate::settings::ProviderConfig> {
     chain
 }
 
+/// Between rounds of one chat message (after a tool ran), leave out the
+/// brains that failed in the round before. The chain was built when the
+/// message came in, so the owner's log had the second round asking Groq
+/// (resting 60 s), Meta (out for 6 hours) and NVIDIA's retired model again,
+/// each a wasted second before the answer. Never leaves the chain empty.
+pub fn drop_benched(chain: &mut Vec<crate::settings::ProviderConfig>) {
+    let mut fresh = chain.clone();
+    skip_broken(&mut fresh);
+    skip_resting(&mut fresh);
+    if switches_freely() {
+        use_siblings_for_resting(&mut fresh);
+    }
+    if !fresh.is_empty() {
+        *chain = fresh;
+    }
+}
+
 /// A chosen model that's resting (retired by its provider, refused for this
 /// key, or rate-limited on its own) is swapped for the best other model on
 /// the same key that isn't, so the chat lane doesn't ask a model that can't
@@ -9240,6 +9257,24 @@ mod honesty_tests {
         super::note_failure(id, "429 Too Many Requests");
         super::note_failure(id, "429 Too Many Requests");
         assert!(super::provider_wake().unwrap() > std::time::Duration::from_secs(60));
+        clear();
+    }
+
+    #[test]
+    fn the_next_round_of_a_message_skips_brains_that_just_failed() {
+        let cfg = |id| crate::settings::ProviderConfig { id, label: format!("{id:?}"), model: "m".into(), base_url: String::new(), api_key: String::new(), enabled: true };
+        let (a, b) = (crate::settings::ProviderId::Xai, crate::settings::ProviderId::Mistral);
+        let clear = || super::RESTING.lock().retain(|(p, _)| *p != a && *p != b);
+        clear();
+        super::RESTING.lock().push((a, std::time::Instant::now() + std::time::Duration::from_secs(60)));
+        let mut chain = vec![cfg(a), cfg(b)];
+        super::drop_benched(&mut chain);
+        assert_eq!(chain.iter().map(|c| c.id).collect::<Vec<_>>(), vec![b], "the resting one is left out");
+        // Everything resting: one brain is still kept to ask.
+        super::RESTING.lock().push((b, std::time::Instant::now() + std::time::Duration::from_secs(60)));
+        let mut chain = vec![cfg(a), cfg(b)];
+        super::drop_benched(&mut chain);
+        assert_eq!(chain.len(), 1);
         clear();
     }
 
