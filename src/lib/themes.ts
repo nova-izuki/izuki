@@ -1,7 +1,7 @@
 /**
  * App colour themes: three colours that tint the glow behind the glass.
- * "auto" follows the time of day — golden mornings, ocean days, sunset
- * evenings, deep violet nights. "custom" builds the three from one colour.
+ * "auto" follows the time of day with cool colours only — ocean blue by day,
+ * deep violet Nova at night. "custom" builds the three from one colour.
  */
 export type Rgb = [number, number, number];
 
@@ -15,11 +15,9 @@ export const THEMES: Record<string, { name: string; a: Rgb; b: Rgb; c: Rgb }> = 
   graphite: { name: "Graphite", a: [148, 163, 184], b: [100, 116, 139], c: [203, 213, 225] },
 };
 
-/** The theme for "auto" at this hour. */
+/** The theme for "auto" at this hour. Cool colours only: no gold mornings. */
 export function autoTheme(hour: number): string {
-  if (hour >= 5 && hour < 11) return "gold";
-  if (hour >= 11 && hour < 17) return "ocean";
-  if (hour >= 17 && hour < 21) return "sunset";
+  if (hour >= 7 && hour < 19) return "ocean";
   return "nova";
 }
 

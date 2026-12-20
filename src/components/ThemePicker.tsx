@@ -30,9 +30,9 @@ export function ThemePicker() {
   );
 
   return (
-    <Section id="settings-theme" title="App colours" hint="The glow behind the glass. Auto changes with the time of day — golden mornings, ocean days, sunset evenings, violet nights.">
+    <Section id="settings-theme" title="App colours" hint="The glow behind the glass. Auto changes with the time of day — ocean blue by day, violet Nova at night. Gold, Sunset and more are one tap away.">
       <div className="grid grid-cols-5 gap-y-3 sm:grid-cols-9">
-        <Swatch id="auto" label="Auto" background={`conic-gradient(${css(THEMES.gold.a)}, ${css(THEMES.ocean.a)}, ${css(THEMES.sunset.b)}, ${css(THEMES.nova.a)}, ${css(THEMES.gold.a)})`} />
+        <Swatch id="auto" label="Auto" background={`conic-gradient(${css(THEMES.ocean.a)}, ${css(THEMES.nova.a)}, ${css(THEMES.ocean.c)}, ${css(THEMES.nova.a)}, ${css(THEMES.ocean.a)})`} />
         {Object.entries(THEMES).map(([id, t]) => (
           <Swatch key={id} id={id} label={t.name} background={`linear-gradient(135deg, ${css(t.a)}, ${css(t.c)} 55%, ${css(t.b)})`} />
         ))}
