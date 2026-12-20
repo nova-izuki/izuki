@@ -24,7 +24,7 @@ import { skillTrusted } from "../lib/skills";
 import { useIzuki, type TabId } from "../lib/store";
 import type { ApprovalRequest, Note, StatusEvent } from "../lib/types";
 import { brainReady } from "../lib/setup";
-import { ended, readStep } from "./TaskStage";
+import { ended, readStep, workingNow as working } from "./TaskStage";
 import { NovaCore, type CoreState } from "./NovaCore";
 import { FeatureFinder } from "./FeatureFinder";
 import { DrawCommandBar, type Starter, type StarterIdea } from "./TalkToIzuki";
@@ -228,12 +228,6 @@ function useTaskShot(): string {
     };
   }, []);
   return shot;
-}
-
-/** Is a task running right now, by the status line alone. */
-function working(status: StatusEvent | null): boolean {
-  if (!status || ended(status)) return false;
-  return status.kind === "working" || !!readStep(status);
 }
 
 /** What the live word means, in plain words. One per real state, no other. */

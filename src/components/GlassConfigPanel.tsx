@@ -47,15 +47,15 @@ const TABS: Array<{ value: TabId; label: string; icon: React.ReactNode }> = [
   { value: "settings", label: "Settings", icon: <Settings2 size={13} strokeWidth={2.4} /> },
 ];
 
-async function windowAction(kind: "minimize" | "maximize" | "hide") {
+async function windowAction(kind: "maximize" | "hide") {
   if (!IS_TAURI) return false;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const w = getCurrentWindow();
-  if (kind === "minimize") await w.minimize();
-  else if (kind === "maximize") {
+  if (kind === "maximize") {
     await w.toggleMaximize();
     return w.isMaximized();
-  } else await w.hide();
+  }
+  await w.hide();
   return false;
 }
 
@@ -115,9 +115,8 @@ export function GlassConfigPanel() {
     return () => window.removeEventListener("resize", fit);
   }, []);
   const setTourOpen = useIzuki((s) => s.setTourOpen);
-  const status = useIzuki((s) => s.status);
   const tuck = useTuckShortcut();
-  const taskWorking = workingNow(status);
+  const taskWorking = useIzuki((s) => workingNow(s.status));
   // The hide/show shortcut works from any app; install it once for this window.
   useEffect(() => {
     installWindowToggle();
@@ -223,7 +222,7 @@ export function GlassConfigPanel() {
         </button>
       )}
       <WinButton
-        onClick={() => void windowAction("minimize")}
+        onClick={() => void tuckIzuki()}
         label="Minimise"
         showLabel
         title="Minimise — Izuki stays on the taskbar and keeps working"
