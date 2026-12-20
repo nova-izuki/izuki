@@ -29,6 +29,9 @@
     "core:app:default",
     "opener:default",
     "global-shortcut:default",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
+    "global-shortcut:allow-is-registered",
     "updater:default",
     "process:default",
     "notification:default"
