@@ -2,10 +2,15 @@ import { findFeatures, openFeature } from "./FeatureFinder";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  AlertCircle,
+  ArrowRight,
+  ArrowUpRight,
   AudioLines,
   Captions,
+  ChevronDown,
   Ear,
   Hand,
+  Loader2,
   MessageCircle,
   Keyboard,
   Mic,
@@ -18,7 +23,9 @@ import {
   Volume1,
   Volume2,
   PanelTop,
+  X,
 } from "lucide-react";
+import { useDictation } from "../hooks/useDictation";
 import { Row, Section, Segmented, Slider, Toggle, cx } from "./ui";
 import { useIzuki } from "../lib/store";
 import { api, EV, emit } from "../lib/ipc";
@@ -43,42 +50,312 @@ export type StarterIdea = { label: string; say: string; send?: boolean };
 /** `starters`: one-tap beginnings (label, icon, the words put in the box, an optional line under it, and
  * optionally a function giving real things to do now). With ideas, a tap opens them instead of filling the box. */
 export type Starter = [string, React.ReactNode, string, string?, (() => Promise<StarterIdea[]>)?];
+/** "Use my PC" → "use-my-pc": a stable hook for each starter card's style. */
+const starterKey = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
 export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
-  const busy=useIzuki(s=>s.voice.busy);
-  const [text,setText]=useState('');
+  const busy = useIzuki((s) => s.voice.busy);
+  const autosend = useIzuki((s) => s.settings.dictation_autosend);
+  const [text, setText] = useState("");
   // The starter whose ideas are open, and those ideas.
-  const [open,setOpen]=useState<{label:string;ideas:StarterIdea[]}|null>(null);
-  const input=useRef<HTMLInputElement>(null);
-  const setTab=useIzuki(s=>s.setTab);
-  const submit=()=>{const value=text.trim();if(!value||busy)return;setText('');void sendChatCommand(value);};
-  const fill=(words:string)=>{setOpen(null);setText(words);requestAnimationFrame(()=>{const el=input.current;if(el){el.focus();el.setSelectionRange(words.length,words.length);}});};
-  const pick=(idea:StarterIdea)=>{if(!idea.send)return fill(idea.say);if(busy)return;setOpen(null);void sendChatCommand(idea.say);};
-  const tapStarter=(label:string,words:string,ideas?:()=>Promise<StarterIdea[]>)=>{
-    if(!ideas)return fill(words);
-    if(open?.label===label)return setOpen(null);
-    void ideas().then(list=>setOpen({label,ideas:list}),()=>fill(words));
+  const [open, setOpen] = useState<{ label: string; ideas: StarterIdea[] } | null>(null);
+  // Words heard so far while the mic is on, a short note when it caught nothing,
+  // and whether the last microphone message was put away.
+  const [partial, setPartial] = useState("");
+  const [micNote, setMicNote] = useState<string | null>(null);
+  const [micErrorHidden, setMicErrorHidden] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const section = useRef<HTMLElement>(null);
+  const micBars = useRef<HTMLSpanElement>(null);
+  // Words already in the box before the mic opened: speech is added after them.
+  const typedBefore = useRef("");
+  const setTab = useIzuki((s) => s.setTab);
+  const dictation = useDictation(
+    (heard) => {
+      const said = heard.trim();
+      setPartial("");
+      setMicNote(null);
+      if (!said) return;
+      const prefix = typedBefore.current.trim();
+      typedBefore.current = "";
+      const next = prefix ? `${prefix} ${said}` : said;
+      // The hands-free choice sends straight away; otherwise the words wait in
+      // the box, editable, so a misheard name is a quick fix before it runs.
+      if (autosend && !prefix && !busy) {
+        setText("");
+        void sendChatCommand(said);
+        return;
+      }
+      setText(next);
+      requestAnimationFrame(() => {
+        const el = input.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(next.length, next.length);
+      });
+    },
+    {
+      // Real microphone loudness moves the bars in the mic button.
+      onLevel: (level) => micBars.current?.style.setProperty("--mic-scale", (0.35 + level * 0.65).toFixed(2)),
+      onPartialText: (words) => setPartial(words),
+      onNothing: (why) => {
+        typedBefore.current = "";
+        setPartial("");
+        if (why === "unclear") setMicNote("Didn't catch words — try again, or type it.");
+        else if (why === "silence" || why === "cancelled") setMicNote("Didn't hear anything — try again, or type it.");
+      },
+    }
+  );
+  const cancelMicRef = useRef(dictation.cancel);
+  cancelMicRef.current = dictation.cancel;
+  const listening = dictation.listening;
+  // Esc while the mic is on stops listening and drops what was heard so far.
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      typedBefore.current = "";
+      setPartial("");
+      cancelMicRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listening]);
+
+  // End the mic before anything else takes over the box (a starter, an idea,
+  // a found feature or Send), so later words cannot overwrite a new choice.
+  const stopMic = () => {
+    if (dictation.listening || dictation.transcribing) dictation.cancel();
+    typedBefore.current = "";
+    setPartial("");
+  };
+  const submit = () => {
+    const value = text.trim();
+    if (!value || busy) return;
+    stopMic();
+    setText("");
+    setOpen(null);
+    setMicNote(null);
+    void sendChatCommand(value);
+  };
+  const fill = (words: string) => {
+    stopMic();
+    setOpen(null);
+    setMicNote(null);
+    setText(words);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(words.length, words.length);
+    });
+  };
+  const pick = (idea: StarterIdea) => {
+    if (!idea.send) return fill(idea.say);
+    if (busy) return;
+    stopMic();
+    setOpen(null);
+    setMicNote(null);
+    void sendChatCommand(idea.say);
+  };
+  const tapStarter = (label: string, words: string, ideas?: () => Promise<StarterIdea[]>) => {
+    // Any starter tap ends the mic first, including one that opens ideas: later
+    // words must not land in the box and close the tray.
+    stopMic();
+    setMicNote(null);
+    if (!ideas) return fill(words);
+    if (open?.label === label) return setOpen(null);
+    void ideas().then((list) => setOpen({ label, ideas: list }), () => fill(words));
+  };
+  const closeIdeas = () => {
+    if (!open) return;
+    const key = starterKey(open.label);
+    setOpen(null);
+    requestAnimationFrame(() => section.current?.querySelector<HTMLButtonElement>(`.izk-starter[data-starter="${key}"]`)?.focus());
+  };
+  const toggleMic = () => {
+    if (listening) {
+      dictation.stop();
+      return;
+    }
+    if (dictation.transcribing) {
+      // Still writing down the last words: a second click puts them away.
+      dictation.cancel();
+      typedBefore.current = "";
+      setPartial("");
+      setMicNote(null);
+      return;
+    }
+    if (busy) return;
+    setMicNote(null);
+    setMicErrorHidden(false);
+    setPartial("");
+    if (micBars.current) micBars.current.style.setProperty("--mic-scale", "0.35");
+    typedBefore.current = text;
+    dictation.start();
   };
   // Find anything in Izuki as you type (the same as Ctrl+K) — Enter still sends it as a command.
-  const found=text.trim().length>=2?findFeatures(text,3):[];
+  const found = text.trim().length >= 2 ? findFeatures(text, 3) : [];
+  const micError = dictation.error && !micErrorHidden ? dictation.error : null;
+  const micTone = micError ? "error" : micNote ? "notice" : listening ? "live" : "busy";
+  // Screen readers hear the phase changes, not every sight of a partial word.
+  const announced = listening
+    ? "Listening. Speak now."
+    : dictation.transcribing
+      ? "Writing down what you said."
+      : (micError ?? micNote ?? "");
   // Lives in the panel's header (under the tabs), so it never scrolls away.
-  return <section id="draw-command" className="izk-command-section relative" aria-label="Type a command">
-    <label htmlFor="draw-command-input" className="sr-only">Or type it</label>
-    <form className="izk-command-dock flex items-center gap-2 rounded-[16px] p-1.5" onSubmit={e=>{e.preventDefault();submit();}}>
-      <span className="izk-command-glyph" aria-hidden="true"><Sparkles size={14} strokeWidth={2.2}/></span>
-      <input ref={input} id="draw-command-input" value={text} onChange={e=>{setText(e.target.value);api.prefetchWhileTyping();}} onKeyDown={e=>{if(e.key==='Enter'&&e.nativeEvent.isComposing)e.preventDefault();}} disabled={busy} placeholder="Tell Izuki what to do — “open Spotify”, “summarise this page”…" className="izk-command-input h-[38px] min-w-0 flex-1 bg-transparent px-2 text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted/55"/>
-      <button type="submit" aria-label="Send command" disabled={busy||!text.trim()} className="izk-btn-primary flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40"><Send size={15}/></button>
-    </form>
-    {starters&&!text&&<div className="izk-starters mt-2.5 flex flex-wrap gap-2" aria-label="Start with">
-      {starters.map(([label,icon,words,line,ideas])=><button key={label} type="button" className="izk-no-drag" aria-expanded={ideas?open?.label===label:undefined} onClick={()=>tapStarter(label,words,ideas)}>{icon}{line?<span><b>{label}</b><small>{line}</small></span>:label}</button>)}
-    </div>}
-    {starters&&!text&&open&&<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]" aria-label={`${open.label}: things to do now`}>
-      {open.ideas.map(idea=><button key={idea.label} type="button" disabled={busy&&idea.send} onClick={()=>pick(idea)} className="izk-pill izk-no-drag px-2.5 py-1 disabled:opacity-40">{idea.label}{idea.send?'':' …'}</button>)}
-    </div>}
-    {found.length>0&&<div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]" aria-label="Found in Izuki">
-      <span className="text-izk-muted">In Izuki:</span>
-      {found.map(f=><button key={f.label} type="button" title={f.hint} onClick={()=>{setText('');openFeature(f,setTab);}} className="izk-pill izk-no-drag px-2.5 py-1">{f.label} →</button>)}
-    </div>}
-  </section>;
+  return (
+    <section
+      ref={section}
+      id="draw-command"
+      className="izk-command-section relative"
+      aria-label="Type a command"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open && !e.defaultPrevented) {
+          e.preventDefault();
+          closeIdeas();
+        }
+      }}
+    >
+      <label htmlFor="draw-command-input" className="sr-only">Or type it</label>
+      <form className="izk-command-dock flex items-center gap-2 rounded-[16px] p-1.5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <span className="izk-command-glyph" aria-hidden="true"><Sparkles size={14} strokeWidth={2.2} /></span>
+        <input
+          ref={input}
+          id="draw-command-input"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            // Words typed while the mic is on stay in front of what is heard.
+            if (listening) typedBefore.current = e.target.value;
+            setMicNote(null);
+            if (dictation.error) setMicErrorHidden(true);
+            api.prefetchWhileTyping();
+          }}
+          onKeyDown={(e) => { if (e.key === "Enter" && e.nativeEvent.isComposing) e.preventDefault(); }}
+          disabled={busy}
+          placeholder={listening ? "Listening… speak now" : "Tell Izuki what to do — “open Spotify”, “summarise this page”…"}
+          className="izk-command-input h-[38px] min-w-0 flex-1 bg-transparent px-2 text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted/55"
+        />
+        <button
+          type="button"
+          onClick={toggleMic}
+          disabled={busy}
+          aria-label={dictation.transcribing ? "Cancel writing down" : "Speak instead"}
+          aria-pressed={listening}
+          title={dictation.transcribing ? "Writing down what you said — click to cancel" : listening ? "Listening — click the mic again or press Esc to stop" : "Speak instead of typing — click, talk, and your words land here"}
+          className={cx("izk-command-mic izk-no-drag flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40", listening && "is-listening")}
+        >
+          {listening ? (
+            <span ref={micBars} className="izk-mic-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+          ) : dictation.transcribing ? (
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Mic size={16} strokeWidth={2.2} aria-hidden="true" />
+          )}
+        </button>
+        <button type="submit" aria-label="Send command" disabled={busy || !text.trim()} className="izk-btn-primary flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40"><Send size={15} /></button>
+      </form>
+      <span className="sr-only" role="status" aria-live="polite">{announced}</span>
+      {(listening || dictation.transcribing || micError || micNote) && (
+        <div className="nova-mic-note" data-tone={micTone}>
+          {listening ? (
+            <span className="nova-mic-dot" aria-hidden="true" />
+          ) : dictation.transcribing ? (
+            <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <AlertCircle size={13} aria-hidden="true" />
+          )}
+          <span className="nova-mic-text">
+            {listening
+              ? partial
+                ? `Hearing “${partial}”`
+                : "Listening… speak now"
+              : dictation.transcribing
+                ? "Writing down what you said…"
+                : (micError ?? micNote)}
+          </span>
+          {listening && <span className="nova-mic-hint">Click the mic or press Esc to stop</span>}
+          {!listening && !dictation.transcribing && (
+            <button
+              type="button"
+              className="nova-mic-dismiss izk-no-drag"
+              aria-label="Dismiss microphone message"
+              title="Dismiss"
+              onClick={() => {
+                setMicErrorHidden(true);
+                setMicNote(null);
+              }}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+      {starters && !text && (
+        <div className="nova-starters">
+          <div className="nova-starters-head" aria-hidden="true">
+            <span className="nova-starters-title"><i />Quick start</span>
+            <span className="nova-starters-hint">Tap a card to start — or type above</span>
+          </div>
+          <div className="izk-starters" role="group" aria-label="Start with">
+            {starters.map(([label, icon, words, line, ideas]) => {
+              const isOpen = !!ideas && open?.label === label;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  className="izk-no-drag izk-starter"
+                  data-starter={starterKey(label)}
+                  data-ideas={ideas ? "true" : undefined}
+                  aria-expanded={ideas ? isOpen : undefined}
+                  onClick={() => tapStarter(label, words, ideas)}
+                >
+                  <span className="izk-starter-top">
+                    <span className="izk-starter-icon" aria-hidden="true">{icon}</span>
+                    <span className="izk-starter-go" aria-hidden="true">
+                      {ideas ? <ChevronDown size={12} strokeWidth={2.3} /> : <ArrowRight size={12} strokeWidth={2.3} />}
+                    </span>
+                  </span>
+                  <span className="izk-starter-copy">
+                    <b>{label}</b>
+                    {line ? <small>{line}</small> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {starters && !text && open && (
+        <div className="nova-ideas" role="region" aria-label={`${open.label}: things to do now`}>
+          <span className="nova-ideas-label" aria-hidden="true"><i />{open.label} — start now</span>
+          <div className="nova-ideas-row">
+            {open.ideas.map((idea) => (
+              <button key={idea.label} type="button" disabled={busy && idea.send} onClick={() => pick(idea)} className="nova-idea izk-no-drag">
+                <span>{idea.label}{idea.send ? "" : " …"}</span>
+                {idea.send ? <ArrowRight size={12} aria-hidden="true" /> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {found.length > 0 && (
+        <div className="nova-found" aria-label="Found in Izuki">
+          <span className="nova-found-label">In Izuki</span>
+          <div className="nova-found-row">
+            {found.map((f) => (
+              <button key={f.label} type="button" title={f.hint} onClick={() => { stopMic(); setMicNote(null); setText(""); openFeature(f, setTab); }} className="nova-found-chip izk-no-drag">
+                {f.label}
+                <ArrowUpRight size={11} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function TalkToIzuki() {

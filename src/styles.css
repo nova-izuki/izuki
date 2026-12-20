@@ -2421,6 +2421,117 @@ html.izuki-config[data-backdrop="tabbed"] body {
   color: rgba(158, 160, 173, 0.62);
 }
 
+/* The mic in the ask bar: click it, talk, and the words land in the box. */
+.izk-command-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #eef3ff;
+  transition:
+    background 180ms var(--ease-glass),
+    border-color 180ms var(--ease-glass),
+    box-shadow 180ms var(--ease-glass);
+}
+.izk-command-mic:hover {
+  border-color: rgba(103, 232, 249, 0.4);
+  background: rgba(255, 255, 255, 0.09);
+}
+.izk-command-mic:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+.izk-command-mic.is-listening,
+.izk-command-mic[aria-pressed="true"] {
+  border-color: rgba(103, 232, 249, 0.65);
+  background: rgba(103, 232, 249, 0.13);
+  box-shadow:
+    0 0 0 3px rgba(103, 232, 249, 0.12),
+    0 0 18px rgba(124, 92, 255, 0.25);
+}
+/* Live microphone loudness (--mic-scale, set from the real level) moves these bars. */
+.izk-mic-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  transform: scaleY(var(--mic-scale, 0.35));
+  transform-origin: center;
+}
+.izk-mic-bars i {
+  display: block;
+  width: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.izk-mic-bars i:nth-child(1) { height: 6px; }
+.izk-mic-bars i:nth-child(2) { height: 15px; }
+.izk-mic-bars i:nth-child(3) { height: 11px; }
+.izk-mic-bars i:nth-child(4) { height: 5px; }
+
+/* Status line under the ask bar: listening, writing down, or a short note. */
+.nova-mic-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(238, 243, 255, 0.78);
+}
+.nova-mic-note > svg {
+  flex: none;
+  color: #67e8f9;
+}
+.nova-mic-note[data-tone="error"] {
+  border-color: rgba(255, 138, 122, 0.28);
+}
+.nova-mic-note[data-tone="error"] > svg { color: #ff8a7a; }
+.nova-mic-note[data-tone="notice"] > svg { color: rgba(238, 243, 255, 0.72); }
+.nova-mic-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nova-mic-hint {
+  flex: none;
+  font-size: 10.5px;
+  color: rgba(238, 243, 255, 0.46);
+}
+.nova-mic-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #67e8f9;
+  box-shadow:
+    0 0 0 3px rgba(103, 232, 249, 0.18),
+    0 0 12px rgba(103, 232, 249, 0.6);
+}
+.nova-mic-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: rgba(238, 243, 255, 0.46);
+}
+.nova-mic-dismiss:hover {
+  color: #eef3ff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
 /* ------------------------------------------------------------ controls */
 .izk-btn-primary {
   background: linear-gradient(125deg, #8b5cf6 0%, #6366f1 42%, #22d3ee 100%);

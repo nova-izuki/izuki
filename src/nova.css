@@ -737,78 +737,425 @@
   height: 48px;
   border-radius: 14px;
 }
-/* Home's task tiles: one even row of big, flat cards, a plain line under each. */
-.nova-ask .izk-starters {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 14px;
-}
-/* The box's own width decides, not the window's: the Ready card can sit beside it. */
-/* Still one row when the box is mid-width (the panel's usual size): the
-   one-line descriptions go first. Two columns only when it's really narrow. */
-@container (max-width: 640px) {
-  .nova-ask .izk-starters { gap: 8px; }
-  .nova-ask .izk-starters button { padding: 12px 10px; }
-  .nova-ask .izk-starters small { display: none; }
-}
-@container (max-width: 520px) {
-  .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-.nova-ask .izk-starters button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  min-height: 96px;
-  padding: 16px;
-  border-radius: 16px;
-  border: 1px solid var(--nova-hair);
-  background: rgba(241, 245, 255, 0.04);
-  text-align: left;
-  font: 500 13.5px/1 var(--nova-text);
+/* The mic beside Send: click, talk, and the words land in the box. */
+.nova-ask .izk-command-mic {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--nova-glass-rim);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.025));
   color: var(--nova-ink);
-  transition: background var(--nova-quick), border-color var(--nova-quick), transform var(--nova-quick);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  transition: background var(--nova-quick), border-color var(--nova-quick), box-shadow var(--nova-quick), color var(--nova-quick);
 }
-.nova-ask .izk-starters button:hover {
-  border-color: var(--nova-hair);
-  background: var(--nova-pressed);
+.nova-ask .izk-command-mic:hover {
+  border-color: rgba(var(--izk-c), 0.5);
+  background: rgba(var(--izk-c), 0.10);
 }
-.nova-ask .izk-starters button:active {
-  transform: scale(0.98);
-}
-.nova-ask .izk-starters button:focus-visible {
+.nova-ask .izk-command-mic:focus-visible {
   outline: 2px solid var(--izk-accent);
   outline-offset: 2px;
 }
-.nova-ask .izk-starters svg {
-  flex: none;
-  color: var(--izk-accent);
+.nova-ask .izk-command-mic.is-listening,
+.nova-ask .izk-command-mic[aria-pressed="true"] {
+  border-color: rgba(var(--izk-c), 0.65);
+  background: linear-gradient(160deg, rgba(var(--izk-c), 0.22), rgba(var(--izk-a), 0.16));
+  color: rgb(var(--izk-c));
+  box-shadow:
+    0 0 0 3px rgba(var(--izk-c), 0.12),
+    0 10px 22px -12px rgba(var(--izk-a), 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-.nova-ask .izk-starters span {
-  display: grid;
-  gap: 5px;
+/* The microphone message: live words while talking, then a short note. */
+.nova-ask .nova-mic-note {
+  margin-top: 9px;
+  padding: 8px 10px 8px 11px;
+  border: 1px solid rgba(var(--izk-c), 0.24);
+  border-radius: 12px;
+  background: linear-gradient(120deg, rgba(var(--izk-c), 0.10), rgba(var(--izk-a), 0.07));
+  font: 500 11.5px/1.35 var(--nova-text);
+  color: var(--nova-ink-2);
 }
-.nova-ask .izk-starters b {
-  font: 650 15px/1.2 var(--nova-display);
+.nova-ask .nova-mic-note[data-tone="error"] {
+  border-color: rgba(255, 138, 122, 0.28);
+  background: rgba(255, 138, 122, 0.07);
 }
-.nova-ask .izk-starters small {
-  font: 400 12.5px/1.35 var(--nova-text);
+.nova-ask .nova-mic-note[data-tone="notice"] {
+  border-color: rgba(238, 243, 255, 0.14);
+  background: rgba(238, 243, 255, 0.045);
+}
+.nova-ask .nova-mic-note > svg { color: rgb(var(--izk-c)); }
+.nova-ask .nova-mic-note[data-tone="error"] > svg { color: var(--nova-warn); }
+.nova-ask .nova-mic-note[data-tone="notice"] > svg { color: var(--nova-ink-2); }
+.nova-ask .nova-mic-dot {
+  background: rgb(var(--izk-c));
+  box-shadow: 0 0 0 3px rgba(var(--izk-c), 0.18), 0 0 12px rgba(var(--izk-c), 0.6);
+}
+.nova-ask .nova-mic-hint {
+  font: 400 10.5px/1.2 var(--nova-text);
+  color: rgba(238, 243, 255, 0.62);
+}
+.nova-ask .nova-mic-dismiss {
+  border-radius: 7px;
   color: var(--nova-ink-3);
 }
-@media (prefers-reduced-motion: reduce) {
-  .nova-ask .izk-starters button:active { transform: none; }
+.nova-ask .nova-mic-dismiss:hover {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
 }
-/* A short panel (down to its 460×560 minimum): the tiles shrink to one line
-   each and the greeting's second line goes, so the page below keeps room. */
-@media (max-height: 720px) {
-  .nova-hero p { display: none; }
-  .nova-ask .izk-starters button { min-height: 0; padding: 12px 14px; gap: 8px; }
+.nova-ask .nova-mic-dismiss:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: 1px;
 }
-@media (max-height: 640px), (max-height: 720px) and (max-width: 700px) {
-  .nova-ask .izk-starters { margin-top: 10px; gap: 8px; }
-  .nova-ask .izk-starters button { flex-direction: row; align-items: center; gap: 8px; min-height: 0; padding: 10px 12px; }
+
+/* Quick start: one glass deck of five command keys under the ask bar. */
+.nova-ask .nova-starters {
+  margin-top: 14px;
+  border: 1px solid var(--nova-hair);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 150% at 0% 0%, rgba(var(--izk-a), 0.11) 0%, rgba(var(--izk-a), 0) 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.015) 55%, rgba(255, 255, 255, 0.03) 100%),
+    rgba(11, 17, 32, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 16px 34px -24px rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+}
+.nova-ask .nova-starters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px 8px;
+  border-bottom: 1px solid rgba(238, 243, 255, 0.07);
+  font: 600 10.5px/1 var(--nova-text);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--nova-ink-3);
+}
+.nova-ask .nova-starters-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--nova-ink-2);
+}
+.nova-ask .nova-starters-title i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nova-grad);
+  box-shadow: 0 0 10px rgba(var(--izk-c), 0.6);
+}
+.nova-ask .nova-starters-hint {
+  font: 500 10.5px/1.2 var(--nova-text);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: rgba(238, 243, 255, 0.58);
+}
+.nova-ask .izk-starters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+}
+.nova-ask .izk-starters button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+  min-height: 104px;
+  padding: 12px 12px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font: 500 13.5px/1 var(--nova-text);
+  color: var(--nova-ink);
+  transition: background var(--nova-quick), transform var(--nova-quick);
+}
+.nova-ask .izk-starters button + button {
+  border-left: 1px solid rgba(238, 243, 255, 0.07);
+}
+.nova-ask .izk-starters button::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--nova-grad);
+  opacity: 0;
+  transform: scaleX(0.35);
+  transition: opacity var(--nova-quick), transform 260ms var(--nova-spring);
+  pointer-events: none;
+}
+.nova-ask .izk-starters button:hover,
+.nova-ask .izk-starters button[aria-expanded="true"] {
+  background: radial-gradient(115% 140% at 0% 0%, rgba(var(--izk-a), 0.17) 0%, rgba(var(--izk-c), 0.055) 52%, transparent 80%);
+}
+.nova-ask .izk-starters button:hover::after,
+.nova-ask .izk-starters button:focus-visible::after,
+.nova-ask .izk-starters button[aria-expanded="true"]::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+.nova-ask .izk-starters button:active { transform: scale(0.985); }
+.nova-ask .izk-starters button:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: -3px;
+}
+.nova-ask .izk-starter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nova-ask .izk-starter-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid rgba(238, 243, 255, 0.10);
+  border-radius: 10px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: rgb(var(--izk-c));
+  transition: background var(--nova-quick), border-color var(--nova-quick), color var(--nova-quick), box-shadow var(--nova-quick);
+}
+.nova-ask .izk-starter-icon svg {
+  width: 17px;
+  height: 17px;
+}
+/* The first key (Use my PC) and any hovered or open key wear the gradient badge. */
+.nova-ask .izk-starters button:first-child .izk-starter-icon,
+.nova-ask .izk-starters button:hover .izk-starter-icon,
+.nova-ask .izk-starters button:focus-visible .izk-starter-icon,
+.nova-ask .izk-starters button[aria-expanded="true"] .izk-starter-icon {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: var(--nova-grad);
+  color: var(--nova-accent-ink);
+  box-shadow:
+    0 6px 16px -6px rgba(var(--izk-a), 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.nova-ask .izk-starter-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid rgba(238, 243, 255, 0.10);
+  border-radius: 50%;
+  background: rgba(238, 243, 255, 0.03);
+  color: var(--nova-ink-3);
+  transition: transform 240ms var(--nova-spring), color var(--nova-quick), border-color var(--nova-quick), background var(--nova-quick);
+}
+.nova-ask .izk-starters button:hover .izk-starter-go {
+  color: var(--nova-ink);
+  border-color: rgba(var(--izk-c), 0.45);
+  background: rgba(var(--izk-c), 0.12);
+}
+.nova-ask .izk-starters button:not([data-ideas="true"]):hover .izk-starter-go {
+  transform: translate(1px, -1px);
+}
+.nova-ask .izk-starters button[aria-expanded="true"] .izk-starter-go {
+  color: var(--nova-accent-ink);
+  border-color: transparent;
+  background: var(--nova-grad);
+}
+.nova-ask .izk-starter-go svg {
+  transition: transform 260ms var(--nova-spring);
+}
+.nova-ask .izk-starters button[aria-expanded="true"] .izk-starter-go svg {
+  transform: rotate(180deg);
+}
+.nova-ask .izk-starter-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.nova-ask .izk-starters b {
+  font: 650 15px/1.15 var(--nova-display);
+  letter-spacing: -0.01em;
+}
+.nova-ask .izk-starters small {
+  font: 400 11.5px/1.35 var(--nova-text);
+  color: rgba(238, 243, 255, 0.58);
+}
+
+/* A starter's one-tap ideas: a glass tray that opens under the deck. */
+.nova-ask .nova-ideas {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--nova-hair);
+  border-radius: 16px;
+  background:
+    radial-gradient(110% 150% at 0% 0%, rgba(var(--izk-c), 0.10) 0%, rgba(var(--izk-c), 0) 58%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  animation: nova-tray-in 200ms var(--nova-spring) both;
+}
+.nova-ask .nova-ideas-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  font: 600 10.5px/1 var(--nova-text);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(238, 243, 255, 0.60);
+}
+.nova-ask .nova-ideas-label i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--nova-grad);
+  box-shadow: 0 0 8px rgba(var(--izk-c), 0.55);
+}
+.nova-ask .nova-ideas-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.nova-ask .nova-idea {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid rgba(238, 243, 255, 0.10);
+  border-radius: 10px;
+  background: rgba(238, 243, 255, 0.045);
+  font: 500 12px/1 var(--nova-text);
+  color: var(--nova-ink);
+  transition: background var(--nova-quick), border-color var(--nova-quick), color var(--nova-quick), transform var(--nova-quick);
+}
+.nova-ask .nova-idea:hover {
+  border-color: rgba(var(--izk-c), 0.45);
+  background: rgba(var(--izk-c), 0.12);
+}
+.nova-ask .nova-idea:active { transform: scale(0.97); }
+.nova-ask .nova-idea:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: 2px;
+}
+.nova-ask .nova-idea svg {
+  flex: none;
+  color: rgb(var(--izk-c));
+}
+.nova-ask .nova-idea:disabled { opacity: 0.45; }
+
+/* Features the typing box finds: the same tray in a lighter form. */
+.nova-ask .nova-found {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 10px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid rgba(238, 243, 255, 0.07);
+  border-radius: 14px;
+  background: rgba(238, 243, 255, 0.03);
+  animation: nova-tray-in 200ms var(--nova-spring) both;
+}
+.nova-ask .nova-found-label {
+  flex: none;
+  font: 600 10px/1 var(--nova-text);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(238, 243, 255, 0.58);
+}
+.nova-ask .nova-found-row {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.nova-ask .nova-found-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(var(--izk-c), 0.09);
+  font: 500 11.5px/1 var(--nova-text);
+  color: var(--nova-ink-2);
+  transition: background var(--nova-quick), color var(--nova-quick), border-color var(--nova-quick);
+}
+.nova-ask .nova-found-chip:hover {
+  border-color: rgba(var(--izk-c), 0.35);
+  background: rgba(var(--izk-c), 0.16);
+  color: var(--nova-ink);
+}
+.nova-ask .nova-found-chip:focus-visible {
+  outline: 2px solid var(--izk-accent);
+  outline-offset: 2px;
+}
+.nova-ask .nova-found-chip svg { color: rgb(var(--izk-c)); }
+@keyframes nova-tray-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* The box's own width decides, not the window's. Still one row when the box
+   is mid-width: the one-line descriptions go first. Two columns only when it
+   is really narrow. */
+@container (max-width: 640px) {
   .nova-ask .izk-starters small { display: none; }
+  .nova-ask .izk-starters button {
+    gap: 9px;
+    min-height: 0;
+    padding: 11px 10px 12px;
+  }
+  .nova-ask .izk-starter-icon { width: 28px; height: 28px; border-radius: 9px; }
+  .nova-ask .izk-starter-icon svg { width: 15px; height: 15px; }
+  .nova-ask .nova-mic-hint { display: none; }
+}
+@container (max-width: 520px) {
+  .nova-ask .nova-starters-hint { display: none; }
+  .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nova-ask .izk-starters button + button { border-left: 0; }
+  .nova-ask .izk-starters button:nth-child(even) { border-left: 1px solid rgba(238, 243, 255, 0.07); }
+  .nova-ask .izk-starters button:nth-child(n + 3) { border-top: 1px solid rgba(238, 243, 255, 0.07); }
+  .nova-ask .izk-starters button:nth-child(5) { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nova-ask .nova-ideas,
+  .nova-ask .nova-found { animation: none; }
+  .nova-ask .izk-starters button,
+  .nova-ask .izk-starters button:active,
+  .nova-ask .nova-idea:active { transform: none; }
+  .nova-ask .izk-starters button::after,
+  .nova-ask .izk-starter-icon,
+  .nova-ask .izk-starter-go,
+  .nova-ask .izk-starter-go svg { transition: none; }
+}
+/* A short panel (down to its 460×560 minimum): the deck folds to one line
+   per key and the greeting's second line goes, so the page below keeps room. */
+@media (max-height: 720px) {
+  .nova-ask .nova-starters { margin-top: 10px; border-radius: 14px; }
+  .nova-ask .nova-starters-head { display: none; }
+  .nova-ask .izk-starters button {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+    padding: 9px 10px;
+  }
+  .nova-ask .izk-starters button::after { left: 8px; right: 8px; }
+  .nova-ask .izk-starter-top { display: contents; }
+  .nova-ask .izk-starter-icon { width: 26px; height: 26px; border-radius: 8px; }
+  .nova-ask .izk-starter-icon svg { width: 15px; height: 15px; }
+  .nova-ask .izk-starter-go { display: none; }
+  .nova-ask .izk-starters small { display: none; }
+  .nova-ask .izk-starter-copy { display: block; }
 }
 
 /* Home: one statement, one line to type on, one row of verbs. The only
@@ -941,69 +1288,16 @@
 .nova-stage[data-home] .nova-ask button[type="submit"] {
   width: 42px;
   height: 42px;
-  margin-left: 10px;
+  margin-left: 0;
   border-radius: 10px;
 }
-/* Five verbs in one rule-separated row: a menu, not five cards. */
-.nova-stage[data-home] .nova-ask .izk-starters {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0;
-  margin-top: 14px;
-  border-top: 0;
-  background:
-    linear-gradient(90deg, rgba(var(--izk-a), 0.50) 0%, rgba(var(--izk-c), 0.40) 48%, rgba(var(--izk-b), 0.40) 82%, rgba(238, 243, 255, 0.08) 100%) top / 100% 1px no-repeat;
+.nova-stage[data-home] .nova-ask .izk-command-mic {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
 }
-.nova-stage[data-home] .nova-ask .izk-starters button {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 9px;
-  min-height: 0;
-  padding: 13px 14px 2px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.nova-stage[data-home] .nova-ask .izk-starters button + button {
-  padding-left: 16px;
-  border-left: 1px solid var(--nova-hair);
-}
-.nova-stage[data-home] .nova-ask .izk-starters button:hover {
-  background: linear-gradient(180deg, rgba(var(--izk-a), 0.10), rgba(var(--izk-c), 0.025) 70%, transparent);
-  border-color: var(--nova-hair);
-}
-.nova-stage[data-home] .nova-ask .izk-starters button:hover b {
-  color: rgb(var(--izk-b));
-  text-shadow: 0 0 18px rgba(var(--izk-b), 0.35);
-}
-.nova-stage[data-home] .nova-ask .izk-starters button:active {
-  transform: none;
-}
-.nova-stage[data-home] .nova-ask .izk-starters button:focus-visible {
-  outline-offset: 3px;
-}
-.nova-stage[data-home] .nova-ask .izk-starters svg {
-  width: 17px;
-  height: 17px;
-  color: rgb(var(--izk-c));
-  filter: drop-shadow(0 0 8px rgba(var(--izk-c), 0.35));
-}
-.nova-stage[data-home] .nova-ask .izk-starters b {
-  font: 650 15px/1.15 var(--nova-display);
-  letter-spacing: -0.01em;
-}
-.nova-stage[data-home] .nova-ask .izk-starters small {
-  font: 400 11.5px/1.35 var(--nova-text);
-  color: var(--nova-ink-3);
-}
-@container (max-width: 520px) {
-  .nova-stage[data-home] .nova-ask .izk-starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .nova-stage[data-home] .nova-ask .izk-starters button { padding: 10px 10px 4px 0; border-left: 0; }
-  .nova-stage[data-home] .nova-ask .izk-starters button:nth-child(even) { padding-left: 14px; }
-  .nova-stage[data-home] .nova-ask .izk-starters button:nth-child(n + 3) { border-top: 1px solid var(--nova-hair); }
-}
-/* A short window: smaller statement, one-line verbs, so the page below keeps
-   its room. */
+/* A short window: smaller statement and tighter controls, so the page below
+   keeps its room. */
 @media (max-height: 720px) {
   .nova-hero { padding: 10px 2px 10px; }
   .nova-hero-line { font-size: 11px; }
@@ -1013,14 +1307,7 @@
   .nova-ask-label { margin: 10px 2px 6px; }
   .nova-stage[data-home] .nova-ask .izk-command-input { height: 44px; font-size: 16px; }
   .nova-stage[data-home] .nova-ask button[type="submit"] { width: 36px; height: 36px; }
-  .nova-stage[data-home] .nova-ask .izk-starters { margin-top: 10px; }
-  .nova-stage[data-home] .nova-ask .izk-starters button {
-    flex-direction: row;
-    align-items: center;
-    gap: 7px;
-    padding: 9px 8px 9px 0;
-  }
-  .nova-stage[data-home] .nova-ask .izk-starters button + button { padding-left: 12px; }
+  .nova-stage[data-home] .nova-ask .izk-command-mic { width: 36px; height: 36px; border-radius: 9px; }
 }
 /* Search stays (Ctrl+K opens it); the box above already finds features as
    you type, so a second bar on screen would only be one more thing to read. */
