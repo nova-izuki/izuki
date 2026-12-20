@@ -1440,8 +1440,18 @@
   background: none;
   box-shadow: none;
 }
+/* The Talk box stays on screen in short windows: it sticks to the bottom of
+   the scrolling page while the welcome and messages scroll behind it, with a
+   soft fade so the words never run into the box's edge. */
 .izk-window[data-layout="stage"] .izk-chat-composer {
+  position: sticky;
+  bottom: 0;
+  z-index: 7;
+  margin-top: auto;
   border-top-color: transparent;
+  background: linear-gradient(180deg, rgba(7, 11, 22, 0) 0%, rgba(7, 11, 22, 0.80) 26%, rgba(7, 11, 22, 0.94) 100%);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 .izk-window[data-layout="stage"] .izk-chat-welcome {
   align-items: flex-start;
@@ -1469,26 +1479,229 @@
   font-size: 13px;
   line-height: 1.5;
 }
-.izk-window[data-layout="stage"] .izk-composer {
-  border-radius: 16px;
+/* Talk's box: one midnight glass sheet, the writing line on top and the quiet
+   tool rail under it. While the mic listens the sheet wears the theme's mint
+   edge and the rail becomes the live voice strip. */
+.izk-window[data-layout="stage"] .izk-chat-box {
+  padding: 8px 8px 7px;
+  border-radius: 18px;
   border-color: var(--nova-glass-rim);
-  background: var(--nova-glass-fill), rgba(11, 17, 32, 0.52);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  background:
+    radial-gradient(95% 150% at 8% -20%, rgba(var(--izk-a), 0.16), transparent 62%),
+    var(--nova-glass-fill),
+    rgba(11, 17, 32, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 30px rgba(0, 0, 0, 0.26);
+  transition:
+    border-color 220ms var(--nova-spring),
+    box-shadow 220ms var(--nova-spring),
+    background 220ms var(--nova-spring);
 }
-.izk-window[data-layout="stage"] .izk-composer:focus-within {
-  border-color: rgba(var(--izk-c), 0.65);
+.izk-window[data-layout="stage"] .izk-chat-box:focus-within {
+  border-color: rgba(var(--izk-c), 0.62);
+  box-shadow:
+    0 0 0 3px rgba(var(--izk-c), 0.09),
+    0 0 26px rgba(var(--izk-a), 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+.izk-window[data-layout="stage"] .izk-chat-box:has(.izk-chat-input:focus-visible):not([data-listening="true"]) {
+  border-color: rgba(var(--izk-b), 0.66);
+  box-shadow:
+    0 0 0 2px rgba(var(--izk-b), 0.42),
+    0 0 0 5px rgba(var(--izk-c), 0.10),
+    0 0 28px rgba(var(--izk-a), 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+.izk-window[data-layout="stage"] .izk-chat-box[data-listening="true"] {
+  border-color: rgba(var(--izk-c), 0.68);
+  background:
+    radial-gradient(95% 150% at 8% -20%, rgba(var(--izk-c), 0.20), transparent 64%),
+    var(--nova-glass-fill),
+    rgba(11, 17, 32, 0.60);
   box-shadow:
     0 0 0 3px rgba(var(--izk-c), 0.10),
-    0 0 24px rgba(var(--izk-a), 0.16);
+    0 0 30px rgba(var(--izk-c), 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10);
 }
-/* Talk at 760: the message box took the last of the row, so the mint Send
-   wrapped alone onto a second line (and under the window at 620 high).
-   A smaller basis keeps Send beside the box, where it belongs. */
-.izk-window[data-layout="stage"] .izk-chat-composer .izk-composer textarea.izk-field {
-  flex-basis: 150px;
+.izk-window[data-layout="stage"] .izk-chat-composer .izk-composer-line {
+  gap: 8px;
 }
+.izk-window[data-layout="stage"] .izk-chat-composer .izk-chat-input {
+  padding: 9px 2px;
+  font: 400 14px/1.45 var(--nova-text);
+  color: var(--nova-ink);
+}
+.izk-window[data-layout="stage"] .izk-chat-composer .izk-chat-input::placeholder {
+  color: rgba(238, 243, 255, 0.48);
+}
+.izk-window[data-layout="stage"] .izk-composer-tools {
+  margin-top: 5px;
+  padding-top: 6px;
+  border-top-color: rgba(238, 243, 255, 0.07);
+}
+.izk-window[data-layout="stage"] .izk-chat-tool {
+  color: rgba(238, 243, 255, 0.56);
+}
+.izk-window[data-layout="stage"] .izk-chat-tool:hover:not(:disabled) {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+.izk-window[data-layout="stage"] .izk-chat-tool:focus-visible,
+.izk-window[data-layout="stage"] .izk-mode-chip:focus-visible {
+  outline: 2px solid var(--nova-mint);
+  outline-offset: 1px;
+}
+.izk-window[data-layout="stage"] .izk-mode-chip {
+  font: 600 11px/1 var(--nova-text);
+  color: var(--nova-ink-3);
+}
+.izk-window[data-layout="stage"] .izk-mode-chip:hover {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+.izk-window[data-layout="stage"] .izk-mode-chip[aria-pressed="true"] {
+  border-color: rgba(var(--izk-c), 0.38);
+  background: var(--nova-grad-soft);
+  color: var(--nova-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.izk-window[data-layout="stage"] .izk-btn-primary.izk-chat-send:disabled {
+  border-color: rgba(238, 243, 255, 0.11);
+  background: rgba(238, 243, 255, 0.055);
+  color: rgba(238, 243, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.izk-window[data-layout="stage"] .izk-btn-primary.izk-chat-send:disabled::before {
+  display: none;
+}
+.izk-window[data-layout="stage"] .izk-btn-primary.izk-chat-send:disabled:hover {
+  filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.izk-window[data-layout="stage"] .izk-chat-mic.is-listening,
+.izk-window[data-layout="stage"] .izk-chat-mic[aria-pressed="true"] {
+  border-color: rgba(var(--izk-c), 0.5);
+  background: rgba(var(--izk-c), 0.10);
+  color: var(--nova-mint);
+}
+.izk-window[data-layout="stage"] .izk-chat-listen-text {
+  font: 500 12px/1.3 var(--nova-text);
+  color: var(--nova-ink-2);
+}
+.izk-window[data-layout="stage"] .izk-chat-listen-text b {
+  color: var(--nova-ink-2);
+}
+.izk-window[data-layout="stage"] .izk-chat-listen-text em {
+  color: var(--nova-ink);
+}
+.izk-window[data-layout="stage"] .izk-chat-listen-hint {
+  color: rgba(238, 243, 255, 0.58);
+}
+/* Reply options in the stage: quiet glass keys under the reply, readable at
+   rest and clear when focused. */
+.izk-window[data-layout="stage"] .izk-reply-slot {
+  padding-left: 2px;
+}
+.izk-window[data-layout="stage"] .izk-reply-btn {
+  border-color: rgba(238, 243, 255, 0.10);
+  background: rgba(238, 243, 255, 0.04);
+  color: var(--nova-ink-2);
+  font: 500 11.5px/1 var(--nova-text);
+}
+.izk-window[data-layout="stage"] .izk-reply-btn:hover {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+  border-color: rgba(238, 243, 255, 0.18);
+}
+.izk-window[data-layout="stage"] .izk-reply-btn:focus-visible,
+.izk-window[data-layout="stage"] .izk-reply-item:focus-visible,
+.izk-window[data-layout="stage"] .izk-copy-btn:focus-visible {
+  outline: 2px solid var(--nova-mint);
+  outline-offset: 1px;
+}
+.izk-window[data-layout="stage"] .izk-reply-btn.is-open {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+  border-color: rgba(var(--izk-c), 0.42);
+}
+.izk-window[data-layout="stage"] .izk-reply-btn.is-done {
+  color: rgb(var(--izk-b));
+  border-color: rgba(var(--izk-b), 0.35);
+}
+.izk-window[data-layout="stage"] .izk-reply-btn.is-fail {
+  color: var(--nova-warn);
+  border-color: rgba(255, 138, 122, 0.35);
+}
+.izk-window[data-layout="stage"] .izk-reply-btn.is-go {
+  border-color: rgba(var(--izk-c), 0.45);
+  background: rgba(var(--izk-c), 0.16);
+  color: var(--nova-ink);
+}
+.izk-window[data-layout="stage"] .izk-reply-menu {
+  border-color: var(--nova-glass-rim);
+  background: #0f1422;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+.izk-window[data-layout="stage"] .izk-reply-item {
+  color: var(--nova-ink);
+  font: 500 12px/1.3 var(--nova-text);
+}
+.izk-window[data-layout="stage"] .izk-reply-item:hover,
+.izk-window[data-layout="stage"] .izk-reply-item:focus-visible {
+  background: var(--nova-pressed);
+}
+.izk-window[data-layout="stage"] .izk-reply-input {
+  border-color: var(--nova-glass-rim);
+  background: rgba(238, 243, 255, 0.05);
+  color: var(--nova-ink);
+  font: 500 11.5px/1.3 var(--nova-text);
+}
+.izk-window[data-layout="stage"] .izk-reply-input:focus-visible {
+  border-color: rgba(var(--izk-c), 0.62);
+  box-shadow: 0 0 0 2px rgba(var(--izk-c), 0.22);
+}
+.izk-window[data-layout="stage"] .izk-reply-status {
+  color: rgb(var(--izk-b));
+  font: 500 11px/1.3 var(--nova-text);
+}
+.izk-window[data-layout="stage"] .izk-reply-status.is-bad {
+  color: var(--nova-warn);
+}
+.izk-window[data-layout="stage"] .izk-copy-btn {
+  color: var(--nova-ink-2);
+}
+.izk-window[data-layout="stage"] .izk-copy-btn:hover {
+  color: var(--nova-ink);
+  background: var(--nova-pressed);
+}
+.izk-window[data-layout="stage"] .izk-chat-typed-note[data-tone="warn"] {
+  color: var(--nova-warn);
+}
+/* A microphone note above the box: a calm notice or a plain problem line. */
+.izk-window[data-layout="stage"] .izk-chat-mic-note {
+  margin: 0 2px 8px;
+  padding: 8px 10px 8px 11px;
+  border: 1px solid rgba(var(--izk-c), 0.24);
+  border-radius: 12px;
+  background: linear-gradient(120deg, rgba(var(--izk-c), 0.10), rgba(var(--izk-a), 0.07));
+  font: 500 11.5px/1.35 var(--nova-text);
+  color: var(--nova-ink-2);
+}
+.izk-window[data-layout="stage"] .izk-chat-mic-note[data-tone="error"] {
+  border-color: rgba(255, 138, 122, 0.28);
+  background: rgba(255, 138, 122, 0.07);
+}
+.izk-window[data-layout="stage"] .izk-chat-mic-note[data-tone="notice"] {
+  border-color: rgba(238, 243, 255, 0.14);
+  background: rgba(238, 243, 255, 0.045);
+}
+.izk-window[data-layout="stage"] .izk-chat-mic-note > svg { color: rgb(var(--izk-c)); }
+.izk-window[data-layout="stage"] .izk-chat-mic-note[data-tone="error"] > svg { color: var(--nova-warn); }
+.izk-window[data-layout="stage"] .izk-chat-mic-note[data-tone="notice"] > svg { color: var(--nova-ink-2); }
+.izk-window[data-layout="stage"] .izk-chat-mic-dismiss { border-radius: 7px; color: var(--nova-ink-3); }
+.izk-window[data-layout="stage"] .izk-chat-mic-dismiss:hover { color: var(--nova-ink); background: var(--nova-pressed); }
+.izk-window[data-layout="stage"] .izk-chat-mic-dismiss:focus-visible { outline: 2px solid var(--izk-accent); outline-offset: 1px; }
 
 @media (prefers-reduced-motion: reduce) {
   .nova-stage *,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlarmClock, AlertTriangle, Check, ChevronDown, ChevronRight, Copy, FolderOpen, History, Keyboard, Link2, Loader2, Maximize2, Mic, Minimize2, MonitorSmartphone, Paperclip, Pencil, Pin, RotateCcw, Send, Sparkles, Square, Trash2, Volume2, X } from "lucide-react";
+import { AlarmClock, AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Code2, FolderOpen, History, Keyboard, Link2, Loader2, Maximize2, Mic, Minimize2, MonitorSmartphone, Paperclip, Pencil, Pin, RotateCcw, Send, ShieldCheck, Sparkles, Square, Telescope, Trash2, X, Zap } from "lucide-react";
 import { api, CAMERA_PICTURE_KEY, emit, EV, ISLAND_TO_CHAT_KEY, on, type CodingUpdate, type ResearchUpdate } from "../../lib/ipc";
 import { ResearchPanel, researchAsk, type ResearchState } from "../ResearchPanel";
 import { CodingPanel, type CodingState } from "../CodingPanel";
@@ -13,6 +13,7 @@ import { VoiceOrb } from "../VoiceOrb";
 import { CursorWave } from "../CursorWave";
 import { NovaOrb } from "../NovaOrb";
 import { cx } from "../ui";
+import { CopyButton, ReplyTools } from "../ReplyTools";
 import type { Reminder } from "../../lib/types";
 import { useIzuki } from "../../lib/store";
 import { AirToggle } from "../AirToggle";
@@ -40,6 +41,8 @@ interface Msg {
   content: string;
   /** The reply was "that needs your screen": offer to do it. */
   screen?: boolean;
+  /** The person pressed "Yes, do it on my PC": the offer is used up. */
+  screenRan?: boolean;
   failed?: boolean;
   /** Sign-in links for apps that aren't linked yet. */
   links?: Array<[string, string]>;
@@ -737,13 +740,14 @@ export function ChatTab() {
   const [queued, setQueued] = useState<{ text: string; pics: string[]; docs: ChatAttachment[] } | null>(null);
   const [fileError, setFileError] = useState("");
   /** "Typed it" / "couldn't type" after the keyboard button under the composer. */
-  const [typedNote, setTypedNote] = useState("");
+  const [typedNote, setTypedNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const typedTimer = useRef<number | undefined>(undefined);
   const [readingFiles, setReadingFiles] = useState(false);
   const fileGeneration = useRef(0);
   const readingNow = useRef(false);
   /** When the person last sent a message (a split sentence is joined within a while). */
   const lastUserAt = useRef(0);
-  useEffect(() => () => { fileGeneration.current++; }, []);
+  useEffect(() => () => { fileGeneration.current++; window.clearTimeout(typedTimer.current); }, []);
   const clearAttachments = () => { fileGeneration.current++; readingNow.current = false; setReadingFiles(false); setPics([]); setDocuments([]); setFileError(""); };
   const picker = useRef<HTMLInputElement>(null);
   const addPictures = async (files: Iterable<Blob>) => {
@@ -1528,31 +1532,101 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
     box.style.height = `${Math.min(200, Math.max(38, box.scrollHeight))}px`;
   };
 
+  /** The words being heard right now (rough), shown in the live strip. */
+  const [partial, setPartial] = useState("");
+  /** A calm note after an empty or unclear listen (cleared by typing or Dismiss). */
+  const [micNote, setMicNote] = useState<string | null>(null);
+  const [micErrorHidden, setMicErrorHidden] = useState(false);
+
   // Spoken words land in the box, editable, and wait for Enter like anything
   // typed — a misheard name is then a two-second fix instead of a lost
   // question you have to say all over again.
-  const dictation = useDictation((heard) => {
-    const said = heard.trim();
-    if (!said) return;
-    // Hands-free users keep the old flow: it sends the moment it is heard.
-    if (settings.dictation_autosend) {
-      void send(said);
+  const dictation = useDictation(
+    (heard) => {
+      const said = heard.trim();
+      setPartial("");
+      if (!said) return;
+      setMicNote(null);
+      // Hands-free users keep the old flow: it sends the moment it is heard.
+      if (settings.dictation_autosend) {
+        void send(said);
+        return;
+      }
+      setDraft((d) => (d.trim() ? `${d.trim()} ${said}` : said));
+      requestAnimationFrame(() => {
+        const box = input.current;
+        if (!box) return;
+        box.focus();
+        box.selectionStart = box.selectionEnd = box.value.length;
+        grow();
+      });
+    },
+    {
+      // The same voice-level event the overlay uses, so the welcome orb and
+      // the rest of the stage can follow your voice too.
+      onLevel: (level) => void emit(EV.voiceLevel, level),
+      onPartialText: (text) => setPartial(text),
+      onNothing: (why) => {
+        setPartial("");
+        if (why === "unclear") setMicNote("Didn't catch words — try again, or type it.");
+        else if (why === "silence" || why === "cancelled") setMicNote("Didn't hear anything — try again, or type it.");
+      },
+    }
+  );
+  const micError = dictation.error && !micErrorHidden ? dictation.error : null;
+  // Only a microphone/permission problem wears the problem colour; words the
+  // model could not make out stay a calm notice.
+  const micTone = micError && /^(Microphone|No microphone|Couldn't open)/.test(micError) ? "error" : "notice";
+  const micNotice = micError ?? micNote;
+  const announced = dictation.listening
+    ? "Listening. Speak now."
+    : dictation.transcribing
+      ? "Writing down what you said."
+      : (micError ?? micNote ?? "");
+  const cancelDictation = dictation.cancel;
+  const listeningNow = dictation.listening;
+  const transcribingNow = dictation.transcribing;
+
+  // Esc stops a listen at once; the draft in the box is left exactly as it was.
+  useEffect(() => {
+    if (!listeningNow || recentsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      cancelDictation();
+      setPartial("");
+      setMicNote(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [listeningNow, recentsOpen, cancelDictation]);
+
+  const toggleMic = () => {
+    if (listeningNow) {
+      dictation.stop();
       return;
     }
-    setDraft((d) => (d.trim() ? `${d.trim()} ${said}` : said));
-    requestAnimationFrame(() => {
-      const box = input.current;
-      if (!box) return;
-      box.focus();
-      box.selectionStart = box.selectionEnd = box.value.length;
-      grow();
-    });
-  });
+    if (transcribingNow) {
+      // Still writing down the last words: a second click puts them away.
+      cancelDictation();
+      setPartial("");
+      setMicNote(null);
+      return;
+    }
+    if (busy) return;
+    setMicNote(null);
+    setMicErrorHidden(false);
+    setPartial("");
+    dictation.start();
+  };
 
   const doOnPc = (i: number) => {
+    if (busy) return;
     const ask = [...msgs.slice(0, i)].reverse().find((m) => m.role === "user")?.content;
     if (!ask) return;
-    setMsgs((m) => m.map((x, j) => (j === i ? { ...x, content: "On it — watch your screen. 🖥️", screen: false } : x)));
+    // The offer is used up: neither the big button nor a reply "Do on my PC"
+    // may appear again under the "On it" line.
+    setMsgs((m) => m.map((x, j) => (j === i ? { ...x, content: "On it — watch your screen. 🖥️", screen: false, screenRan: true } : x)));
     // The marker is the user pressing the button: it bypasses the local
     // shortcuts (including the assignment coach) so the screen agent actually
     // does the task instead of turning it into another plan.
@@ -1565,8 +1639,12 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
   const typeText = async (text: string) => {
     if (!text.trim()) return;
     const ok = await api.typeHere(text).catch(() => false);
-    setTypedNote(ok ? "Typed it on your PC — nothing was sent or submitted." : "I couldn't type there — click into the text box first, then try again.");
-    window.setTimeout(() => setTypedNote(""), 4500);
+    setTypedNote({
+      text: ok ? "Typed it on your PC — nothing was sent or submitted." : "I couldn't type there — click into the text box first, then try again.",
+      ok,
+    });
+    window.clearTimeout(typedTimer.current);
+    typedTimer.current = window.setTimeout(() => setTypedNote(null), 5000);
   };
 
   return (
@@ -1889,10 +1967,11 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     : "✕ You said no"}
               </div>
             ) : (
-            <div key={i} className={cx("group flex items-center gap-1", m.role === "user" ? "justify-end" : "justify-start")}>
+            <div key={i} className="group flex flex-col">
+              <div className={cx("flex max-w-full items-center gap-1", m.role === "user" ? "justify-end" : "justify-start")}>
               {m.role === "user" && m.content && (
-                <span className="shrink-0 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
-                  <CopyButton text={m.content} label="Copy prompt" />
+                <span className="shrink-0">
+                  <CopyButton text={m.content} label="Copy message" />
                 </span>
               )}
               <div
@@ -1948,15 +2027,6 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 {m.research?.phase === "done" && m.content && (
                   <ResearchPanel r={m.research} footer text={m.content} onContinue={i === msgs.length - 1 && !busy ? () => void send("continue the research", false, false, [], [], false) : undefined} />
                 )}
-                {m.role === "assistant" && m.content && !m.failed && !(busy && i === msgs.length - 1) && (
-                  <ReplyTools
-                    text={m.content}
-                    onRetry={i === msgs.length - 1 ? () => retry(i) : undefined}
-                    onAsk={i === msgs.length - 1 ? (ask) => void send(ask, false, false, [], [], false) : undefined}
-                    onDo={!m.screen && i === msgs.length - 1 && !busy && msgs.slice(0, i).some((x) => x.role === "user" && x.content.trim()) ? () => doOnPc(i) : undefined}
-                    onType={() => void typeText(m.content)}
-                  />
-                )}
                 {m.setup && i === msgs.length - 1 && (
                   <button
                     type="button"
@@ -1985,16 +2055,33 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     <Link2 size={12} strokeWidth={2.4} /> Connect {name}
                   </button>
                 ))}
-                {m.screen && (
+                {m.screen && i === msgs.length - 1 && (
                   <button
                     type="button"
                     onClick={() => doOnPc(i)}
-                    className="izk-btn-primary mt-2 flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[11.5px]"
+                    disabled={busy}
+                    title="Let Izuki do this on your PC now — it asks before anything is sent, deleted or submitted"
+                    className="izk-btn-primary izk-no-drag mt-2 flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[11.5px] disabled:opacity-50"
                   >
-                    <MonitorSmartphone size={12} strokeWidth={2.4} /> Do it on my PC
+                    <MonitorSmartphone size={12} strokeWidth={2.4} /> Yes, do it on my PC
                   </button>
                 )}
+                {m.screen && i !== msgs.length - 1 && (
+                  <p className="mt-1.5 text-[11px] text-izk-muted">This offer is closed — ask again to do it on your PC.</p>
+                )}
               </div>
+              </div>
+              {m.role === "assistant" && m.content && !m.failed && !m.screen && !m.screenRan && !(busy && i === msgs.length - 1) && (
+                <div className="izk-reply-slot mt-1.5 w-full max-w-[600px]">
+                  <ReplyTools
+                    text={m.content}
+                    onRetry={i === msgs.length - 1 ? () => retry(i) : undefined}
+                    onAsk={i === msgs.length - 1 ? (ask) => void send(ask, false, false, [], [], false) : undefined}
+                    onDo={i === msgs.length - 1 && !busy && msgs.slice(0, i).some((x) => x.role === "user" && x.content.trim()) ? () => doOnPc(i) : undefined}
+                    onType={() => void typeText(m.content)}
+                  />
+                </div>
+              )}
             </div>
             )
           )}
@@ -2044,7 +2131,11 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
           {documents.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{documents.map((file, i) => <span key={i} className="flex max-w-full items-center gap-2 rounded-lg border border-white/15 px-2 py-1 text-[11px]"><span className="truncate">📎 {file.name}</span><button type="button" aria-label={`Remove ${file.name}`} onClick={() => setDocuments((all) => all.filter((_, j) => j !== i))}><X size={12} /></button></span>)}</div>}
           {readingFiles && <p role="status" className="mb-2 text-[11px] text-izk-muted">Reading your files…</p>}
           {fileError && <p role="alert" className="mb-2 text-[11px] text-izk-danger">{fileError}</p>}
-          {typedNote && <p role="status" className="mb-2 text-[11px] text-izk-teal">{typedNote}</p>}
+          {typedNote && (
+            <p role="status" data-tone={typedNote.ok ? "ok" : "warn"} className={cx("izk-chat-typed-note mb-2 text-[11px]", typedNote.ok ? "text-izk-teal" : "text-amber-200")}>
+              {typedNote.text}
+            </p>
+          )}
           {notKept && (
             <p role="alert" className="mb-2 text-[11px] text-izk-danger">
               {notKept}
@@ -2069,173 +2160,236 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               e.target.value = "";
             }}
           />
-          <div className="izk-composer flex flex-wrap items-end gap-2">
-            <button
-              type="button"
-              onClick={() => picker.current?.click()}
-              disabled={readingFiles}
-              aria-label="Add a picture or file"
-              title="Pictures, PDF, Word, PowerPoint, text and code files"
-              className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/6 hover:bg-white/10 disabled:opacity-40"
-            >
-              <Paperclip size={15} strokeWidth={2.3} className="text-izk-ink" />
-            </button>
-            <button
-              type="button"
-              onClick={() => (dictation.listening ? dictation.stop() : dictation.start())}
-              disabled={busy || dictation.transcribing}
-              aria-label={dictation.listening ? "Done talking" : "Talk instead"}
-              title={dictation.listening ? "Done talking" : "Talk instead"}
-              className={cx(
-                "flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border transition-colors",
-                dictation.listening ? "border-izk-teal/40 bg-izk-teal/12" : "border-white/10 bg-white/6 hover:bg-white/10"
-              )}
-            >
-              {dictation.listening ? (
-                <VoiceOrb size={30} mic />
-              ) : dictation.transcribing ? (
-                <Loader2 size={15} className="animate-spin text-izk-muted" />
-              ) : (
-                <Mic size={15} strokeWidth={2.3} className="text-izk-ink" />
-              )}
-            </button>
-            {dictation.listening && <CursorWave state="listening" inline />}
-            <button
-              type="button"
-              onClick={() => void typeText(draft)}
-              disabled={!draft.trim()}
-              aria-label="Type it on my PC"
-              title="Type what's in the box into the app behind Izuki — exactly as written, nothing sent or submitted"
-              className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/6 hover:bg-white/10 disabled:opacity-40"
-            >
-              <Keyboard size={15} strokeWidth={2.3} className="text-izk-ink" />
-            </button>
-            {/* Ask first ↔ Auto-run, like Claude Code's modes (the same switch as the orb's chat bar). */}
-            <button
-              type="button"
-              onClick={() => patch({ chat_auto_run: !settings.chat_auto_run })}
-              title={
-                settings.chat_auto_run
-                  ? "Auto: commands and file saves run straight away (you still see each one). Tap for Ask first."
-                  : "Ask first: Izuki shows what it wants to run and waits for your Allow. Tap for Auto."
-              }
-              className={cx(
-                "flex h-[36px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-colors",
-                settings.chat_auto_run ? "border-amber-300/40 bg-amber-300/12 text-amber-200" : "border-white/10 bg-white/6 text-izk-ink hover:bg-white/10"
-              )}
-            >
-              {settings.chat_auto_run ? "⚡ Auto" : "🛡️ Ask"}
-            </button>
-            {/* Deep research: Izuki searches and reads many pages, then answers with sources. */}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !deep;
-                setDeep(next);
-                try {
-                  localStorage.setItem(DEEP_KEY, next ? "1" : "0");
-                } catch {
-                  /* only a convenience */
-                }
-              }}
-              aria-pressed={deep}
-              title={deep ? "Deep research is on: Izuki searches the web, reads many pages and answers with its sources (about a minute). Tap to turn off." : "Deep research: Izuki searches the web, reads many pages and answers with its sources. Or just type “research …”."}
-              className={cx(
-                "flex h-[36px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-colors",
-                deep ? "border-izk-teal/50 bg-izk-teal/15 text-izk-teal" : "border-white/10 bg-white/6 text-izk-ink hover:bg-white/10"
-              )}
-            >
-              🔭 Deep
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !code;
-                setCode(next);
-                try {
-                  localStorage.setItem(CODE_KEY, next ? "1" : "0");
-                } catch {
-                  /* only a convenience */
-                }
-                if (next && !project) void pickProject();
-              }}
-              aria-pressed={code}
-              title={
-                code
-                  ? `Coding mode is on${project ? ` (${project})` : ""}: Izuki works like Claude Code in a separate copy of your project, runs the tests, and shows you the change to Apply or Discard. Tap to turn off.`
-                  : "Coding mode: Izuki reads, edits and tests your project in a separate copy, then shows you the change to Apply or Discard."
-              }
-              className={cx(
-                "flex h-[36px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-colors",
-                code ? "border-izk-teal/50 bg-izk-teal/15 text-izk-teal" : "border-white/10 bg-white/6 text-izk-ink hover:bg-white/10"
-              )}
-            >
-              {"</>"} Code
-            </button>
-            {code && (
+          <span className="sr-only" role="status" aria-live="polite">{announced}</span>
+          {micNotice && (
+            <div className="izk-chat-mic-note" data-tone={micTone}>
+              <AlertCircle size={13} aria-hidden="true" />
+              <span className="izk-chat-mic-note-text">{micNotice}</span>
               <button
                 type="button"
-                onClick={() => void pickProject()}
-                title={project ? `Project: ${project} — tap to pick another` : "Pick the project folder"}
-                className="flex h-[36px] max-w-[120px] shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/6 px-2.5 text-[11px] text-izk-ink hover:bg-white/10"
+                className="izk-chat-mic-dismiss izk-no-drag"
+                aria-label="Dismiss microphone message"
+                title="Dismiss"
+                onClick={() => {
+                  setMicErrorHidden(true);
+                  setMicNote(null);
+                }}
               >
-                📁 <span className="truncate">{project ? project.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "Pick…"}</span>
+                <X size={12} aria-hidden="true" />
               </button>
-            )}
-            <textarea
-              ref={input}
-              value={draft}
-              rows={1}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                grow();
-              }}
-              onPaste={(e) => {
-                const files = Array.from(e.clipboardData.files);
-                if (!files.length) return;
-                e.preventDefault();
-                void addPictures(files);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  if (readingNow.current || readingFiles) return;
-                  if (busy) {
-                    // Interrupt: keep the words, stop what's running, send
-                    // this as soon as the stop lands.
-                    if (!draft.trim() && !pics.length && !documents.length) return;
-                    setQueued({ text: draft, pics, docs: documents });
-                    setDraft("");
-                    clearAttachments();
-                    stop();
-                    return;
+            </div>
+          )}
+          <div
+            className={cx("izk-composer izk-chat-box", dictation.listening && "is-listening")}
+            data-listening={dictation.listening || undefined}
+            data-voice={dictation.listening || dictation.transcribing ? "true" : undefined}
+          >
+            <div className="izk-composer-line">
+              <textarea
+                ref={input}
+                value={draft}
+                rows={1}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (micNote || micError) {
+                    setMicNote(null);
+                    setMicErrorHidden(true);
                   }
-                  void send(draft, false, false, pics, documents);
-                }
-              }}
-              placeholder={dictation.listening ? "Listening…" : deep ? "What should I research?" : "Message Izuki"}
-              className="izk-field izk-no-drag ml-1 max-h-[200px] min-h-[38px] min-w-[150px] flex-1 basis-[220px] resize-none rounded-[18px] px-3.5 py-[9px] text-[13.5px] leading-snug"
-            />
-            {busy ? (
-              <button
-                type="button"
-                onClick={stop}
-                aria-label="Stop"
-                className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/6 text-izk-ink hover:bg-white/10"
-              >
-                <Square size={12} strokeWidth={2.6} fill="currentColor" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void send(draft, false, false, pics, documents)}
-                disabled={readingFiles || (!draft.trim() && !pics.length && !documents.length)}
-                aria-label="Send"
-                className="izk-btn-primary flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full disabled:opacity-40"
-              >
-                <Send size={14} strokeWidth={2.6} />
-              </button>
-            )}
+                  grow();
+                }}
+                onPaste={(e) => {
+                  const files = Array.from(e.clipboardData.files);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  void addPictures(files);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    if (readingNow.current || readingFiles) return;
+                    if (busy) {
+                      // Interrupt: keep the words, stop what's running, send
+                      // this as soon as the stop lands.
+                      if (!draft.trim() && !pics.length && !documents.length) return;
+                      setQueued({ text: draft, pics, docs: documents });
+                      setDraft("");
+                      clearAttachments();
+                      stop();
+                      return;
+                    }
+                    if (dictation.listening || dictation.transcribing) {
+                      cancelDictation();
+                      setPartial("");
+                    }
+                    void send(draft, false, false, pics, documents);
+                  }
+                }}
+                placeholder={dictation.listening ? "Listening… speak, or type here" : deep ? "What should I research?" : "Message Izuki"}
+                className="izk-field izk-chat-input izk-no-drag"
+              />
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={stop}
+                  aria-label="Stop"
+                  title="Stop"
+                  className="izk-chat-send izk-chat-stop izk-no-drag"
+                >
+                  <Square size={12} strokeWidth={2.6} fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Sending ends a listen first, so late words cannot land in
+                    // the empty box after the message is already gone.
+                    if (dictation.listening || dictation.transcribing) {
+                      cancelDictation();
+                      setPartial("");
+                    }
+                    void send(draft, false, false, pics, documents);
+                  }}
+                  disabled={readingFiles || (!draft.trim() && !pics.length && !documents.length)}
+                  aria-label="Send"
+                  title="Send"
+                  className="izk-btn-primary izk-chat-send izk-no-drag"
+                >
+                  <Send size={15} strokeWidth={2.5} />
+                </button>
+              )}
+            </div>
+            <div className="izk-composer-tools">
+              <div className="izk-composer-group izk-composer-tools-left">
+                <button
+                  type="button"
+                  onClick={() => picker.current?.click()}
+                  disabled={readingFiles}
+                  aria-label="Add a picture or file"
+                  title="Pictures, PDF, Word, PowerPoint, text and code files"
+                  className="izk-chat-tool izk-no-drag"
+                >
+                  <Paperclip size={15} strokeWidth={2.2} />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  disabled={busy}
+                  aria-label={dictation.listening ? "Done talking" : dictation.transcribing ? "Cancel writing down" : "Talk instead"}
+                  aria-pressed={dictation.listening}
+                  title={
+                    dictation.transcribing
+                      ? "Writing down what you said — click to cancel"
+                      : dictation.listening
+                        ? "Listening — click the mic again or press Esc to stop"
+                        : "Talk instead of typing — click, speak, and your words land here"
+                  }
+                  className={cx("izk-chat-tool izk-chat-mic izk-no-drag", dictation.listening && "is-listening")}
+                >
+                  {dictation.listening ? (
+                    <VoiceOrb size={30} mic />
+                  ) : dictation.transcribing ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Mic size={15} strokeWidth={2.2} />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void typeText(draft)}
+                  disabled={!draft.trim()}
+                  aria-label="Type on my PC"
+                  title="Type what's in the box on your PC, into the app behind Izuki — exactly as written, nothing sent or submitted"
+                  className="izk-chat-tool izk-no-drag"
+                >
+                  <Keyboard size={15} strokeWidth={2.2} />
+                </button>
+              </div>
+              {(dictation.listening || dictation.transcribing) && (
+                <div className="izk-chat-listen">
+                  <CursorWave state={dictation.transcribing ? "loading" : "listening"} inline />
+                  <span className="izk-chat-listen-text" aria-hidden="true">
+                    {dictation.listening ? (
+                      partial ? (
+                        <em>“{partial}”</em>
+                      ) : (
+                        <b>Listening…</b>
+                      )
+                    ) : (
+                      <b>Writing it down…</b>
+                    )}
+                  </span>
+                  {dictation.listening && <span className="izk-chat-listen-hint" aria-hidden="true">Esc to stop</span>}
+                </div>
+              )}
+              <div className="izk-composer-group izk-composer-modes">
+                {/* Ask first ↔ Auto-run, like Claude Code's modes (the same switch as the orb's chat bar). */}
+                <button
+                  type="button"
+                  onClick={() => patch({ chat_auto_run: !settings.chat_auto_run })}
+                  aria-pressed={!!settings.chat_auto_run}
+                  title={
+                    settings.chat_auto_run
+                      ? "Auto-run is on: commands and file saves run straight away (you still see each one). Tap for Ask first."
+                      : "Ask first is on: Izuki shows what it wants to run and waits for your Allow. Tap for Auto-run."
+                  }
+                  className={cx("izk-mode-chip izk-no-drag", settings.chat_auto_run && "is-auto")}
+                >
+                  {settings.chat_auto_run ? <Zap size={12} strokeWidth={2.3} /> : <ShieldCheck size={12} strokeWidth={2.3} />}
+                  {settings.chat_auto_run ? "Auto-run" : "Ask first"}
+                </button>
+                {/* Deep research: Izuki searches and reads many pages, then answers with sources. */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !deep;
+                    setDeep(next);
+                    try {
+                      localStorage.setItem(DEEP_KEY, next ? "1" : "0");
+                    } catch {
+                      /* only a convenience */
+                    }
+                  }}
+                  aria-pressed={deep}
+                  title={deep ? "Deep research is on: Izuki searches the web, reads many pages and answers with its sources (about a minute). Tap to turn off." : "Deep research: Izuki searches the web, reads many pages and answers with its sources. Or just type “research …”."}
+                  className="izk-mode-chip izk-no-drag"
+                >
+                  <Telescope size={12} strokeWidth={2.3} /> Research
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !code;
+                    setCode(next);
+                    try {
+                      localStorage.setItem(CODE_KEY, next ? "1" : "0");
+                    } catch {
+                      /* only a convenience */
+                    }
+                    if (next && !project) void pickProject();
+                  }}
+                  aria-pressed={code}
+                  title={
+                    code
+                      ? `Coding mode is on${project ? ` (${project})` : ""}: Izuki works like Claude Code in a separate copy of your project, runs the tests, and shows you the change to Apply or Discard. Tap to turn off.`
+                      : "Coding mode: Izuki reads, edits and tests your project in a separate copy, then shows you the change to Apply or Discard."
+                  }
+                  className="izk-mode-chip izk-no-drag"
+                >
+                  <Code2 size={12} strokeWidth={2.3} /> Code
+                </button>
+                {code && (
+                  <button
+                    type="button"
+                    onClick={() => void pickProject()}
+                    title={project ? `Project: ${project} — tap to pick another` : "Pick the project folder"}
+                    className="izk-mode-chip is-project izk-no-drag"
+                  >
+                    <FolderOpen size={12} strokeWidth={2.3} />
+                    <span>{project ? project.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "Pick a project…"}</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2345,27 +2499,6 @@ function ToolCards({ calls }: { calls: ToolCall[] }) {
   );
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={(e) => {
-        e.stopPropagation();
-        void navigator.clipboard.writeText(text).then(() => {
-          setDone(true);
-          setTimeout(() => setDone(false), 1200);
-        }).catch(() => {});
-      }}
-      className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink"
-    >
-      {done ? <Check size={11} className="text-izk-teal" /> : <Copy size={11} />}
-    </button>
-  );
-}
-
 function ToolCard({ call }: { call: ToolCall }) {
   const verdict = verdictOf(call);
   const look = VERDICT[verdict.v];
@@ -2403,7 +2536,7 @@ function ToolCard({ call }: { call: ToolCall }) {
           </button>
         )}
         <CopyButton text={everything} label="Copy all" />
-        <button type="button" title="Expand" aria-label="Expand" onClick={(e) => { e.stopPropagation(); setBig(true); }} className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink">
+        <button type="button" title="Open this in a bigger window" aria-label="Expand" onClick={(e) => { e.stopPropagation(); setBig(true); }} className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink">
           <Maximize2 size={11} />
         </button>
       </div>
@@ -2412,14 +2545,14 @@ function ToolCard({ call }: { call: ToolCall }) {
           <span className="text-[10px] text-izk-muted/70">IN</span>
           <div className="group relative min-w-0">
             <pre className="max-h-[90px] overflow-auto whitespace-pre-wrap break-all pr-6 text-izk-ink/90">{call.input}</pre>
-            <span className="absolute right-0 top-0 opacity-0 transition-opacity group-hover:opacity-100"><CopyButton text={call.input} label="Copy command" /></span>
+            <span className="absolute right-0 top-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><CopyButton text={call.input} label="Copy command" /></span>
           </div>
           {output && (
             <>
               <span className="mt-1 text-[10px] text-izk-muted/70">OUT</span>
               <div className="group relative mt-1 min-w-0">
                 <pre className={"whitespace-pre-wrap break-words rounded-[6px] bg-white/[0.04] p-1.5 pr-7 " + (verdict.v === "error" ? "text-izk-danger/90" : "text-izk-muted")}>{shown}</pre>
-                <span className="absolute right-0.5 top-0.5 opacity-0 transition-opacity group-hover:opacity-100"><CopyButton text={output} label="Copy output" /></span>
+                <span className="absolute right-0.5 top-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><CopyButton text={output} label="Copy output" /></span>
                 {long && (
                   <button type="button" onClick={() => setAll(!all)} className="mt-0.5 font-sans text-[10.5px] text-izk-muted underline-offset-2 hover:text-izk-ink hover:underline">
                     {all ? "Show less" : `Show all (${lines.length} lines)`}
@@ -2461,7 +2594,7 @@ function ToolViewer({ call, output, verdict, onClose }: { call: ToolCall; output
           <span className="font-semibold text-izk-ink">{call.name}</span>
           <span className="min-w-0 flex-1 truncate text-izk-muted">{call.title}</span>
           <span className={`text-[11px] ${look.tone}`}>{look.label}</span>
-          <button type="button" className="izk-pill px-2 py-0.5 text-[11px]" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "Wrap: on" : "Wrap: off"}</button>
+          <button type="button" title="Wrap long lines so they fit the window" className="izk-pill px-2 py-0.5 text-[11px]" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>{wrap ? "Wrap: on" : "Wrap: off"}</button>
           <button type="button" title="Close (Esc)" aria-label="Close" onClick={onClose} className="rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink"><Minimize2 size={14} /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
@@ -2555,144 +2688,6 @@ function ActionCard({
           </button>
         </div>
       )}
-    </div>
-  );
-}
-
-/** Copy, read it out loud, or ask again — under each finished reply — and
- * a ⋯ menu like ChatGPT's: shorter, simpler, more, translate, save, share. */
-function ReplyTools({ text, onRetry, onAsk, onDo, onType }: { text: string; onRetry?: () => void; onAsk?: (ask: string) => void; onDo?: () => void; onType?: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const [more, setMore] = useState(false);
-  const [saved, setSaved] = useState("");
-  const [lang, setLang] = useState<string | null>(null);
-  const menu = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    if (!saved) return;
-    const t = setTimeout(() => setSaved(""), 2500);
-    return () => clearTimeout(t);
-  }, [saved]);
-  useEffect(() => {
-    if (!more) return;
-    const away = (e: MouseEvent) => {
-      if (!menu.current?.contains(e.target as Node)) setMore(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMore(false);
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [more]);
-  const btn = "flex h-[22px] items-center gap-1 rounded-full px-1.5 text-[10.5px] text-izk-muted hover:bg-white/10 hover:text-izk-ink";
-  return (
-    <div className="-mb-1 mt-1 flex gap-0.5 opacity-70 hover:opacity-100">
-      <button
-        type="button"
-        className={btn}
-        title="Copy"
-        onClick={() =>
-          void navigator.clipboard.writeText(text).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1400);
-          })
-        }
-      >
-        {copied ? <Check size={11} /> : <Copy size={11} />} {copied ? "Copied" : "Copy"}
-      </button>
-      <button type="button" className={btn} title="Read it out loud" onClick={() => void emit(EV.say, { text, reply: true })}>
-        <Volume2 size={11} /> Read aloud
-      </button>
-      {onType && (
-        <button type="button" className={btn} title="Type this into the app behind Izuki — exactly as written, nothing sent" onClick={onType}>
-          <Keyboard size={11} /> Type it
-        </button>
-      )}
-      {onDo && (
-        <button type="button" className={btn} title="Actually do this on your PC — Izuki stops before submitting" onClick={onDo}>
-          <MonitorSmartphone size={11} /> Do it
-        </button>
-      )}
-      {onRetry && (
-        <button type="button" className={btn} title="Ask again for a different answer" onClick={onRetry}>
-          <RotateCcw size={11} /> Again
-        </button>
-      )}
-      <span ref={menu} className="relative">
-        <button type="button" className={btn} title="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)}>
-          ⋯
-        </button>
-        {more && (
-          <div role="menu" className="absolute left-0 top-[24px] z-20 flex w-[170px] flex-col rounded-xl border border-white/12 bg-[#151826] p-1 text-[11.5px] shadow-xl">
-            {(
-              [
-                ["Make it shorter", () => onAsk?.("Make that shorter.")],
-                ["Explain it simpler", () => onAsk?.("Explain that more simply, like I'm new to it.")],
-                ["Tell me more", () => onAsk?.("Tell me more about that.")],
-                ["Translate…", () => setLang("")],
-                [
-                  "Save as a note",
-                  () =>
-                    void api
-                      .notesLesson(text)
-                      .then(() => setSaved("Saved to Notes ✓"))
-                      .catch(() => setSaved("Couldn't save it")),
-                ],
-                [
-                  "Share",
-                  () => {
-                    const nav = navigator as Navigator & { share?: (d: { text: string }) => Promise<void> };
-                    if (nav.share) void nav.share({ text }).catch(() => undefined);
-                    else
-                      void navigator.clipboard
-                        .writeText(text)
-                        .then(() => setSaved("Copied to share ✓"))
-                        .catch(() => setSaved("Couldn't copy it"));
-                  },
-                ],
-              ] as Array<[string, () => void]>
-            )
-              .filter(([label]) => onAsk || !["Make it shorter", "Explain it simpler", "Tell me more", "Translate…"].includes(label))
-              .map(([label, act]) => (
-                <button
-                  key={label}
-                  type="button"
-                  role="menuitem"
-                  className="rounded-lg px-2 py-1.5 text-left text-izk-ink hover:bg-white/10"
-                  onClick={() => {
-                    setMore(false);
-                    act();
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-          </div>
-        )}
-      </span>
-      {lang !== null && (
-        <form
-          className="flex items-center gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (lang.trim()) onAsk?.(`Translate that into ${lang.trim()}.`);
-            setLang(null);
-          }}
-        >
-          <input
-            autoFocus
-            value={lang}
-            onChange={(e) => setLang(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setLang(null)}
-            placeholder="Into which language?"
-            aria-label="Translate into which language"
-            className="h-[22px] w-[140px] rounded-md border border-white/12 bg-white/5 px-1.5 text-[11px] text-izk-ink outline-none"
-          />
-          <button type="submit" className={btn}>Go</button>
-        </form>
-      )}
-      {saved && <span className="self-center text-[10.5px] text-izk-teal">{saved}</span>}
     </div>
   );
 }

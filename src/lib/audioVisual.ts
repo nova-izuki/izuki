@@ -85,3 +85,20 @@ export function wavePhaseSpeed(level: number, playing: boolean): number {
   if (!playing) return 0;
   return 0.02 + clamp01(level) * 0.26;
 }
+
+/**
+ * The newest microphone level measured in this window, written by
+ * `useDictation` and read by the chat's voice orb and waveform on every
+ * animation frame. It stays apart from `EV.voiceLevel` so same-window visuals
+ * need no event hop per chunk.
+ */
+let micReading = { level: 0, at: -Infinity };
+
+export function setMicLevel(level: number, now = performance.now()): void {
+  micReading = { level: clamp01(level), at: now };
+}
+
+/** The latest reading and whether it is recent enough to call live. */
+export function readMicLevel(now = performance.now()): { level: number; live: boolean } {
+  return { level: micReading.level, live: now - micReading.at < 320 };
+}
