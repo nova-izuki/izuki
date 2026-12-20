@@ -432,6 +432,24 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 _ => respond(req, 404, "text/plain", b"not here".to_vec()),
             }
         }
+        // My Skills on the phone: what Izuki has learned to do, with its
+        // record. Names and counts only, not the steps; running one goes
+        // through the PC chat (/chat/say) with its usual approvals.
+        (_, Some("/skills")) => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            let list: Vec<Value> = crate::recipes::list()
+                .iter()
+                .map(|r| json!({ "task": r.task, "app": r.app, "steps": r.steps.len(), "version": r.version, "wins": r.wins, "fails": r.fails, "helped": r.helped, "at": r.at }))
+                .collect();
+            json_reply(req, json!({ "ok": true, "skills": list }))
+        }
         // Your watchers on the phone: see them and pause or resume one, for a
         // phone paired with this PC (the same as the PC's Watchers tab).
         (_, Some(p)) if p == "/watchers" || p == "/watchers/toggle" => {

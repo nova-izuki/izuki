@@ -73,6 +73,7 @@
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
       <section class="pcchat" hidden><h3>💻 Your PC chat</h3><div class="muted">The chat open on your PC, live. Write here and Izuki answers there, as if you typed it on the PC.</div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
+      <section class="skills" hidden><h3>🧠 My Skills</h3><div class="muted">What Izuki has learned to do on your PC. Tap Do it now and it runs there, asking first as usual.</div><div class="klist"></div></section>
       <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
         <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
@@ -200,6 +201,44 @@
     } catch {}
   }
 
+  // My Skills (the PC's My Skills tab): what Izuki learned, with its record.
+  // Do it now sends the skill's task to the PC chat (/chat/say), so it runs
+  // through the PC's usual pipeline and approvals, one at a time. Redrawn
+  // only when the list changes, so a tap isn't lost to the 4-second refresh.
+  let skillsSeen = "";
+  async function loadSkills() {
+    try {
+      const r = await fetch(base + "skills", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const ks = (await r.json()).skills || [];
+      const key = JSON.stringify(ks);
+      if (key === skillsSeen) return;
+      skillsSeen = key;
+      $(".skills").hidden = !ks.length;
+      const box = $(".klist");
+      box.innerHTML = "";
+      for (const k of ks) {
+        const row = document.createElement("div");
+        row.className = "m";
+        const app = (k.app || "").replace(/\.exe$/i, "");
+        const record = k.wins ? `worked ${k.wins}×` : k.at ? "worked once" : "not run yet";
+        row.innerHTML = `<div class="t"><div>${esc(k.task)}</div><div class="muted">${esc([app && "in " + app, `${k.steps} step${k.steps === 1 ? "" : "s"}`, record, k.fails ? `${k.fails} didn't finish` : ""].filter(Boolean).join(" · "))}</div></div><button class="x" type="button">Do it now</button>`;
+        const b = row.querySelector("button");
+        b.setAttribute("aria-label", `Do it now: ${k.task}`);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const v = await (await fetch(base + "chat/say", { method: "POST", headers: auth(), body: JSON.stringify({ text: k.task }) })).json();
+            say(v.ok === false ? `Couldn't: ${v.error}` : "Sent to your PC — Izuki is on it. Its answer shows in Your PC chat.");
+            if (v.ok !== false) setTimeout(loadChat, 1200);
+          } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+          b.disabled = false;
+        };
+        box.append(row);
+      }
+    } catch {}
+  }
+
   function say(t) { if (root) $(".note").textContent = t || ""; }
 
   async function act(body, done) {
@@ -250,7 +289,8 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers", ".skills"]) $(s).hidden = true;
+    skillsSeen = "";
   }
 
   function render(v) {
@@ -384,6 +424,7 @@
       loadRoom();
       loadChat();
       loadWatchers();
+      loadSkills();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
