@@ -28,6 +28,10 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.254", items: [
+    { icon: "🎙️", title: "A calmer Talk box", how: "Talk is tidier, and the waves and orb follow your real voice in the app colours." },
+    { icon: "🧰", title: "Clear reply buttons", how: "Under each answer: Copy, Read aloud, Type on my PC, Do on my PC, Try again and More." },
+  ] },
   { v: "1.0.253", items: [
     { icon: "👀", title: "Your watchers on your phone", how: "PC Missions on your phone lists what your PC is watching for you. Pause or resume each one from there." },
   ] },
