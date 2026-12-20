@@ -89,12 +89,29 @@ async function bringBackIzuki(): Promise<void> {
   }
 }
 
-/** The shortcut's one job: put Izuki away when it is in front, otherwise bring
- *  it back — whichever app you are in. */
+/** Where the hide/show shortcut goes: tuck Izuki when it is on screen and not
+ *  minimised, otherwise bring it back (from the taskbar or the tray). */
+export function tuckOrBringBack(visible: boolean, minimized: boolean): "tuck" | "back" {
+  return visible && !minimized ? "tuck" : "back";
+}
+
+/** The shortcut's one job: put Izuki away when it is on screen, otherwise
+ *  bring it back — whichever app you are in. The window's own state decides,
+ *  not DOM focus (WebView2 can report no DOM focus while the window is up). */
 async function toggleIzuki(): Promise<void> {
   if (!IS_TAURI) return;
-  if (document.hasFocus()) await tuckIzuki();
-  else await bringBackIzuki();
+  try {
+    const win = await windowNow();
+    const visible = await win.isVisible();
+    const minimized = await win.isMinimized();
+    if (tuckOrBringBack(visible, minimized) === "tuck") await tuckIzuki();
+    else await bringBackIzuki();
+  } catch {
+    // If the window state cannot be read, use the old focused rule: a focused
+    // Izuki tucks, anything else comes back. Never trap Izuki in the taskbar.
+    if (document.hasFocus()) await tuckIzuki();
+    else await bringBackIzuki();
+  }
 }
 
 /** Register the shortcut with the current handler. A page reload leaves the

@@ -38,6 +38,7 @@
     "test:intent": "node tools/chat-intent-check.mjs",
     "test:bubble": "node tools/bubble-check.cjs",
     "test:hotkeys": "node tools/hotkey-check.mjs",
+    "test:theme": "node tools/theme-check.mjs",
     "test:quick-touch": "node tools/quick-touch-check.mjs",
     "test:quick-touch-auto": "node tools/quick-touch-auto-check.mjs",
     "test:browser-bar": "node tools/browser-bar-check.mjs",

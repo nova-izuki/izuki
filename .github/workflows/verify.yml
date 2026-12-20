@@ -42,6 +42,7 @@ jobs:
       - run: npm run test:companion
       - run: npm run test:html
       - run: npm run test:hotkeys
+      - run: npm run test:theme
       - run: npm run test:notes
       - run: npm run test:prompts
       - run: npm run test:panel
