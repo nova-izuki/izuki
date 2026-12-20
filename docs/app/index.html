@@ -1341,7 +1341,7 @@
   const openTouch = (team, chat) => {
     if (!pc) return alert("Link this phone to your PC first: on the PC, Izuki → Settings → Phone → Call Izuki from your phone, then scan the QR code.");
     const remote = () => window.IzukiRemote?.open(pc, { pass: store.get("pcPass", ""), savePass: (p) => store.set("pcPass", p) });
-    window.IzukiTouch?.open(pc, { pass: store.get("pcPass", ""), onPair: remote, team: team === true, chat: chat === true });
+    window.IzukiTouch?.open(pc, { pass: store.get("pcPass", ""), onPair: remote, team: team === true, chat: chat === true, speak: (t) => speak(t, null, true) });
   };
   document.getElementById("go-touch")?.addEventListener("click", () => openTouch());
   // 👥 The team room lives in PC Missions (touchgrass.js); this opens it there.
@@ -5290,9 +5290,10 @@
    * Say a reply. `stream` is a voiceStream already speaking it while it was
    * written (a call); it's finished with the rest of the words.
    */
-  async function speak(t, stream = null) {
-    // A voice turn (the orb, "Hey Nova") is always answered out loud.
-    const wanted = talking || readAloud || fromSiri || !!turnCtx;
+  async function speak(t, stream = null, asked = false) {
+    // A voice turn (the orb, "Hey Nova") is always answered out loud; so is
+    // a team room the owner just spoke into (asked).
+    const wanted = asked || talking || readAloud || fromSiri || !!turnCtx;
     const siri = fromSiri;
     fromSiri = false;
     if (!wanted || !t) return stream?.cancel();

@@ -32,13 +32,20 @@ export function TeamRoom() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
+  // Spoke into the room: the answers are read out too, for a few minutes,
+  // so a talk with the team needs no reading (unless replies are muted).
+  const voiced = useRef(0);
 
   useEffect(() => {
     let live = true;
     void api.roomList().then((m) => live && setMsgs(m));
-    const off = on<RoomMsg[]>(EV.room, (fresh) =>
-      setMsgs((m) => [...m, ...fresh.filter((f) => !m.some((x) => x.at === f.at && x.from === f.from && x.text === f.text))].slice(-300)),
-    );
+    const off = on<RoomMsg[]>(EV.room, (fresh) => {
+      setMsgs((m) => [...m, ...fresh.filter((f) => !m.some((x) => x.at === f.at && x.from === f.from && x.text === f.text))].slice(-300));
+      const answers = fresh.filter((f) => f.from !== "Owner");
+      if (answers.length && Date.now() < voiced.current && useIzuki.getState().settings?.speak_responses !== false) {
+        void emit(EV.say, { text: answers.map((f) => `${f.from}: ${f.text}`).join("\n"), reply: true });
+      }
+    });
     return () => {
       live = false;
       void off.then((f) => f());
@@ -95,6 +102,7 @@ export function TeamRoom() {
       const said = words.trim();
       setHeard("");
       if (!said) return;
+      voiced.current = Date.now() + 3 * 60_000;
       if (autosend) void send(said);
       else setDraft((d) => (d.trim() ? `${d.trim()} ${said}` : said));
     },
