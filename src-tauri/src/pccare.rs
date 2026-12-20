@@ -307,7 +307,10 @@ pub fn spawn() {
             // say how much came back. Once a day at most.
             if !crate::uia::screen_locked()
                 && !crate::hotkey::is_busy()
-                && crate::state::try_store().is_some_and(|s| s.settings().pc_boost_auto)
+                // Either switch means "tidy by itself": Auto Care, or the Files
+                // tab's "Keep it clean by itself" (which already deletes old
+                // Recycle Bin items, so two-day-old temp files are well within it).
+                && crate::state::try_store().is_some_and(|s| s.settings().pc_boost_auto || s.settings().tidy_recycle_auto)
                 && should_tidy(&crate::storage::drives(), tidied)
             {
                 let freed = crate::boost::clear_old_temp();

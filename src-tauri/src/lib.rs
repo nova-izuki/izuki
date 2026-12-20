@@ -420,6 +420,8 @@ pub fn run() {
             commands::organizer_run,
             commands::organizer_undo,
             commands::organizer_last,
+            commands::space_overview,
+            commands::space_clean,
             commands::import_wakewords,
             commands::chat_stream,
             commands::read_chat_attachment,
