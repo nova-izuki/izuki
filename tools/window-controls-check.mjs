@@ -84,19 +84,8 @@ const winInfo = () => evaluate(`(() => {
     controlsRight: Math.round(cr.right),
     headerH: Math.round(bar.getBoundingClientRect().height),
     overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
-    inside: (b) => !b || (b.x >= 0 && b.right <= window.innerWidth && b.y >= 0 && b.bottom <= window.innerHeight),
   };
 })()`);
-
-/** The inline opaque result check: each key stays whole and inside the window. */
-const insideAll = (info, keys) => {
-  for (const k of keys) {
-    const b = info[k];
-    assert.ok(b, `${k} button is on screen`);
-    assert.ok(b.w > 0 && b.h > 0, `${k} button has a real size`);
-    assert.ok(b.x >= 0 && b.right <= 460 + 400 && b.y >= 0 && b.bottom >= b.y, `${k} sits inside the window`);
-  }
-};
 
 (async () => {
   try {
@@ -131,6 +120,9 @@ const insideAll = (info, keys) => {
     };
     await call('Runtime.enable');
     await call('Page.enable');
+    await call('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.__tucked = 0; window.addEventListener('izuki-preview:izuki://window-tuck', () => { window.__tucked += 1; });`,
+    });
     await size(1280, 900);
     await call('Page.navigate', { url: origin + '/index.html' }, 60000);
     await wait('document.body.innerText.length > 0');
@@ -195,8 +187,10 @@ const insideAll = (info, keys) => {
     assert.ok(work.tuck.h >= 32 && work.tuck.w >= 120, `Tuck Izuki away is a full-size key (got ${work.tuck.w}x${work.tuck.h})`);
     assert.ok(work.tuck.x >= 0 && work.tuck.right <= 1280 && work.min.right <= 1280 && work.close.right <= 1280, 'all keys stay inside the 1280 window while working');
     assert.equal(work.overflowX, false, 'no sideways scroll at 1280 while working');
+    assert.equal(await evaluate('window.__tucked'), 0, 'nothing tucks Izuki before the key is pressed');
     assert.ok(await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('Tuck Izuki away')); b.click(); return true; })()`), 'Tuck Izuki away can be pressed');
     await pause(200);
+    assert.equal(await evaluate('window.__tucked'), 1, 'Tuck Izuki away asks the window to minimise once');
     await size(760, 800); await pause(500);
     const work760 = await winInfo();
     assert.ok(work760.tuck && work760.tuck.x >= 0 && work760.tuck.right <= 760, 'Tuck Izuki away stays inside 760');

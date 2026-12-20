@@ -2,12 +2,13 @@
  *  back Izuki from any app. The shortcut is registered through Tauri's own
  *  global-shortcut plugin, already part of the app; the key is kept on this PC. */
 import { useSyncExternalStore } from "react";
-import { IS_TAURI } from "./ipc";
+import { EV, IS_TAURI, on } from "./ipc";
+import { canonicalShortcut } from "./hotkeys";
 import { useIzuki } from "./store";
 
 export const DEFAULT_TUCK_KEY = "Ctrl+Alt+H";
-/** The plain reason shown in Settings when the key could not be registered. */
-export const TUCK_KEY_PROBLEM = "That key didn't work. Another app may already use it — pick another.";
+const TUCK_KEY_PROBLEM = "That key didn't work. Another app may already use it — pick another.";
+const TUCK_KEY_USED = "Another Izuki shortcut already uses that key. Pick another.";
 const STORAGE_KEY = "izuki.tuckKey";
 
 export type TuckShortcut = { key: string; problem: string };
@@ -20,6 +21,26 @@ function storedKey(): string {
     /* no storage: the default still works */
   }
   return DEFAULT_TUCK_KEY;
+}
+
+/** The chords the core already binds for its own actions (hotkey::rebind). */
+function savedHotkeys(): string[] {
+  const s = useIzuki.getState().settings;
+  return [
+    s.hotkey_draw,
+    s.hotkey_replay,
+    s.hotkey_panic,
+    s.hotkey_voice,
+    s.hotkey_quickdraw,
+    s.hotkey_dictate,
+    s.hotkey_ask ?? "",
+    s.hotkey_quick_touch ?? "",
+  ].filter((k) => k.trim());
+}
+
+function clashesWithSaved(combo: string): boolean {
+  const want = canonicalShortcut(combo);
+  return !!want && savedHotkeys().some((k) => canonicalShortcut(k) === want);
 }
 
 let key = storedKey();
@@ -42,7 +63,13 @@ async function windowNow() {
 
 /** Tuck Izuki away: minimise its window. Izuki keeps working. */
 export async function tuckIzuki(): Promise<void> {
-  if (!IS_TAURI) return;
+  if (!IS_TAURI) {
+    // Browser preview: let the checks see that the key is wired to the action.
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("izuki-preview:izuki://window-tuck"));
+    }
+    return;
+  }
   try {
     await (await windowNow()).minimize();
   } catch {
@@ -50,8 +77,7 @@ export async function tuckIzuki(): Promise<void> {
   }
 }
 
-/** Bring Izuki back from the tray, the taskbar or behind another app. */
-export async function bringBackIzuki(): Promise<void> {
+async function bringBackIzuki(): Promise<void> {
   if (!IS_TAURI) return;
   try {
     const win = await windowNow();
@@ -65,7 +91,7 @@ export async function bringBackIzuki(): Promise<void> {
 
 /** The shortcut's one job: put Izuki away when it is in front, otherwise bring
  *  it back — whichever app you are in. */
-export async function toggleIzuki(): Promise<void> {
+async function toggleIzuki(): Promise<void> {
   if (!IS_TAURI) return;
   if (document.hasFocus()) await tuckIzuki();
   else await bringBackIzuki();
@@ -79,6 +105,16 @@ function registerCurrent(force: boolean): Promise<void> {
     .then(async () => {
       const want = key;
       if (!want) return;
+      // Never take over a chord the core uses for another Izuki action:
+      // unregistering it would silently switch that shortcut off.
+      if (clashesWithSaved(want)) {
+        boundKey = "";
+        if (problem !== TUCK_KEY_USED) {
+          problem = TUCK_KEY_USED;
+          publish();
+        }
+        return;
+      }
       try {
         const gs = await import("@tauri-apps/plugin-global-shortcut");
         if (!force && boundKey === want) {
@@ -131,45 +167,15 @@ export function installWindowToggle(): void {
   if (!IS_TAURI || installed) return;
   installed = true;
   void registerCurrent(true);
-  // Saving any shortcut in Settings makes the core re-bind its own set, which
-  // clears every global shortcut first. Put this one back once the save lands.
-  let timer: number | undefined;
-  let last = hotkeyStamp(useIzuki.getState().settings);
-  useIzuki.subscribe((state) => {
-    const stamp = hotkeyStamp(state.settings);
-    if (stamp === last) return;
-    last = stamp;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => void registerCurrent(false), 700);
-  });
-  // Coming back to the panel is a free chance to check the key is still ours.
   const wake = () => void registerCurrent(false);
+  // Settings are saved through the store; this fires only after the core has
+  // re-bound its own shortcuts (which clears every global shortcut first), so
+  // it is the moment to put ours back. Coming back to the panel checks too.
+  void on(EV.settingsChanged, wake);
   window.addEventListener("focus", wake);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) wake();
   });
-}
-
-function hotkeyStamp(settings: {
-  hotkey_draw: string;
-  hotkey_replay: string;
-  hotkey_panic: string;
-  hotkey_voice: string;
-  hotkey_quickdraw: string;
-  hotkey_dictate: string;
-  hotkey_ask?: string;
-  hotkey_quick_touch?: string;
-}): string {
-  return [
-    settings.hotkey_draw,
-    settings.hotkey_replay,
-    settings.hotkey_panic,
-    settings.hotkey_voice,
-    settings.hotkey_quickdraw,
-    settings.hotkey_dictate,
-    settings.hotkey_ask ?? "",
-    settings.hotkey_quick_touch ?? "",
-  ].join("|");
 }
 
 const subscribe = (listener: () => void) => {
