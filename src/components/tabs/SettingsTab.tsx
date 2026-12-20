@@ -47,6 +47,7 @@ import { setChatLook } from "../../lib/tone";
 import { brainReady, catchesKey, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
+import { setTuckKey, useTuckShortcut } from "../../lib/windowToggle";
 import { JumpBar, jumpTo } from "../JumpBar";
 import type { BackdropMode, BrainMode, ProviderId } from "../../lib/types";
 
@@ -92,6 +93,7 @@ export function SettingsTab() {
   const patch = useIzuki((s) => s.patchSettings);
   const setTourOpen = useIzuki((s) => s.setTourOpen);
   const setSetupOpen = useIzuki((s) => s.setSetupOpen);
+  const tuck = useTuckShortcut();
   const [open, setOpen] = useState<ProviderId | null>(settings.active_provider);
   const [probing, setProbing] = useState<ProviderId | null>(null);
   const [probe, setProbe] = useState<Record<string, string>>({});
@@ -128,6 +130,7 @@ export function SettingsTab() {
     quick_touch: settings.hotkey_quick_touch ?? "Ctrl+Alt+Q",
     replay: settings.hotkey_replay,
     panic: settings.hotkey_panic,
+    tuck: tuck.key,
   };
   const findSettings = (typed: string) => {
     const q = typed.trim().toLowerCase();
@@ -136,7 +139,7 @@ export function SettingsTab() {
       { label: "Brain & AI keys", id: "settings-brain", keywords: "model gemini groq ollama provider api" },
       { label: "Offline AI on this PC", id: "settings-offline-ai", keywords: "offline local ollama no internet download model pc" },
       { label: "Easy settings", id: "settings-easy", keywords: "easy simple auto recommended make izuki yours permission voice learn lazy quick" },
-      { label: "Shortcuts & hotkeys", id: "settings-shortcuts", keywords: "wake voice keyboard command" },
+      { label: "Shortcuts & hotkeys", id: "settings-shortcuts", keywords: "wake voice keyboard command tuck hide show bring back minimise" },
       { label: "Mouse, precision & screen control", id: "settings-execution", keywords: "jarvis click screen accuracy automation" },
       { label: "Orb, captions & appearance", id: "settings-look", keywords: "liquid ferrofluid water ripple constellation theme visual" },
       { label: "Window & battery", id: "settings-system", keywords: "power idle background performance speed" },
@@ -536,6 +539,14 @@ export function SettingsTab() {
       {/* ------------------------------------------------ hotkeys */}
       <Section id="settings-shortcuts" title="Shortcuts" group="Keys" foldable hint="Global — they work from any app, even full-screen games. Hold the talk key to speak a question; hold the dictate key to have what you say typed where your cursor already is.">
         <HotkeyRow
+          label="Tuck Izuki away or bring it back (any app)"
+          value={tuck.key}
+          taken={otherHotkeys(hotkeys, "tuck")}
+          problem={tuck.problem}
+          onChange={(v) => setTuckKey(v)}
+        />
+        <div className="izk-divider" />
+        <HotkeyRow
           label="Draw overlay"
           value={settings.hotkey_draw}
           taken={otherHotkeys(hotkeys, "draw")}
@@ -889,10 +900,11 @@ function LabelledField({
 /** Every global shortcut but this one, so the Shortcuts list can refuse a
  *  chord that already has a job. One chord, one action. */
 function otherHotkeys(
-  keys: Record<"draw" | "quickdraw" | "voice" | "dictate" | "replay" | "panic" | "ask" | "quick_touch", string>,
+  keys: Record<"draw" | "quickdraw" | "voice" | "dictate" | "replay" | "panic" | "ask" | "quick_touch" | "tuck", string>,
   mine: keyof typeof keys
 ): Array<[string, string]> {
   const named: Array<[keyof typeof keys, string]> = [
+    ["tuck", "Tuck Izuki away"],
     ["draw", "Draw overlay"],
     ["quickdraw", "Quickdraw"],
     ["voice", "Push-to-talk"],
@@ -913,6 +925,7 @@ function HotkeyRow({
   value,
   onChange,
   taken = [],
+  problem,
 }: {
   label: string;
   value: string;
@@ -920,6 +933,8 @@ function HotkeyRow({
   /** The other shortcuts, so one chord can't be given two jobs — Windows
    *  keeps the first and quietly drops the second. */
   taken?: Array<[string, string]>;
+  /** A plain note from the app when this key could not be registered. */
+  problem?: string;
 }) {
   const [capturing, setCapturing] = useState(false);
   const [clash, setClash] = useState("");
@@ -929,7 +944,7 @@ function HotkeyRow({
     <Row
       label={label}
       icon={<Keyboard size={14} strokeWidth={2.3} />}
-      hint={clash ? `That one already does “${clash}”. Pick another.` : notice || undefined}
+      hint={clash ? `That one already does “${clash}”. Pick another.` : notice || problem || undefined}
     >
       <button
         type="button"

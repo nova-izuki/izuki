@@ -2,7 +2,7 @@ import { ScrollButtons } from "./ScrollButtons";
 import { DrawCommandBar } from "./TalkToIzuki";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Layers, MessageCircle, Users, Minus, PenLine, Settings2, X, Eye, Blocks, Maximize2, Minimize2, NotebookPen, Palette, FolderOpen } from "lucide-react";
+import { Layers, MessageCircle, Users, Minus, ChevronsDown, PenLine, Settings2, X, Eye, Blocks, Maximize2, Minimize2, NotebookPen, Palette, FolderOpen } from "lucide-react";
 import { IzukiMark } from "./IzukiMark";
 import { Segmented, cx } from "./ui";
 import { DrawTab } from "./tabs/DrawTab";
@@ -31,6 +31,8 @@ import { WhatsNew, WhatsNewButton, useWhatsNew } from "./WhatsNew";
 import { applyTheme } from "../lib/themes";
 import { LiveField } from "./LiveField";
 import { NovaStage } from "./NovaStage";
+import { workingNow } from "./TaskStage";
+import { DEFAULT_TUCK_KEY, installWindowToggle, tuckIzuki, useTuckShortcut } from "../lib/windowToggle";
 
 const TABS: Array<{ value: TabId; label: string; icon: React.ReactNode }> = [
   { value: "draw", label: "Draw", icon: <PenLine size={13} strokeWidth={2.4} /> },
@@ -45,15 +47,15 @@ const TABS: Array<{ value: TabId; label: string; icon: React.ReactNode }> = [
   { value: "settings", label: "Settings", icon: <Settings2 size={13} strokeWidth={2.4} /> },
 ];
 
-async function windowAction(kind: "minimize" | "maximize" | "hide") {
+async function windowAction(kind: "maximize" | "hide") {
   if (!IS_TAURI) return false;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const w = getCurrentWindow();
-  if (kind === "minimize") await w.minimize();
-  else if (kind === "maximize") {
+  if (kind === "maximize") {
     await w.toggleMaximize();
     return w.isMaximized();
-  } else await w.hide();
+  }
+  await w.hide();
   return false;
 }
 
@@ -113,6 +115,12 @@ export function GlassConfigPanel() {
     return () => window.removeEventListener("resize", fit);
   }, []);
   const setTourOpen = useIzuki((s) => s.setTourOpen);
+  const tuck = useTuckShortcut();
+  const taskWorking = useIzuki((s) => workingNow(s.status));
+  // The hide/show shortcut works from any app; install it once for this window.
+  useEffect(() => {
+    installWindowToggle();
+  }, []);
 
   // A single pointer-reactive light, updated on a frame and never looped.
   // It gives the glass a sense of place without repainting while idle.
@@ -200,20 +208,46 @@ export function GlassConfigPanel() {
   };
 
   const controls = (
-    <div className="izk-no-drag flex items-center gap-1.5">
+    <div className="izk-no-drag ml-auto flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1.5">
       <WhatsNewButton onOpen={whatsNew.show} />
-      <WinButton onClick={() => void windowAction("minimize")} label="Minimise">
-        <Minus size={13} strokeWidth={2.6} />
+      {taskWorking && (
+        <WinButton
+          onClick={() => void tuckIzuki()}
+          label="Tuck Izuki away"
+          showLabel
+          tone="tuck"
+          title={`Tuck Izuki away — Izuki keeps working. Press ${tuck.key || DEFAULT_TUCK_KEY} to bring it back from any app.`}
+        >
+          <span className="izk-tuck-orb" aria-hidden="true">
+            <ChevronsDown size={12} strokeWidth={3} />
+          </span>
+        </WinButton>
+      )}
+      <WinButton
+        onClick={() => void tuckIzuki()}
+        label="Minimise"
+        showLabel
+        title="Minimise — Izuki stays on the taskbar and keeps working"
+      >
+        <Minus size={14} strokeWidth={2.6} aria-hidden="true" />
       </WinButton>
       <WinButton
         onClick={() => void windowAction("maximize").then((m) => setMaxed(!!m))}
         label={maxed ? "Restore" : "Make it big"}
       >
-        {maxed ? <Minimize2 size={12} strokeWidth={2.6} /> : <Maximize2 size={12} strokeWidth={2.6} />}
+        {maxed ? <Minimize2 size={13} strokeWidth={2.6} aria-hidden="true" /> : <Maximize2 size={13} strokeWidth={2.6} aria-hidden="true" />}
       </WinButton>
-      <WinButton onClick={() => void windowAction("hide")} label="Close to tray" danger>
-        <X size={13} strokeWidth={2.6} />
-      </WinButton>
+      <span className="izk-win-apart">
+        <WinButton
+          onClick={() => void windowAction("hide")}
+          label="Close to tray"
+          showLabel
+          danger
+          title="Close to tray — Izuki keeps running. Click the Izuki icon by the clock to bring it back."
+        >
+          <X size={13} strokeWidth={2.6} aria-hidden="true" />
+        </WinButton>
+      </span>
     </div>
   );
 
@@ -285,7 +319,7 @@ export function GlassConfigPanel() {
                 button cluster is untouched and stays clickable. */}
             <header
               data-tauri-drag-region
-              className="izk-drag izk-titlebar relative flex items-center justify-between px-[18px] pt-[16px] pb-[12px]"
+              className="izk-drag izk-titlebar relative flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-[18px] pt-[16px] pb-[12px]"
             >
               <div className="pointer-events-none flex items-center gap-[11px]">
                 <span className="izk-brand-mark">
@@ -351,26 +385,36 @@ function WinButton({
   onClick,
   label,
   danger,
+  showLabel,
+  title,
+  tone,
 }: {
   children: React.ReactNode;
   onClick: () => void;
   label: string;
   danger?: boolean;
+  /** Show the label beside the icon as plain words (Minimise, Close to tray). */
+  showLabel?: boolean;
+  /** A longer plain explanation; the label stays the spoken name. */
+  title?: string;
+  /** The lit working key (Tuck Izuki away). */
+  tone?: "tuck";
 }) {
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={title ?? label}
       onClick={onClick}
       className={cx(
-        "flex h-[26px] w-[26px] items-center justify-center rounded-full border border-white/10",
-        "bg-white/5 text-izk-muted transition-all duration-200",
-        "hover:text-izk-ink active:scale-92",
-        danger ? "hover:border-izk-danger/40 hover:bg-izk-danger/18" : "hover:bg-white/12"
+        "izk-key",
+        showLabel ? "izk-key--word" : "izk-key--icon",
+        danger && "izk-key--danger",
+        tone === "tuck" && "izk-tuck-btn"
       )}
     >
       {children}
+      {showLabel && <span>{label}</span>}
     </button>
   );
 }

@@ -57,6 +57,12 @@ export function ended(status: StatusEvent): boolean {
   );
 }
 
+/** True while a real task is running (working or between numbered steps). */
+export function workingNow(status: StatusEvent | null): boolean {
+  if (!status || ended(status)) return false;
+  return status.kind === "working" || !!readStep(status);
+}
+
 /**
  * A small, contained view of a real desktop task.
  *
