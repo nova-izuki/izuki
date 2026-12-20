@@ -196,6 +196,9 @@ pub fn spawn(app: AppHandle) {
                 // the others post meanwhile, instead of waiting on Izuki.
                 let app = app.clone();
                 std::thread::spawn(move || {
+                    // Cleared however the thread ends, a panic included, so Izuki
+                    // never stays stuck on "typing" and silent.
+                    let _done = Done(app);
                     match answer(&recent) {
                         // The next look shows it, in file order with anything
                         // posted while Izuki was thinking.
@@ -207,8 +210,6 @@ pub fn spawn(app: AppHandle) {
                         Ok(_) => {}
                         Err(e) => eprintln!("[room] couldn't answer: {}", crate::brain::plain_error(&e.to_string())),
                     }
-                    IZUKI_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
-                    let _ = app.emit(AGENTS_EVENT, ());
                 });
             }
         })
@@ -273,6 +274,15 @@ fn connected() -> bool {
 /// Every AI the Team tab shows, found or not.
 /// Izuki is writing a room answer (one at a time).
 static IZUKI_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ends Izuki's turn when dropped: the flag clears and the Team tab hears.
+struct Done(AppHandle);
+impl Drop for Done {
+    fn drop(&mut self) {
+        IZUKI_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = self.0.emit(AGENTS_EVENT, ());
+    }
+}
 
 pub fn agents() -> Vec<Agent> {
     let busy = IZUKI_BUSY.load(std::sync::atomic::Ordering::SeqCst);
