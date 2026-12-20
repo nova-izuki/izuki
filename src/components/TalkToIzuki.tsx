@@ -159,6 +159,10 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
     void sendChatCommand(idea.say);
   };
   const tapStarter = (label: string, words: string, ideas?: () => Promise<StarterIdea[]>) => {
+    // Any starter tap ends the mic first, including one that opens ideas: later
+    // words must not land in the box and close the tray.
+    stopMic();
+    setMicNote(null);
     if (!ideas) return fill(words);
     if (open?.label === label) return setOpen(null);
     void ideas().then((list) => setOpen({ label, ideas: list }), () => fill(words));

@@ -404,6 +404,23 @@ const noSideways = async (width) => {
     assert.equal(afterStarter.focus, 'draw-command-input', 'the starter puts the cursor in the box');
     await pause(500);
     assert.equal(await evaluate(`document.querySelector('#draw-command-input')?.value`), 'Open ', 'later speech never overwrites a starter sentence');
+    await evaluate(clearCmd2);
+    await wait(`document.querySelectorAll('.nova-ask .izk-starters .izk-starter').length === 5`);
+
+    // 4) A starter that opens ideas also stops the mic first, so the tray stays open.
+    await realClick(await micAt());
+    await wait(`document.querySelector('.nova-ask button[aria-label="Speak instead"]')?.getAttribute('aria-pressed') === 'true'`, 6000);
+    await pause(250);
+    await evaluate(`document.querySelector('.izk-starter[data-starter="create"]')?.click()`);
+    await wait(`document.querySelector('.nova-ideas')`);
+    const afterIdeasTap = await readMicUi();
+    assert.equal(afterIdeasTap.pressed, 'false', 'tapping a starter with ideas stops the mic');
+    assert.equal(afterIdeasTap.note, '', 'no stale microphone note stays while ideas are open');
+    assert.ok(await evaluate(`!!document.querySelector('.nova-ideas')`), 'the ideas tray stays open after the mic stops');
+    await press('Escape', 'Escape', 27);
+    await wait(`!document.querySelector('.nova-ideas')`);
+    await pause(300);
+    assert.equal(await evaluate(`document.querySelector('#draw-command-input')?.value`), '', 'no speech lands in the box after ideas open');
 
     // Cleanup: close fake audio and put the real getUserMedia back.
     await evaluate(`(() => { for (const c of window.__micCtx || []) { try { c.close(); } catch { } } if (window.__micReal && navigator.mediaDevices) navigator.mediaDevices.getUserMedia = window.__micReal; })()`);
