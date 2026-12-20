@@ -1662,6 +1662,21 @@ html.izuki-config[data-backdrop="tabbed"] body {
   z-index: 2;
 }
 
+/* Window keys: a clear gap between the size keys and "Close to tray" so a
+   reach for Minimise cannot land on the key that hides Izuki. */
+.izk-win-apart {
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+}
+@media (max-width: 560px) {
+  .izk-win-apart {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
 .izk-brand-mark {
   position: relative;
   display: grid;

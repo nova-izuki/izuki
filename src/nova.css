@@ -172,9 +172,10 @@
 .nova-top {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 13px 16px 11px 22px;
 }
 .nova-top::after {
@@ -220,8 +221,11 @@
 }
 .nova-top-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  margin-left: auto;
 }
 .nova-pill {
   display: inline-flex;
