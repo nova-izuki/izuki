@@ -6,7 +6,7 @@ import { Layers, MessageCircle, Users, Minus, PenLine, Settings2, X, Eye, Blocks
 import { IzukiMark } from "./IzukiMark";
 import { Segmented, cx } from "./ui";
 import { DrawTab } from "./tabs/DrawTab";
-import { ChatTab, resetChat } from "./tabs/ChatTab";
+import { ChatTab, fromPhone, resetChat } from "./tabs/ChatTab";
 import { TeamRoom } from "./tabs/TeamRoom";
 import { AppsTab } from "./tabs/AppsTab";
 import { NotesTab } from "./tabs/NotesTab";
@@ -23,7 +23,7 @@ import { AlarmRinger } from "./AlarmRinger";
 import { KeyCatcher } from "./KeyCatcher";
 import { brainReady } from "../lib/setup";
 import { useIzuki, type TabId } from "../lib/store";
-import { IS_TAURI, on } from "../lib/ipc";
+import { EV, IS_TAURI, on } from "../lib/ipc";
 import { Recover } from "./Recover";
 import { UpdateNotice } from "./UpdateNotice";
 import { FeatureFinder } from "./FeatureFinder";
@@ -75,6 +75,16 @@ export function GlassConfigPanel() {
   const appThemeColor = useIzuki((s) => s.settings.app_theme_color) ?? "";
   // NOVA Stage unless the person chose the classic tab row (Style → Layout).
   const stage = useIzuki((s) => s.settings.panel_layout) !== "classic";
+  // A message from the phone into the open chat: show the Chat tab (without
+  // popping the window up) so it's sent and answered there.
+  useEffect(() => {
+    const off = on<{ text: string }>(EV.chatFromPhone, (m) => {
+      if (!m?.text?.trim()) return;
+      setTab("chat");
+      fromPhone(m.text.trim());
+    });
+    return () => void off.then((f) => f());
+  }, [setTab]);
   useEffect(() => {
     applyTheme(appTheme, appThemeColor);
     if (appTheme !== "auto") return;

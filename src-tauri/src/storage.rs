@@ -591,12 +591,27 @@ fn old_temp_bytes(deadline: Instant) -> u64 {
     total
 }
 
-/// Clear old temporary files, then say what's free now.
+/// The Files tab's "Free up space" card: C: and what can safely go.
+#[derive(serde::Serialize)]
+pub struct Space {
+    pub free_gb: f64,
+    pub total_gb: f64,
+    /// Old temp files alone; crash reports and old caches add a little more.
+    pub safe_mb: u64,
+}
+
+pub fn space() -> Space {
+    let (free_gb, total_gb) = drives().into_iter().find(|(d, _, _)| d == "C:").map(|(_, f, t)| (f, t)).unwrap_or((0.0, 0.0));
+    Space { free_gb, total_gb, safe_mb: old_temp_bytes(Instant::now() + Duration::from_secs(3)) / 1_000_000 }
+}
+
+/// Clear old temporary files, crash reports and old caches (the same safe
+/// part PC Boost clears), then say what's free now.
 pub fn clear_safe() -> String {
-    let freed_mb = crate::boost::clear_old_temp();
+    let freed_mb = crate::boost::clear_old_temp() + crate::deepclean::clear_caches();
     let mut out = if freed_mb > 0 {
         crate::actlog::record("files", &format!("Cleared {} of old temporary files", gb(freed_mb as f64 / 1000.0)));
-        format!("Cleared {} of old temporary files.", gb(freed_mb as f64 / 1000.0))
+        format!("Cleared {} of old temporary files and crash reports.", gb(freed_mb as f64 / 1000.0))
     } else {
         "There were no old temporary files to clear.".to_string()
     };

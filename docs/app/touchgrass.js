@@ -71,8 +71,13 @@
       <section class="bell"><h3>Notifications</h3><div class="muted belltext">Get a buzz on this phone when Izuki needs your yes or your missions finish — even with Izuki closed.</div><button class="push" type="button">🔔 Notify me on this phone</button></section>
       <section class="biz"><h3>Your business <button class="bizgo" type="button" aria-label="Refresh your business" style="float:right;padding:4px 10px;font-size:12px">↻</button></h3><div class="bizbody muted">Loading…</div></section>
       <section class="pc"><h3>Your PC</h3><div class="now">…</div><div class="warn locked" hidden>Your PC is locked, so anything that needs the screen waits. Email, apps and files still work.</div><button class="stop all" type="button">⏹ Stop everything</button></section>
+      <section class="pcchat" hidden><h3>💻 Your PC chat</h3><div class="muted">The chat open on your PC, live. Write here and Izuki answers there, as if you typed it on the PC.</div><div class="feed" aria-live="polite"></div>
+        <div class="row"><input class="csay" maxlength="4000" placeholder="Message Izuki on your PC" aria-label="Message your PC chat"><button class="csend" type="button" style="flex:0">Send</button></div></section>
+      <section class="space" hidden><h3>🧹 Free up space</h3><div class="muted spacenow">…</div><button class="spacego" type="button">Free up space on my PC</button><div class="muted spacesaid" aria-live="polite"></div></section>
+      <section class="skills" hidden><h3>🧠 My Skills</h3><div class="muted">What Izuki has learned to do on your PC. Tap Do it now and it runs there, asking first as usual.</div><div class="klist"></div></section>
+      <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
-        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tsend" type="button" style="flex:0">Send</button></div></section>
+        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — start with an AI's name to ask it" aria-label="Message the team room"><button class="tmic" type="button" style="flex:0" aria-label="Talk instead of typing" hidden>🎤</button><button class="tsend" type="button" style="flex:0">Send</button></div></section>
       <section class="asks"><h3>Waiting for your yes</h3><div class="list"></div></section>
       <section class="ms"><h3>Missions</h3>
         <div class="row"><input class="new" maxlength="400" placeholder="Add a mission — e.g. summarise my unread emails" aria-label="New mission"><button class="add" type="button" style="flex:0">Add</button></div>
@@ -108,7 +113,90 @@
       } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
     };
     $(".tsend").onclick = send;
+    // Talk instead of typing: Android's own recognizer in the app, the
+    // browser's elsewhere. The words land in the box to check, then Send.
+    const native = window.IzukiNative?.canListen?.() ? window.IzukiNative : null;
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const mic = $(".tmic");
+    mic.hidden = !native && !Rec;
+    let rec = null;
+    const heard = (words, done) => {
+      const box = $(".tsay");
+      box.placeholder = done ? "Say something — start with an AI's name to ask it" : words || "Listening…";
+      if (done && words) { box.value = (box.value.trim() ? box.value.trim() + " " : "") + words; box.focus(); }
+    };
+    const stopMic = () => { mic.textContent = "🎤"; mic.setAttribute("aria-label", "Talk instead of typing"); mic.removeAttribute("aria-pressed"); };
+    mic.onclick = async () => {
+      if (mic.getAttribute("aria-pressed")) {
+        if (native) return void native.stopListening(true);
+        return void rec?.stop();
+      }
+      mic.textContent = "⏹";
+      mic.setAttribute("aria-label", "Done talking");
+      mic.setAttribute("aria-pressed", "true");
+      heard("", false);
+      if (native) {
+        native.micBusy?.(true);
+        const r = await native.listen((w) => heard(w, false));
+        native.micBusy?.(false);
+        stopMic();
+        heard(r?.text || "", true);
+        if (!r?.text && r?.error && r.error !== "cancelled") say(r.error === "permission" ? "Izuki needs the microphone: allow it in your phone's settings." : "Didn't hear anything. Try again, or type it.");
+        return;
+      }
+      rec = new Rec();
+      rec.interimResults = true;
+      let last = "";
+      rec.onresult = (e) => { last = [...e.results].map((r) => r[0].transcript).join(" ").trim(); heard(last, false); };
+      rec.onerror = (e) => { if (e.error === "not-allowed") say("Izuki needs the microphone: allow it for this page."); };
+      rec.onend = () => { stopMic(); heard(last, true); rec = null; };
+      try { rec.start(); } catch { stopMic(); heard("", true); }
+    };
     $(".tsay").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    const sendChat = async () => {
+      const text = $(".csay").value.trim();
+      if (!text) return;
+      try {
+        const v = await (await fetch(base + "chat/say", { method: "POST", headers: auth(), body: JSON.stringify({ text }) })).json();
+        if (v.ok === false) return say(`Couldn't: ${v.error}`);
+        $(".csay").value = "";
+        say("Sent to your PC — Izuki is on it.");
+        setTimeout(loadChat, 1200);
+      } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+    };
+    $(".csend").onclick = sendChat;
+    $(".spacego").onclick = async () => {
+      const b = $(".spacego");
+      b.disabled = true;
+      $(".spacesaid").textContent = "Clearing…";
+      try {
+        const v = await (await fetch(base + "space/clean", { method: "POST", headers: auth() })).json();
+        $(".spacesaid").textContent = v.ok === false ? `Couldn't: ${v.error}` : v.said || "Done.";
+      } catch { $(".spacesaid").textContent = "Can't reach your PC — is it on, with Izuki running?"; }
+      b.disabled = false;
+      loadSpace(true);
+    };
+    $(".csay").addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
+  }
+
+  // The PC's open chat (livechat.rs): one conversation on both. An older PC
+  // without it answers 404, and the section stays hidden.
+  let chatSeen = "";
+  async function loadChat() {
+    try {
+      const r = await fetch(base + "chat", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const c = (await r.json()).chat || {};
+      $(".pcchat").hidden = false;
+      const msgs = (c.messages || []).slice(-30);
+      const last = msgs[msgs.length - 1];
+      const seen = `${c.session}|${msgs.length}|${last ? last.content.length : 0}`;
+      if (seen === chatSeen) return;
+      chatSeen = seen;
+      const feed = $(".pcchat .feed");
+      feed.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg${m.role === "user" ? " me" : ""}"><b>${m.role === "user" ? "You" : "Izuki"}</b>${esc(m.content)}</div>`).join("") : `<div class="muted">Nothing in your PC chat yet. Say something!</div>`;
+      feed.scrollTop = feed.scrollHeight;
+    } catch {}
   }
 
   // The team room (room.rs): the same room as the PC's Team tab. An older PC
@@ -126,9 +214,97 @@
       const last = msgs.length ? msgs[msgs.length - 1].at : 0;
       if (last === roomSeen) return;
       roomSeen = last;
-      const feed = $(".feed");
+      const feed = $(".team .feed");
       feed.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg${m.from === "Owner" ? " me" : ""}"><b>${esc(m.from === "Owner" ? "You" : m.from)}</b>${esc(m.text)}</div>`).join("") : `<div class="muted">Nobody's said anything yet.</div>`;
       feed.scrollTop = feed.scrollHeight;
+    } catch {}
+  }
+
+  // Your watchers (the PC's Watchers tab): pause or resume from here. An
+  // older PC without them answers 404, and the section stays hidden.
+  const WATCH = { watching: "👀 Watching", idle: "⏸ Paused", triggered: "🔔 Spotted it", error: "⚠️ Trouble" };
+  async function loadWatchers() {
+    try {
+      const r = await fetch(base + "watchers", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const ws = (await r.json()).watchers || [];
+      $(".watchers").hidden = !ws.length;
+      const box = $(".wlist");
+      box.innerHTML = "";
+      for (const w of ws) {
+        const row = document.createElement("div");
+        row.className = "m";
+        const state = w.enabled ? WATCH[w.status] || "👀 Watching" : "⏸ Paused";
+        row.innerHTML = `<div class="t"><div>${esc(w.name)}</div><div class="muted">${esc(state)}${w.message ? " — " + esc(w.message) : ""}</div></div><button class="x" type="button"></button>`;
+        const b = row.querySelector("button");
+        b.textContent = w.enabled ? "Pause" : "Resume";
+        b.setAttribute("aria-label", `${w.enabled ? "Pause" : "Resume"} ${w.name}`);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const v = await (await fetch(base + "watchers/toggle", { method: "POST", headers: auth(), body: JSON.stringify({ id: w.id, enabled: !w.enabled }) })).json();
+            if (v.ok === false) say(`Couldn't: ${v.error}`);
+          } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+          loadWatchers();
+        };
+        box.append(row);
+      }
+    } catch {}
+  }
+
+  // Free up space on the PC (the Files tab's card). Measuring takes a few
+  // seconds, so it's read once a minute, not on every 4-second refresh. An
+  // older PC without it answers 404, and the section stays hidden.
+  let spaceAt = 0;
+  async function loadSpace(force) {
+    if (!force && Date.now() - spaceAt < 60000) return;
+    spaceAt = Date.now();
+    try {
+      const r = await fetch(base + "space", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return void (spaceAt = r.status === 404 ? spaceAt : 0);
+      const s = (await r.json()).space;
+      if (!s || !s.total_gb) return;
+      $(".space").hidden = false;
+      const left = s.safe_mb >= 1024 ? `${(s.safe_mb / 1024).toFixed(1)} GB` : `${s.safe_mb} MB`;
+      $(".spacenow").textContent = `C: has ${s.free_gb.toFixed(1)} GB free of ${Math.round(s.total_gb)} GB.` + (s.safe_mb > 0 ? ` About ${left} of old temp files can go.` : " Nothing old to clear right now.");
+    } catch { spaceAt = 0; }
+  }
+
+  // My Skills (the PC's My Skills tab): what Izuki learned, with its record.
+  // Do it now sends the skill's task to the PC chat (/chat/say), so it runs
+  // through the PC's usual pipeline and approvals, one at a time. Redrawn
+  // only when the list changes, so a tap isn't lost to the 4-second refresh.
+  let skillsSeen = "";
+  async function loadSkills() {
+    try {
+      const r = await fetch(base + "skills", { headers: auth(), cache: "no-store" });
+      if (!r.ok) return;
+      const ks = (await r.json()).skills || [];
+      const key = JSON.stringify(ks);
+      if (key === skillsSeen) return;
+      skillsSeen = key;
+      $(".skills").hidden = !ks.length;
+      const box = $(".klist");
+      box.innerHTML = "";
+      for (const k of ks) {
+        const row = document.createElement("div");
+        row.className = "m";
+        const app = (k.app || "").replace(/\.exe$/i, "");
+        const record = k.wins ? `worked ${k.wins}×` : k.at ? "worked once" : "not run yet";
+        row.innerHTML = `<div class="t"><div>${esc(k.task)}</div><div class="muted">${esc([app && "in " + app, `${k.steps} step${k.steps === 1 ? "" : "s"}`, record, k.fails ? `${k.fails} didn't finish` : ""].filter(Boolean).join(" · "))}</div></div><button class="x" type="button">Do it now</button>`;
+        const b = row.querySelector("button");
+        b.setAttribute("aria-label", `Do it now: ${k.task}`);
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const v = await (await fetch(base + "chat/say", { method: "POST", headers: auth(), body: JSON.stringify({ text: k.task }) })).json();
+            say(v.ok === false ? `Couldn't: ${v.error}` : "Sent to your PC — Izuki is on it. Its answer shows in Your PC chat.");
+            if (v.ok !== false) setTimeout(loadChat, 1200);
+          } catch { say("Can't reach your PC — is it on, with Izuki running?"); }
+          b.disabled = false;
+        };
+        box.append(row);
+      }
     } catch {}
   }
 
@@ -182,7 +358,8 @@
 
   function showPair() {
     $(".pairbox").hidden = false;
-    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team"]) $(s).hidden = true;
+    for (const s of [".pc", ".asks", ".ms", ".bell", ".biz", ".team", ".pcchat", ".watchers", ".space", ".skills"]) $(s).hidden = true;
+    skillsSeen = "";
   }
 
   function render(v) {
@@ -314,6 +491,10 @@
       if (r.status === 401) return showPair();
       render(await r.json());
       loadRoom();
+      loadChat();
+      loadWatchers();
+      loadSpace();
+      loadSkills();
     } catch {
       say("Can't reach your PC — is it on, with Izuki running?");
     }
@@ -331,6 +512,7 @@
     refresh();
     loadBusiness();
     if (opts.team) loadRoom().then(() => $(".team").scrollIntoView({ block: "start" }));
+    if (opts.chat) loadChat().then(() => $(".pcchat").scrollIntoView({ block: "start" }));
   }
 
   function close() {

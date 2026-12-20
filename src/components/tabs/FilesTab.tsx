@@ -1,6 +1,12 @@
 import { FileOrganizer } from "../FileOrganizer";
+import { SpaceCard } from "../SpaceCard";
 
-/** The Files tab: the Smart File Organizer, and nothing else to get lost in. */
+/** The Files tab: free up space, and the Smart File Organizer. */
 export function FilesTab() {
-  return <FileOrganizer />;
+  return (
+    <>
+      <SpaceCard />
+      <FileOrganizer />
+    </>
+  );
 }

@@ -403,6 +403,107 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
         }
         // The team room (room.rs) on the phone: the same room the PC's Team
         // tab shows, for a phone paired with this PC (its own pass).
+        // One chat with the PC (livechat.rs): the phone reads the PC's open
+        // chat and writes into it, for a phone paired with this PC.
+        (_, Some(p)) if p == "/chat" || p == "/chat/say" => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            match (req.method().clone(), p) {
+                (tiny_http::Method::Get, "/chat") => json_reply(req, json!({ "ok": true, "chat": crate::livechat::read() })),
+                (tiny_http::Method::Post, "/chat/say") => {
+                    let mut body = String::new();
+                    let _ = req.as_reader().take(16 * 1024).read_to_string(&mut body);
+                    let text = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["text"].as_str().map(|s| s.trim().chars().take(4000).collect::<String>())).unwrap_or_default();
+                    if text.is_empty() {
+                        return json_reply(req, json!({ "ok": false, "error": "there's nothing to say" }));
+                    }
+                    // Into the Chat tab, as if typed there (ChatTab's fromPhone).
+                    match app.emit("izuki://chat-from-phone", json!({ "text": text })) {
+                        Ok(()) => json_reply(req, json!({ "ok": true })),
+                        Err(e) => json_reply(req, json!({ "ok": false, "error": e.to_string() })),
+                    }
+                }
+                _ => respond(req, 404, "text/plain", b"not here".to_vec()),
+            }
+        }
+        // Free up space from the phone (storage.rs, the Files tab's card): how
+        // full C: is, and one tap to clear what's provably safe. Never the
+        // owner's files, and never the Recycle Bin from here.
+        (_, Some(p)) if p == "/space" || p == "/space/clean" => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            match (req.method().clone(), p) {
+                (tiny_http::Method::Get, "/space") => json_reply(req, json!({ "ok": true, "space": crate::storage::space() })),
+                (tiny_http::Method::Post, "/space/clean") => json_reply(req, json!({ "ok": true, "said": crate::storage::clear_safe() })),
+                _ => respond(req, 404, "text/plain", b"not here".to_vec()),
+            }
+        }
+        // My Skills on the phone: what Izuki has learned to do, with its
+        // record. Names and counts only, not the steps; running one goes
+        // through the PC chat (/chat/say) with its usual approvals.
+        (_, Some("/skills")) => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            let list: Vec<Value> = crate::recipes::list()
+                .iter()
+                .map(|r| json!({ "task": r.task, "app": r.app, "steps": r.steps.len(), "version": r.version, "wins": r.wins, "fails": r.fails, "helped": r.helped, "at": r.at }))
+                .collect();
+            json_reply(req, json!({ "ok": true, "skills": list }))
+        }
+        // Your watchers on the phone: see them and pause or resume one, for a
+        // phone paired with this PC (the same as the PC's Watchers tab).
+        (_, Some(p)) if p == "/watchers" || p == "/watchers/toggle" => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            if let Err(e) = crate::remote::device(pass.as_deref()) {
+                return respond(req, 401, "application/json", json!({ "ok": false, "error": e.to_string() }).to_string().into_bytes());
+            }
+            match (req.method().clone(), p) {
+                (tiny_http::Method::Get, "/watchers") => {
+                    let list: Vec<Value> = crate::state::store()
+                        .watchers()
+                        .iter()
+                        .map(|w| json!({ "id": w.id, "name": w.name, "enabled": w.enabled, "status": w.status, "message": w.message, "last_triggered": w.last_triggered }))
+                        .collect();
+                    json_reply(req, json!({ "ok": true, "watchers": list }))
+                }
+                (tiny_http::Method::Post, "/watchers/toggle") => {
+                    let mut body = String::new();
+                    let _ = req.as_reader().take(4 * 1024).read_to_string(&mut body);
+                    let v = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+                    let (Some(id), Some(on)) = (v["id"].as_str(), v["enabled"].as_bool()) else {
+                        return json_reply(req, json!({ "ok": false, "error": "say which watcher, and on or off" }));
+                    };
+                    if !crate::state::store().watchers().iter().any(|w| w.id == id) {
+                        return json_reply(req, json!({ "ok": false, "error": "that watcher isn't there any more" }));
+                    }
+                    crate::commands::toggle_watcher(app.clone(), id.to_string(), on);
+                    json_reply(req, json!({ "ok": true }))
+                }
+                _ => respond(req, 404, "text/plain", b"not here".to_vec()),
+            }
+        }
         (_, Some(p)) if p == "/room" || p == "/room/say" => {
             let pass = req
                 .headers()

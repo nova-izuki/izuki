@@ -144,6 +144,7 @@ pub mod semester;
 pub mod ledger;
 pub mod reminders;
 pub mod room;
+pub mod livechat;
 pub mod mcp;
 pub mod settings;
 pub mod siteaccess;
@@ -419,6 +420,8 @@ pub fn run() {
             commands::organizer_run,
             commands::organizer_undo,
             commands::organizer_last,
+            commands::space_overview,
+            commands::space_clean,
             commands::import_wakewords,
             commands::chat_stream,
             commands::read_chat_attachment,
@@ -494,6 +497,7 @@ pub fn run() {
             commands::room_list,
             commands::room_say,
             commands::room_agents,
+            commands::chat_mirror,
             commands::notes_delete,
             commands::notes_jot,
             commands::textbook_pick,

@@ -75,16 +75,28 @@ pub(crate) fn post(from: &str, text: &str, auto: bool) -> anyhow::Result<Msg> {
 }
 
 /// Someone asked Izuki something: "@Izuki" (or "@all"), never Izuki itself
-/// and never another AI's automatic answer.
+/// and never another AI's automatic answer. The owner writing with no @name
+/// at all ("heyy") also gets Izuki, so a plain message is never left hanging.
 fn for_izuki(m: &Msg) -> bool {
-    wakes(m, IZUKI, &["izuki"])
+    let plain = m.from == OWNER && !m.auto && !m.text.contains('@');
+    wakes(m, IZUKI, &["izuki"]) || (plain && !ASKED.iter().any(|(_, aliases)| aliases.iter().any(|a| leads_with(&m.text, a))))
 }
 
 /// Does this message call on `name`: "@alias" or "@all"/"@everyone", from
-/// someone else, and not an AI's automatic answer?
+/// someone else, and not an AI's automatic answer? The owner may also just
+/// start with the name ("chat gpt u there??"), as people do.
 fn wakes(m: &Msg, name: &str, aliases: &[&str]) -> bool {
     let text = m.text.to_lowercase();
-    !m.auto && !m.from.eq_ignore_ascii_case(name) && aliases.iter().chain(&["all", "everyone"]).any(|a| mentions(&text, a))
+    let by_name = m.from == OWNER && aliases.iter().any(|a| leads_with(&m.text, a));
+    !m.auto && !m.from.eq_ignore_ascii_case(name) && (by_name || aliases.iter().chain(&["all", "everyone"]).any(|a| mentions(&text, a)))
+}
+
+/// The message opens with this name as a word, after an optional "hey":
+/// "chat gpt u there", "Claude, thoughts?" yes; "gpt5 is out", "claudette" no.
+fn leads_with(text: &str, alias: &str) -> bool {
+    let t = text.trim_start().to_lowercase().replacen("chat gpt", "chatgpt", 1);
+    let t = ["hey ", "hi ", "yo ", "ok "].iter().find_map(|g| t.strip_prefix(g)).unwrap_or(&t).trim_start();
+    t.strip_prefix(alias).is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
 }
 
 /// "@tag" as a whole word: "@claude," yes, "@claudette" no.
@@ -143,7 +155,9 @@ pub fn spawn(app: AppHandle) {
             let mut last_answer: Option<Instant> = None;
             let mut size = 0;
             loop {
-                std::thread::sleep(Duration::from_millis(1500));
+                // A look is one file-size check: four a second costs nothing,
+                // and an answer shows within a blink of being written.
+                std::thread::sleep(Duration::from_millis(250));
                 // Nothing written since the last look: don't read the file again.
                 let now = std::fs::metadata(path()).map(|m| m.len()).unwrap_or(0);
                 if now == size {
@@ -172,19 +186,30 @@ pub fn spawn(app: AppHandle) {
                 if !new.iter().any(for_izuki) || last_answer.is_some_and(|t| t.elapsed() < QUIET) {
                     continue;
                 }
+                if IZUKI_BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    continue;
+                }
                 last_answer = Some(Instant::now());
-                let recent = &all[all.len().saturating_sub(20)..];
-                match answer(recent) {
-                    Ok(text) if !text.trim().is_empty() => {
+                let recent = all[all.len().saturating_sub(20)..].to_vec();
+                let _ = app.emit(AGENTS_EVENT, ());
+                // Izuki thinks on its own thread: the room keeps showing what
+                // the others post meanwhile, instead of waiting on Izuki.
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    match answer(&recent) {
                         // The next look shows it, in file order with anything
                         // posted while Izuki was thinking.
-                        if post(IZUKI, &text, true).is_ok() {
-                            eprintln!("[room] Izuki answered");
+                        Ok(text) if !text.trim().is_empty() => {
+                            if post(IZUKI, &text, true).is_ok() {
+                                eprintln!("[room] Izuki answered");
+                            }
                         }
+                        Ok(_) => {}
+                        Err(e) => eprintln!("[room] couldn't answer: {}", crate::brain::plain_error(&e.to_string())),
                     }
-                    Ok(_) => {}
-                    Err(e) => eprintln!("[room] couldn't answer: {}", crate::brain::plain_error(&e.to_string())),
-                }
+                    IZUKI_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+                    let _ = app.emit(AGENTS_EVENT, ());
+                });
             }
         })
         .ok();
@@ -246,8 +271,12 @@ fn connected() -> bool {
 }
 
 /// Every AI the Team tab shows, found or not.
+/// Izuki is writing a room answer (one at a time).
+static IZUKI_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn agents() -> Vec<Agent> {
-    let mut out = vec![Agent { name: IZUKI, found: true, answers: true, busy: false, note: "Answers @Izuki".into() }];
+    let busy = IZUKI_BUSY.load(std::sync::atomic::Ordering::SeqCst);
+    let mut out = vec![Agent { name: IZUKI, found: true, answers: true, busy, note: "Answers @Izuki".into() }];
     for (name, _) in ASKED {
         let found = launcher(name).is_some();
         let (busy, trouble) = with_asking(name, |a| (a.busy, a.trouble.clone()));
@@ -258,6 +287,14 @@ pub fn agents() -> Vec<Agent> {
         };
         out.push(Agent { name, found, answers: found, busy, note });
     }
+    let copilot = crate::mcp::vscode().is_some();
+    out.push(Agent {
+        name: "Copilot",
+        found: copilot,
+        answers: false,
+        busy: false,
+        note: if copilot { "Uses Izuki's hands from VS Code after Connect all".into() } else { "Not on this PC".into() },
+    });
     let freebuff = freebuff_found();
     out.push(Agent {
         name: "Freebuff",
@@ -511,12 +548,24 @@ mod tests {
         assert!(wakes(&m("Claude", "over to you @codex.", false), "ChatGPT", chatgpt));
         assert!(wakes(&m("Owner", "@all say hi", false), "ChatGPT", chatgpt));
         assert!(!wakes(&m("Owner", "@gpt5 is a model name", false), "ChatGPT", chatgpt), "a whole word only");
-        assert!(!wakes(&m("Owner", "chatgpt without the @", false), "ChatGPT", chatgpt));
+        assert!(!wakes(&m("Owner", "I asked chatgpt without the @", false), "ChatGPT", chatgpt));
         assert!(!wakes(&m("ChatGPT", "@all I'm here", false), "ChatGPT", chatgpt), "never wakes itself");
         // An AI's automatic answer never wakes another AI: no endless back-and-forth.
         assert!(!wakes(&m("Claude", "@ChatGPT your turn", true), "ChatGPT", chatgpt));
         assert!(!for_izuki(&m("ChatGPT", "@Izuki agree?", true)));
         assert!(for_izuki(&m("Owner", "@everyone hello", false)));
+        // The owner's plain message gets Izuki; naming someone else doesn't, and agents need the @.
+        assert!(for_izuki(&m("Owner", "heyy", false)));
+        assert!(!for_izuki(&m("Owner", "@ChatGPT what do you think?", false)));
+        assert!(!for_izuki(&m("Claude", "pushed the fix", false)));
+        assert!(!wakes(&m("Owner", "heyy", false), "ChatGPT", chatgpt), "other AIs still need their name");
+        // The owner can just start with the name; then Izuki stays out of it.
+        assert!(wakes(&m("Owner", "chat gpt u there ??", false), "ChatGPT", chatgpt));
+        assert!(wakes(&m("Owner", "Hey ChatGPT, thoughts?", false), "ChatGPT", chatgpt));
+        assert!(!for_izuki(&m("Owner", "chat gpt u there ??", false)));
+        assert!(!wakes(&m("Owner", "gpt5 is out", false), "ChatGPT", chatgpt), "a whole word only");
+        assert!(!wakes(&m("Owner", "ask chatgpt later", false), "ChatGPT", chatgpt), "only at the start");
+        assert!(!wakes(&m("Claude", "chatgpt said hi", false), "ChatGPT", chatgpt), "agents still use the @");
     }
 
     #[test]

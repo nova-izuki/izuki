@@ -1021,6 +1021,8 @@ export const api = {
   extStatus: () => call<boolean>("ext_status", undefined, () => false),
   extInfo: () => call<{ connected: boolean; version: string | null; latest: string; outdated: boolean }>("ext_info", undefined, () => ({ connected: false, version: null, latest: "", outdated: false })),
   /** The team room: the owner and the AIs on this PC (room.rs). */
+  /** The Chat tab's open chat, in words, for the phone (livechat.rs). */
+  chatMirror: (chat: { session: string; messages: { role: string; content: string }[] }) => call<void>("chat_mirror", { chat }, () => undefined),
   roomList: (limit = 200) => call<RoomMsg[]>("room_list", { limit }, () => []),
   roomSay: (text: string) => call<RoomMsg>("room_say", { text }, () => ({ at: Date.now(), from: "Owner", text })),
   roomAgents: () => call<RoomAgent[]>("room_agents", {}, () => [
@@ -1079,6 +1081,11 @@ export const api = {
   organizerUndo: () => call<OrganizerRestored>("organizer_undo", undefined, () => ({ restored: 0, problems: [] })),
   /** The last organization that can still be undone. */
   organizerLast: () => call<OrganizerLast | null>("organizer_last", undefined, () => null),
+  /** C:'s free space and what can safely go (storage.rs). */
+  spaceOverview: () =>
+    call<{ free_gb: number; total_gb: number; safe_mb: number }>("space_overview", undefined, () => ({ free_gb: 0, total_gb: 0, safe_mb: 0 })),
+  /** Clear old temp files, crash reports and old caches; plain words back. */
+  spaceClean: () => call<string>("space_clean", undefined, () => "This only works inside Izuki on your PC."),
   /** Apps linked through Composio ("gmail", "googlecalendar"…). */
   appsConnected: () => call<string[]>("apps_connected", undefined, () => ["gmail"]),
   /** A sign-in page for linking one app. */
@@ -1664,6 +1671,8 @@ export const EV = {
   chatPicture: "izuki://chat-picture",
   /** Frontend-only: an Island conversation for Chat to carry on. */
   chatImport: "izuki://chat-import",
+  /** Words sent from the phone into the PC's open chat (call.rs /chat/say). */
+  chatFromPhone: "izuki://chat-from-phone",
   /** A line of progress while FL Studio is being set up. */
   flSetup: "izuki://fl-setup",
   /** Frontend-only: the config panel just saved settings — the overlay

@@ -1826,6 +1826,12 @@ pub async fn room_say(text: String) -> R<crate::room::Msg> {
     blocking(move || crate::room::say(crate::room::OWNER, &text).map_err(err)).await?
 }
 
+/// The Chat tab's open chat, kept for the phone (livechat.rs).
+#[tauri::command]
+pub async fn chat_mirror(chat: crate::livechat::Live) -> R<()> {
+    blocking(move || crate::livechat::mirror(chat).map_err(err)).await?
+}
+
 /// The AIs on this PC the team room can connect (Team tab).
 #[tauri::command]
 pub async fn room_agents() -> R<Vec<crate::room::Agent>> {
@@ -3547,6 +3553,20 @@ pub async fn organizer_undo() -> R<crate::organizer::Restored> {
 #[tauri::command]
 pub async fn organizer_last() -> Option<crate::organizer::Last> {
     blocking(crate::organizer::last).await.ok().flatten()
+}
+
+// ---- Free up space (storage.rs): the Files tab's cleaner ----
+
+/// C:'s free space and what can safely go. Reads only.
+#[tauri::command]
+pub async fn space_overview() -> R<crate::storage::Space> {
+    blocking(crate::storage::space).await
+}
+
+/// Clear old temp files, crash reports and old caches. Never the owner's files.
+#[tauri::command]
+pub async fn space_clean() -> R<String> {
+    blocking(crate::storage::clear_safe).await
 }
 
 #[cfg(test)]

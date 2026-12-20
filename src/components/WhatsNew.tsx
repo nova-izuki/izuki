@@ -28,6 +28,28 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.256", items: [
+    { icon: "📱", title: "Free up space from your phone", how: "PC Missions on your phone shows how full your PC is. One tap clears old temp files and caches there." },
+    { icon: "🧠", title: "My Skills on your phone", how: "PC Missions lists what Izuki learned to do on your PC. Tap Do it now and it runs there, asking first as usual." },
+    { icon: "💬", title: "Just say who you mean", how: "In Talk → Team, start with an AI's name (\"ChatGPT, you there?\") and that AI answers. No @ needed.", try: { label: "Open Team", tab: "team" } },
+  ] },
+  { v: "1.0.255", items: [
+    { icon: "🧹", title: "Free up space in one tap", how: "Files tab: see how full C: is, clear old temp files and caches in one tap, and switch on Keep it clean by itself.", try: { label: "Open Files", tab: "files" } },
+    { icon: "💬", title: "The Team room always answers", how: "Write anything in Talk → Team and Izuki replies. Name an AI (@ChatGPT) or say @all for the others." },
+  ] },
+  { v: "1.0.254", items: [
+    { icon: "🎙️", title: "A calmer Talk box", how: "Talk is tidier, and the waves and orb follow your real voice in the app colours." },
+    { icon: "🧰", title: "Clear reply buttons", how: "Under each answer: Copy, Read aloud, Type on my PC, Do on my PC, Try again and More." },
+  ] },
+  { v: "1.0.253", items: [
+    { icon: "👀", title: "Your watchers on your phone", how: "PC Missions on your phone lists what your PC is watching for you. Pause or resume each one from there." },
+  ] },
+  { v: "1.0.252", items: [
+    { icon: "💻", title: "One chat with your PC", how: "On your phone, open Your PC chat to see the chat open on your PC, live, and write into it. Izuki answers there, as if you typed on the PC." },
+    { icon: "🧑‍💻", title: "Copilot can use Izuki's hands", how: "Connect all also plugs Izuki into VS Code, and the Island shows when any AI asks Izuki for something." },
+    { icon: "🗂️", title: "Easier PC tabs", how: "A glass tab deck, a bigger dock with Alt+1 to 4, and section links in one row you can slide sideways." },
+    { icon: "🌌", title: "Midnight glass on the phone", how: "The phone app now has the same soft aurora light and frosted cards as the PC home." },
+  ] },
   { v: "1.0.251", items: [
     { icon: "🤝", title: "Your AIs can use Izuki's hands", how: "Press Connect all in Talk → Team, and Claude, ChatGPT and Gemini can ask Izuki to do things on your PC from their own apps. No API key needed. Every request shows in the room, and anything risky still waits for your yes." },
     { icon: "📱", title: "The team room on your phone", how: "Open Team room in the phone app's tools to see what Izuki and your AIs are saying and write to them. It's the same room as on your PC." },
@@ -142,7 +164,7 @@ const ITEMS: Item[] = [
   { icon: "🗂️", title: "Storage in short lines", how: "“What's taking up space” answers with a headline, the top folders and what's inside them, the biggest apps and files (a split archive counts once) and what you can clear.", try: { label: "Check my storage", say: "what's taking up space on my PC" } },
   { icon: "🗣️", title: "Android: talk to the orb, it answers right there", how: "On the phone, “Hey Nova” or a tap on the orb listens and answers out loud over any app, without opening Izuki. On the lock screen it answers general questions only; anything personal or done on the phone waits until you unlock. Replies use Android's own voice, calls hear quiet speech, and phone jobs (“what's taking space on my phone”) are done on the phone by its own AI agent." },
   { icon: "🆘", title: "Esc three times: Izuki gets out of the way", how: "If Izuki's overlay ever covers your screen (a black screen, a stuck card), press Esc three times quickly or Ctrl+Shift+Q. Izuki stops and hides only its own windows, with no AI involved; “remove the black screen” does the same. Restore overlay in the tray brings it back." },
-  { icon: "👉", title: "Do it and Type it on every reply", how: "Under a finished reply, Do it acts on the screen now instead of explaining; Type it puts the words into the app behind Izuki without sending. The composer's keyboard button types your draft the same way." },
+  { icon: "👉", title: "Do on my PC and Type on my PC on every reply", how: "Under a finished reply, Do on my PC acts on the screen now instead of explaining; Type on my PC puts the words into the app behind Izuki without sending. The composer's keyboard button types your draft the same way." },
   { icon: "🔋", title: "Hardware settings go where they really live", how: "Ask for a battery charge limit (or fan, keyboard light, performance mode) and Izuki starts from this PC's maker, model and maker apps. A ThinkPad's charge limit is in Lenovo Vantage, not Windows Settings, so Izuki goes there instead of scrolling for a control that doesn't exist. If a step fails, the stop message says what happened instead of “a step keeps failing”." },
   { icon: "🧩", title: "Browser extension 1.6.4: never stuck on “Asking…”", how: "The panel counts the seconds and has a Show button for the AI tab it's using. If that tab is still busy with an earlier question, the panel says which one, with “Stop that one and ask this”. A frozen AI tab or an answer that never finishes now ends with a plain reason." },
   { icon: "📱", title: "Android: Phone readiness that tells the truth", how: "Settings → Phone shows what Android really reports: Android control connected (not just switched on), the Samsung steps when Android says “App was denied access”, and an orb that uses Accessibility (it never needed “Appear on top”). “Hey Nova” listens quietly with no on-off sound loop, the orb stops saying “Listening…” when nothing is, and Send turns into Stop while Izuki works.", try: { label: "Open Phone", tab: "settings", id: "settings-phone" } },
@@ -395,7 +417,7 @@ const ITEMS: Item[] = [
   { icon: "✅", title: "Missions say what really happened", how: "Missions are now Verified, Partly done, Blocked, Failed or Not verified — never “Done” just because a reply said so. An interrupted mission is never replayed on its own, and the PC stays awake while missions run (the screen still locks as usual).", try: { label: "Missions", tab: "draw", id: "draw-missions" } },
   { icon: "💬", title: "Discord stays connected", how: "After a drop, Izuki picks up where it left off — messages sent in between aren't lost — and never answers one twice. A stuck connection is retried within seconds, not left silent." },
   { icon: "📧", title: "Every Gmail account, searched for real", how: "“Find my Home Depot email” now searches every Gmail account linked to Izuki — not just one — and says exactly which accounts it checked, which it couldn't, and which need signing in again. The morning briefing names the emails behind every count and picks out job, school and security emails wherever Gmail filed them. See and add accounts in Apps → Inbox.", try: { label: "Inbox", tab: "apps", id: "apps-inbox" } },
-  { icon: "⋯", title: "A ⋯ menu on replies", how: "Under Izuki's latest reply (on the PC and the phone): Copy, Read aloud, and ⋯ for Make it shorter, Explain it simpler, Tell me more, Translate, Save as a note and Share. Free, with any AI." },
+  { icon: "⋯", title: "A More menu on replies", how: "Under Izuki's latest reply (on the PC and the phone): Copy, Read aloud, and More for Make it shorter, Explain it simpler, Tell me more, Translate reply…, Save to Notes and Share reply. Free, with any AI." },
   { icon: "📴", title: "Offline mode", how: "No internet? Opening apps, volume and music keys, reminders, Air control, clicking named buttons, the time and maths still work. Anything that needs the internet is saved to your Missions and done by itself when you're back online, except sending, deleting or paying, which you confirm when you're back. Ask “what works offline?”." },
   { icon: "📁", title: "Files, a terminal and several PCs — from your phone", how: "The phone's Remote now has Files (browse your Desktop, Documents, Downloads, Pictures, Music and Videos; download, upload, new folder, rename — nothing outside them, nothing overwritten or deleted) and a Terminal (PowerShell — only when you switch it on; commands that change things ask first). And a PC switcher: add another PC with its link and pair it." },
   { icon: "🖥️", title: "Remote desktop from your phone, live", how: "The phone's Remote now streams your PC's screen live (Data saver, Balanced or Smooth), shows what Izuki is doing with a Stop button, and lets you ask Izuki to do things while you watch. Only phones you allowed on this PC can use it — pair once with a code — and this PC always shows “📱 … is controlling this PC · End” while one is connected. Touching the controls stops Izuki's own work, so you never fight over the mouse." },

@@ -783,6 +783,9 @@ pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
                 break;
             }
             let last = round == TOOL_ROUNDS;
+            if turn > 0 {
+                crate::brain::drop_benched(&mut chain);
+            }
             if last {
                 messages.push(json!({ "role": "user", "content": NO_MORE_TOOLS }));
             }

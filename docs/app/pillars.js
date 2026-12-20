@@ -69,6 +69,10 @@ export function drawPillars(ctx, o) {
   const colors = o.colors && o.colors.length >= 2 ? o.colors : PILLAR_COLORS;
   const grad = ctx.createLinearGradient(0, 0, w, 0);
   colors.forEach((col, i) => grad.addColorStop(i / (colors.length - 1), col));
+  // The bars always wear the gradient. Setting it only inside the bloom block
+  // below left short strips (no bloom under 24 px high or 80 px wide) painted
+  // in the canvas's default black, so the chat's live waveform looked empty.
+  ctx.fillStyle = grad;
   const clock = o.reduced ? 0 : o.time || 0;
   const bands = o.bands || null;
   const bloom = !o.reduced && h >= 24 && w >= 80;
@@ -107,7 +111,6 @@ export function drawPillars(ctx, o) {
       // One wider, transparent copy is the bloom: cheaper than a shadow per
       // bar, and skipped entirely on the 16 px strips where it cannot show.
       ctx.globalAlpha = calm * 0.18;
-      ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.roundRect(x - 1, y - 1, barW + 2, bh + 2, rad + 1);
       ctx.fill();
