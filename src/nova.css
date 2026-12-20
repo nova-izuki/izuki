@@ -103,10 +103,11 @@
 }
 .nova-stage .izk-pill {
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   box-shadow: none;
   color: var(--nova-ink-3);
+  transition: background var(--nova-quick), border-color var(--nova-quick), color var(--nova-quick), box-shadow var(--nova-quick);
 }
 .nova-stage .izk-pill:hover {
   color: var(--nova-ink);

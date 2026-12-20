@@ -2329,7 +2329,7 @@
   <style id="studio-glass">
     /* Studio glass: deep midnight light, real depth, and one live orb. Keeps
        the flat playbook's words and layout; adds light, glass and the orb. */
-    :root { --glass-hi: rgba(255, 255, 255, 0.10); --studio-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+    :root { --studio-ease: cubic-bezier(0.16, 1, 0.3, 1); }
     html, body { background: #05070f !important; }
     body { color: #f1f5ff; }
 
@@ -2361,7 +2361,7 @@
     }
     @keyframes studioDrift { to { transform: translate3d(36px, -22px, 0) scale(1.08); } }
 
-    main, nav, footer { position: relative; z-index: 1; }
+    main, footer { position: relative; z-index: 1; }
 
     /* nav: a glass capsule with a lit rim */
     .nav-in { background: linear-gradient(180deg, rgba(20, 28, 48, 0.78), rgba(9, 14, 27, 0.82)) !important;
