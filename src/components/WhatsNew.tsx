@@ -28,6 +28,10 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.255", items: [
+    { icon: "🧹", title: "Free up space in one tap", how: "Files tab: see how full C: is, clear old temp files and caches in one tap, and switch on Keep it clean by itself.", try: { label: "Open Files", tab: "files" } },
+    { icon: "💬", title: "The Team room always answers", how: "Write anything in Talk → Team and Izuki replies. Name an AI (@ChatGPT) or say @all for the others." },
+  ] },
   { v: "1.0.254", items: [
     { icon: "🎙️", title: "A calmer Talk box", how: "Talk is tidier, and the waves and orb follow your real voice in the app colours." },
     { icon: "🧰", title: "Clear reply buttons", how: "Under each answer: Copy, Read aloud, Type on my PC, Do on my PC, Try again and More." },
