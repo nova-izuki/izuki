@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.257", items: [
+    { icon: "🎤", title: "Talk to the Team room", how: "A mic next to Send, on the PC and your phone. Messages show faster, and you can see who's typing.", try: { label: "Open Team", tab: "team" } },
+    { icon: "🩺", title: "PC Care in one button", how: "Settings → PC Care: one status, one button that does the right thing, and one switch to look after your PC by itself.", try: { label: "Open Settings", tab: "settings" } },
+    { icon: "⌨️", title: "Hide Izuki from any app", how: "Press Ctrl+Alt+H to hide Izuki or bring it back. Tuck Izuki away keeps it working out of sight." },
+  ] },
   { v: "1.0.256", items: [
     { icon: "📱", title: "Free up space from your phone", how: "PC Missions on your phone shows how full your PC is. One tap clears old temp files and caches there." },
     { icon: "🧠", title: "My Skills on your phone", how: "PC Missions lists what Izuki learned to do on your PC. Tap Do it now and it runs there, asking first as usual." },
