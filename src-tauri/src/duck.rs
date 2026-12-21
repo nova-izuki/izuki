@@ -101,10 +101,13 @@ fn worker(rx: std::sync::mpsc::Receiver<Request>) {
     let mut claims = Claims::default();
     let mut media_down = false;
     loop {
-        let wait = if !media_down { Duration::from_secs(3600) } else { Duration::from_secs(1) };
+        let waiting = !media_down && imp::pending();
+        let wait = if media_down { Duration::from_secs(1) } else if waiting { Duration::from_secs(5) } else { Duration::from_secs(3600) };
         match rx.recv_timeout(wait) {
             Ok(Request::Heal) if !media_down => imp::heal(),
             Ok(request) => claims.update(request, std::time::Instant::now()),
+            // An app left turned down with no sound open: put back once it plays again.
+            Err(RecvTimeoutError::Timeout) if waiting => imp::heal(),
             Err(RecvTimeoutError::Timeout) => {},
             Err(RecvTimeoutError::Disconnected) => {
                 imp::restore(std::mem::take(&mut ducked));
@@ -199,11 +202,17 @@ mod imp {
 
     /// Any session of a remembered app still at its turned-down level goes
     /// back to its own level (one moved by the person meanwhile stays put).
-    fn sweep(records: &Records) {
+    /// What's left: apps with no sound session right now. Chrome closes its
+    /// sound when a tab goes quiet and Windows keeps the turned-down level for
+    /// next time, so the note waits for it: dropping it left Chrome at a fifth,
+    /// and the next turn-down took it to a fifth of that (4%).
+    fn sweep(records: &Records) -> Records {
         if records.is_empty() {
-            return;
+            return Records::new();
         }
-        for (app, volume) in sessions() {
+        let found = sessions();
+        let left = not_playing(records, found.iter().map(|(app, _)| app.as_str()));
+        for (app, volume) in found {
             let Some(&(was, set_to)) = records.get(&app) else { continue };
             unsafe {
                 let now = volume.GetMasterVolume().unwrap_or(-1.0);
@@ -213,13 +222,27 @@ mod imp {
                 }
             }
         }
+        left
     }
 
-    /// Put back what a previous run left turned down.
+    /// Put back what was left turned down (a previous run, or an app that had
+    /// no sound open when the rest came back).
     pub fn heal() {
-        let records = load();
-        sweep(&records);
-        save(&Records::new());
+        save(&sweep(&load()));
+    }
+
+    /// The notes for apps with no sound session at all: kept for later.
+    pub(super) fn not_playing<'a>(records: &Records, apps: impl Iterator<Item = &'a str>) -> Records {
+        let mut left = records.clone();
+        for app in apps {
+            left.remove(app);
+        }
+        left
+    }
+
+    /// An app is still waiting to be put back.
+    pub fn pending() -> bool {
+        records_file().exists()
     }
 
     /// Processes whose sound is Izuki's own (its voice, its chimes).
@@ -303,15 +326,23 @@ mod imp {
             }
         }
         // An app that restarted its sound meanwhile: found again by name.
-        let records = load();
-        sweep(&records);
-        save(&Records::new());
+        save(&sweep(&load()));
     }
 }
 
 #[cfg(all(test, windows))]
 mod tests {
     use super::imp;
+
+    #[test]
+    fn an_app_with_no_sound_open_keeps_its_note_until_it_plays() {
+        let records: std::collections::HashMap<String, (f32, f32)> =
+            [("chrome.exe".to_string(), (1.0, 0.2)), ("spotify.exe".to_string(), (0.8, 0.16))].into();
+        let left = imp::not_playing(&records, ["spotify.exe", "discord.exe"].into_iter());
+        assert_eq!(left.len(), 1);
+        assert_eq!(left.get("chrome.exe"), Some(&(1.0, 0.2)));
+        assert!(imp::not_playing(&records, ["chrome.exe", "spotify.exe"].into_iter()).is_empty());
+    }
 
     #[test]
     fn listening_cannot_restore_audio_during_speech_and_leases_expire() {
