@@ -615,6 +615,14 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "What are they saying?" about the PC's sound, from the phone too.
+    if crate::hearpc::is_request(said) {
+        push("user", said);
+        status("Listening to your PC for 20 seconds…");
+        let text = pc_allowed().unwrap_or_else(|| crate::hearpc::run(said));
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // "Why is my sound so low?" / "fix my sound", from the phone too.
     if crate::soundcheck::is_fix(said) || crate::soundcheck::is_question(said) {
         push("user", said);
