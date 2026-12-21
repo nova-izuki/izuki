@@ -615,6 +615,17 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "Ask ChatGPT …" from the phone: the PC's signed-in app answers.
+    if let Some((name, q)) = crate::room::direct_ask(said) {
+        if pc_allowed().is_none() {
+            status(&format!("Asking {name} on your PC…"));
+            if let Some(text) = crate::room::ask_named(name, &q) {
+                push("user", said);
+                push("assistant", &text);
+                return Reply::text(text);
+            }
+        }
+    }
     // "What are they saying?" about the PC's sound, from the phone too.
     if crate::hearpc::is_request(said) {
         push("user", said);
