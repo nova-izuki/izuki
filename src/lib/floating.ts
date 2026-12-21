@@ -109,6 +109,9 @@ export function useFloating(key: string, initial: () => Box, lim: Limits, reacha
       lockHit(reachable);
 
       const move = (ev: PointerEvent) => {
+        // The button came up where this window never heard it: end here, or
+        // the whole screen stays clickable behind the overlay (lockHit).
+        if (ev.buttons === 0) return up();
         const dx = ev.clientX - sx;
         const dy = ev.clientY - sy;
         if (!moved && Math.hypot(dx, dy) < 4) return;
@@ -133,17 +136,27 @@ export function useFloating(key: string, initial: () => Box, lim: Limits, reacha
         setBox(fit({ x, y, w, h }, lim));
       };
 
+      let ended = false;
       const up = () => {
+        if (ended) return;
+        ended = true;
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", up);
+        window.removeEventListener("blur", lost);
         unlockHit();
         if (!moved) onClick?.();
+      };
+      // Focus went elsewhere mid-press (another window, Alt+Tab): no click.
+      const lost = () => {
+        moved = true;
+        up();
       };
 
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", up);
+      window.addEventListener("blur", lost);
     },
     [lim, reachable]
   );
