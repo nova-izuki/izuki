@@ -282,6 +282,20 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
     return () => window.clearInterval(timer);
   }, [active]);
 
+  // A task that ended without saying so (a newer ask replaced it, the brains
+  // ran out) left its last "working…" line up for good: ask what's really running.
+  useEffect(() => {
+    if (!active || finished) return;
+    let idle = 0;
+    const timer = window.setInterval(() => {
+      void api.doingNow().then((now) => {
+        idle = now.startsWith("Nothing right now") ? idle + 1 : 0;
+        if (idle >= 2) setStatus(null);
+      }).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [active, finished]);
+
   useEffect(() => {
     onActiveChange?.(active);
     return () => onActiveChange?.(false);

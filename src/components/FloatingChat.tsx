@@ -111,7 +111,9 @@ export function FloatingChat() {
 
   const submit = async (value?: string) => {
     const t = (value ?? text).trim();
-    if (!t || busy) return;
+    // Busy doesn't block: a new message takes over from the one running, as a
+    // new spoken request does, so the box is never stuck waiting on a long job.
+    if (!t) return;
     if (value === undefined) rememberPrompt(t);
     setText("");
     setStuck("");
@@ -233,11 +235,11 @@ export function FloatingChat() {
               <button
                 type="button"
                 onClick={() => void submit()}
-                disabled={busy || !text.trim()}
-                aria-label={stuck ? "Send again" : "Send"}
+                disabled={!text.trim()}
+                aria-label={stuck ? "Send again" : busy && !text.trim() ? "Izuki is working on it" : "Send"}
                 className="izk-btn-primary flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full disabled:opacity-40"
               >
-                {busy ? (
+                {busy && !text.trim() ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : stuck ? (
                   <RotateCcw size={14} strokeWidth={2.6} />
@@ -261,7 +263,6 @@ export function FloatingChat() {
                   <button
                     key={s}
                     type="button"
-                    disabled={busy}
                     onClick={() => void submit(s)}
                     // Same automatic colours as the chat box, so the chips read
                     // on a white page as well as a dark one.

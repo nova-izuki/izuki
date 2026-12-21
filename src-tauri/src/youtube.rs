@@ -52,6 +52,8 @@ pub fn parse_request(said: &str) -> Option<YtAsk> {
     }
     let mut s = s.trim().trim_end_matches([',', ' ', '.', ';', '!']).to_string();
     let mut youtubey = false;
+    // "Open Chrome and search for X" is Google; only YouTube's own name makes a search YouTube's.
+    let search_yt = s.contains("youtube");
     for opener in ["open google chrome", "open chrome", "open the browser", "open my browser", "open a browser", "open edge", "open youtube", "go to youtube", "pull up youtube", "launch chrome", "launch youtube"] {
         if let Some(r) = s.strip_prefix(opener) {
             let r = r.trim_start_matches([',', ' ']);
@@ -78,7 +80,7 @@ pub fn parse_request(said: &str) -> Option<YtAsk> {
             return (!q.is_empty()).then_some(YtAsk::Search(q));
         }
     }
-    if youtubey {
+    if youtubey && search_yt {
         for lead in ["search for ", "search ", "look up ", "find "] {
             if let Some(q) = s.strip_prefix(lead) {
                 let q = clean(q, &mut youtubey);

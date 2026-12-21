@@ -395,6 +395,18 @@ pub fn web_search_request(said: &str) -> Option<String> {
             break;
         }
     }
+    // "Open Chrome and search for X", "open Google, search for X": one search,
+    // not two steps for the screen agent (which opened a second Chrome).
+    for opener in ["open google chrome", "open chrome", "open google", "go to google", "open the browser", "open my browser", "open a browser", "launch chrome"] {
+        if let Some(r) = s.strip_prefix(opener) {
+            let r = r.trim_start_matches([',', ' ']);
+            let r = r.strip_prefix("and then ").or_else(|| r.strip_prefix("and ")).or_else(|| r.strip_prefix("then ")).unwrap_or(r);
+            if ["search ", "look up ", "google "].iter().any(|l| r.starts_with(l)) {
+                s = r.to_string();
+            }
+            break;
+        }
+    }
     let padded = format!(" {s} ");
     // Not a web search: this PC, this page, an account, another app, or more than one step.
     const NOT: [&str; 31] = [
@@ -472,6 +484,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn open_the_browser_and_search_is_one_google_search() {
+        assert_eq!(web_search_request("open chrome and search for trailblaze ai").as_deref(), Some("trailblaze ai"));
+        assert_eq!(web_search_request("Open Google, search for Trailblaze.").as_deref(), Some("trailblaze"));
+        assert_eq!(web_search_request("open google chrome then look up pizza").as_deref(), Some("pizza"));
+        assert_eq!(web_search_request("open chrome and open my email"), None);
+        assert_eq!(web_search_request("open youtube and search for cats"), None);
+        assert_eq!(crate::youtube::parse_request("open chrome and search for trailblaze ai"), None);
+        assert_eq!(crate::youtube::parse_request("open youtube and search for cats"), Some(crate::youtube::YtAsk::Search("cats".into())));
+        assert_eq!(crate::youtube::parse_request("open chrome and play lofi"), Some(crate::youtube::YtAsk::Play("lofi".into())));
+    }
+
+    #[test]
     fn names_are_tidied_and_scored() {
         assert_eq!(tidy("the Spotify app."), "spotify");
         assert_eq!(tidy("Google Chrome"), "google chrome");
@@ -497,7 +521,7 @@ mod tests {
     #[test]
     fn anything_else_is_not_a_web_search() {
         for s in ["search my files for the budget", "find my email from amazon", "search this page for refunds", "search youtube for lofi",
-                  "find downloads", "look up", "look it up", "search for it", "find the settings", "search", "open chrome and search for cats",
+                  "find downloads", "look up", "look it up", "search for it", "find the settings", "search", "open chrome and search for cats and click the first one",
                   "search for cats and click the first one", "what's on my screen", "find the file called notes near me", "play burna boy", ""] {
             assert_eq!(web_search_request(s), None, "{s}");
         }
