@@ -408,6 +408,7 @@ export const MOCK_SETTINGS: Settings = {
   shopify_token: "",
   island_reactions: false,
   team_connected: false,
+  chatgpt_first: false,
   quiet_hours: "",
   n8n_hooks: [],
   n8n_url: "",

@@ -706,6 +706,7 @@ fn reply_timeout(cfg: &ProviderConfig) -> Duration {
 /// message), emitting `DELTA` events tagged `id`. Runs on its own thread.
 pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
     std::thread::spawn(move || {
+        IN_CONVERSATION.with(|c| c.set(true));
         // The whole reply, so any reminder it sets can be picked up at the
         // end. (The webview drops the tag from what it shows and says.)
         let whole = Mutex::new(String::new());
@@ -2041,6 +2042,7 @@ fn with_system(history: &[Turn], system: String) -> Vec<Value> {
 /// A whole reply at once (the phone lane), with the same racing of brains
 /// as the streamed one. Reminder tags are left in for the caller.
 pub fn reply(history: &[Turn], style: Style) -> anyhow::Result<String> {
+    let _talking = Conversation::start();
     if let Some(asked)=history.iter().rev().find(|t|t.role=="user"){
         if let Some(said)=crate::rescue::handle(crate::attachments::typed_only(&asked.content)){return Ok(said);}
     }
@@ -2065,6 +2067,7 @@ pub fn reply(history: &[Turn], style: Style) -> anyhow::Result<String> {
 /// A written reply that never hands over to the apps lane — for when it
 /// can't help (no apps linked) and the chat should just answer.
 pub fn reply_here(history: &[Turn], style: Style) -> anyhow::Result<String> {
+    let _talking = Conversation::start();
     if let Some(asked)=history.iter().rev().find(|t|t.role=="user"){
         if let Some(said)=crate::rescue::handle(crate::attachments::typed_only(&asked.content)){return Ok(said);}
     }
@@ -2254,7 +2257,7 @@ fn finish_with(chain: Vec<ProviderConfig>, messages: &[Value], id: u64, on_text:
     match failed.into_inner() {
         Some(e) if text.trim().is_empty() => {
             // Every free brain busy: the owner's own ChatGPT, if they connected it.
-            if !cancelled(id) && worth_asking_chatgpt(&e) {
+            if !cancelled(id) && !chatgpt_answers_first() && worth_asking_chatgpt(&e) {
                 if let Some(answer) = crate::room::ask_chatgpt(&as_one_question(messages)) {
                     eprintln!("[brain] every free brain was busy \u{2014} asked your ChatGPT");
                     on_text(&answer);
@@ -2349,11 +2352,45 @@ enum Event {
     Failed(usize, String),
 }
 
+thread_local! {
+    /// This thread is writing a reply to the person (Talk, phone, Discord,
+    /// Telegram), not one of Izuki's own background jobs.
+    static IN_CONVERSATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the calling thread as a conversation for as long as it lives.
+struct Conversation(bool);
+impl Conversation {
+    fn start() -> Self {
+        Conversation(IN_CONVERSATION.with(|c| c.replace(true)))
+    }
+}
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        let was = self.0;
+        IN_CONVERSATION.with(|c| c.set(was));
+    }
+}
+
+/// "My ChatGPT answers first" is on and this is a conversation.
+fn chatgpt_answers_first() -> bool {
+    IN_CONVERSATION.with(|c| c.get()) && crate::state::try_store().is_some_and(|s| s.settings().chatgpt_first)
+}
+
 /// Ask the brains in order, but don't wait on a slow one: if nothing has
 /// arrived after `HEDGE_AFTER` (or it fails), the next is asked as well.
 /// The first to *start* answering wins and is the only one heard; the
 /// others are told to stop.
 fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(String, bool, Option<String>)) {
+    // The owner's own ChatGPT first, when they chose it; the free brains if it can't.
+    if chatgpt_answers_first() && !cancelled(id) {
+        if let Some(answer) = crate::room::ask_chatgpt(&as_one_question(messages)) {
+            if !cancelled(id) {
+                eprintln!("[brain] your ChatGPT answered");
+                return emit(answer, true, None);
+            }
+        }
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc};
 

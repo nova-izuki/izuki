@@ -580,6 +580,8 @@ export interface Settings {
   island_reactions: boolean;
   /** Team room: the AIs found on this PC answer when named there. */
   team_connected: boolean;
+  /** Conversations answered by the owner's own ChatGPT first (room.rs ask_chatgpt). */
+  chatgpt_first?: boolean;
   /** Every question and its answer saved to today's Study log note. */
   study_log: boolean;
   /** Heads-up when missions finish. */

@@ -391,11 +391,13 @@ fn with_asking<T>(name: &'static str, f: impl FnOnce(&mut Asking) -> T) -> T {
 }
 
 /// The owner's own ChatGPT (Codex: read-only, no Izuki connector, nothing
-/// saved), asked straight: Izuki's last resort when every free brain is busy.
-/// Only after the owner pressed Connect all, and one at a time.
+/// saved), asked straight: Izuki's last resort when every free brain is busy,
+/// or first when the owner chose "My ChatGPT answers first". Only after the
+/// owner pressed Connect all or chose that, and one at a time.
 pub fn ask_chatgpt(question: &str) -> Option<String> {
     static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if cfg!(test) || !connected() || ASKING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    let chosen = crate::state::try_store().is_some_and(|s| s.settings().chatgpt_first);
+    if cfg!(test) || !(connected() || chosen) || ASKING.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return None;
     }
     let answer = launcher("ChatGPT").and_then(|(program, args)| run(&program, &args, question).map_err(|e| eprintln!("[brain] your ChatGPT couldn't answer: {e}")).ok());

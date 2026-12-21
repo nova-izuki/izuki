@@ -503,6 +503,14 @@ export function SettingsTab() {
           </div>
         </div>
 
+        <Row
+          label="My ChatGPT answers first"
+          hint="Your conversations go to the ChatGPT you're signed in to on this PC first: smarter, about 10 seconds slower, and it uses your ChatGPT plan. Your free brains answer when it can't. Even when this is off, Izuki asks it when every free brain is busy (after Connect all in Team)."
+          icon={<Sparkles size={14} strokeWidth={2.3} />}
+        >
+          <Toggle checked={!!settings.chatgpt_first} onChange={(v) => patch({ chatgpt_first: v })} />
+        </Row>
+
         <div className="izk-divider my-3" />
 
         <Row
