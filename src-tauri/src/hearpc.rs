@@ -1,12 +1,16 @@
 //! "What are they saying?": Izuki listens to what the PC is playing (a video,
 //! an online lecture, a call) and says the words, or sums them up. The
 //! speakers' own sound (loopback.rs), never the microphone, so it works with
-//! headphones on. Only when asked, for LISTEN_FOR, kept in memory only and
+//! headphones on. Only when asked, for 20 s (or as long as asked, up to 2
+//! minutes; Esc stops it), kept in memory only and
 //! written down by the same cloud ears as the microphone (stt.rs).
 
 use crate::state;
 
-const LISTEN_FOR: f32 = 20.0;
+/// 20 s, or "for 2 minutes" / "ninety seconds", between 5 s and 2 minutes.
+pub fn seconds_for(said: &str) -> u32 {
+    crate::awake::duration_in(&said.to_lowercase()).map_or(20, |d| d.as_secs().clamp(5, 120) as u32)
+}
 
 pub fn is_request(said: &str) -> bool {
     let t = said.to_lowercase().replace(['’', '\''], "");
@@ -32,10 +36,15 @@ pub fn run(said: &str) -> String {
     if !crate::stt::has_key(&settings) {
         return "To write down what's playing I need ears: add a free Groq key (or a Gemini key) in Settings → Izuki's brain.".into();
     }
-    let (samples, rate) = match crate::loopback::record(LISTEN_FOR, || {}) {
+    let secs = seconds_for(said);
+    crate::automation::clear_abort();
+    let (samples, rate) = match crate::loopback::record(secs as f32, || {}) {
         Ok(heard) => heard,
         Err(e) => return format!("I couldn't listen to the PC's sound: {e}"),
     };
+    if crate::automation::aborted() {
+        return "Stopped listening.".into();
+    }
     if samples.iter().all(|s| s.abs() < 0.005) {
         return "Nothing is playing on your PC right now — start it, then ask me again.".into();
     }
@@ -44,17 +53,17 @@ pub fn run(said: &str) -> String {
         Err(e) => return format!("I heard it but couldn't write it down: {}", crate::brain::plain_error(&e.to_string())),
     };
     if words.is_empty() {
-        return format!("I listened for {} seconds: there's sound, but no words (music?).", LISTEN_FOR as u32);
+        return format!("I listened for {} seconds: there's sound, but no words (music?).", secs);
     }
     if !wants_summary(said) {
-        return format!("Here's what was said (the next {} seconds): “{words}”", LISTEN_FOR as u32);
+        return format!("Here's what was said (the next {} seconds): “{words}”", secs);
     }
     let messages = vec![
         serde_json::json!({ "role": "system", "content": "Below is a transcript of audio playing on the user's PC (a video, lecture or call). Sum it up in 2-4 short plain sentences. Only what's in it; say if it's too short to tell." }),
         serde_json::json!({ "role": "user", "content": words.clone() }),
     ];
     match crate::chat::complete(&messages) {
-        Ok(summary) => format!("{} (from {} seconds of it)", summary.trim(), LISTEN_FOR as u32),
+        Ok(summary) => format!("{} (from {} seconds of it)", summary.trim(), secs),
         Err(_) => format!("Here's what was said: “{words}”"),
     }
 }
@@ -102,6 +111,10 @@ mod tests {
             assert!(!is_request(s), "{s}");
         }
         assert!(wants_summary("what's this video about") && !wants_summary("what are they saying"));
+        assert_eq!(seconds_for("what are they saying"), 20);
+        assert_eq!(seconds_for("listen to my screen for 2 minutes"), 120);
+        assert_eq!(seconds_for("listen to this video for ninety seconds"), 90);
+        assert_eq!(seconds_for("listen to my pc for an hour"), 120);
     }
 
     #[test]
