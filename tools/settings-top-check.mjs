@@ -133,7 +133,54 @@ const shot = async (name) => {
     assert(stuck.barTop >= stuck.mainTop - 0.5, `the stuck bar is clipped at the top: ${JSON.stringify(stuck)}`);
     assert(stuck.barBottom <= stuck.mainTop + 120, `the stuck bar is too tall: ${JSON.stringify(stuck)}`);
 
-    console.log('OK: the Settings jump bar is fully visible at rest and stuck, and a jump lands below it.');
+    // All 20 opens the bar into wrapped rows so no section needs sideways scrolling.
+    const toggle = await evaluate(`(() => { const b = document.querySelector('.izk-jump-toggle'); if (!b) return null; const r = b.getBoundingClientRect(); return { expanded: b.getAttribute('aria-expanded'), text: b.textContent.replace(/\\s+/g, ' ').trim(), inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 }; })()`);
+    assert(toggle, 'the overflowing Settings bar shows an expand key');
+    assert.equal(toggle.expanded, 'false', 'the Settings bar starts folded');
+    assert.match(toggle.text, /All 20/, 'the expand key says All 20');
+    assert(toggle.inside, `the expand key stays inside the window: ${JSON.stringify(toggle)}`);
+    await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
+    await pause(600);
+    const opened = await evaluate(`(() => {
+      const rail = document.querySelector('.izk-jumpbar-rail');
+      const rr = rail.getBoundingClientRect();
+      const rects = [...document.querySelectorAll('.izk-jump-chip')].map((c) => c.getBoundingClientRect());
+      const tr = document.querySelector('.izk-jump-toggle').getBoundingClientRect();
+      return {
+        rows: new Set(rects.map((r) => Math.round(r.top))).size,
+        allInside: rects.every((r) => r.left >= rr.left - 1 && r.right <= rr.right + 1 && r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5),
+        arrows: document.querySelectorAll('.izk-jump-arrow').length,
+        scrollW: rail.scrollWidth, clientW: rail.clientWidth,
+        overflow: getComputedStyle(rail).overflowX,
+        toggleText: document.querySelector('.izk-jump-toggle').textContent.trim(),
+        toggleInside: tr.left >= -0.5 && tr.right <= innerWidth + 0.5,
+        pageSideways: document.documentElement.scrollWidth > innerWidth + 1,
+      };
+    })()`);
+    assert(opened.rows >= 2, `the open Settings bar wraps onto rows: ${JSON.stringify(opened)}`);
+    assert(opened.allInside, `every Settings chip is inside the open bar: ${JSON.stringify(opened)}`);
+    assert.equal(opened.arrows, 0, 'the edge arrows hide while every Settings section is shown');
+    assert(opened.scrollW <= opened.clientW + 2, `the open Settings rail does not scroll sideways: ${JSON.stringify(opened)}`);
+    assert.notEqual(opened.overflow, 'auto', 'the open Settings rail does not scroll sideways');
+    assert.match(opened.toggleText, /Minimise/, 'the open Settings bar shows Minimise');
+    assert(opened.toggleInside, 'the Minimise key stays inside the window');
+    assert.equal(opened.pageSideways, false, 'the open Settings bar does not make the page scroll sideways');
+    await shot('settings-top-expanded.png');
+    // Picking Privacy from the open bar folds the bar and lands below the slim row.
+    await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Privacy'))?.click()`);
+    let folded = null;
+    for (let i = 0; i < 25; i++) {
+      folded = await evaluate(`(() => { const main = document.querySelector('#settings-main'); const bar = document.querySelector('.izk-jumpbar'); const br = bar.getBoundingClientRect(); const sec = document.querySelector('#settings-access').getBoundingClientRect(); const t = document.querySelector('.izk-jump-toggle'); return { expanded: bar.dataset.expanded ?? null, keyExpanded: t?.getAttribute('aria-expanded'), barHeight: br.height, barBottom: br.bottom, sectionTop: sec.top, scrollTop: main.scrollTop, active: document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || '' }; })()`);
+      if (folded.expanded === null && folded.sectionTop >= folded.barBottom + 4 && folded.sectionTop <= folded.barBottom + 40 && /Privacy/.test(folded.active)) break;
+      await pause(150);
+    }
+    assert.equal(folded.expanded, null, 'picking from the open Settings bar folds it');
+    assert.equal(folded.keyExpanded, 'false', 'the key reads folded again after a pick');
+    assert.ok(folded.barHeight <= 50, `the Settings bar returns to one slim row after a pick: ${JSON.stringify(folded)}`);
+    assert.match(folded.active, /Privacy/, 'picking Privacy marks it');
+    assert(folded.sectionTop >= folded.barBottom + 4 && folded.sectionTop <= folded.barBottom + 40, `Privacy lands below the slim bar: ${JSON.stringify(folded)}`);
+    await shot('settings-top-folded.png');
+    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows and folds back, and a jump lands below it.');
     console.log(JSON.stringify({ atRest, landed, stuck }, null, 2));
   } finally {
     try { ws?.close(); } catch { }

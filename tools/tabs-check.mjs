@@ -295,6 +295,123 @@ const noSideways = async (width) => {
     await press('ArrowRight', 'ArrowRight', 39);
     assert.equal(await evaluate(`document.activeElement?.dataset?.jump`), await evaluate(`document.querySelectorAll('.izk-jump-chip')[1]?.dataset?.jump`), 'ArrowRight moves focus to the next section chip');
     await evaluate('document.activeElement?.blur()');
+    // All 9 opens the bar into wrapped rows so every section shows at once,
+    // with no sideways scrolling and no edge arrows.
+    const toggleInfo = await evaluate(`(() => {
+      const b = document.querySelector('.izk-jump-toggle');
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { expanded: b.getAttribute('aria-expanded'), label: b.getAttribute('aria-label'), text: b.textContent.replace(/\\s+/g, ' ').trim(), inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 && r.height >= 28, top: r.top, rail: document.querySelector('.izk-jumpbar').getBoundingClientRect().top };
+    })()`);
+    assert.ok(toggleInfo, 'an overflowing section bar shows an expand key');
+    assert.equal(toggleInfo.expanded, 'false', 'the section bar starts folded to one row');
+    assert.match(toggleInfo.label ?? '', /Show all 9/, 'the expand key tells screen readers what it shows');
+    assert.match(toggleInfo.text ?? '', /All 9/, 'the expand key says how many sections there are');
+    assert.ok(toggleInfo.inside, 'the expand key stays inside the 1280 window');
+    assert.ok(Math.abs(toggleInfo.top - toggleInfo.rail) < 24, 'the expand key sits in the slim bar');
+    await evaluate(`document.querySelector('.izk-jump-toggle')?.click()`);
+    await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded === 'true'`);
+    await pause(500);
+    const openBar = await evaluate(`(() => {
+      const nav = document.querySelector('.izk-jumpbar');
+      const rail = document.querySelector('.izk-jumpbar-rail');
+      const rr = rail.getBoundingClientRect();
+      const chips = [...document.querySelectorAll('.izk-jump-chip')];
+      const rects = chips.map((c) => c.getBoundingClientRect());
+      const t = document.querySelector('.izk-jump-toggle');
+      const tr = t.getBoundingClientRect();
+      const inside = rects.every((r) => r.left >= rr.left - 1 && r.right <= rr.right + 1 && r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5);
+      return {
+        h: nav.getBoundingClientRect().height,
+        rows: new Set(rects.map((r) => Math.round(r.top))).size,
+        count: chips.length,
+        overflow: getComputedStyle(rail).overflowX,
+        scrollW: rail.scrollWidth, clientW: rail.clientWidth,
+        arrows: document.querySelectorAll('.izk-jump-arrow').length,
+        expanded: t.getAttribute('aria-expanded'),
+        label: t.getAttribute('aria-label'),
+        text: t.textContent.replace(/\\s+/g, ' ').trim(),
+        inside, toggleInside: tr.left >= -0.5 && tr.right <= innerWidth + 0.5,
+        navSideways: nav.scrollWidth > nav.clientWidth + 1,
+        pageSideways: document.documentElement.scrollWidth > innerWidth + 1,
+      };
+    })()`);
+    assert.equal(openBar.expanded, 'true', 'the key marks the bar open');
+    assert.match(openBar.label ?? '', /Minimise/, 'the open key is named to fold the bar again');
+    assert.match(openBar.text ?? '', /Minimise/, 'the open key shows Minimise');
+    assert.ok(openBar.rows >= 2, `open sections wrap onto rows instead of scrolling sideways (rows ${openBar.rows})`);
+    assert.ok(openBar.h > 50, `the open bar grows to fit every chip (height ${openBar.h}px)`);
+    assert.ok(openBar.scrollW <= openBar.clientW + 2, 'every chip fits without sideways scrolling');
+    assert.notEqual(openBar.overflow, 'auto', 'the open rail does not scroll sideways');
+    assert.equal(openBar.arrows, 0, 'the edge arrows hide while every section is shown');
+    assert.equal(openBar.inside, true, 'every chip stays inside the open bar and the window');
+    assert.ok(openBar.toggleInside, 'the Minimise key stays inside the window');
+    assert.equal(openBar.navSideways, false, 'the open bar itself does not scroll sideways');
+    assert.equal(openBar.pageSideways, false, 'the open bar does not make the page scroll sideways');
+    // The pill follows the active chip onto its wrapped row.
+    let openPill = null;
+    for (let i = 0; i < 30; i++) {
+      openPill = await evaluate(`(() => { const t = document.querySelector('.izk-jump-thumb'); const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); if (!t || !a) return null; const tr = t.getBoundingClientRect(), ar = a.getBoundingClientRect(); return { opacity: getComputedStyle(t).opacity, dx: Math.abs(tr.left - ar.left), dy: Math.abs(tr.top - ar.top), dw: Math.abs(tr.width - ar.width) }; })()`);
+      if (openPill && openPill.opacity === '1' && openPill.dx <= 1.5 && openPill.dy <= 1.5 && openPill.dw <= 1.5) break;
+      await pause(150);
+    }
+    assert.ok(openPill && openPill.opacity === '1' && openPill.dx <= 1.5 && openPill.dy <= 1.5 && openPill.dw <= 1.5, `the section pill sits on the active chip's wrapped row (${JSON.stringify(openPill)})`);
+    await shot('tabs-library-apps-expanded-1280');
+    // Up and Down move between wrapped rows.
+    await evaluate(`document.querySelectorAll('.izk-jump-chip')[0]?.focus()`);
+    const firstTop = await evaluate(`document.querySelectorAll('.izk-jump-chip')[0].getBoundingClientRect().top`);
+    await press('ArrowDown', 'ArrowDown', 40);
+    const downChip = await evaluate(`(() => { const a = document.activeElement; const chips = [...document.querySelectorAll('.izk-jump-chip')]; return { chip: chips.includes(a), text: a?.textContent?.trim() || '', top: a?.getBoundingClientRect().top ?? 0 }; })()`);
+    assert.ok(downChip.chip && downChip.top > firstTop + 8, `Arrow Down moves to a chip on the next wrapped row (${JSON.stringify(downChip)})`);
+    await press('ArrowUp', 'ArrowUp', 38);
+    const upChip = await evaluate(`(() => { const a = document.activeElement; const chips = [...document.querySelectorAll('.izk-jump-chip')]; return { chip: chips.includes(a), top: a?.getBoundingClientRect().top ?? 0 }; })()`);
+    assert.ok(upChip.chip && Math.abs(upChip.top - firstTop) < 4, `Arrow Up moves back to the first wrapped row (${JSON.stringify(upChip)})`);
+    await evaluate(`document.activeElement?.blur()`);
+    // The wheel scrolls the page under the open bar, not the rail sideways.
+    const openRailBox = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 16 }; })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: openRailBox.x, y: openRailBox.y });
+    await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); window.__openWheelPrevented = null; window.addEventListener('wheel', (e) => { window.__openWheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: openRailBox.x, y: openRailBox.y, deltaX: 0, deltaY: 140 });
+    await pause(450);
+    const openWheel = await evaluate(`(() => ({ prevented: window.__openWheelPrevented, page: document.querySelector('.nova-content').scrollTop, railLeft: document.querySelector('.izk-jumpbar-rail').scrollLeft }))()`);
+    assert.equal(openWheel.prevented, false, 'the wheel falls through to the page while the bar is open');
+    assert.ok(openWheel.page > 10, `the page scrolls under the open bar (got ${openWheel.page})`);
+    assert.ok(openWheel.railLeft <= 1, `the open rail does not scroll sideways on the wheel (got ${openWheel.railLeft})`);
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(350);
+    // Picking a section from the open bar folds it and lands below the slim row.
+    await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Money'))?.click()`);
+    await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded !== 'true'`);
+    let picked = { active: '', expanded: 'true', h: 99, secTop: 0, navBottom: 0 };
+    for (let i = 0; i < 30; i++) {
+      picked = await evaluate(`(() => { const nav = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const sec = document.querySelector('#apps-money').getBoundingClientRect(); const t = document.querySelector('.izk-jump-toggle'); return { active: document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || '', expanded: t?.getAttribute('aria-expanded'), h: nav.height, secTop: sec.top, navBottom: nav.bottom }; })()`);
+      if (/Money/i.test(picked.active) && picked.secTop >= picked.navBottom + 4 && picked.secTop <= picked.navBottom + 40) break;
+      await pause(150);
+    }
+    assert.match(picked.active, /Money/i, 'a pick from the open bar jumps to that section');
+    assert.equal(picked.expanded, 'false', 'a pick folds the bar back to a slim row');
+    assert.ok(picked.h <= 50, `the bar returns to one slim row after a pick (got ${picked.h}px)`);
+    assert.ok(picked.secTop >= picked.navBottom + 4 && picked.secTop <= picked.navBottom + 40, `a pick from the open bar lands below the slim row (${JSON.stringify(picked)})`);
+    // Escape folds the open bar too, and puts focus back on the key.
+    await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); })()`);
+    await pause(350);
+    // Opening with the key focused: Tab then walks into the revealed chips,
+    // not out to whatever button sits after the bar on the page.
+    await evaluate(`(() => { const t = document.querySelector('.izk-jump-toggle'); t?.focus(); t?.click(); })()`);
+    await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded === 'true'`);
+    await pause(300);
+    await press('Tab', 'Tab', 9);
+    const tabbed = await evaluate(`(() => { const a = document.activeElement; return { chip: !!a?.classList?.contains('izk-jump-chip'), text: a?.textContent?.trim() || '' }; })()`);
+    assert.ok(tabbed.chip, `Tab from the open key lands on a section chip, not the page behind (${JSON.stringify(tabbed)})`);
+    await press('Escape', 'Escape', 27);
+    await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded !== 'true'`);
+    const escaped = await evaluate(`(() => { const nav = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const t = document.querySelector('.izk-jump-toggle'); return { h: nav.height, expanded: t?.getAttribute('aria-expanded'), focused: document.activeElement === t }; })()`);
+    assert.equal(escaped.expanded, 'false', 'Escape folds the open section bar');
+    assert.ok(escaped.h <= 50, `the bar is one slim row again after Escape (got ${escaped.h}px)`);
+    assert.equal(escaped.focused, true, 'Escape puts focus back on the All/Minimise key');
+    await pause(650);
+    await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); document.activeElement?.blur(); })()`);
+    await pause(250);
     // Pulling the section rail with the mouse moves it sideways without picking a chip.
     const jumpDrag = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.right - 46, y: r.y + r.height / 2 }; })()`);
     const activeBeforeDrag = await evaluate(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim() || ''`);
@@ -499,7 +616,7 @@ const noSideways = async (width) => {
     await shot('tabs-library-watchers-460');
     await noSideways(460);
 
-    console.log('tabs-check: trusted dock click/fold, dock marker and Alt shortcuts, sliding tab deck with sheen/arrows/drag, all five Library pages, arrow keys, sliding section pill, mouse drag and wheel/arrows with edge fall-through, bottom spy, jump landing and 1280/760/460 layouts pass.');
+    console.log('tabs-check: trusted dock click/fold, dock marker and Alt shortcuts, sliding tab deck with sheen/arrows/drag, all five Library pages, arrow keys, sliding section pill, mouse drag and wheel/arrows with edge fall-through, bottom spy, jump landing, expand/minimise section bar and 1280/760/460 layouts pass.');
   } finally {
     try { ws?.close(); } catch { }
     try { browser?.kill(); } catch { }
