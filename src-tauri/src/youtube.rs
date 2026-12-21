@@ -104,6 +104,22 @@ pub fn parse_request(said: &str) -> Option<YtAsk> {
     None
 }
 
+/// Do it on the PC and say how it went.
+pub fn run(ask: YtAsk) -> String {
+    crate::automation::clear_abort();
+    match ask {
+        YtAsk::Play(q) => match play(&q) {
+            Ok(Some(title)) => format!("Playing “{title}” — I'll skip the ads."),
+            Ok(None) => format!("Here are the YouTube results for {q} — say which one."),
+            Err(e) => format!("I couldn't open YouTube: {e}"),
+        },
+        YtAsk::Search(q) => match crate::patience::go_to(&search_url(&q)) {
+            Ok(_) => format!("Here are the YouTube results for {q}."),
+            Err(e) => format!("I couldn't open YouTube: {e}"),
+        },
+    }
+}
+
 pub fn search_url(query: &str) -> String {
     let q: String = query
         .trim()

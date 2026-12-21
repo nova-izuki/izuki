@@ -397,7 +397,7 @@ pub fn web_search_request(said: &str) -> Option<String> {
     }
     // "Open Chrome and search for X", "open Google, search for X": one search,
     // not two steps for the screen agent (which opened a second Chrome).
-    for opener in ["open google chrome", "open chrome", "open google", "go to google", "open the browser", "open my browser", "open a browser", "launch chrome"] {
+    for opener in BROWSER_OPENERS {
         if let Some(r) = s.strip_prefix(opener) {
             let r = r.trim_start_matches([',', ' ']);
             let r = r.strip_prefix("and then ").or_else(|| r.strip_prefix("and ")).or_else(|| r.strip_prefix("then ")).unwrap_or(r);
@@ -449,6 +449,23 @@ pub fn web_search_request(said: &str) -> Option<String> {
         return None;
     }
     Some(q)
+}
+
+/// Words that name the PC's browser: from the phone, only these make "search
+/// for X" a search on the PC (otherwise the phone gets the answer itself).
+pub const BROWSER_OPENERS: [&str; 8] = ["open google chrome", "open chrome", "open google", "go to google", "open the browser", "open my browser", "open a browser", "launch chrome"];
+
+/// The search, on the PC, and how it went.
+pub fn run_search(q: &str) -> String {
+    crate::automation::clear_abort();
+    match crate::patience::search(q) {
+        Ok(done) if done.starts_with("already") => format!("That search is already open: “{q}”."),
+        Ok(_) => {
+            crate::actlog::record("web", &format!("Searched the web for {q}"));
+            format!("Here's Google for “{q}”.")
+        }
+        Err(e) => format!("I couldn't open the search: {e}"),
+    }
 }
 
 /// The address of a web search for `query`.

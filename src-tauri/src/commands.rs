@@ -944,39 +944,12 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     }
     // "Open Chrome and play how to make money, skip the ads": YouTube at once, no AI.
     if let Some(ask) = crate::youtube::parse_request(&said) {
-        return blocking(move || {
-            crate::automation::clear_abort();
-            match ask {
-                crate::youtube::YtAsk::Play(q) => match crate::youtube::play(&q) {
-                    Ok(Some(title)) => format!("Playing “{title}” — I'll skip the ads."),
-                    Ok(None) => format!("Here are the YouTube results for {q} — say which one."),
-                    Err(e) => format!("I couldn't open YouTube: {e}"),
-                },
-                crate::youtube::YtAsk::Search(q) => match crate::patience::go_to(&crate::youtube::search_url(&q)) {
-                    Ok(_) => format!("Here are the YouTube results for {q}."),
-                    Err(e) => format!("I couldn't open YouTube: {e}"),
-                },
-            }
-        })
-        .await
-        .ok();
+        return blocking(move || crate::youtube::run(ask)).await.ok();
     }
     // "Search for pizza places near me", "google how tall is Everest": the
     // results at once, no AI (apps::web_search_request has the story).
     if let Some(q) = crate::apps::web_search_request(&said) {
-        return blocking(move || {
-            crate::automation::clear_abort();
-            match crate::patience::search(&q) {
-                Ok(done) if done.starts_with("already") => format!("That search is already open: “{q}”."),
-                Ok(_) => {
-                    crate::actlog::record("web", &format!("Searched the web for {q}"));
-                    format!("Here's Google for “{q}”.")
-                }
-                Err(e) => format!("I couldn't open the search: {e}"),
-            }
-        })
-        .await
-        .ok();
+        return blocking(move || crate::apps::run_search(&q)).await.ok();
     }
     // "Open Bluetooth settings", "take me to Windows Update": that page, at once.
     if let Some((uri, name)) = crate::direct::settings_page(&said) {
