@@ -937,6 +937,12 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if crate::readaloud::is_read_request(&said) {
         return blocking(crate::readaloud::start).await.ok();
     }
+    // "Ask ChatGPT …": the owner's own signed-in app answers, no website to drive.
+    if let Some((name, q)) = crate::room::direct_ask(&said) {
+        if let Ok(Some(text)) = blocking(move || crate::room::ask_named(name, &q)).await {
+            return Some(text);
+        }
+    }
     // "What are they saying?": the PC's own sound, listened to and written down.
     if crate::hearpc::is_request(&said) {
         let s2 = said.clone();

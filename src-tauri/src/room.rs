@@ -405,6 +405,37 @@ pub fn ask_chatgpt(question: &str) -> Option<String> {
     answer.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
 }
 
+/// "Ask ChatGPT what a black hole is": (which AI, the question). Only a plain
+/// question: one about the screen ("what this means") or with more to do
+/// ("…and paste it in Word") stays a task on that AI's website.
+pub fn direct_ask(said: &str) -> Option<(&'static str, String)> {
+    let t = said.trim().to_lowercase().replace('’', "'");
+    let t = t.trim_start_matches("hey izuki").trim_start_matches("hey nova").trim_start_matches([',', ' ']);
+    let rest = t.strip_prefix("ask ")?;
+    let (name, rest) = [("chatgpt", "ChatGPT"), ("chat gpt", "ChatGPT"), ("claude", "Claude"), ("gemini", "Gemini")]
+        .iter()
+        .find_map(|(w, n)| rest.strip_prefix(w).map(|r| (*n, r)))?;
+    let q = rest.trim_start_matches([',', ':', ' ']).trim_start_matches("to ").trim();
+    let words: Vec<&str> = q.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+    let on_screen = words.iter().any(|w| matches!(*w, "it" | "this" | "that" | "these" | "those" | "here" | "screen" | "page"));
+    let more_to_do = [" paste", " put ", " type ", " then ", " and send", " and save", " into "].iter().any(|w| q.contains(w));
+    (words.len() >= 2 && !on_screen && !more_to_do).then(|| (name, q.to_string()))
+}
+
+/// The owner asked that AI by name: its own app on this PC answers (talk-only,
+/// like the room). None when it isn't installed or couldn't answer, so the
+/// website task is still there.
+pub fn ask_named(name: &'static str, question: &str) -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
+    let (program, args) = launcher(name)?;
+    let answer = run(&program, &args, &format!("The owner asks you directly (not the team chat): {question}"))
+        .map_err(|e| eprintln!("[room] {name} couldn't answer a direct question: {e}"))
+        .ok()?;
+    Some(answer.trim().to_string()).filter(|t| !t.is_empty()).map(|t| format!("{name} says:\n\n{t}"))
+}
+
 /// The owner pressed "Connect all".
 fn connected() -> bool {
     crate::state::try_store().is_some_and(|s| s.settings().team_connected)
@@ -814,6 +845,12 @@ mod tests {
         assert_eq!(take_do("On it! [DO: play lofi on YouTube]"), ("On it! ".to_string(), Some("play lofi on YouTube".to_string())));
         assert_eq!(take_do("Sure [do: ]"), ("Sure ".to_string(), None));
         assert_eq!(take_do("Just talking."), ("Just talking.".to_string(), None));
+        assert_eq!(super::direct_ask("Ask ChatGPT what a black hole is"), Some(("ChatGPT", "what a black hole is".to_string())));
+        assert_eq!(super::direct_ask("hey izuki, ask claude to write a haiku about rain"), Some(("Claude", "write a haiku about rain".to_string())));
+        assert_eq!(super::direct_ask("ask chatgpt what this means"), None, "about the screen: the website task");
+        assert_eq!(super::direct_ask("ask ChatGPT to outline my report and paste it in Word"), None);
+        assert_eq!(super::direct_ask("ask gemini"), None);
+        assert_eq!(super::direct_ask("can you ask mom"), None);
         // Uppercasing ΐ makes it longer: the tag is still found and nothing panics.
         assert_eq!(take_do("ΐΐ ok [DO: open notes]"), ("ΐΐ ok ".to_string(), Some("open notes".to_string())));
         let _ = std::fs::remove_file(path());

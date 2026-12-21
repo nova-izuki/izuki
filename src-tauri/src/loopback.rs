@@ -53,12 +53,13 @@ pub fn record(seconds: f32, start: impl FnOnce()) -> Result<(Vec<f32>, u32)> {
             return Err(anyhow!("couldn't start listening: {e}"));
         }
         start();
-        let until = Instant::now() + Duration::from_secs_f32(seconds.clamp(0.5, 30.0));
+        let until = Instant::now() + Duration::from_secs_f32(seconds.clamp(0.5, 120.0));
         let mut out: Vec<f32> = Vec::with_capacity((rate as f32 * seconds) as usize + rate as usize);
         // Where the stream's first frame was, so later packets land at their true time.
         let mut origin: Option<u64> = None;
         let mut failed = None;
-        'listen: while Instant::now() < until {
+        // Esc ends it early; what was heard so far is kept.
+        'listen: while Instant::now() < until && !crate::automation::aborted() {
             std::thread::sleep(Duration::from_millis(8));
             loop {
                 let size = match capture.GetNextPacketSize() {
