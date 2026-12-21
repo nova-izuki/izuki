@@ -427,6 +427,22 @@ pub fn asks_to_do(said: &str) -> bool {
 }
 
 /// "…on my phone" / "on my android" — the request is for the phone, not the PC.
+#[derive(Debug, PartialEq)]
+enum PcBrowser { YouTube(crate::youtube::YtAsk), Google(String) }
+
+/// The PC's browser, asked for by name ("open Chrome and search for X",
+/// "play lofi on YouTube"); not when the phone is named.
+fn pc_browser(said: &str) -> Option<PcBrowser> {
+    if on_phone_asked(said) {
+        return None;
+    }
+    if let Some(ask) = crate::youtube::parse_request(said) {
+        return Some(PcBrowser::YouTube(ask));
+    }
+    let low = said.to_lowercase();
+    crate::apps::web_search_request(said).filter(|_| crate::apps::BROWSER_OPENERS.iter().any(|o| low.contains(o))).map(PcBrowser::Google)
+}
+
 pub fn on_phone_asked(said: &str) -> bool {
     let words = said.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<Vec<_>>();
     words.windows(2).any(|w| matches!(w[0].as_str(), "my" | "the" | "this" | "on" | "open") && matches!(w[1].as_str(), "phone" | "iphone" | "android" | "mobile"))
@@ -537,6 +553,18 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "Open Chrome and search for X", "play lofi on YouTube": on the PC at
+    // once, as when typed there, never the screen agent (it opened a second
+    // Chrome while the first was loading). A plain "search for X" stays an answer here.
+    if let Some(ask) = pc_browser(said) {
+        push("user", said);
+        let text = pc_allowed().unwrap_or_else(|| match ask {
+            PcBrowser::YouTube(ask) => crate::youtube::run(ask),
+            PcBrowser::Google(q) => crate::apps::run_search(&q),
+        });
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // Windows layouts, looks and tweaks on the PC, from the phone and
     // Discord too: "put my windows side by side", "set up my Work layout",
     // "make my PC look cozy", "undo the tweaks". And "what did you do today?".
@@ -584,6 +612,25 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     if crate::headsup::is_inbox_question(said) && crate::composio::configured() {
         push("user", said);
         let text = crate::headsup::inbox_spoken();
+        push("assistant", &text);
+        return Reply::text(text);
+    }
+    // "What are they saying?" about the PC's sound, from the phone too.
+    if crate::hearpc::is_request(said) {
+        push("user", said);
+        status("Listening to your PC for 20 seconds…");
+        let text = pc_allowed().unwrap_or_else(|| crate::hearpc::run(said));
+        push("assistant", &text);
+        return Reply::text(text);
+    }
+    // "Why is my sound so low?" / "fix my sound", from the phone too.
+    if crate::soundcheck::is_fix(said) || crate::soundcheck::is_question(said) {
+        push("user", said);
+        let text = if crate::soundcheck::is_fix(said) {
+            pc_allowed().unwrap_or_else(crate::soundcheck::fix)
+        } else {
+            crate::soundcheck::check()
+        };
         push("assistant", &text);
         return Reply::text(text);
     }
@@ -853,6 +900,16 @@ pub fn asks_to_learn(said: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pc_browser_only_when_named_and_not_the_phone() {
+        use super::{pc_browser, PcBrowser};
+        use crate::youtube::YtAsk;
+        assert_eq!(pc_browser("open chrome and search for trailblaze ai"), Some(PcBrowser::Google("trailblaze ai".into())));
+        assert_eq!(pc_browser("open youtube and search for lofi"), Some(PcBrowser::YouTube(YtAsk::Search("lofi".into()))));
+        assert_eq!(pc_browser("search for pizza near me"), None, "a plain search is answered on the phone");
+        assert_eq!(pc_browser("play lofi on youtube on my phone"), None);
+    }
+
     /// A mission talks in its own conversation: the person's chat isn't in
     /// its request, and nothing of it is left in the person's chat after.
     #[test]

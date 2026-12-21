@@ -508,6 +508,8 @@ export function Island({
     const sy = event.clientY;
     lockHit();
     const move = (e: PointerEvent) => {
+      // Let go where this window never heard it: the Island stops following.
+      if (e.buttons === 0) return cleanup();
       const wanted = { x: start.x + e.clientX - sx, y: start.y + e.clientY - sy };
       // Pulled down off the top edge: it leaves the edge and lives wherever
       // you drop it, like dragging a window off a dock.

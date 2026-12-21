@@ -2846,6 +2846,8 @@ fn is_hopeless(err: &str) -> bool {
     }
     out_of_money
         || ["no active credentials", "rejected the key", "unauthorized", "connection refused", crate::transport::REFUSED].iter().any(|p| e.contains(p))
+        // Ollama without the model pulled: asked on every look otherwise.
+        || e.contains("doesn't have the model")
         || ["401", "402", "403", "404", "410"].iter().any(|c| has_status(&e, c))
         // Can't reach a *local* brain (Ollama/9Router not running) — but a
         // busy cloud queue timing out is just slow, not broken.
@@ -9224,6 +9226,11 @@ mod honesty_tests {
         }
         crate::freebrains::unrest(cfg.id, &cfg.model);
         assert!(!crate::freebrains::resting(cfg.id, &cfg.model));
+    }
+
+    #[test]
+    fn an_ollama_model_not_pulled_is_left_out_for_a_while() {
+        assert!(super::is_hopeless("Ollama doesn't have the model \"moondream\" yet — run `ollama pull moondream` once, then try again."));
     }
 
     #[test]

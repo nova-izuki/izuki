@@ -706,6 +706,7 @@ fn reply_timeout(cfg: &ProviderConfig) -> Duration {
 /// message), emitting `DELTA` events tagged `id`. Runs on its own thread.
 pub fn stream(app: AppHandle, id: u64, history: Vec<Turn>, style: Style) {
     std::thread::spawn(move || {
+        IN_CONVERSATION.with(|c| c.set(true));
         // The whole reply, so any reminder it sets can be picked up at the
         // end. (The webview drops the tag from what it shows and says.)
         let whole = Mutex::new(String::new());
@@ -2041,6 +2042,7 @@ fn with_system(history: &[Turn], system: String) -> Vec<Value> {
 /// A whole reply at once (the phone lane), with the same racing of brains
 /// as the streamed one. Reminder tags are left in for the caller.
 pub fn reply(history: &[Turn], style: Style) -> anyhow::Result<String> {
+    let _talking = Conversation::start();
     if let Some(asked)=history.iter().rev().find(|t|t.role=="user"){
         if let Some(said)=crate::rescue::handle(crate::attachments::typed_only(&asked.content)){return Ok(said);}
     }
@@ -2065,6 +2067,7 @@ pub fn reply(history: &[Turn], style: Style) -> anyhow::Result<String> {
 /// A written reply that never hands over to the apps lane — for when it
 /// can't help (no apps linked) and the chat should just answer.
 pub fn reply_here(history: &[Turn], style: Style) -> anyhow::Result<String> {
+    let _talking = Conversation::start();
     if let Some(asked)=history.iter().rev().find(|t|t.role=="user"){
         if let Some(said)=crate::rescue::handle(crate::attachments::typed_only(&asked.content)){return Ok(said);}
     }
@@ -2252,9 +2255,50 @@ fn finish_with(chain: Vec<ProviderConfig>, messages: &[Value], id: u64, on_text:
     race(&chain, messages, id, &emit);
     let text = text.into_inner();
     match failed.into_inner() {
-        Some(e) if text.trim().is_empty() => anyhow::bail!(e),
+        Some(e) if text.trim().is_empty() => {
+            // Every free brain busy: the owner's own ChatGPT, if they connected it.
+            if !cancelled(id) && !chatgpt_answers_first() && worth_asking_chatgpt(&e) {
+                if let Some(answer) = crate::room::ask_chatgpt(&as_one_question(messages)) {
+                    eprintln!("[brain] every free brain was busy \u{2014} asked your ChatGPT");
+                    on_text(&answer);
+                    return Ok(answer);
+                }
+            }
+            anyhow::bail!(e)
+        }
         _ => Ok(text.trim().to_string()),
     }
+}
+
+/// Busy or down for now (not a stop, a bad key or no internet): worth asking
+/// the owner's ChatGPT instead of giving up.
+fn worth_asking_chatgpt(error: &str) -> bool {
+    if error.trim().eq_ignore_ascii_case("stopped") {
+        return false;
+    }
+    let why = crate::brain::why_none_answered(&[error.to_string()]);
+    ["All your AI brains are busy", "None of the AI brains", "That AI is having a moment"].iter().any(|w| why.starts_with(w))
+}
+
+/// The whole conversation as one written question, for an AI that takes
+/// text on stdin (pictures left out).
+fn as_one_question(messages: &[Value]) -> String {
+    let mut out = String::new();
+    for m in messages {
+        let text = match &m["content"] {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+            _ => continue,
+        };
+        let who = match m["role"].as_str() {
+            Some("system") => "Instructions",
+            Some("assistant") => "Assistant",
+            _ => "User",
+        };
+        out.push_str(&format!("{who}:\n{text}\n\n"));
+    }
+    out.push_str("Write the assistant's next reply, following the instructions above.");
+    out
 }
 
 /// How long a brain gets to start answering before the next is asked too.
@@ -2308,11 +2352,45 @@ enum Event {
     Failed(usize, String),
 }
 
+thread_local! {
+    /// This thread is writing a reply to the person (Talk, phone, Discord,
+    /// Telegram), not one of Izuki's own background jobs.
+    static IN_CONVERSATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Marks the calling thread as a conversation for as long as it lives.
+struct Conversation(bool);
+impl Conversation {
+    fn start() -> Self {
+        Conversation(IN_CONVERSATION.with(|c| c.replace(true)))
+    }
+}
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        let was = self.0;
+        IN_CONVERSATION.with(|c| c.set(was));
+    }
+}
+
+/// "My ChatGPT answers first" is on and this is a conversation.
+fn chatgpt_answers_first() -> bool {
+    IN_CONVERSATION.with(|c| c.get()) && crate::state::try_store().is_some_and(|s| s.settings().chatgpt_first)
+}
+
 /// Ask the brains in order, but don't wait on a slow one: if nothing has
 /// arrived after `HEDGE_AFTER` (or it fails), the next is asked as well.
 /// The first to *start* answering wins and is the only one heard; the
 /// others are told to stop.
 fn race(chain: &[ProviderConfig], messages: &[Value], id: u64, emit: &dyn Fn(String, bool, Option<String>)) {
+    // The owner's own ChatGPT first, when they chose it; the free brains if it can't.
+    if chatgpt_answers_first() && !cancelled(id) {
+        if let Some(answer) = crate::room::ask_chatgpt(&as_one_question(messages)) {
+            if !cancelled(id) {
+                eprintln!("[brain] your ChatGPT answered");
+                return emit(answer, true, None);
+            }
+        }
+    }
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{mpsc, Arc};
 
@@ -3209,6 +3287,20 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn chatgpt_is_asked_only_when_the_free_brains_are_busy() {
+        assert!(super::worth_asking_chatgpt("groq: 429 Too Many Requests; gemini: rate limit"));
+        assert!(super::worth_asking_chatgpt("no answer in time"));
+        assert!(!super::worth_asking_chatgpt("stopped"));
+        assert!(!super::worth_asking_chatgpt("401 Unauthorized: invalid api key"));
+        assert!(!super::worth_asking_chatgpt("error sending request: dns error"));
+        let q = super::as_one_question(&[
+            json!({"role": "system", "content": "Be Izuki."}),
+            json!({"role": "user", "content": [{"type": "text", "text": "what's this?"}, {"type": "image_url", "image_url": {"url": "data:x"}}]}),
+        ]);
+        assert!(q.starts_with("Instructions:\nBe Izuki.") && q.contains("User:\nwhat's this?") && !q.contains("data:x"), "{q}");
+    }
 
     /// A web task that worked is kept as its route, by name and without what was
     /// typed, and a task like it is told that route; one that didn't is not kept.

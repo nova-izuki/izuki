@@ -126,7 +126,7 @@ export function TeamRoom() {
     <Section
       title="Team room"
       foldable={false}
-      hint="You and the AIs on this PC, talking live. Just type and Izuki answers. Start with an AI's name (ChatGPT, Claude, Gemini) or say @all to ask the others. Nothing said here runs on your PC."
+      hint="You and the AIs on this PC, talking live. Just type and Izuki answers. Name an AI (ChatGPT, Claude, Gemini) or say @all to ask the others, and they can ask each other. Ask Izuki to do something and it does it; when another AI asks, you say yes first."
     >
       <AisHere msgs={msgs} />
       <div className="flex max-h-[56vh] min-h-[220px] flex-col gap-2 overflow-y-auto pr-1" aria-live="polite">
@@ -164,7 +164,7 @@ export function TeamRoom() {
       >
         <input
           className="izk-field izk-no-drag h-[38px] flex-1 px-3 text-[13px]"
-          placeholder="Write to the team… (start with an AI's name to ask it)"
+          placeholder="Write to the team… (name an AI to ask it)"
           aria-label="Write to the team"
           value={draft}
           maxLength={4000}
@@ -233,7 +233,7 @@ function AisHere({ msgs }: { msgs: RoomMsg[] }) {
         <div className="min-w-0">
           <div className="text-[13px] font-semibold text-white/90">AIs on this PC</div>
           <div className="text-[11.5px] leading-snug text-izk-muted">
-            {connected ? "Connected. Name one (@ChatGPT, @Claude) or say @all. They only talk here." : "Connect them and they answer here when you name them. They only talk here."}
+            {connected ? "Connected. Name one (ChatGPT, Claude) or say @all. They talk here and ask Izuki when something needs doing." : "Connect them and they answer here when you name them."}
           </div>
         </div>
         <button

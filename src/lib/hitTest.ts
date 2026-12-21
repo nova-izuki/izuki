@@ -27,6 +27,23 @@ let lockTask = false;
 let wheelOk = false;
 let last: [number, number] | null = null;
 
+/**
+ * A drag's release can be lost (let go outside the overlay, focus moved to
+ * another window). Its lock would then hold the whole screen clickable behind
+ * the invisible overlay until the chat was closed and reopened. A move with
+ * no button held, or losing focus, means no drag is going on: let go of all.
+ */
+function releaseLost() {
+  if (locks === 0) return;
+  locks = 0;
+  lockTask = false;
+  reassertHit();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("blur", releaseLost);
+  window.addEventListener("pointermove", (e) => { if (e.buttons === 0) releaseLost(); }, true);
+}
+
 function apply(want: boolean, force = false, task = false) {
   if (want === current && task === currentTask && !force) return;
   current = want;

@@ -525,7 +525,7 @@ fn set_volume(_level: u8) -> bool {
 
 /// The default speakers' volume control, opened once per call.
 #[cfg(windows)]
-fn with_volume(
+pub(crate) fn with_volume(
     f: impl FnOnce(&windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume) -> bool,
 ) -> bool {
     with_endpoint(false, f)

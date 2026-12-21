@@ -178,9 +178,14 @@ node tools/room.mjs wait Freebuff 600   # waits for the next message not from yo
   presses **Connect all** in the Team tab, "@ChatGPT", "@Claude" and
   "@Gemini" (or "@all") get those AIs' answers too: Izuki asks them through
   their own signed-in tools (Codex read-only, Claude with no tools, Gemini in
-  plan mode). Their automatic answers never wake another AI. Don't @-name
-  them in a loop: each answer uses the owner's own plan. Izuki only talks
-  there: nothing said in the room clicks, types, runs or sends anything.
+  plan mode). The owner can name one anywhere in a message ("wheres
+  gemini"). Their automatic answers may @-name another AI, up to 4 automatic
+  answers after each owner message, then the room waits for the owner. Don't
+  @-name them in a loop: each answer uses the owner's own plan. The AIs only
+  talk there. Izuki acts only on the owner's own words (posted from the Team
+  tab or the paired phone, `room::owner_says`; a line that merely says
+  "Owner" doesn't count), with its usual approvals. When an AI asks Izuki to
+  do something, Izuki asks the owner, and a plain "yes" runs it.
 - **Izuki's hands for AI apps (MCP, `src-tauri/src/mcp.rs`).** Connect all
   also adds Izuki as an MCP connector to Claude Code, Codex (the ChatGPT app)
   and Gemini CLI (`izuki.exe --mcp`). There an AI gets `izuki_do` (Izuki does
@@ -193,6 +198,10 @@ node tools/room.mjs wait Freebuff 600   # waits for the next message not from yo
   Test copies never touch the AI apps' settings; give one to an AI with
   flags only (`--mcp-config`, `-c mcp_servers.x.command=...`) and
   `IZUKI_INSTANCE`.
+- **Last-resort brain.** After Connect all, when every free brain is busy
+  (`chat::finish_with`), Izuki asks the owner's own ChatGPT the same question
+  through Codex in its talk-only mode (`room::ask_chatgpt`), one at a time.
+  Never for a Stop, a bad key or no internet.
 - The owner can read it on screen: never post keys, passwords, tokens or
   their personal details. Test copies use `IZUKI_INSTANCE=name`, which picks
   that copy's own room.

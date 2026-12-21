@@ -2063,6 +2063,7 @@ ${result}`);
       on<{ id: number; text: string; context?: ObservedContext }>(EV.runChat, (m) => {
         const from = Date.now();
         const before = requestSeq;
+        void emit(EV.chatGot, { id: m.id });
         void handleRequest(m.text, "typed", m.context).finally(() => {
           // Only the Stage's draft keeps its answer, until Done.
           if (useIzuki.getState().draftAsk?.id === m.id)
@@ -2399,7 +2400,15 @@ export async function sendChatCommand(text: string, context?: ObservedContext): 
     const id = Date.now() + Math.random();
     let handled = false;
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, 180_000);
+      // Not even received in 10 s: say so now, not after 3 minutes. Received:
+      // it's handled, even if a long job is still going when the wait ends.
+      let timer = setTimeout(done, 10_000);
+      const got = on<{ id: number }>(EV.chatGot, (d) => {
+        if (d.id !== id) return;
+        handled = true;
+        clearTimeout(timer);
+        timer = setTimeout(done, 180_000);
+      });
       const off = on<{ id: number }>(EV.chatDone, (d) => {
         if (d.id !== id) return;
         handled = true;
@@ -2408,9 +2417,10 @@ export async function sendChatCommand(text: string, context?: ObservedContext): 
       function done() {
         clearTimeout(timer);
         void off.then((f) => f());
+        void got.then((f) => f());
         resolve();
       }
-      void off.then(() => emit(EV.runChat, { id, text: t, context }));
+      void Promise.all([off, got]).then(() => emit(EV.runChat, { id, text: t, context }));
     });
     return handled;
   }

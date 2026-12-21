@@ -105,6 +105,8 @@ pub mod officeedit;
 pub mod outbox;
 pub mod assess;
 pub mod smartcare;
+pub mod soundcheck;
+pub mod hearpc;
 pub mod mail;
 pub mod tutor;
 pub mod missions;

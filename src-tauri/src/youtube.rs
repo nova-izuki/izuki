@@ -52,6 +52,8 @@ pub fn parse_request(said: &str) -> Option<YtAsk> {
     }
     let mut s = s.trim().trim_end_matches([',', ' ', '.', ';', '!']).to_string();
     let mut youtubey = false;
+    // "Open Chrome and search for X" is Google; only YouTube's own name makes a search YouTube's.
+    let search_yt = s.contains("youtube");
     for opener in ["open google chrome", "open chrome", "open the browser", "open my browser", "open a browser", "open edge", "open youtube", "go to youtube", "pull up youtube", "launch chrome", "launch youtube"] {
         if let Some(r) = s.strip_prefix(opener) {
             let r = r.trim_start_matches([',', ' ']);
@@ -78,7 +80,7 @@ pub fn parse_request(said: &str) -> Option<YtAsk> {
             return (!q.is_empty()).then_some(YtAsk::Search(q));
         }
     }
-    if youtubey {
+    if youtubey && search_yt {
         for lead in ["search for ", "search ", "look up ", "find "] {
             if let Some(q) = s.strip_prefix(lead) {
                 let q = clean(q, &mut youtubey);
@@ -100,6 +102,22 @@ pub fn parse_request(said: &str) -> Option<YtAsk> {
         }
     }
     None
+}
+
+/// Do it on the PC and say how it went.
+pub fn run(ask: YtAsk) -> String {
+    crate::automation::clear_abort();
+    match ask {
+        YtAsk::Play(q) => match play(&q) {
+            Ok(Some(title)) => format!("Playing “{title}” — I'll skip the ads."),
+            Ok(None) => format!("Here are the YouTube results for {q} — say which one."),
+            Err(e) => format!("I couldn't open YouTube: {e}"),
+        },
+        YtAsk::Search(q) => match crate::patience::go_to(&search_url(&q)) {
+            Ok(_) => format!("Here are the YouTube results for {q}."),
+            Err(e) => format!("I couldn't open YouTube: {e}"),
+        },
+    }
 }
 
 pub fn search_url(query: &str) -> String {

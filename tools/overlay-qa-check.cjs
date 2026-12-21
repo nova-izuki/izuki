@@ -100,7 +100,7 @@ let browser, ws, profile, server, cacheDir;
   const emit = (event, payload) => evaluate(`window.emitEv(${JSON.stringify(event)}, ${JSON.stringify(payload)})`);
   const ui = () => evaluate(`(() => {
     const panel = document.querySelector('textarea[placeholder^="Tell Izuki"]')?.closest('div.fixed.z-50') || null;
-    const panelSend = panel?.querySelector('button[aria-label="Send"], button[aria-label="Send again"]') || null;
+    const panelSend = panel?.querySelector('button[aria-label="Send"], button[aria-label="Send again"], button[aria-label="Izuki is working on it"]') || null;
     const bubble = document.querySelector('button[title^="Chat —"], button[title="Close chat"]');
     const bar = document.querySelector('[role="dialog"][aria-label="Ask Izuki"]');
     const tr = document.querySelector('.izk-transcript [role="region"]');
@@ -215,7 +215,7 @@ let browser, ws, profile, server, cacheDir;
     assert.equal(q1.text, 'Dummy floating question one');
     s = await ui();
     assert(s.chatSpinner, 'spinner shows while question one is working');
-    assert.equal(s.chatSendDisabled, true, 'send is blocked while busy');
+    assert.equal(s.chatSendDisabled, true, 'an empty Send stays off while busy');
     await emit('izuki://thinking', true);
     await pause(60);
 
@@ -264,7 +264,7 @@ let browser, ws, profile, server, cacheDir;
     assert.equal(q1.text, 'Dummy floating question one');
     s = await ui();
     assert(s.chatSpinner, 'spinner shows while question one is working');
-    assert.equal(s.chatSendDisabled, true, 'send is blocked while busy');
+    assert.equal(s.chatSendDisabled, true, 'an empty Send stays off while busy');
     await emit('izuki://caption', { text: 'Dummy floating answer one.', paced: false });
     await pause(120);
     assert((await ui()).chatSpinner, 'spinner still waits for chatDone without a thinking signal');

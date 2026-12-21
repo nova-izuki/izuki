@@ -408,6 +408,7 @@ export const MOCK_SETTINGS: Settings = {
   shopify_token: "",
   island_reactions: false,
   team_connected: false,
+  chatgpt_first: false,
   quiet_hours: "",
   n8n_hooks: [],
   n8n_url: "",
@@ -1731,6 +1732,8 @@ export const EV = {
   buddyGoto: "izuki://buddy-goto",
   /** Config panel → overlay: that message is handled ({id}). */
   chatDone: "izuki://chat-done",
+  /** The config panel got an overlay chat message (before it's done). */
+  chatGot: "izuki://chat-got",
   /** Streamed words of a conversation reply (chat.rs). */
   chatDelta: "izuki://chat-delta",
   /** Deep research progress and answer (research.rs). */

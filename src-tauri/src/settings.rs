@@ -729,6 +729,11 @@ pub struct Settings {
     /// when they're named there, in words only. Off until "Connect all".
     #[serde(default)]
     pub team_connected: bool,
+    /// Conversations (Talk, phone, Discord, Telegram) are answered by the
+    /// owner's own ChatGPT first, through Codex's talk-only mode; the free
+    /// brains answer when it can't (room::ask_chatgpt). Off by default.
+    #[serde(default)]
+    pub chatgpt_first: bool,
     /// Heads-up: a mission finished, paused or needs checking (missions.rs).
     #[serde(default = "default_true")]
     pub heads_up_missions: bool,
@@ -1528,6 +1533,7 @@ impl Default for Settings {
             shopify_token: String::new(),
             island_reactions: false,
             team_connected: false,
+            chatgpt_first: false,
             quiet_hours: String::new(),
             buddy_speaks: true,
             buddy_acts: true,
