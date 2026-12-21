@@ -130,6 +130,13 @@ fn worker(rx: std::sync::mpsc::Receiver<Request>) {
     while rx.recv().is_ok() {}
 }
 
+/// Each app's own slider on the speakers, by app name ("chrome.exe"); the
+/// sound check reads and fixes them (soundcheck.rs).
+#[cfg(windows)]
+pub(crate) fn app_sliders() -> Vec<(String, windows::Win32::Media::Audio::ISimpleAudioVolume)> {
+    imp::sessions()
+}
+
 /// Put everything back — called on the way out, so quitting mid-listen
 /// never leaves the music quiet.
 pub fn restore_now() {
@@ -179,7 +186,7 @@ mod imp {
     }
 
     /// Every sound session on the speakers (any state), with its app's name.
-    fn sessions() -> Vec<(String, ISimpleAudioVolume)> {
+    pub fn sessions() -> Vec<(String, ISimpleAudioVolume)> {
         let mut out = Vec::new();
         unsafe {
             let Ok(devices) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return out };

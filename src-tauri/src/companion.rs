@@ -615,6 +615,17 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "Why is my sound so low?" / "fix my sound", from the phone too.
+    if crate::soundcheck::is_fix(said) || crate::soundcheck::is_question(said) {
+        push("user", said);
+        let text = if crate::soundcheck::is_fix(said) {
+            pc_allowed().unwrap_or_else(crate::soundcheck::fix)
+        } else {
+            crate::soundcheck::check()
+        };
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // Screen time, asked from the phone too.
     if crate::screentime::is_question(said) {
         push("user", said);

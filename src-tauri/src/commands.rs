@@ -937,6 +937,13 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if crate::readaloud::is_read_request(&said) {
         return blocking(crate::readaloud::start).await.ok();
     }
+    // "Why is my sound so low?": what Windows really has, and "fix my sound" fixes it.
+    if crate::soundcheck::is_fix(&said) {
+        return blocking(crate::soundcheck::fix).await.ok();
+    }
+    if crate::soundcheck::is_question(&said) {
+        return blocking(crate::soundcheck::check).await.ok();
+    }
     // Screen time: "how long was I on YouTube today?"
     if crate::screentime::is_question(&said) {
         let s2 = said.clone();

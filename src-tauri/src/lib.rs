@@ -105,6 +105,7 @@ pub mod officeedit;
 pub mod outbox;
 pub mod assess;
 pub mod smartcare;
+pub mod soundcheck;
 pub mod mail;
 pub mod tutor;
 pub mod missions;
@@ -138,7 +139,7 @@ pub mod freebrains;
 pub mod rokudev;
 pub mod roomrec;
 pub mod planner;
-pub mod recipes;
+pub mod recipes;
 pub mod watch;
 pub mod semester;
 pub mod ledger;
@@ -389,9 +390,9 @@ pub fn run() {
             commands::learned_style,
             commands::local_ai_check,
             commands::local_ai_setup,
-            commands::local_ai_cancel,
-            commands::watch_start,
-            commands::watch_stop,
+            commands::local_ai_cancel,
+            commands::watch_start,
+            commands::watch_stop,
             commands::watch_save,
             commands::skills_list,
             commands::skill_edit,
