@@ -522,7 +522,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                     let mut body = String::new();
                     let _ = req.as_reader().take(16 * 1024).read_to_string(&mut body);
                     let text = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["text"].as_str().map(str::to_string)).unwrap_or_default();
-                    match crate::room::say(crate::room::OWNER, &text) {
+                    match crate::room::owner_says(&text) {
                         Ok(m) => json_reply(req, json!({ "ok": true, "msg": m })),
                         Err(e) => json_reply(req, json!({ "ok": false, "error": e.to_string() })),
                     }

@@ -1823,7 +1823,7 @@ pub async fn room_list(limit: usize) -> R<Vec<crate::room::Msg>> {
 /// The owner writes in the team room.
 #[tauri::command]
 pub async fn room_say(text: String) -> R<crate::room::Msg> {
-    blocking(move || crate::room::say(crate::room::OWNER, &text).map_err(err)).await?
+    blocking(move || crate::room::owner_says(&text).map_err(err)).await?
 }
 
 /// The Chat tab's open chat, kept for the phone (livechat.rs).

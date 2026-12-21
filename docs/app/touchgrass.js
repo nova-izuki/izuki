@@ -80,7 +80,7 @@
       <section class="skills" hidden><h3>🧠 My Skills</h3><div class="muted">What Izuki has learned to do on your PC. Tap Do it now and it runs there, asking first as usual.</div><div class="klist"></div></section>
       <section class="watchers" hidden><h3>👀 Your watchers</h3><div class="muted">What your PC keeps an eye on for you. Pause or resume one here.</div><div class="wlist"></div></section>
       <section class="team" hidden><h3>👥 Team room</h3><div class="muted who"></div><div class="feed" aria-live="polite"></div>
-        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — start with an AI's name to ask it" aria-label="Message the team room"><button class="tmic" type="button" style="flex:0" aria-label="Talk instead of typing" hidden>🎤</button><button class="tsend" type="button" style="flex:0">Send</button></div></section>
+        <div class="row"><input class="tsay" maxlength="4000" placeholder="Say something — name an AI to ask it" aria-label="Message the team room"><button class="tmic" type="button" style="flex:0" aria-label="Talk instead of typing" hidden>🎤</button><button class="tsend" type="button" style="flex:0">Send</button></div></section>
       <section class="asks"><h3>Waiting for your yes</h3><div class="list"></div></section>
       <section class="ms"><h3>Missions</h3>
         <div class="row"><input class="new" maxlength="400" placeholder="Add a mission — e.g. summarise my unread emails" aria-label="New mission"><button class="add" type="button" style="flex:0">Add</button></div>
@@ -125,7 +125,7 @@
     let rec = null;
     const heard = (words, done) => {
       const box = $(".tsay");
-      box.placeholder = done ? "Say something — start with an AI's name to ask it" : words || "Listening…";
+      box.placeholder = done ? "Say something — name an AI to ask it" : words || "Listening…";
       if (done && words) { box.value = (box.value.trim() ? box.value.trim() + " " : "") + words; box.focus(); voicedUntil = Date.now() + 180000; }
     };
     const stopMic = () => { mic.textContent = "🎤"; mic.setAttribute("aria-label", "Talk instead of typing"); mic.removeAttribute("aria-pressed"); };
@@ -211,7 +211,7 @@
       if (!r.ok) return;
       const v = await r.json();
       $(".team").hidden = false;
-      const here = (v.agents || []).filter((a) => a.found).map((a) => a.busy ? `${a.name} (thinking…)` : a.name);
+      const here = (v.agents || []).filter((a) => a.found).map((a) => a.busy ? `${a.name} (thinking…)` : a.sign_in ? `${a.name} (needs Sign in on the PC)` : a.name);
       $(".who").textContent = (v.connected ? "Connected: " : "Not connected — press Connect all in the PC's Team tab. Here: ") + (here.join(", ") || "no AIs found");
       const msgs = (v.msgs || []).slice(-40);
       const last = msgs.length ? msgs[msgs.length - 1].at : 0;
