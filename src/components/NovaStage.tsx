@@ -19,7 +19,7 @@ import {
   Square,
   Users,
 } from "lucide-react";
-import { api, emit, EV, on, type InboxItem, type Mission, type Skill } from "../lib/ipc";
+import { api, emit, EV, on, type InboxItem, type Mission, type RoomMsg, type Skill } from "../lib/ipc";
 import { skillTrusted } from "../lib/skills";
 import { useIzuki, type TabId } from "../lib/store";
 import type { ApprovalRequest, Note, StatusEvent } from "../lib/types";
@@ -157,6 +157,33 @@ const STARTERS: Starter[] = [
   ["Build", <Code2 key="build" size={18} />, "Build ", "Apps, sites, code"],
   ["Learn", <BookOpen key="learn" size={18} />, "Teach me about ", "Quiz, cards, explain", learnIdeas],
 ];
+
+/** Messages from the others that came into the Team room while it wasn't
+ *  open (#384). Opening the Team tab clears the count. */
+function useTeamUnread(open: boolean): number {
+  const [n, setN] = useState(0);
+  const openNow = useRef(open);
+  openNow.current = open;
+  useEffect(() => {
+    if (open) setN(0);
+  }, [open]);
+  useEffect(() => {
+    let alive = true;
+    let off: (() => void) | undefined;
+    void on<RoomMsg[]>(EV.room, (fresh) => {
+      const others = (Array.isArray(fresh) ? fresh : []).filter((m) => m.from !== "Owner").length;
+      if (alive && others && !openNow.current) setN((c) => c + others);
+    }).then((stop) => {
+      off = stop;
+      if (!alive) stop();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  return n;
+}
 
 /** The approvals waiting for a yes (approvals.rs), oldest first. */
 function useWaitingApprovals(): ApprovalRequest[] {
@@ -313,6 +340,7 @@ export function NovaStage({
   // Each place remembers the tab you last used in it.
   const lastIn = useRef<Record<string, TabId>>({});
   const here = placeOf(tab);
+  const teamUnread = useTeamUnread(tab === "team");
   lastIn.current[here.id] = tab;
   // The dock marker follows the current button's real place and height, so a
   // change to the dock's size cannot leave it behind.
@@ -429,6 +457,11 @@ export function NovaStage({
           >
             {p.icon}
             <span className="nova-dock-label">{p.label}</span>
+            {p.id === "talk" && teamUnread > 0 && (
+              <span className="nova-unread is-dock" aria-label={`, ${teamUnread} new in Team`}>
+                {teamUnread > 9 ? "9+" : teamUnread}
+              </span>
+            )}
             <kbd className="nova-dock-key" aria-hidden="true">Alt {i + 1}</kbd>
           </button>
         ))}
@@ -437,7 +470,7 @@ export function NovaStage({
       <div className="nova-body">
         <section className="nova-main">
           {here.tabs.length > 1 && (
-            <TabDeck key={here.id} tab={tab} here={here} onPick={setTab} />
+            <TabDeck key={here.id} tab={tab} here={here} onPick={setTab} unread={{ team: teamUnread }} />
           )}
           {/* One box on every page: say what to do, and it also finds any
               feature as you type. Ctrl+K still opens the full search. Talk
