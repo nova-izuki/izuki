@@ -246,6 +246,39 @@ fn words_only(reply: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// One look at the room: tell the Team tab what's new, wake the AIs it
+/// names, and return the newest message meant for Izuki, if any.
+fn look(app: &AppHandle, seen: &mut usize, size: &mut u64) -> Option<Msg> {
+    // Nothing written since the last look: don't read the file again.
+    let now = std::fs::metadata(path()).map(|m| m.len()).unwrap_or(0);
+    if now == *size {
+        return None;
+    }
+    *size = now;
+    let all = list(usize::MAX);
+    if all.len() < *seen {
+        *seen = all.len(); // the file was cleared
+    }
+    if all.len() == *seen {
+        return None;
+    }
+    let first = *seen;
+    let new = all[first..].to_vec();
+    *seen = all.len();
+    let _ = app.emit(EVENT, &new);
+    let relay = |k: usize| may_relay(&all, first + k);
+    if connected() {
+        for (k, m) in new.iter().enumerate() {
+            for (name, aliases) in ASKED {
+                if wakes(m, name, aliases, relay(k)) {
+                    ask_in_background(app, name, &all);
+                }
+            }
+        }
+    }
+    new.iter().enumerate().rev().find(|(k, m)| for_izuki(m, relay(*k))).map(|(_, m)| m.clone())
+}
+
 /// Watch the room for as long as Izuki runs: tell the Team tab about new
 /// messages, and answer the ones meant for Izuki.
 pub fn spawn(app: AppHandle) {
@@ -256,49 +289,29 @@ pub fn spawn(app: AppHandle) {
             let mut seen = list(usize::MAX).len();
             let mut last_answer: Option<Instant> = None;
             let mut size = 0;
+            // The owner wrote while Izuki was busy: answered once it's free,
+            // never dropped.
+            let mut waiting: Option<Msg> = None;
             loop {
                 // A look is one file-size check: four a second costs nothing,
                 // and an answer shows within a blink of being written.
                 std::thread::sleep(Duration::from_millis(250));
-                // Nothing written since the last look: don't read the file again.
-                let now = std::fs::metadata(path()).map(|m| m.len()).unwrap_or(0);
-                if now == size {
-                    continue;
-                }
-                size = now;
-                let all = list(usize::MAX);
-                if all.len() < seen {
-                    seen = all.len(); // the file was cleared
-                }
-                if all.len() == seen {
-                    continue;
-                }
-                let new = all[seen..].to_vec();
-                seen = all.len();
-                let _ = app.emit(EVENT, &new);
-                let first = seen - new.len();
-                let relay = |k: usize| may_relay(&all, first + k);
-                if connected() {
-                    for (k, m) in new.iter().enumerate() {
-                        for (name, aliases) in ASKED {
-                            if wakes(m, name, aliases, relay(k)) {
-                                ask_in_background(&app, name, &all);
-                            }
-                        }
-                    }
-                }
-                let Some(asker) = new.iter().enumerate().rev().find(|(k, m)| for_izuki(m, relay(*k))).map(|(_, m)| m.clone()) else {
+                let asker = look(&app, &mut seen, &mut size).filter(|m| {
+                    // The owner is never kept waiting by the pause meant for agents.
+                    really_owner(m) || last_answer.is_none_or(|t| t.elapsed() >= QUIET)
+                });
+                let busy = IZUKI_BUSY.load(std::sync::atomic::Ordering::SeqCst);
+                let Some(asker) = asker.or_else(|| if busy { None } else { waiting.take() }) else {
                     continue;
                 };
-                // The owner is never kept waiting by the pause meant for agents.
-                if !really_owner(&asker) && last_answer.is_some_and(|t| t.elapsed() < QUIET) {
-                    continue;
-                }
                 if IZUKI_BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    if really_owner(&asker) {
+                        waiting = Some(asker);
+                    }
                     continue;
                 }
                 last_answer = Some(Instant::now());
-                let recent = all[all.len().saturating_sub(20)..].to_vec();
+                let recent = list(20);
                 let _ = app.emit(AGENTS_EVENT, ());
                 // Izuki thinks on its own thread: the room keeps showing what
                 // the others post meanwhile, instead of waiting on Izuki.
