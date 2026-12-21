@@ -172,7 +172,7 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
 
 /// "[DO: …]" taken out of a reply: (the reply without it, the request).
 fn take_do(reply: &str) -> (String, Option<String>) {
-    let Some(i) = reply.to_uppercase().find("[DO:") else { return (reply.to_string(), None) };
+    let Some(i) = reply.to_ascii_uppercase().find("[DO:") else { return (reply.to_string(), None) };
     let end = reply[i..].find(']').map_or(reply.len(), |e| i + e);
     let request = reply[i + 4..end].trim().to_string();
     let rest = format!("{}{}", &reply[..i], reply.get(end + 1..).unwrap_or(""));
@@ -814,6 +814,8 @@ mod tests {
         assert_eq!(take_do("On it! [DO: play lofi on YouTube]"), ("On it! ".to_string(), Some("play lofi on YouTube".to_string())));
         assert_eq!(take_do("Sure [do: ]"), ("Sure ".to_string(), None));
         assert_eq!(take_do("Just talking."), ("Just talking.".to_string(), None));
+        // Uppercasing ΐ makes it longer: the tag is still found and nothing panics.
+        assert_eq!(take_do("ΐΐ ok [DO: open notes]"), ("ΐΐ ok ".to_string(), Some("open notes".to_string())));
         let _ = std::fs::remove_file(path());
     }
 
