@@ -21,10 +21,13 @@ export function TabDeck({
   tab,
   here,
   onPick,
+  unread,
 }: {
   tab: TabId;
   here: TabPlace;
   onPick: (t: TabId) => void;
+  /** New messages waiting on a tab (the Team room). */
+  unread?: Partial<Record<TabId, number>>;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
@@ -172,6 +175,7 @@ export function TabDeck({
         </span>
         {here.tabs.map((t) => {
           const on = t.value === tab;
+          const n = unread?.[t.value] ?? 0;
           return (
             <button
               key={t.value}
@@ -186,6 +190,7 @@ export function TabDeck({
                 {t.icon}
               </span>
               <span className="nova-tab-text">{t.label}</span>
+              {n > 0 && <span className="nova-unread" aria-label={`, ${n} new`}>{n > 9 ? "9+" : n}</span>}
             </button>
           );
         })}

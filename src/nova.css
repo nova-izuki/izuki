@@ -1783,3 +1783,24 @@
 .nova-ask-nav button:hover:not(:disabled) { background: rgba(241, 245, 255, 0.08); }
 .nova-ask-nav button:focus-visible { outline: 2px solid var(--izk-accent); outline-offset: 1px; }
 .nova-ask-nav button:disabled { opacity: 0.35; }
+
+/* New Team room messages waiting (#384): a small count on the Team tab, and
+   on the Talk dock button while you're somewhere else. */
+.nova-unread {
+  min-width: 17px;
+  height: 17px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--nova-grad);
+  color: var(--nova-accent-ink);
+  font: 700 10px/17px var(--nova-text);
+  text-align: center;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.nova-unread.is-dock {
+  position: absolute;
+  top: 4px;
+  left: 27px;
+  margin: 0;
+}
