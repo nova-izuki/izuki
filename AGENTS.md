@@ -198,6 +198,10 @@ node tools/room.mjs wait Freebuff 600   # waits for the next message not from yo
   Test copies never touch the AI apps' settings; give one to an AI with
   flags only (`--mcp-config`, `-c mcp_servers.x.command=...`) and
   `IZUKI_INSTANCE`.
+- **Last-resort brain.** After Connect all, when every free brain is busy
+  (`chat::finish_with`), Izuki asks the owner's own ChatGPT the same question
+  through Codex in its talk-only mode (`room::ask_chatgpt`), one at a time.
+  Never for a Stop, a bad key or no internet.
 - The owner can read it on screen: never post keys, passwords, tokens or
   their personal details. Test copies use `IZUKI_INSTANCE=name`, which picks
   that copy's own room.

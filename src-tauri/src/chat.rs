@@ -2252,9 +2252,50 @@ fn finish_with(chain: Vec<ProviderConfig>, messages: &[Value], id: u64, on_text:
     race(&chain, messages, id, &emit);
     let text = text.into_inner();
     match failed.into_inner() {
-        Some(e) if text.trim().is_empty() => anyhow::bail!(e),
+        Some(e) if text.trim().is_empty() => {
+            // Every free brain busy: the owner's own ChatGPT, if they connected it.
+            if !cancelled(id) && worth_asking_chatgpt(&e) {
+                if let Some(answer) = crate::room::ask_chatgpt(&as_one_question(messages)) {
+                    eprintln!("[brain] every free brain was busy \u{2014} asked your ChatGPT");
+                    on_text(&answer);
+                    return Ok(answer);
+                }
+            }
+            anyhow::bail!(e)
+        }
         _ => Ok(text.trim().to_string()),
     }
+}
+
+/// Busy or down for now (not a stop, a bad key or no internet): worth asking
+/// the owner's ChatGPT instead of giving up.
+fn worth_asking_chatgpt(error: &str) -> bool {
+    if error.trim().eq_ignore_ascii_case("stopped") {
+        return false;
+    }
+    let why = crate::brain::why_none_answered(&[error.to_string()]);
+    ["All your AI brains are busy", "None of the AI brains", "That AI is having a moment"].iter().any(|w| why.starts_with(w))
+}
+
+/// The whole conversation as one written question, for an AI that takes
+/// text on stdin (pictures left out).
+fn as_one_question(messages: &[Value]) -> String {
+    let mut out = String::new();
+    for m in messages {
+        let text = match &m["content"] {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+            _ => continue,
+        };
+        let who = match m["role"].as_str() {
+            Some("system") => "Instructions",
+            Some("assistant") => "Assistant",
+            _ => "User",
+        };
+        out.push_str(&format!("{who}:\n{text}\n\n"));
+    }
+    out.push_str("Write the assistant's next reply, following the instructions above.");
+    out
 }
 
 /// How long a brain gets to start answering before the next is asked too.
@@ -3209,6 +3250,20 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn chatgpt_is_asked_only_when_the_free_brains_are_busy() {
+        assert!(super::worth_asking_chatgpt("groq: 429 Too Many Requests; gemini: rate limit"));
+        assert!(super::worth_asking_chatgpt("no answer in time"));
+        assert!(!super::worth_asking_chatgpt("stopped"));
+        assert!(!super::worth_asking_chatgpt("401 Unauthorized: invalid api key"));
+        assert!(!super::worth_asking_chatgpt("error sending request: dns error"));
+        let q = super::as_one_question(&[
+            json!({"role": "system", "content": "Be Izuki."}),
+            json!({"role": "user", "content": [{"type": "text", "text": "what's this?"}, {"type": "image_url", "image_url": {"url": "data:x"}}]}),
+        ]);
+        assert!(q.starts_with("Instructions:\nBe Izuki.") && q.contains("User:\nwhat's this?") && !q.contains("data:x"), "{q}");
+    }
 
     /// A web task that worked is kept as its route, by name and without what was
     /// typed, and a task like it is told that route; one that didn't is not kept.
