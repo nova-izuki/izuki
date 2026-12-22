@@ -904,7 +904,7 @@ test("\"Want me to build it in 3D?\" … \"yes\" builds a hologram of what they 
   assert.ok(!again?.done, "no second hologram from the same offer");
 });
 
-test("in a headset call you can talk over Izuki, and the voice flow shows it hears you", () => {
+test("in a headset call you can talk over Izuki, and the voice bars show it hears you", () => {
   const page = read("docs/app/index.html");
   assert.match(page, /bargeWatch\(orbState === "speaking"\)/, "every time Izuki starts speaking, the cut-in watch starts");
   assert.match(page, /var bargeTimer = null;/, "safe while the page is still starting");
@@ -912,9 +912,9 @@ test("in a headset call you can talk over Izuki, and the voice flow shows it hea
   assert.match(page, /loud >= 350\) \{[^}]*hush\(\)/, "about a third of a second of your voice stops Izuki");
   const scene = read("docs/app/vr-scene.src.js");
   assert.match(scene, /function voiceFlowTick\(dt, t\)/);
-  assert.match(scene, /import \{ PILLAR_COLORS, drawFlow \} from "\.\/pillars\.js"/, "the same flowing lines as the PC and the phone");
+  assert.match(scene, /import \{ drawVoice \} from "\.\/pillars\.js"/, "the same thin voice bars as the PC and the phone");
   assert.match(scene, /const on = view\.state === "listening";/, "the flow only while listening");
-  assert.match(scene, /f\.history\[f\.at\] = on \? view\.mic : 0;/, "fed only by the measured mic level");
+  assert.match(scene, /sample: \(\) => \(on \? view\.mic : 0\)/, "fed only by the measured mic level");
   assert.doesNotMatch(scene, /voiceBars/, "the old wobbling bars are gone");
 });
 

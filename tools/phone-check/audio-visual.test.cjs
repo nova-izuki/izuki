@@ -61,7 +61,7 @@ check(/watchVoiceLevel/.test(native) && /onVoiceLevel/.test(native), "native.js 
 check(/id="live-wave"/.test(index) && /class="live-wave"/.test(index), "the live call has a dedicated ribbon");
 check(/IzukiOrb\.wave\(\$\("live-wave"\), "flow"\)/.test(index), "the live call draws the voice flow");
 check(/IzukiOrb\.wave\(\$\("chat-wave-canvas"\), "flow"\)/.test(index), "the chat composer draws the voice flow");
-check(/function paintFlow\(r, now\)/.test(orb) && /pillarsLib\.drawFlow/.test(orb), "the phone paints the shared voice flow");
+check(/function paintFlow\(r, now\)/.test(orb) && /pillarsLib\.drawVoice/.test(orb), "the phone paints the shared voice bars");
 check(/if \(r\?\.look === "flow"\) return waveLook === "auto" \? "flow" : waveLook/.test(orb), "the voice flow is the automatic look for composers, and the person's own look still wins");
 check(/#live\[data-orb="listening"\] #live-orb canvas \{ display: none; \}/.test(index), "the round orb steps aside while the call listens");
 check(/#live\[data-orb="listening"\] \.live-wave \{[^}]*height: clamp\(72px, 24vh, 140px\)/.test(index), "the voice flow grows across the call while listening");
@@ -158,7 +158,7 @@ check(frames.length === 0, "a collapsed ribbon does not schedule another frame")
 check(/function paintBars\(r, now\)/.test(orb), "the rounded pillars are part of the shared engine");
 check(/import\('\.\/pillars\.js'\)/.test(orb) && /pillarsLib\.drawPillars/.test(orb), "the phone draws the one shared pillar module");
 check(/export function drawPillars/.test(pillars), "the pillar renderer is one shared implementation");
-check(/export function drawFlow/.test(pillars) && /ctx\.arc\(x, y, size \* 2\.9/.test(pillars), "the voice flow is one shared drawing too");
+check(/export function drawVoice/.test(pillars) && !/export function drawFlow/.test(pillars), "the voice bars are one shared drawing too");
 check(/ctx\.roundRect\(x, y, barW, bh, rad\)/.test(pillars), "every bar has a rounded cap");
 check(/ctx\.roundRect\(x - 1, y - 1, barW \+ 2, bh \+ 2, rad \+ 1\)/.test(pillars), "the bloom is one wider copy, not a shadow per bar");
 check(/if \(o\.muted\)/.test(pillars) && /roundRect\(0, mid - 1, w, 2, 1\)/.test(pillars), "muted is a still rule in the same renderer");

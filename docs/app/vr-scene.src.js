@@ -26,7 +26,7 @@ import {
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
 } from "three";
 import { LIVE_FIELD_FRAG, LIVE_SCENE_VERT, LIVE_STATE } from "./live-field.js";
-import { PILLAR_COLORS, drawFlow } from "./pillars.js";
+import { drawVoice } from "./pillars.js";
 
 // The room's type: IZUKI NOVA's own faces (the site's self-hosted Sora for
 // labels, Manrope for words), loaded before the first card is drawn.
@@ -3107,51 +3107,38 @@ export async function start({ mode, session, api, tint }) {
     voiceFlowTick(dt, t);
   }
 
-  // The voice flow through the orb while it listens: the same flowing lines the
-  // PC and the phone draw (pillars.js), fed only by the measured mic level, so
-  // a silent mic holds still. Hidden means no draw call.
+  // The voice through the orb while it listens: the same thin bars the PC and
+  // the phone draw (pillars.js drawVoice), flowing with the measured mic level
+  // only, so a silent mic is a still row of dots. Hidden means no draw call.
   const voiceFlow = (() => {
     const canvas = document.createElement("canvas");
     canvas.width = 512;
     canvas.height = 96;
     const tex = track(new CanvasTexture(canvas));
-    const mat = track(new MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
+    const mat = track(new MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
     const mesh = new Mesh(track(new PlaneGeometry(0.5, 0.094)), mat);
     mesh.position.set(0, 0, -0.012);
     mesh.visible = false;
     rig.add(mesh);
-    const history = new Float32Array(64);
-    const ctx = canvas.getContext("2d");
-    const fade = ctx?.createLinearGradient(0, 0, 512, 0);
-    [[0, 0], [0.14, 1], [0.86, 1], [1, 0]].forEach(([at, a]) => fade?.addColorStop(at, `rgba(0,0,0,${a})`));
-    return { ctx, fade, tex, mat, mesh, history, at: 0, frame: 0 };
+    return { ctx: canvas.getContext("2d"), tex, mat, mesh, frame: 0 };
   })();
   function voiceFlowTick(dt, t) {
     const f = voiceFlow;
     const on = view.state === "listening";
     f.mat.opacity += ((on ? 0.95 : 0) - f.mat.opacity) * Math.min(1, dt * 8);
-    if (!on && f.mat.opacity < 0.01) { f.mat.opacity = 0; f.mesh.visible = false; f.history.fill(0); return; }
+    if (!on && f.mat.opacity < 0.01) { f.mat.opacity = 0; f.mesh.visible = false; return; }
     f.mesh.visible = true;
-    f.history[f.at] = on ? view.mic : 0;
-    f.at = (f.at + 1) % f.history.length;
     if (!f.ctx || (f.frame++ & 1)) return; // every other frame is plenty for a texture
-    const n = f.history.length;
-    drawFlow(f.ctx, {
+    drawVoice(f.ctx, {
       width: 512,
       height: 96,
-      live: true,
+      live: on,
       gain: 1.2,
-      sample: (age) => f.history[(f.at - 1 - Math.round(age * (n - 1)) + n * 2) % n],
-      colors: PILLAR_COLORS,
+      sample: () => (on ? view.mic : 0),
+      pitch: 8,
       reduced: calm,
       time: t,
     });
-    // The ends fade out, like the CSS mask on the PC and the phone.
-    f.ctx.globalCompositeOperation = "destination-in";
-    f.ctx.globalAlpha = 1;
-    f.ctx.fillStyle = f.fade;
-    f.ctx.fillRect(0, 0, 512, 96);
-    f.ctx.globalCompositeOperation = "source-over";
     f.tex.needsUpdate = true;
   }
 

@@ -2391,16 +2391,15 @@ html.izuki-config[data-backdrop="tabbed"] body {
   color: rgba(238, 243, 255, 0.52);
   white-space: nowrap;
 }
-/* The voice flow: while the mic listens, strands of light and bright beads
-   from the real mic level run across the box, in the app colours. Drawn by the
-   one shared flow in docs/app/pillars.js (the phone chat draws the same). */
+/* The voice while the mic listens: thin bars from the real mic level flowing
+   across the box, in the surrounding text colour. Drawn by the shared drawVoice in
+   docs/app/pillars.js (the phone chat and VR draw the same); it fades its own
+   old end, so there is no mask here. */
 .izk-chat-flow {
   height: 46px;
   margin: 2px 2px 0;
   overflow: hidden;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
 }
 .izk-chat-flow.is-compact {
   height: 36px;

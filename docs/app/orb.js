@@ -379,25 +379,23 @@
   }
 
   /**
-   * The voice flow: strands of light and bright beads across the surface, from
-   * the same measured history as the bars. The chat and call composers use it,
-   * and the drawing is shared with the desktop chat (pillars.js).
+   * The voice while you speak: thin bars, each a real moment of your voice,
+   * flowing across the surface (pillars.js drawVoice, shared with the desktop
+   * chat and VR). The chat and call composers use it.
    */
   function paintFlow(r, now) {
     fitRibbon(r);
     const { ctx, w, h } = r;
     if (!w || !h) return;
-    if (!pillarsLib?.drawFlow) { ctx.clearRect(0, 0, w, h); return; }
+    if (!pillarsLib?.drawVoice) { ctx.clearRect(0, 0, w, h); return; }
     const live = mode === "listening" || mode === "speaking";
-    pillarsLib.drawFlow(ctx, {
+    // The bars wear the page's own text colour, so they read on light and dark themes.
+    if (!r.inkAt || now - r.inkAt > 1000) { r.ink = getComputedStyle(r.canvas).color; r.inkAt = now; }
+    pillarsLib.drawVoice(ctx, {
       width: w,
       height: h,
-      sample: (age) => {
-        const at = (historyAt - 1 - Math.round(age * history.length) + history.length * 2) % history.length;
-        const earlier = (at - 3 + history.length) % history.length;
-        return live ? Math.max(history[at], history[earlier] * 0.85) : 0;
-      },
-      colors: [mix[1], mix[0], mix[3], mix[2]].map((col) => rgba(col, 0.95)),
+      sample: () => (live ? history[(historyAt - 1 + history.length) % history.length] : 0),
+      ink: r.ink,
       live,
       muted: muted && mode === "speaking",
       reduced,

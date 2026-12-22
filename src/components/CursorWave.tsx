@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useRef } from "react";
 import { EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, clamp01, readMicLevel, smoothLevel } from "../lib/audioVisual";
-import { PILLAR_COLORS, drawFlow, drawPillars } from "../../docs/app/pillars.js";
+import { PILLAR_COLORS, drawPillars, drawVoice } from "../../docs/app/pillars.js";
 
 /**
  * Hold-to-talk, the HeyClicky way: while the talk key is held, a tiny live
@@ -11,10 +11,9 @@ import { PILLAR_COLORS, drawFlow, drawPillars } from "../../docs/app/pillars.js"
  * from the cursor stream (no re-render per move).
  *
  * `inline` is the chat's loading strip (three dots while words are written
- * down). `VoiceFlow` below is the listening picture: strands of light and
- * beads across the whole composer. All of them read the real microphone level
- * (same-window dictation first, then EV.voiceLevel from the other window) and
- * the app colours.
+ * down). `VoiceFlow` below is the listening picture: thin voice bars flowing
+ * across the whole composer. All of them read the real microphone level
+ * (same-window dictation first, then EV.voiceLevel from the other window).
  */
 const CHIP = { bars: 11, width: 44, height: 16, barWidth: 3, gain: 1.5 };
 
@@ -154,11 +153,11 @@ export const CursorWave = forwardRef<
 });
 
 /**
- * The composer's voice flow: strands of light and bright beads from the real
- * microphone level, running across the box while the mic listens. It reads the
- * same measured level as the strip (same-window dictation first, then
- * EV.voiceLevel) and the app colours, and draws with the shared flow in
- * docs/app/pillars.js so the phone's chat draws the very same picture.
+ * The composer's voice while the mic listens: thin bars, each a real moment of
+ * the microphone level, flowing across the box. It reads the same measured
+ * level as the strip (same-window dictation first, then EV.voiceLevel) and
+ * draws with the shared drawVoice in docs/app/pillars.js, so the phone's chat
+ * and VR draw the very same picture.
  */
 export function VoiceFlow() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -168,8 +167,10 @@ export function VoiceFlow() {
     if (!element || !ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const colors = waveColors();
     const levels = new LiveLevels(36);
+    // The theme's own text colour, so the bars read on light and dark panels.
+    let ink = "";
+    let inkAt = -Infinity;
     let width = 1;
     let height = 1;
     let raf = 0;
@@ -191,11 +192,15 @@ export function VoiceFlow() {
         return;
       }
       last = now;
-      drawFlow(ctx, {
+      if (now - inkAt > 1000) {
+        ink = getComputedStyle(element).color;
+        inkAt = now;
+      }
+      drawVoice(ctx, {
         width,
         height,
         sample: levels.step(now),
-        colors,
+        ink,
         live: true,
         gain: 1.2,
         reduced: reduce,

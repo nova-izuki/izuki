@@ -29,18 +29,21 @@ export interface PillarOptions {
 
 export declare function drawPillars(ctx: CanvasRenderingContext2D, options: PillarOptions): void;
 
-export interface FlowOptions {
+export interface VoiceOptions {
   width: number;
   height: number;
-  /** Measured level at `age` (0 = newest, 1 = oldest in the window). */
+  /** Measured level; only `sample(0)` (the newest) is read. */
   sample?: (age: number) => number;
-  colors?: string[];
+  /** The one bar colour (default a soft white). */
+  ink?: string;
+  /** Pixels from one bar to the next. */
+  pitch?: number;
   live?: boolean;
   gain?: number;
   muted?: boolean;
   reduced?: boolean;
-  /** Seconds; moves the beads along the strands. */
+  /** Seconds; the row flows one bar per 70 ms while there is sound. */
   time?: number;
 }
 
-export declare function drawFlow(ctx: CanvasRenderingContext2D, options: FlowOptions): void;
+export declare function drawVoice(ctx: CanvasRenderingContext2D, options: VoiceOptions): void;

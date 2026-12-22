@@ -124,85 +124,82 @@ for (const size of [{ width: 44, height: 16 }, { width: 156, height: 24 }]) {
 }
 
 
-// The voice flow: strands and beads across the width, in the app colours,
-// driven by measured levels only. Silent is dim and low; loud lifts the
-// strands and brightens the beads; reduced motion holds every bead still.
-function flowProbe() {
-  const arcs = [];
-  const strokes = [];
-  const stops = [];
-  let fills = 0;
-  const gradient = { addColorStop(at, col) { stops.push(col); } };
+// The voice bars: thin bars mirrored on a centre line, one quiet ink, the
+// newest at the right flowing left, driven by measured levels only. Silence is
+// a still row of dots; reduced motion never glides.
+function voiceProbe() {
+  const bars = [];
   const fake = {
     globalAlpha: 1,
     fillStyle: "#000",
-    strokeStyle: "#000",
-    lineWidth: 1,
-    lineCap: "",
-    lineJoin: "",
-    clearRect() {},
+    clearRect() { bars.length = 0; },
     beginPath() {},
-    closePath() {},
-    moveTo() {},
-    lineTo() {},
-    arc(x, y, r) { arcs.push({ x, y, r, alpha: fake.globalAlpha, fill: fake.fillStyle }); },
-    fill() { fills += 1; },
-    stroke() { strokes.push({ alpha: fake.globalAlpha, width: fake.lineWidth }); },
-    createLinearGradient() { return gradient; },
-    roundRect() {},
+    roundRect(x, y, w, h) { fake._last = { x, y, w, h, alpha: fake.globalAlpha, fill: fake.fillStyle }; },
+    fill() { if (fake._last) bars.push(fake._last); fake._last = null; },
+    createLinearGradient() { throw new Error("the voice bars use one ink, no gradient"); },
+    arc() { throw new Error("no beads or dots of light"); },
+    stroke() { throw new Error("no strands"); },
   };
-  return { fake, arcs, strokes, stops, fills: () => fills };
+  return { fake, bars };
 }
 assert.ok(!/Math\.random/.test(pillarsSource), "no random amplitude in the shared sound picture");
-assert.equal(typeof pillars.exports.drawFlow, "function", "the shared flow drawing is exported");
-const flowColors = pillars.exports.PILLAR_COLORS;
-const runFlow = (opts) => {
-  const probe = flowProbe();
-  pillars.exports.drawFlow(probe.fake, { width: 420, height: 46, live: true, sample: () => 0.9, colors: flowColors, ...opts });
-  return probe;
+assert.equal(typeof pillars.exports.drawVoice, "function", "the shared voice bars are exported");
+assert.equal(pillars.exports.drawFlow, undefined, "the strands-and-beads flow is gone");
+const W = 420, H = 46;
+const voice = (probe, opts) => {
+  pillars.exports.drawVoice(probe.fake, { width: W, height: H, live: true, sample: () => 0, ...opts });
+  return probe.bars.map((b) => ({ ...b }));
 };
-const spreadOf = (probe) => {
-  const ys = probe.arcs.map((a) => a.y);
-  return ys.length ? Math.max(...ys) - Math.min(...ys) : 0;
+// Speak for half a second, then go quiet.
+const talk = voiceProbe();
+let frame = [];
+for (let t = 0; t <= 0.5; t += 1 / 30) frame = voice(talk, { time: t, sample: () => 0.8 });
+const loudBars = frame.filter((b) => b.h > 10);
+assert.ok(loudBars.length >= 5, `speaking draws tall bars (got ${loudBars.length})`);
+assert.ok(frame.every((b) => Math.abs(b.y + b.h / 2 - H / 2) < 0.01), "every bar is mirrored on the centre line");
+assert.ok(frame.every((b) => b.fill === "rgba(242,244,248,0.92)"), "one quiet ink, no gradient");
+assert.ok(frame.every((b) => b.w <= 3), "the bars are thin");
+const newest = Math.max(...loudBars.map((b) => b.x));
+assert.ok(newest > W * 0.9, "the newest sound is at the right edge");
+// It keeps flowing left while sound is still in the row.
+for (let t = 0.5 + 1 / 30; t <= 1.0; t += 1 / 30) frame = voice(talk, { time: t });
+const movedTo = Math.max(...frame.filter((b) => b.h > 10).map((b) => b.x));
+assert.ok(movedTo < newest - 20, `the spoken bars flow left (${newest.toFixed(0)} -> ${movedTo.toFixed(0)})`);
+const oldest = frame.filter((b) => b.x < W * 0.1);
+assert.ok(oldest.every((b) => b.alpha < 0.5), "older bars fade out at the left edge");
+// A silent mic from the start: a still row of dots, frame after frame.
+const hush = voiceProbe();
+const h1 = voice(hush, { time: 1 });
+const h2 = voice(hush, { time: 1.6 });
+assert.ok(h1.length >= 50 && h1.every((b) => b.h === b.w), "silence is a row of dots");
+assert.deepEqual(h1, h2, "a silent mic holds still (no fake motion)");
+// Louder is taller.
+const tallest = (lvl) => {
+  const p = voiceProbe();
+  let f = [];
+  for (let t = 0; t <= 0.3; t += 1 / 30) f = voice(p, { time: t, sample: () => lvl });
+  return Math.max(...f.map((b) => b.h));
 };
-const loud = runFlow({ time: 2.5 });
-const quiet = runFlow({ time: 2.5, sample: () => 0 });
-assert.ok(loud.arcs.length >= 20, `beads are drawn across the flow (got ${loud.arcs.length})`);
-assert.ok(loud.strokes.length >= 5, `strands are drawn across the flow (got ${loud.strokes.length})`);
-assert.ok(loud.fills() >= 1, "the flow has a soft body behind the strands");
-assert.ok(flowColors.every((c) => loud.stops.includes(c)), "the flow gradient wears the app colours");
-assert.ok(loud.arcs.some((a) => flowColors.includes(a.fill)), "beads wear the app colours");
-assert.ok(loud.arcs.some((a) => a.fill === "rgba(255,255,255,0.94)"), "beads have a bright core");
-assert.ok(spreadOf(loud) > spreadOf(quiet) + 4, `a loud voice lifts the strands (${spreadOf(quiet).toFixed(1)} -> ${spreadOf(loud).toFixed(1)})`);
-const bigBeads = (probe) => probe.arcs.filter((a) => a.r > 4 && flowColors.includes(a.fill)).length;
-assert.ok(bigBeads(loud) > bigBeads(quiet), `the beads swell with the voice (${bigBeads(quiet)} -> ${bigBeads(loud)})`);
-// Two frames on one canvas: motion is kept per canvas between frames.
-const twoFrames = (a, b) => {
-  const probe = flowProbe();
-  const draw = (o) => {
-    probe.arcs.length = 0;
-    pillars.exports.drawFlow(probe.fake, { width: 420, height: 46, live: true, sample: () => 0.9, colors: flowColors, ...o });
-    return probe.arcs.map((x) => x.x);
-  };
-  return [draw(a), draw(b)];
-};
-const [flowA, flowB] = twoFrames({ time: 1 }, { time: 1.05 });
-assert.notDeepEqual(flowA.map(Math.round), flowB.map(Math.round), "beads travel over time");
-const [hushA, hushB] = twoFrames({ time: 1, sample: () => 0 }, { time: 1.05, sample: () => 0 });
-assert.deepEqual(hushA, hushB, "a silent mic holds the flow still (no fake motion)");
-const [softA, softB] = twoFrames({ time: 100, sample: () => 0.1 }, { time: 100.033, sample: () => 0.11 });
-const jump = Math.max(...softA.map((x, i) => { const d = Math.abs(x - softB[i]); return Math.min(d, 420 - d); }));
-assert.ok(jump < 6, `a small level change moves beads a little, not across the flow (${jump.toFixed(1)}px)`);
-const stillA = runFlow({ time: 1, reduced: true });
-const stillB = runFlow({ time: 2, reduced: true });
-assert.deepEqual(stillA.arcs.map((a) => [Math.round(a.x * 10), Math.round(a.y * 10)]), stillB.arcs.map((a) => [Math.round(a.x * 10), Math.round(a.y * 10)]), "reduced motion holds every bead still");
-assert.ok(spreadOf(stillA) > spreadOf(runFlow({ time: 1, reduced: true, sample: () => 0 })) + 4, "reduced motion keeps the measured shape");
-const mutedFlow = runFlow({ muted: true });
-assert.equal(mutedFlow.arcs.length, 0, "muted is one calm rule, not beads");
-assert.ok(mutedFlow.fills() >= 1, "muted still draws the rule");
-for (const size of [{ width: 320, height: 42 }, { width: 520, height: 140 }]) {
-  const probe = runFlow({ width: size.width, height: size.height });
-  assert.ok(probe.arcs.length >= 20 && probe.arcs.every((a) => a.x >= 0 && a.x <= size.width && a.y >= -1 && a.y <= size.height + 1), `beads stay inside the ${size.width}x${size.height} strip`);
+assert.ok(tallest(0.9) > tallest(0.2) + 8, "a louder voice draws taller bars");
+// Reduced motion: bars step, never glide between frames.
+const calm = voiceProbe();
+let c1 = [];
+for (let t = 0; t <= 0.3; t += 1 / 30) c1 = voice(calm, { time: t, sample: () => 0.8, reduced: true });
+const onGrid = c1.every((b) => { const k = (c1[0].x - b.x) / 5.5; return Math.abs(k - Math.round(k)) < 1e-6; });
+assert.ok(onGrid, "reduced motion keeps the bars on the grid");
+// Muted is one calm rule.
+const mute = voiceProbe();
+const m = voice(mute, { muted: true });
+assert.equal(m.length, 1, "muted is one calm rule");
+// Bars stay inside every strip size.
+for (const size of [{ width: 320, height: 42 }, { width: 520, height: 140 }, { width: 120, height: 22 }]) {
+  const p = voiceProbe();
+  let f = [];
+  for (let t = 0; t <= 0.4; t += 1 / 30) {
+    pillars.exports.drawVoice(p.fake, { ...size, live: true, sample: () => 1, gain: 1.2, time: t });
+    f = p.bars;
+  }
+  assert.ok(f.length >= 10 && f.every((b) => b.x >= -3 && b.x + b.w <= size.width + 0.01 && b.y >= 0 && b.y + b.h <= size.height), `bars stay inside the ${size.width}x${size.height} strip`);
 }
 
 console.log("audio-wave: all checks passed");

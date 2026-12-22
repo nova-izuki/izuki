@@ -125,132 +125,80 @@ export function drawPillars(ctx, o) {
 
 
 /**
- * The IZUKI flow: strands of light with bright beads riding them, drawn from
- * the measured history across the width. Shape and brightness come from the
- * voice; the beads' travel comes from time and speeds up with real sound.
- * Reduced motion holds the beads still and keeps the shape. Nothing here is
- * random — pass the same measured `sample` the bars read.
+ * The voice while you speak: a row of thin bars, each one a real moment of
+ * your voice, mirrored above and below a centre line. The newest enters at
+ * the right and the row flows left, fading out at the far edge. One quiet ink
+ * colour, no glow. Silence is a still row of dots: the row only moves while
+ * there is measured sound in it. Nothing here is random — `sample(0)` is the
+ * newest measured level, the same one the other waves read.
  */
-const flowState = new WeakMap();
-export function drawFlow(ctx, o) {
+const voiceState = new WeakMap();
+/** Seconds per bar: how fast the row flows. */
+const VOICE_STEP = 0.07;
+/** Below this a bar is a dot (room noise, not a voice). */
+const VOICE_QUIET = 0.02;
+export function drawVoice(ctx, o) {
   const w = Math.max(0, o.width || 0);
   const h = Math.max(0, o.height || 0);
   if (!w || !h) return;
   ctx.clearRect(0, 0, w, h);
   ctx.globalAlpha = 1;
+  const mid = h / 2;
+  const ink = o.ink || "rgba(242,244,248,0.92)";
 
   if (o.muted) {
     ctx.globalAlpha = 0.34;
-    ctx.fillStyle = "rgba(220,228,245,0.75)";
+    ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.roundRect(0, h / 2 - 1, w, 2, 1);
+    ctx.roundRect(0, mid - 1, w, 2, 1);
     ctx.fill();
     ctx.globalAlpha = 1;
     return;
   }
 
-  const live = !!o.live;
-  const gain = o.gain || 1;
-  const read = live && o.sample ? o.sample : () => 0;
-  const measure = (age) => Math.min(1, Math.max(0, read(age) * gain));
-  const colors = o.colors && o.colors.length >= 2 ? o.colors : PILLAR_COLORS;
-  const energy = measure(0);
-  // Motion is accumulated per canvas and only while there is measured sound:
-  // a silent mic holds still (no fake motion), and a level change only changes
-  // the speed from here on instead of jumping every bead to a new place.
+  const pitch = o.pitch || (h < 30 ? 4 : 5.5);
+  const barW = Math.max(1.5, pitch * 0.42);
+  const count = Math.ceil(w / pitch) + 1;
   const now = o.time || 0;
-  let st = flowState.get(ctx);
-  if (!st) flowState.set(ctx, (st = { at: now, flow: 0, travel: 0 }));
-  const dt = Math.min(0.1, Math.max(0, now - st.at));
-  st.at = now;
-  if (!o.reduced && energy > 0.02) {
-    st.flow += dt * Math.min(1, energy * 3);
-    st.travel += dt * (0.02 + energy * 0.6);
+  const level = o.live && o.sample ? Math.min(1, Math.max(0, o.sample(0) * (o.gain || 1))) : 0;
+
+  let st = voiceState.get(ctx);
+  if (!st || st.bars.length !== count) {
+    const bars = new Float32Array(count);
+    if (st) bars.set(st.bars.subarray(0, Math.min(count, st.bars.length)));
+    st = { bars, at: now, peak: 0 };
+    voiceState.set(ctx, st);
   }
-  const clock = o.reduced ? 0 : st.flow;
-  const mid = h / 2;
-  const lanes = 5;
-  const gap = Math.max(3, h * 0.105);
+  st.peak = Math.max(st.peak, level);
+  // The row only flows while something in it (or the voice now) is sound:
+  // a quiet mic is a still row of dots, never motion without a voice.
+  const sounding = st.peak > VOICE_QUIET || st.bars.some((b) => b > VOICE_QUIET);
+  if (!sounding || now < st.at) st.at = now;
+  let steps = Math.floor((now - st.at) / VOICE_STEP);
+  if (steps > count) { st.bars.fill(0); steps = 0; st.at = now; }
+  for (; steps > 0; steps--) {
+    st.bars.copyWithin(1, 0);
+    st.bars[0] = st.peak;
+    st.peak = level;
+    st.at += VOICE_STEP;
+  }
+  // Between steps the row glides by a fraction of a bar (held still for reduced motion).
+  const glide = o.reduced || !sounding ? 0 : Math.min(1, (now - st.at) / VOICE_STEP);
 
-  // The height of one strand at x: a slow river bend plus the measured voice's
-  // swell, both fading to the edges so the strands enter and leave the box.
-  const yAt = (lane, x) => {
-    const p = w > 0 ? x / w : 0;
-    const taper = Math.sin(p * Math.PI);
-    const measured = measure(p * 0.84); // left is newest, right is older
-    const bend = Math.sin(p * Math.PI * 2.15 + clock * (0.35 + lane * 0.12) + lane * 1.31);
-    const swell = Math.pow(measured, 0.78) * (0.68 + 0.32 * Math.sin(p * Math.PI * 3.4 + lane * 2.05 + clock * 0.8));
-    const amp = h * (0.035 + 0.34 * swell) * taper;
-    return mid + (lane - (lanes - 1) / 2) * gap + bend * amp * 0.66;
-  };
-
-  const grad = ctx.createLinearGradient(0, 0, w, 0);
-  colors.forEach((col, i) => grad.addColorStop(i / Math.max(1, colors.length - 1), col));
-
-  // The body: a soft band between the outer strands, so the flow has weight.
-  ctx.beginPath();
-  for (let x = 0; x <= w; x += 4) { const y = yAt(0, x) - h * 0.025; if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-  for (let x = w; x >= 0; x -= 4) ctx.lineTo(x, yAt(lanes - 1, x) + h * 0.025);
-  ctx.closePath();
-  ctx.fillStyle = grad;
-  ctx.globalAlpha = 0.10 + energy * 0.20;
-  ctx.fill();
-
-  // The strands: fine hairlines; the middle lanes are a little brighter.
-  for (let lane = 0; lane < lanes; lane++) {
+  const maxH = h * 0.86;
+  const fadeTo = w * 0.24;
+  ctx.fillStyle = ink;
+  for (let i = 0; i < count; i++) {
+    const x = w - pitch * (i + 0.5 + glide) - barW / 2;
+    if (x + barW < 0) break;
+    const lv = st.bars[i];
+    const bh = lv > VOICE_QUIET ? Math.max(barW, Math.pow(lv, 0.65) * maxH) : barW;
+    // Older bars fade out toward the left edge; the newest edge stays crisp.
+    const fade = Math.min(1, Math.max(0, x / fadeTo));
+    ctx.globalAlpha = fade * (o.live ? (lv > VOICE_QUIET ? 1 : 0.42) : 0.3);
     ctx.beginPath();
-    for (let x = 0; x <= w; x += 3) { const y = yAt(lane, x); if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    const centre = Math.abs(lane - (lanes - 1) / 2) < 0.6;
-    ctx.strokeStyle = lane === 0 || lane === lanes - 1 ? grad : colors[lane % colors.length];
-    ctx.globalAlpha = (centre ? 0.85 : 0.40) * (0.5 + energy * 0.5);
-    ctx.lineWidth = centre ? 1.7 : 1.1;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.stroke();
-  }
-
-  // Beads of light ride each strand: they brighten and swell with the voice,
-  // and travel faster when it is louder. A short tail behind each reads as motion.
-  const perLane = Math.max(5, Math.min(14, Math.round(w / 46)));
-  for (let lane = 0; lane < lanes; lane++) {
-    const dir = lane % 2 ? -1 : 1;
-    for (let i = 0; i < perLane; i++) {
-      const seed = (((i + lane * 0.37 + 0.5) / perLane) % 1 + 1) % 1;
-      const travel = st.travel;
-      const u = o.reduced ? seed : ((seed + dir * travel) % 1 + 1) % 1;
-      const x = u * w;
-      const y = yAt(lane, x);
-      const edge = Math.pow(Math.sin(u * Math.PI), 0.6);
-      const measured = measure(u * 0.84);
-      const glow = (0.22 + measured * 0.78) * (0.35 + 0.65 * edge);
-      const size = 1.05 + measured * 1.85;
-      const col = colors[lane % colors.length];
-      if (!o.reduced) {
-        const tail = Math.max(4, Math.min(18, size * 5.5));
-        ctx.beginPath();
-        for (let k = 0; k <= 4; k++) {
-          const tx = x - dir * tail * (k / 4);
-          if (tx < 0 || tx > w) continue;
-          const ty = yAt(lane, tx);
-          if (k === 0) ctx.moveTo(tx, ty); else ctx.lineTo(tx, ty);
-        }
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = glow * 0.40;
-        ctx.lineWidth = Math.max(1, size * 0.8);
-        ctx.lineCap = "round";
-        ctx.stroke();
-      }
-      ctx.globalAlpha = glow * 0.22;
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(x, y, size * 2.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = Math.min(1, glow * 1.1);
-      ctx.fillStyle = "rgba(255,255,255,0.94)";
-      ctx.beginPath();
-      ctx.arc(x, y, size * 0.85, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.roundRect(x, mid - bh / 2, barW, bh, barW / 2);
+    ctx.fill();
   }
   ctx.globalAlpha = 1;
 }
