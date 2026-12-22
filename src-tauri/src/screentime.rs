@@ -143,14 +143,15 @@ fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
     if let Some((name, secs)) = totals.iter().find(|(k, _)| mentions(s, k)) {
         return format!("You've spent {} on {name} {when}.", pretty(*secs));
     }
+    let no_time = |name: &str| format!("You haven't spent any time on {name} {when}.");
     // A known app or site was asked about, with no time counted for it.
     if let Some(name) = SITES.iter().map(|(_, n)| *n).chain(APPS.iter().map(|(_, n)| *n)).find(|n| mentions(s, n)) {
-        return format!("You haven't spent any time on {name} {when}.");
+        return no_time(name);
     }
     // Any other app or site named after "on", "using", "use" or "in", with
     // no time counted for it: say so plainly instead of giving the day's total.
     if let Some(name) = asked_name(s) {
-        return format!("You haven't spent any time on {name} {when}.");
+        return no_time(&name);
     }
     let total: u64 = totals.values().sum();
     let mut v: Vec<(&String, &u64)> = totals.iter().collect();
@@ -161,22 +162,36 @@ fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
 
 /// The app or site the question asks about: "how long was I on Notion today?"
 /// → "Notion". None when it asks about the PC in general ("on my computer",
-/// "on the PC") or names nothing ("what did I spend most time on today?").
+/// "on the PC on Monday"), a time ("in the morning") or a thing that is not
+/// an app ("in the meeting", "on a call with mom").
 fn asked_name(s: &str) -> Option<String> {
     const MARKERS: &[&str] = &[" on ", " in ", " using ", " use "];
-    let (at, marker) = MARKERS
-        .iter()
-        .filter_map(|m| s.rfind(m).map(|i| (i, *m)))
-        .max_by_key(|(i, m)| i + m.len())?;
-    let words: Vec<&str> = s[at + marker.len()..]
-        .split(|c: char| !c.is_alphanumeric() && c != '+' && c != '#')
-        .filter(|w| !w.is_empty())
-        .collect();
+    // Every marker, latest first, so "on Notion in the morning" and "on my PC
+    // on Monday" still find the one that names something.
+    let mut spots: Vec<usize> = Vec::new();
+    for m in MARKERS {
+        for (at, _) in s.match_indices(m) {
+            spots.push(at + m.len());
+        }
+    }
+    spots.sort_unstable_by(|a, b| b.cmp(a));
+    spots.into_iter().find_map(|from| name_in(&s[from..]))
+}
+
+/// The app or site named at the start of `rest`, if it looks like one.
+fn name_in(rest: &str) -> Option<String> {
     const AFTER: &[&str] = &[
-        "today", "yesterday", "now", "right", "so", "far", "this", "last", "week", "month", "morning",
-        "afternoon", "evening", "night", "currently", "lately", "recently", "total", "overall", "most", "please",
+        "today", "yesterday", "tomorrow", "tonight", "now", "right", "so", "far", "this", "last", "week",
+        "weekend", "weekday", "month", "year", "morning", "afternoon", "evening", "night", "noon",
+        "midnight", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "currently", "lately", "recently", "total", "overall", "most", "please",
     ];
     const BEFORE: &[&str] = &["the", "my", "a", "an", "your", "our"];
+    const CUT: &[&str] = &[
+        "on", "in", "at", "to", "for", "with", "and", "or", "while", "watching", "during", "before",
+        "after", "by", "about", "from", "of", "when", "where", "that", "which", "but", "as", "since",
+        "until", "using", "use",
+    ];
     const NOUNS: &[&str] = &[
         "app", "apps", "application", "site", "sites", "website", "websites", "web", "tab", "page",
         "program", "software", "browser", "window", "pc", "computer",
@@ -184,16 +199,23 @@ fn asked_name(s: &str) -> Option<String> {
     const GENERAL: &[&str] = &[
         "pc", "computer", "laptop", "desktop", "phone", "device", "screen", "chromebook", "tablet",
         "ipad", "internet", "online", "web", "it", "that", "something", "anything", "stuff", "things",
+        "meeting", "meetings", "call", "calls", "break", "class", "classes", "work", "school", "bed",
+        "church", "gym", "lunch", "dinner", "breakfast", "vacation", "holiday", "trip", "commute",
+        "reading", "studying", "writing",
     ];
-    let mut end = words.len();
-    while end > 0 && AFTER.contains(&words[end - 1]) { end -= 1; }
-    let mut start = 0;
-    while start < end && BEFORE.contains(&words[start]) { start += 1; }
-    let mut words = &words[start..end];
-    while let Some((last, rest)) = words.split_last() {
-        if NOUNS.contains(last) { words = rest; } else { break; }
-    }
-    if words.is_empty() || words.len() > 4 || words.iter().all(|w| GENERAL.contains(w)) {
+    let clean = |raw: &str| -> String {
+        let w = raw
+            .trim_matches(|c: char| !c.is_alphanumeric() && c != '+' && c != '#')
+            .to_lowercase();
+        let w = w.strip_suffix("'s").or_else(|| w.strip_suffix("’s")).unwrap_or(&w);
+        w.trim_matches(|c: char| matches!(c, '\u{27}' | '\u{2019}')).to_string()
+    };
+    let mut words: Vec<String> = rest.split_whitespace().map(clean).filter(|w| !w.is_empty()).collect();
+    while words.last().is_some_and(|w| AFTER.contains(&w.as_str())) { words.pop(); }
+    while words.first().is_some_and(|w| BEFORE.contains(&w.as_str())) { words.remove(0); }
+    if let Some(at) = words.iter().position(|w| CUT.contains(&w.as_str())) { words.truncate(at); }
+    while words.last().is_some_and(|w| NOUNS.contains(&w.as_str())) { words.pop(); }
+    if words.is_empty() || words.len() > 4 || words.iter().all(|w| GENERAL.contains(&w.as_str())) {
         return None;
     }
     Some(words.iter().map(|w| {
@@ -227,6 +249,7 @@ mod tests {
         assert_eq!(name_for("izuki.exe", "Izuki"), None);
         assert!(is_question("how long was I on youtube today"));
         assert!(is_question("what's my screen time"));
+        assert!(is_question("how long did i use figma today"));
         assert!(!is_question("how long is left on the timer"));
         let mut t = BTreeMap::new();
         t.insert("YouTube".to_string(), 5400);
@@ -260,6 +283,16 @@ mod tests {
         assert!(answer_from(&t, "how long was i on the pc today", "today").starts_with("2 h 0 minutes on the PC today"));
         assert!(answer_from(&t, "how long was i on my computer today", "today").starts_with("2 h 0 minutes on the PC today"));
         assert!(answer_from(&t, "what did i spend most time on?", "today").starts_with("2 h 0 minutes on the PC today"));
+        // A possessive and a time phrase after the name still find the name.
+        assert_eq!(answer_from(&t, "how long was i on notion's website today", "today"), "You haven't spent any time on Notion today.");
+        assert_eq!(answer_from(&t, "how long was i on notion in the morning", "today"), "You haven't spent any time on Notion today.");
+        assert_eq!(answer_from(&t, "how long was i on notion on my phone today", "today"), "You haven't spent any time on Notion today.");
+        // Ordinary questions that are not about an app keep the total.
+        assert!(answer_from(&t, "how long was i on my pc on monday", "today").starts_with("2 h 0 minutes on the PC today"));
+        assert!(answer_from(&t, "how long was i in the meeting today", "today").starts_with("2 h 0 minutes on the PC today"));
+        assert!(answer_from(&t, "how long was i on the phone with mom today", "today").starts_with("2 h 0 minutes on the PC today"));
+        assert!(answer_from(&t, "how long was i on a call with mom today", "today").starts_with("2 h 0 minutes on the PC today"));
+        assert!(answer_from(&t, "how long was i on break today", "today").starts_with("2 h 0 minutes on the PC today"));
         // A name with time counted still gets its own time.
         assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You've spent 1 h 30 min on YouTube today.");
     }
