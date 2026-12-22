@@ -51,6 +51,12 @@ test("a real answer is never thrown away", () => {
 });
 
 
+test("a tap just as recording starts keeps listening (the grace check comes first)", () => {
+  const grace = html.indexOf("Date.now() - listenStartedAt < 700");
+  const stopRec = html.indexOf("if (recorder) { stopTapped = true;");
+  assert.ok(grace > 0 && stopRec > grace, "the 700 ms grace is checked before a tap can stop the recorder");
+});
+
 // The call's microphone: a request that a park (or a newer request) overtook
 // never becomes the call's stream, and its tracks stop at once.
 const micCode = grab("  // ---- the call's microphone", "  // ---- end the call's microphone ----");

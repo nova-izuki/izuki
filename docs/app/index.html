@@ -6340,8 +6340,6 @@
   // off, or say you've finished talking.
   const tapTalk = () => {
     if (orbState === "speaking") { hush(); return; }
-    // Recording: a tap finishes the turn; if it held no words, the call parks.
-    if (recorder) { stopTapped = true; try { recorder.stop(); } catch {} return; }
     // A tap that lands just as listening starts is the person tapping to talk,
     // not to finish. After that the stop key in the orb's place ends the listen,
     // words or not.
@@ -6350,6 +6348,8 @@
       setOrb("listening");
       return;
     }
+    // Recording: a tap finishes the turn; if it held no words, the call parks.
+    if (recorder) { stopTapped = true; try { recorder.stop(); } catch {} return; }
     // The stop key before any words: put the mic down and wait for a tap, the
     // same rest a quiet call reaches. (Stopping the recognizer instead just
     // started it again on the web, and Android ignored an empty stop.)
