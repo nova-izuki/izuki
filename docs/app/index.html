@@ -5666,16 +5666,19 @@
   let recorderBefore = null;
   /** Anything heard in this listening session? A tap before words is "talk", not "done". */
   let heardInListen = false, listenStartedAt = 0, stopTapped = false;
-  // The call rests until a tap: the mic is put down (a recognizer that is
-  // stopped is detached first, so its late end can't touch the next one) and
-  // any native result still on its way is dropped. listen() won't run again
-  // until a tap clears waitingForTap.
+  // The call rests until a tap: the mic is put down and released (a
+  // recognizer or recorder that is stopped is detached first, so its late end
+  // can't touch the next one) and any native result still on its way is
+  // dropped. listen() won't run again until a tap clears waitingForTap.
   function parkCall() {
     earSeq++;
     waitingForTap = true;
     missed = 0;
-    if (window.IzukiNative?.canListen?.()) void window.IzukiNative.stopListening();
+    if (nativeEar) { nativeEar = 0; void window.IzukiNative.stopListening(); }
     if (recog) { recog.onend = recog.onresult = recog.onerror = null; try { recog.abort(); } catch {} recog = null; }
+    if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch {} recorder = null; }
+    // "Tap the orb when you want to talk" means the mic is off, not just idle.
+    closeMic();
     liveHeard("");
     setOrb("");
     setStatus("Tap the orb when you want to talk.");
@@ -5832,6 +5835,8 @@
   // ---- end is this Izuki hearing itself? ----
 
   let useNativeEars = true, earSeq = 0, waitingForTap = false;
+  /** The call's own Android session in flight (its earSeq), 0 when none. */
+  let nativeEar = 0;
   /** One listening session with Android's recognizer; the call goes on after the answer. */
   async function listenNative() {
     const my = ++earSeq;
@@ -5840,6 +5845,7 @@
     listenStartedAt = Date.now();
     setOrb("listening");
     setStatus("");
+    nativeEar = my;
     const r = await window.IzukiNative.listen((words) => {
       if (my !== earSeq || !talking) return;
       if (words.trim()) heardInListen = true;
@@ -5847,6 +5853,7 @@
       turnMark("heard");
       IzukiOrb.kick(0.55);
     });
+    if (nativeEar === my) nativeEar = 0;
     if (my !== earSeq || !talking || busy || manualPlayback) return;
     const what = earsAfter(r.text ? "" : r.error, missed, canHear());
     if (what === "") return;
@@ -5865,6 +5872,7 @@
     if (what === "park") {
       missed = 0;
       waitingForTap = true;
+      closeMic();
       setOrb("");
       setStatus("Tap the orb when you want to talk.");
       return;
@@ -5910,13 +5918,21 @@
     }, 50);
   }
 
+  // ---- the call's microphone (tested by tools/phone-check/callquiet.test.cjs) ----
   // The microphone stays open for the whole call (opened from the tap), so
   // the phone asks only once and each turn starts at once.
   let callMic = null, analyser = null, meterCtx = null;
   const level = new Float32Array(1024);
   async function openMic() {
-    if (callMic && callMic.getAudioTracks().some((t) => t.readyState === "live")) return callMic;
-    callMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const live = () => callMic && callMic.getAudioTracks().some((t) => t.readyState === "live");
+    if (live()) return callMic;
+    const seq = earSeq;
+    const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (seq !== earSeq || !talking || waitingForTap || live()) {
+      got.getTracks().forEach((t) => t.stop());
+      return seq === earSeq && live() ? callMic : null;
+    }
+    callMic = got;
     pageMic(true);
     buildMeter();
     return callMic;
@@ -5950,6 +5966,7 @@
     try { meterCtx?.close(); } catch {}
     meterCtx = null;
   }
+  // ---- end the call's microphone ----
   /** How loud the mic is right now (0…1), or -1 if it can't be measured. */
   function loudness() {
     if (!analyser || !meterCtx) return -1;
@@ -6025,9 +6042,13 @@
     }
     let stream;
     try { stream = await openMic(); }
-    catch (e) { note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again."); }
+    catch (e) {
+      // A refusal for an attempt a park or stop already replaced isn't this call's to end.
+      if (seq !== earSeq || waitingForTap) return;
+      note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again.");
+    }
     // Parked (or stopped) while the mic was opening: a later tap starts afresh.
-    if (!talking || busy || manualPlayback || waitingForTap || seq !== earSeq) return;
+    if (!stream || !talking || busy || manualPlayback || waitingForTap || seq !== earSeq) return;
     const type = recordType();
     const chunks = [];
     let rec;
