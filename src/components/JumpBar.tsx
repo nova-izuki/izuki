@@ -153,6 +153,50 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     };
   }, [expanded]);
 
+  // An open bar lies across the page. If the page scrolls under it, the
+  // person presses somewhere else, or focus leaves it, fold it back to one
+  // slim row so the wrapped rows never sit over the content being read.
+  // Outside presses fold on click, not pointerdown: folding on the press
+  // would move the page under the pointer and swallow the click the person
+  // aimed at. The starting scroll position is taken after two frames,
+  // because growing the bar can nudge the page on its own.
+  useEffect(() => {
+    if (!expanded) return;
+    const root = topRef.current?.closest("main");
+    let start = root ? root.scrollTop : 0;
+    let armed = false;
+    let frame2 = 0;
+    const frame1 = requestAnimationFrame(() => {
+      frame2 = requestAnimationFrame(() => {
+        if (root) start = root.scrollTop;
+        armed = true;
+      });
+    });
+    const onScroll = () => {
+      if (!root || !armed) return;
+      if (Math.abs(root.scrollTop - start) < 10) return;
+      // Do not leave focus on a chip that the slim row now clips.
+      const bar = navRef.current;
+      if (bar && document.activeElement instanceof Node && bar.contains(document.activeElement)) {
+        toggleRef.current?.focus({ preventScroll: true });
+      }
+      setExpanded(false);
+    };
+    const onClick = (event: MouseEvent) => {
+      const bar = navRef.current;
+      if (bar && event.target instanceof Node && bar.contains(event.target)) return;
+      setExpanded(false);
+    };
+    root?.addEventListener("scroll", onScroll, { passive: true });
+    document.addEventListener("click", onClick, true);
+    return () => {
+      cancelAnimationFrame(frame1);
+      cancelAnimationFrame(frame2);
+      root?.removeEventListener("scroll", onScroll);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [expanded]);
+
   // Highlight the part of the page that is in view (just below the bar).
   useEffect(() => {
     const top = topRef.current;
@@ -322,6 +366,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
         data-stuck={stuck ? "true" : undefined}
         data-expanded={expanded ? "true" : undefined}
         className="izk-no-drag izk-jumpbar"
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (expanded && next instanceof Node && !event.currentTarget.contains(next)) setExpanded(false);
+        }}
       >
         {showToggle && (
           <button

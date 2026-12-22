@@ -180,7 +180,61 @@ const shot = async (name) => {
     assert.match(folded.active, /Privacy/, 'picking Privacy marks it');
     assert(folded.sectionTop >= folded.barBottom + 4 && folded.sectionTop <= folded.barBottom + 40, `Privacy lands below the slim bar: ${JSON.stringify(folded)}`);
     await shot('settings-top-folded.png');
-    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows and folds back, and a jump lands below it.');
+    // An open bar folds by itself when the page scrolls under it, when you
+    // press somewhere else, or when focus leaves it.
+    const reopen = async () => {
+      await evaluate(`(() => { const t = document.querySelector('.izk-jump-toggle'); t.focus(); t.click(); })()`);
+      await pause(500);
+      const state = await evaluate(`(() => ({ expanded: document.querySelector('.izk-jumpbar').dataset.expanded === 'true', keyExpanded: document.querySelector('.izk-jump-toggle')?.getAttribute('aria-expanded') }))()`);
+      assert.equal(state.expanded, true, 'the Settings bar opens again');
+    };
+    const foldedState = async () => evaluate(`(() => { const bar = document.querySelector('.izk-jumpbar'); const t = document.querySelector('.izk-jump-toggle'); const r = bar.getBoundingClientRect(); return { expanded: bar.dataset.expanded ?? null, keyExpanded: t?.getAttribute('aria-expanded'), height: r.height }; })()`);
+
+    // 1) Scroll the page under the open bar.
+    await reopen();
+    await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(450);
+    let auto = await foldedState();
+    assert.equal(auto.expanded, null, 'scrolling the page folds the open Settings bar');
+    assert.equal(auto.keyExpanded, 'false', 'the key reads folded after a scroll');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after a scroll: ${JSON.stringify(auto)}`);
+
+    // 2) Click a real section control below the bar: it must act, and the bar
+    // folds on that same click (not on the press, which would move the page
+    // away under the pointer).
+    await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 300, behavior: 'instant' })`);
+    await pause(350);
+    await reopen();
+    const control = await evaluate(`(() => {
+      const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
+      const el = [...document.querySelectorAll('#settings-main button[aria-expanded]')].find((x) => !x.closest('.izk-jumpbar') && x.getClientRects().length && (() => { const r = x.getBoundingClientRect(); return r.top > bar.bottom + 12 && r.bottom < innerHeight - 8 && r.left > 40 && r.right < innerWidth - 40; })());
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      window.__autoFoldEl = el;
+      window.__autoFoldBefore = el.getAttribute('aria-expanded');
+      window.__autoFoldHit = null;
+      document.addEventListener('click', (e) => { window.__autoFoldHit = e.target === el ? 'control' : 'elsewhere'; }, { capture: true, once: true });
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    assert.ok(control && control.x > 0 && control.y > 0, 'the fixture shows a section control below the open bar');
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: control.x, y: control.y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: control.x, y: control.y, button: 'left', buttons: 0, clickCount: 1 });
+    await pause(450);
+    auto = await foldedState();
+    assert.equal(await evaluate('window.__autoFoldHit'), 'control', 'the first click on a control outside the open bar still lands on that control');
+    assert.notEqual(await evaluate('window.__autoFoldEl?.getAttribute("aria-expanded")'), await evaluate('window.__autoFoldBefore'), 'the section control below the open bar still acts on the first click');
+    assert.equal(auto.expanded, null, 'a click outside the open Settings bar folds it');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after an outside click: ${JSON.stringify(auto)}`);
+    // 3) Tab away: focus leaves the bar.
+    await reopen();
+    const focusedAway = await evaluate(`(() => { const other = [...document.querySelectorAll('#settings-main button, #settings-main input, #settings-main select')].find((el) => !el.closest('.izk-jumpbar') && !el.disabled && el.getClientRects().length); if (!other) return false; other.focus(); return document.activeElement === other; })()`);
+    assert.equal(focusedAway, true, 'the fixture has a focusable control outside the bar');
+    await pause(400);
+    auto = await foldedState();
+    assert.equal(auto.expanded, null, 'moving focus out of the open Settings bar folds it');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after focus leaves: ${JSON.stringify(auto)}`);
+    await shot('settings-top-autofold.png');
+    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows, folds back on a pick, Escape, page scroll, outside click or focus leaving, and a jump lands below it.');
     console.log(JSON.stringify({ atRest, landed, stuck }, null, 2));
   } finally {
     try { ws?.close(); } catch { }
