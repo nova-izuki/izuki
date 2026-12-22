@@ -199,18 +199,32 @@ const shot = async (name) => {
     assert.equal(auto.keyExpanded, 'false', 'the key reads folded after a scroll');
     assert.ok(auto.height <= 50, `the Settings bar is one slim row after a scroll: ${JSON.stringify(auto)}`);
 
-    // 2) Press somewhere outside the bar.
+    // 2) Click a real section control below the bar: it must act, and the bar
+    // folds on that same click (not on the press, which would move the page
+    // away under the pointer).
     await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 300, behavior: 'instant' })`);
     await pause(350);
     await reopen();
-    const outside = await evaluate(`(() => { const r = document.querySelector('#settings-main').getBoundingClientRect(); const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(innerHeight - 20, Math.max(bar.bottom + 40, innerHeight * 0.6)) }; })()`);
-    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: outside.x, y: outside.y, button: 'left', buttons: 1, clickCount: 1 });
-    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: outside.x, y: outside.y, button: 'left', buttons: 0, clickCount: 1 });
+    const control = await evaluate(`(() => {
+      const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
+      const el = [...document.querySelectorAll('#settings-main button[aria-expanded]')].find((x) => !x.closest('.izk-jumpbar') && x.getClientRects().length && (() => { const r = x.getBoundingClientRect(); return r.top > bar.bottom + 12 && r.bottom < innerHeight - 8 && r.left > 40 && r.right < innerWidth - 40; })());
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      window.__autoFoldEl = el;
+      window.__autoFoldBefore = el.getAttribute('aria-expanded');
+      window.__autoFoldHit = null;
+      document.addEventListener('click', (e) => { window.__autoFoldHit = e.target === el ? 'control' : 'elsewhere'; }, { capture: true, once: true });
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    assert.ok(control && control.x > 0 && control.y > 0, 'the fixture shows a section control below the open bar');
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: control.x, y: control.y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: control.x, y: control.y, button: 'left', buttons: 0, clickCount: 1 });
     await pause(450);
     auto = await foldedState();
-    assert.equal(auto.expanded, null, 'a press outside the open Settings bar folds it');
-    assert.ok(auto.height <= 50, `the Settings bar is one slim row after an outside press: ${JSON.stringify(auto)}`);
-
+    assert.equal(await evaluate('window.__autoFoldHit'), 'control', 'the first click on a control outside the open bar still lands on that control');
+    assert.notEqual(await evaluate('window.__autoFoldEl?.getAttribute("aria-expanded")'), await evaluate('window.__autoFoldBefore'), 'the section control below the open bar still acts on the first click');
+    assert.equal(auto.expanded, null, 'a click outside the open Settings bar folds it');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after an outside click: ${JSON.stringify(auto)}`);
     // 3) Tab away: focus leaves the bar.
     await reopen();
     const focusedAway = await evaluate(`(() => { const other = [...document.querySelectorAll('#settings-main button, #settings-main input, #settings-main select')].find((el) => !el.closest('.izk-jumpbar') && !el.disabled && el.getClientRects().length); if (!other) return false; other.focus(); return document.activeElement === other; })()`);
@@ -220,7 +234,7 @@ const shot = async (name) => {
     assert.equal(auto.expanded, null, 'moving focus out of the open Settings bar folds it');
     assert.ok(auto.height <= 50, `the Settings bar is one slim row after focus leaves: ${JSON.stringify(auto)}`);
     await shot('settings-top-autofold.png');
-    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows, folds back on a pick, Escape, page scroll, outside press or focus leaving, and a jump lands below it.');
+    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows, folds back on a pick, Escape, page scroll, outside click or focus leaving, and a jump lands below it.');
     console.log(JSON.stringify({ atRest, landed, stuck }, null, 2));
   } finally {
     try { ws?.close(); } catch { }
