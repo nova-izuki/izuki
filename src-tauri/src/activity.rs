@@ -61,7 +61,7 @@ pub fn now() -> Vec<Activity> {
     let mut out: Vec<Activity> = crate::timers::running()
         .into_iter()
         .map(|t| {
-            let name = t.label.trim_end_matches(" timer").to_string();
+            let id = t.id;
             Activity {
                 id: format!("timer-{}", t.id),
                 kind: "timer",
@@ -69,23 +69,22 @@ pub fn now() -> Vec<Activity> {
                 title: t.label.clone(),
                 detail: clock(t.left),
                 actions: vec![
-                    Action { label: "Pause".into(), op: format!("ask:pause the {name} timer") },
-                    Action { label: "Cancel".into(), op: format!("ask:cancel the {name} timer") },
+                    Action { label: "Pause".into(), op: format!("timer:pause:{id}") },
+                    Action { label: "Cancel".into(), op: format!("timer:cancel:{id}") },
                 ],
             }
         })
         .collect();
-    out.extend(crate::timers::paused().into_iter().map(|(label, left)| {
-        let name = label.trim_end_matches(" timer").to_string();
+    out.extend(crate::timers::paused().into_iter().map(|(id, label, left)| {
         Activity {
-            id: format!("timer-paused-{name}"),
+            id: format!("timer-{id}"),
             kind: "timer",
             icon: "⏸️",
             title: label.clone(),
             detail: format!("{} · paused", clock(left)),
             actions: vec![
-                Action { label: "Resume".into(), op: format!("ask:resume the {name} timer") },
-                Action { label: "Cancel".into(), op: format!("ask:cancel the {name} timer") },
+                Action { label: "Resume".into(), op: format!("timer:resume:{id}") },
+                Action { label: "Cancel".into(), op: format!("timer:cancel:{id}") },
             ],
         }
     }));
@@ -388,6 +387,11 @@ pub fn act(app: &tauri::AppHandle, op: &str) -> Option<String> {
     use tauri_plugin_opener::OpenerExt;
     let (kind, arg) = op.split_once(':')?;
     match kind {
+        // The Island's timer buttons: "pause:<id>", by id so two timers never mix up.
+        "timer" => {
+            let (verb, id) = arg.split_once(':')?;
+            Some(crate::timers::act_on(app, verb, id.parse().ok()?))
+        }
         "open" => {
             let _ = app.opener().open_path(arg, None::<&str>);
             None

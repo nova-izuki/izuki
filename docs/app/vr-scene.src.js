@@ -2816,8 +2816,9 @@ export async function start({ mode, session, api, tint }) {
   }
   // Paused: the card stays up showing what's left; `paused` holds those ms.
   function timerPause() {
-    if (!timerUi.until || timerUi.doneAt) return false;
-    timerUi.paused = Math.max(1000, timerUi.until - performance.now());
+    const left = timerUi.until - performance.now();
+    if (!timerUi.until || timerUi.doneAt || left <= 0) return false;
+    timerUi.paused = left;
     timerUi.until = 0;
     drawTimer(timerUi.paused);
     return true;

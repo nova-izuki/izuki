@@ -1088,7 +1088,7 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if let Some(ask) = crate::timers::parse(&said) {
         // "Cancel the check in with Solomon timer" with no timer running is
         // a reminder, called a timer.
-        if matches!(ask, crate::timers::Ask::Cancel(_)) && !crate::timers::any() {
+        if matches!(&ask, crate::timers::Ask::Cancel(l) if !crate::timers::has(l)) {
             if let Some(reply) = crate::reminders::cancel_request(&said) {
                 return Some(reply);
             }

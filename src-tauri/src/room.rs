@@ -214,7 +214,7 @@ fn promises_work(reply: &str) -> bool {
     let t = reply.to_lowercase().replace('’', "'");
     [
         "stay tuned", "i'll report back", "i'll get back to you", "i'll let you know", "i'm on it", "i am on it", "i'll review",
-        "i'll check", "i'll scan", "i'll look into", "i'll keep an eye", "i'll report", "i'll send",
+        "i'll check", "i'll scan", "i'll look into", "i'll keep an eye",
     ]
     .iter()
     .any(|w| t.contains(w))
