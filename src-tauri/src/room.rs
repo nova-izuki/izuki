@@ -172,12 +172,15 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
     let mut reply = crate::chat::complete_with_web(&messages, seed, false, &|_| {})?;
     // Said it's checking, or has checked, with nothing run: asked once to say
     // it honestly (owner's room, Dec 21: a made-up "I've finished the checks").
-    if take_do(&reply).1.is_none() && claims_work(&reply) {
+    // A real check posted here just now ("check on Izuki") may be talked about.
+    // shortcut: only the bug check counts as a result; extend if other actions post results to recognise.
+    let checked = recent.iter().rev().take(6).any(|m| m.from == IZUKI && (m.text.starts_with("I checked my own log") || m.text.starts_with("Bug check of my own log")));
+    if !checked && take_do(&reply).1.is_none() && claims_work(&reply) {
         messages.push(serde_json::json!({ "role": "assistant", "content": reply }));
-        messages.push(serde_json::json!({ "role": "user", "content": "That reply says you did or are doing work, but you ran nothing: [DO: …] is the only way you act, and the room shows no result. Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now." }));
+        messages.push(serde_json::json!({ "role": "user", "content": "That reply says you checked, tested or are doing work on the PC, but no action ran: [DO: …] is the only way you act there, and the room shows no result. (A web search you just did is fine to report.) Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now." }));
         reply = crate::chat::complete_with_web(&messages, seed + 1, false, &|_| {})
             .ok()
-            .filter(|r| take_do(r).1.is_some() || !claims_work(r))
+            .filter(|r| !r.trim().is_empty() && (take_do(r).1.is_some() || !claims_work(r)))
             .unwrap_or_else(|| NOT_RUN.into());
     }
     let (rest, todo) = take_do(&reply);
@@ -193,6 +196,7 @@ fn claims_work(reply: &str) -> bool {
     let t = reply.to_lowercase().replace('’', "'");
     [
         "finished the check", "finished checking", "i've tested", "i tested", "i've run", "checking the bug", "checking now",
+        "i checked the log", "i've checked the", "i have checked the", "i checked everything", "i checked all",
         "stay tuned", "no bugs to report", "behaving as intended", "i'll report back", "i'll get back to you", "i'll let you know",
         "i'm on it", "i am on it",
     ]
@@ -927,6 +931,7 @@ mod tests {
         assert!(claims_work("Hey Solomon! I’ve finished the checks. All features are behaving as intended."));
         assert!(claims_work("I'm on it—checking the bugs now. Stay tuned!"));
         assert!(!claims_work("Hey! How can I help today?"));
+        assert!(claims_work("I checked the logs; all is fine."));
         assert!(!claims_work("Here's what I found on the web: it rains tomorrow."), "a search answer is fine");
         assert_eq!(super::direct_ask("Ask ChatGPT what a black hole is"), Some(("ChatGPT", "what a black hole is".to_string())));
         assert_eq!(super::direct_ask("hey izuki, ask claude to write a haiku about rain"), Some(("Claude", "write a haiku about rain".to_string())));

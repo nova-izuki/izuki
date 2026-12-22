@@ -61,7 +61,14 @@ pub fn parse(said: &str) -> Option<Ask> {
     if ["cancel", "stop", "delete", "remove", "clear", "turn off"].iter().any(|w| s.starts_with(w) || s.contains(&format!(" {w} "))) {
         return Some(Ask::Cancel(label));
     }
-    if ["what timer", "which timer", "my timers", "any timer", "list timer", "list my timer", "show my timer", "timers running", "timers do i have"].iter().any(|w| s.contains(w)) {
+    // Whole words only ("set a playlist timer for 10 minutes" starts one),
+    // and a duration means it's a new timer.
+    let padded = format!(" {s} ");
+    if duration_in(s).is_none()
+        && ["what timer", "which timer", "my timers", "any timer", "list timer", "list my timer", "show my timer", "timers running", "timers do i have"]
+            .iter()
+            .any(|w| padded.contains(&format!(" {w}")))
+    {
         return Some(Ask::List);
     }
     if s.contains("how long") || s.contains("how much time") || s.contains("left on") || s.contains("time left") {
@@ -256,6 +263,7 @@ mod tests {
         assert_eq!(parse("how long is left on the timer"), Some(Ask::Left(None)));
         assert_eq!(parse("what timers do i have"), Some(Ask::List));
         assert_eq!(parse("any timers running?"), Some(Ask::List));
+        assert_eq!(parse("set a playlist timer for 10 minutes"), Some(Ask::Start { secs: 600, label: "Playlist".into() }));
         assert_eq!(parse("open notepad"), None);
         assert_eq!(parse("what is a timer in electronics"), None);
         assert_eq!(pretty(750), "12 minutes 30 seconds");

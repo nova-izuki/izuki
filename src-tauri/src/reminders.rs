@@ -87,7 +87,9 @@ fn write(all: &[Reminder]) {
 pub fn is_list_question(said: &str) -> bool {
     let t = said.to_lowercase();
     ["what reminders", "which reminders", "my reminders", "any reminders", "list reminders", "list my reminders", "show reminders", "reminders do i have"].iter().any(|w| t.contains(w))
-        && !["cancel", "delete", "remove", "clear", "remind me"].iter().any(|w| t.contains(w))
+        // Cancelling (cancel_request's words), and another app's reminders, aren't this list.
+        && !["cancel", "delete", "remove", "clear", "unset", "get rid", "don't remind", "dont remind", "no need", "stop", "remind me"].iter().any(|w| t.contains(w))
+        && !["todoist", "calendar", "google", "outlook", "ticktick", "notion", "microsoft", "iphone", "phone"].iter().any(|w| t.contains(w))
 }
 
 /// Every reminder, one line each, or how to add one.
@@ -708,6 +710,8 @@ mod tests {
         assert!(is_list_question("Hey Nova, any reminders today?"));
         assert!(!is_list_question("remind me to check my reminders at 6"));
         assert!(!is_list_question("cancel my reminders"));
+        assert!(!is_list_question("unset my reminders"));
+        assert!(!is_list_question("what reminders do i have in todoist"), "Todoist's own list");
     }
 
     #[test]
