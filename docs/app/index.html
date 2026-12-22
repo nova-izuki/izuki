@@ -5665,7 +5665,7 @@
   /** What useRecorder was before a headset asked for recording (put back on the way out). */
   let recorderBefore = null;
   /** Anything heard in this listening session? A tap before words is "talk", not "done". */
-  let listenStartedAt = 0;
+  let heardInListen = false, listenStartedAt = 0;
 
   function stopTalking(message) {
     talking = false;
@@ -5691,6 +5691,8 @@
   function listen() {
     if (!talking || busy || manualPlayback) return;
     if (!turnOpen()) turnStart(turnSource);
+    heardInListen = false;
+    waitingForTap = false;
     listenStartedAt = Date.now();
     // A wake whose own audio was unavailable leaves a voice check pending.
     // Recognized text alone cannot prove the speaker, so force a recording
@@ -5714,6 +5716,7 @@
     recog.interimResults = true;
     recog.onresult = (e) => {
       heardAny = true;
+      heardInListen = true;
       let interim = "";
       final = "";
       for (const r of e.results) (r.isFinal ? (final += r[0].transcript) : (interim += r[0].transcript));
@@ -5724,7 +5727,7 @@
     recog.onerror = (e) => { failed = e.error; if (e.error !== "no-speech" && e.error !== "aborted") note("speech recognition: " + e.error); };
     recog.onend = () => {
       recog = null;
-      if (!talking) return;
+      if (!talking || waitingForTap) return;
       if (failed === "not-allowed") return stopTalking("Allow the microphone for Izuki, then tap Call again.");
       if (["service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(failed)) {
         if (canHear()) { useRecorder = true; return record(); }
@@ -5809,11 +5812,13 @@
   async function listenNative() {
     const my = ++earSeq;
     waitingForTap = false;
+    heardInListen = false;
     listenStartedAt = Date.now();
     setOrb("listening");
     setStatus("");
     const r = await window.IzukiNative.listen((words) => {
       if (my !== earSeq || !talking) return;
+      if (words.trim()) heardInListen = true;
       liveHeard(words);
       turnMark("heard");
       IzukiOrb.kick(0.55);
@@ -6301,6 +6306,22 @@
       setOrb("listening");
       return;
     }
+    // The stop key before any words: put the mic down and wait for a tap, the
+    // same rest a quiet call reaches. (Stopping the recognizer instead just
+    // started it again on the web, and Android ignored an empty stop.)
+    if (talking && !busy && orbState === "listening" && !heardInListen) {
+      earSeq++; // a native result still on its way is dropped
+      waitingForTap = true;
+      missed = 0;
+      if (window.IzukiNative?.canListen?.()) void window.IzukiNative.stopListening();
+      try { recog?.abort(); } catch {}
+      liveHeard("");
+      setOrb("");
+      setStatus("Tap the orb when you want to talk.");
+      return;
+    }
+    // Parked (after a quiet spell or the stop key): a tap listens again.
+    if (talking && !busy && waitingForTap) { setStatus(""); turnSource = "tap"; listen(); return; }
     if (window.IzukiNative?.canListen?.() && useNativeEars) {
       // Waiting after a quiet spell: listen now. Listening: "I'm done", the words so far count.
       if (talking && !busy && (waitingForTap || orbState !== "listening")) { setStatus(""); turnSource = "tap"; listen(); return; }

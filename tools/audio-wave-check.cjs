@@ -175,7 +175,7 @@ assert.ok(loud.arcs.some((a) => flowColors.includes(a.fill)), "beads wear the ap
 assert.ok(loud.arcs.some((a) => a.fill === "rgba(255,255,255,0.94)"), "beads have a bright core");
 assert.ok(spreadOf(loud) > spreadOf(quiet) + 4, `a loud voice lifts the strands (${spreadOf(quiet).toFixed(1)} -> ${spreadOf(loud).toFixed(1)})`);
 const bigBeads = (probe) => probe.arcs.filter((a) => a.r > 4 && flowColors.includes(a.fill)).length;
-assert.ok(bigBeads(loud) >= bigBeads(quiet), "the beads swell with the voice");
+assert.ok(bigBeads(loud) > bigBeads(quiet), `the beads swell with the voice (${bigBeads(quiet)} -> ${bigBeads(loud)})`);
 // Two frames on one canvas: motion is kept per canvas between frames.
 const twoFrames = (a, b) => {
   const probe = flowProbe();
