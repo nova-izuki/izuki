@@ -112,15 +112,20 @@ pub fn top_today(n: usize) -> Vec<(String, u64)> {
 /// The question is about time at the PC: an app or site ("on YouTube"), the
 /// PC or screen itself. "How long is a week" or "my commute yesterday" is not.
 fn on_screen(s: &str) -> bool {
-    on_screen_words(s) || with(|d| d.values().flat_map(|day| day.keys()).any(|k| mentions(s, k)))
+    on_screen_words(s) || with(|d| d.values().flat_map(|day| day.keys()).any(|k| in_use(s, k)))
+}
+
+/// The app or site is named as something used: "on Netflix", "watching
+/// Netflix", "using Word". A bare name is not ("a zoom call", "a steam engine
+/// using coal").
+fn in_use(s: &str, name: &str) -> bool {
+    ["on", "in", "using", "use", "used", "watching", "watch", "playing", "browsing"].iter().any(|cue| mentions(s, &format!("{cue} {name}")))
 }
 
 /// The words alone (no counted apps): what the tests can check without data.
 fn on_screen_words(s: &str) -> bool {
-    let words = ["my pc", "my computer", "my laptop", "the pc", "the computer", "my screen", "on screen", "on the screen", "apps", "app ", "online", "on youtube", "on my phone", "playing", "gaming", "browsing", "on the internet", "on social media", "on the web"];
-    // A name alone is too loose ("how long is a zoom call"); with a usage cue it's screen time.
-    let used = [" on ", "spend", "spent", "using", " use "].iter().any(|c| s.contains(c));
-    words.iter().any(|w| s.contains(w)) || used && SITES.iter().chain(APPS).any(|(_, n)| mentions(s, n))
+    let words = ["my pc", "my computer", "my laptop", "the pc", "the computer", "my screen", "on screen", "on the screen", "apps", "app ", "online", "on youtube", "on my phone", "playing games", "video games", "gaming", "browsing", "on the internet", "on social media", "on the web"];
+    words.iter().any(|w| s.contains(w)) || SITES.iter().chain(APPS).any(|(_, n)| in_use(s, n))
 }
 
 pub fn is_question(said: &str) -> bool {
@@ -226,6 +231,12 @@ mod tests {
         assert!(on_screen_words("how long have i been on my pc today"));
         assert!(on_screen_words("how long was i on netflix today"));
         assert!(!on_screen_words("how long is a zoom call"));
+        assert!(on_screen_words("how long was i watching netflix today"));
+        assert!(on_screen_words("how much time did i spend on discord"));
+        assert!(!on_screen_words("how long does a steam engine run using coal"));
+        assert!(!on_screen_words("how long did i spend playing football"));
+        assert!(on_screen_words("how long have i been playing games today"));
+        assert!(in_use("how long was i in zoom today", "Zoom") && !in_use("how long is a zoom call", "Zoom"), "recorded names need the same cue");
         let mut t = BTreeMap::new();
         t.insert("YouTube".to_string(), 5400);
         t.insert("Word".to_string(), 1800);

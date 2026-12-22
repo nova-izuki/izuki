@@ -33,8 +33,11 @@ const FRESH_AFTER_MS = 15 * 60_000;
  */
 export function forAi(content: string): string {
   if (content.startsWith("Open now (")) return "(I listed the apps open on the PC.)";
-  // Greedy to the line's last quote: a quote inside the name can't end it early.
-  return content.replace(/Wi-Fi "[^\n]*"/g, "Wi-Fi (its name)");
+  // Only the two shapes of Izuki's own network reply (instant.rs network_line),
+  // never the person's words; greedy, so a quote inside the name can't end it early.
+  return content
+    .replace(/^(You're online, on the Wi-Fi )"[^\n]*"(\.)$/, "$1(its name)$2")
+    .replace(/^(You're on the Wi-Fi )"[^\n]*"(, but it isn't reaching the internet)/, "$1(its name)$2");
 }
 
 export function remember(role: Turn["role"], content: string) {
