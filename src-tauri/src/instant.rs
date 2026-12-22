@@ -51,6 +51,7 @@ pub enum Tell {
     Memory,
     Uptime,
     Network,
+    Specs,
 }
 
 /// The command in `said`, and the few words said back — or `None` when it's
@@ -185,6 +186,13 @@ pub fn parse(said: &str) -> Option<(Act, &'static str)> {
         | "which wifi am i on" | "which wi fi am i on" | "what wifi am i connected to" | "what wi fi am i connected to"
         | "what network am i on" | "what network am i connected to" | "check my internet" | "check my connection"
         | "check my wifi" | "check my wi fi" | "internet status" | "wifi status" | "wi fi status" => (Act::Tell(Tell::Network), "One moment."),
+        "what are my specs" | "what are my pc specs" | "what are my computer specs" | "my specs" | "my pc specs" | "pc specs"
+        | "computer specs" | "system info" | "about my pc" | "what's in my pc" | "whats in my pc" | "what cpu do i have"
+        | "what processor do i have" | "which cpu do i have" | "which processor do i have" | "what gpu do i have"
+        | "what graphics card do i have" | "which graphics card do i have" | "which gpu do i have"
+        | "what version of windows do i have" | "what version of windows am i running" | "what version of windows am i on"
+        | "what windows version do i have" | "which windows version do i have" | "what windows do i have"
+        | "which windows do i have" | "what windows am i on" | "what windows am i running" => (Act::Tell(Tell::Specs), "One moment."),
         "full screen" | "fullscreen" | "make it full screen" | "go full screen" | "exit full screen"
         | "leave full screen" | "exit fullscreen" | "make it fullscreen" => (Act::FullScreen, "Full screen."),
 
@@ -407,6 +415,7 @@ pub fn spoken(act: Act) -> Option<String> {
         Act::Tell(Tell::Memory) => Some(memory_line()),
         Act::Tell(Tell::Uptime) => Some(uptime_line()),
         Act::Tell(Tell::Network) => Some(network_line(crate::brain::online(), wifi_name().as_deref())),
+        Act::Tell(Tell::Specs) => Some(specs_line()),
         _ => None,
     }
 }
@@ -448,6 +457,73 @@ fn uptime_line() -> String {
 #[cfg(not(windows))]
 fn uptime_line() -> String {
     "I can only read that on Windows.".into()
+}
+
+/// A text value under HKEY_LOCAL_MACHINE ("" when missing).
+#[cfg(windows)]
+fn machine_text(key: &str, name: &str) -> String {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let mut buf = [0u16; 256];
+    let mut size = (buf.len() * 2) as u32;
+    let ok = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) };
+    if ok.is_err() {
+        return String::new();
+    }
+    let n = (size as usize / 2).saturating_sub(1).min(buf.len());
+    String::from_utf16_lossy(&buf[..n]).trim().to_string()
+}
+
+/// "What are my specs?" — Windows, processor, memory and graphics card, read
+/// from this PC (the same reading the offline-AI picker uses for the card).
+#[cfg(windows)]
+fn specs_line() -> String {
+    const NT: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let build: u32 = machine_text(NT, "CurrentBuildNumber").parse().unwrap_or(0);
+    let pc = crate::localai::detect();
+    windows_specs(
+        build,
+        &machine_text(NT, "EditionID"),
+        &machine_text(NT, "DisplayVersion"),
+        &machine_text(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString"),
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
+        pc.ram_gb,
+        &pc.gpu,
+        pc.vram_gb,
+    )
+}
+
+#[cfg(not(windows))]
+fn specs_line() -> String {
+    "I can only read that on Windows.".into()
+}
+
+/// The specs in words. Windows 11 still calls itself "Windows 10" in the
+/// registry's product name, so the build number decides (22000 and up is 11).
+#[allow(clippy::too_many_arguments)]
+fn windows_specs(build: u32, edition: &str, version: &str, cpu: &str, threads: usize, ram_gb: f64, gpu: &str, vram_gb: f64) -> String {
+    let mut win = if build >= 22000 { "Windows 11".to_string() } else if build > 0 { "Windows 10".to_string() } else { "Windows".to_string() };
+    let edition = match edition { "Professional" => "Pro", "Core" => "Home", e => e };
+    if !edition.is_empty() {
+        win = format!("{win} {edition}");
+    }
+    match (version.is_empty(), build) {
+        (false, b) if b > 0 => win = format!("{win} (version {version}, build {b})"),
+        (true, b) if b > 0 => win = format!("{win} (build {b})"),
+        _ => {}
+    }
+    let mut parts = vec![win];
+    let cpu = cpu.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !cpu.is_empty() {
+        parts.push(if threads > 0 { format!("{cpu} ({threads} threads)") } else { cpu });
+    }
+    if ram_gb > 0.0 {
+        parts.push(format!("{:.0} GB of memory", ram_gb));
+    }
+    if !gpu.trim().is_empty() {
+        parts.push(if vram_gb >= 1.0 { format!("{} ({:.0} GB)", gpu.trim(), vram_gb) } else { gpu.trim().to_string() });
+    }
+    format!("Your PC: {}.", parts.join(" · "))
 }
 
 /// The Wi-Fi this PC is on, from Windows itself (`netsh wlan show interfaces`);
@@ -723,6 +799,13 @@ mod tests {
         assert_eq!(network_line(true, Some("Home 5G")), "You're online, on the Wi-Fi \"Home 5G\".");
         assert!(network_line(false, Some("Home 5G")).contains("isn't reaching the internet"));
         assert!(network_line(false, None).starts_with("You're offline"));
+        assert_eq!(act("what version of Windows am I running?"), Some(Act::Tell(Tell::Specs)));
+        assert_eq!(act("what graphics card do i have"), Some(Act::Tell(Tell::Specs)));
+        assert_eq!(
+            windows_specs(26100, "Professional", "24H2", "AMD Ryzen 7   5800X 8-Core Processor", 16, 31.9, "NVIDIA GeForce RTX 3060", 12.0),
+            "Your PC: Windows 11 Pro (version 24H2, build 26100) · AMD Ryzen 7 5800X 8-Core Processor (16 threads) · 32 GB of memory · NVIDIA GeForce RTX 3060 (12 GB)."
+        );
+        assert_eq!(windows_specs(19045, "Core", "", "", 0, 0.0, "", 0.0), "Your PC: Windows 10 Home (build 19045).");
         assert_eq!(act("how much ram am i using"), Some(Act::Tell(Tell::Memory)));
         assert_eq!(act("how much ram do i have"), Some(Act::Tell(Tell::Memory)));
         assert_eq!(act("how long has my pc been on"), Some(Act::Tell(Tell::Uptime)));
