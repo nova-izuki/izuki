@@ -284,6 +284,24 @@ findings are leads to check, not orders. The shared log for the milestone is
   Close your own test copy when you finish, and never close another
   assistant's without asking it first.
 
+## Look and feel (owner, 2026-12-22)
+
+Izuki should look premium, classy and well made. It must never look like an
+AI made it. Anything in the UI that reads as "AI-generated" gets removed or
+redesigned:
+- neon cyan → violet → magenta gradients;
+- glows, blooms and drop-shadow halos;
+- sparkle icons (✨) and "magic" wording;
+- beads or strands of light, and glossy orbs used as decoration.
+Prefer one quiet ink from the theme, fine lines, real data and calm motion.
+
+- **The mic while you speak** is thin voice bars on every surface (PC, phone,
+  VR): one bar per real moment of the voice, mirrored on a centre line,
+  flowing left from the newest at the right. Silence is a still row of dots.
+  It is drawn once, by `drawVoice` in `docs/app/pillars.js`. Don't add another
+  mic look.
+- Nothing moves without a real signal: no idle wiggle, no pretend audio.
+
 ## How to write for the owner
 The owner isn't a programmer. Release notes, UI text and messages are plain
 English: short sentences, no jargon, and say what the user will notice.
