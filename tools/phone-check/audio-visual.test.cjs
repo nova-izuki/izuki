@@ -160,7 +160,7 @@ check(/import\('\.\/pillars\.js'\)/.test(orb) && /pillarsLib\.drawPillars/.test(
 check(/export function drawPillars/.test(pillars), "the pillar renderer is one shared implementation");
 check(/export function drawVoice/.test(pillars) && !/export function drawFlow/.test(pillars), "the voice bars are one shared drawing too");
 check(/ctx\.roundRect\(x, y, barW, bh, rad\)/.test(pillars), "every bar has a rounded cap");
-check(/ctx\.roundRect\(x - 1, y - 1, barW \+ 2, bh \+ 2, rad \+ 1\)/.test(pillars), "the bloom is one wider copy, not a shadow per bar");
+check(!/createLinearGradient|PILLAR_COLORS|bloom/.test(pillars.slice(0, pillars.indexOf("export function drawVoice"))), "the pillars are one quiet ink: no gradient, no bloom");
 check(/if \(o\.muted\)/.test(pillars) && /roundRect\(0, mid - 1, w, 2, 1\)/.test(pillars), "muted is a still rule in the same renderer");
 check(/const LOOKS = \["auto", "bars", "current", "minimal", "off"\]/.test(orb), "one setting covers every surface");
 check(/function paintMinimal/.test(orb), "the minimal line is a real choice");

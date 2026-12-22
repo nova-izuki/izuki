@@ -4,6 +4,7 @@ Codex and Freebuff: add one line per change you pushed. Write it in plain
 words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - While the mic listens, thin voice bars flow across the Talk box, the quick-ask box, the Team room, the phone call and VR, each bar a real moment of your voice, in one quiet colour that matches light and dark themes. Silence is a still row of dots. No more round orb. [Freebuff, Claude]
+- The other sound bars (the Island's music bars, the quick-ask strip, the hold-to-talk chip, the phone's Vertical waveform and the TV) lose the neon cyan-to-pink gradient and glow: one quiet colour that follows your theme, and they stand still when there is no sound instead of wiggling. [Claude]
 
 - When every free AI is busy for a moment, a PC task now waits it out (up to 90 seconds, with a countdown) and carries on, instead of stopping after two tries and asking you to say "keep going". [Claude]
 - Edit your last message, like ChatGPT: the pencil next to it on the Talk tab (or More → Edit my question on the phone) puts your words back in the box and takes that question and its answer out, so you can fix it and send again. [Claude]

@@ -329,8 +329,8 @@
     if (!pillarsLib) { ctx.clearRect(0, 0, w, h); return; }
     const live = mode === "listening" || mode === "speaking";
     // One renderer, shared with the desktop Island, the hold-to-talk cursor,
-    // the desktop chat and the TV. Only the measured history and the palette
-    // are ours; the geometry and motion live in pillars.js.
+    // the desktop chat and the TV. Only the measured history is ours; the
+    // ink is the page's text colour; the geometry and motion live in pillars.js.
     pillarsLib.drawPillars(ctx, {
       width: w,
       height: h,
@@ -341,7 +341,6 @@
         return live ? Math.max(history[at], history[earlier] * 0.85) : 0;
       },
       bands: { low: bandNow("low", now), mid: bandNow("mid", now), high: bandNow("high", now) },
-      colors: [mix[1], mix[0], mix[3], mix[2]].map((col) => rgba(col, 0.93)),
       live,
       muted: muted && mode === "speaking",
       thinking: mode === "thinking",

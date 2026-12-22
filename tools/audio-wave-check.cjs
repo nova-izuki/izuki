@@ -87,9 +87,8 @@ assert.equal(readMicLevel(2000).level, 0, "a bad reading settles to silence");
 setMicLevel(4, 3000);
 assert.equal(readMicLevel(3000).level, 1, "a loud reading is clamped");
 
-// Pillars wear the gradient at every size. Short strips (the chat waveform,
-// 24 px high) used to be painted in the canvas's default black because the
-// fill style was only set inside the bloom branch.
+// Pillars are one quiet ink at every size (never the canvas's default black,
+// never a neon gradient), and with no sound they stand still.
 const pillarsSource = fs.readFileSync(path.join(root, "docs/app/pillars.js"), "utf8");
 const pillarsJs = ts.transpileModule(pillarsSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, allowJs: true },
@@ -99,7 +98,6 @@ const pillars = { exports: {} };
 new Function("exports", "module", pillarsJs)(pillars.exports, pillars);
 for (const size of [{ width: 44, height: 16 }, { width: 156, height: 24 }]) {
   const fills = [];
-  const gradient = { addColorStop() {} };
   const fake = {
     globalAlpha: 1,
     fillStyle: "#000",
@@ -107,7 +105,7 @@ for (const size of [{ width: 44, height: 16 }, { width: 156, height: 24 }]) {
     beginPath() {},
     roundRect() {},
     fill() { fills.push(fake.fillStyle); },
-    createLinearGradient() { return gradient; },
+    createLinearGradient() { throw new Error("the pillars use one ink, no gradient"); },
   };
   pillars.exports.drawPillars(fake, {
     width: size.width,
@@ -116,11 +114,22 @@ for (const size of [{ width: 44, height: 16 }, { width: 156, height: 24 }]) {
     barWidth: 2,
     live: true,
     sample: () => 0.5,
-    colors: pillars.exports.PILLAR_COLORS,
+    ink: "rgb(10, 20, 30)",
     state: {},
   });
-  assert.ok(fills.length >= 9, `pillars draw bars at ${size.width}×${size.height}`);
-  assert.ok(fills.every((f) => f === gradient), `pillars wear their gradient at ${size.width}×${size.height}, not black`);
+  assert.equal(fills.length, 9, `one bar each, no bloom copies, at ${size.width}×${size.height}`);
+  assert.ok(fills.every((f) => f === "rgb(10, 20, 30)"), `pillars wear the one ink at ${size.width}×${size.height}`);
+}
+{
+  const frame = (time) => {
+    const rects = [];
+    const fake = { globalAlpha: 1, fillStyle: "", clearRect() {}, beginPath() {}, fill() {}, roundRect(...a) { rects.push(a.join(",")); } };
+    const state = {};
+    for (let k = 0; k < 20; k++) pillars.exports.drawPillars(fake, { width: 156, height: 24, live: false, time: time + k, state });
+    return rects.slice(-20).join("|");
+  };
+  assert.equal(frame(0), frame(37.3), "silent pillars do not wiggle on a timer");
+  assert.equal(pillars.exports.PILLAR_COLORS, undefined, "the neon pillar gradient is gone");
 }
 
 

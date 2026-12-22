@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useRef } from "react";
 import { EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, clamp01, readMicLevel, smoothLevel } from "../lib/audioVisual";
-import { PILLAR_COLORS, drawPillars, drawVoice } from "../../docs/app/pillars.js";
+import { drawPillars, drawVoice } from "../../docs/app/pillars.js";
 
 /**
  * Hold-to-talk, the HeyClicky way: while the talk key is held, a tiny live
@@ -18,25 +18,6 @@ import { PILLAR_COLORS, drawPillars, drawVoice } from "../../docs/app/pillars.js
 const CHIP = { bars: 11, width: 44, height: 16, barWidth: 3, gain: 1.5 };
 
 export type TalkWaveState = "listening" | "loading";
-
-/** Theme colours for the pillars (violet → blue → mint by default), with the
- *  IZUKI gradient as a fallback when the colour settings are not readable. */
-function waveColors(): string[] {
-  try {
-    const css = getComputedStyle(document.documentElement);
-    const read = (name: string) => {
-      const v = css.getPropertyValue(name).trim();
-      return v ? `rgb(${v})` : "";
-    };
-    const a = read("--izk-a");
-    const b = read("--izk-b");
-    const c = read("--izk-c");
-    if (a && b && c) return [a, c, b, c];
-  } catch {
-    /* keep the default gradient */
-  }
-  return PILLAR_COLORS;
-}
 
 /**
  * One smoothed measured voice level for the waves: same-window speech first,
@@ -88,7 +69,6 @@ export const CursorWave = forwardRef<
     element.width = Math.round(width * dpr);
     element.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const colors = waveColors();
     const levels = new LiveLevels(28);
     let raf = 0;
     let last = 0;
@@ -105,7 +85,6 @@ export const CursorWave = forwardRef<
         count: bars,
         barWidth,
         sample: levels.step(now),
-        colors,
         live: true,
         gain,
         time: now / 1000,
