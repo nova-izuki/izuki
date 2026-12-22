@@ -1,7 +1,8 @@
 //! Timers — "Hey Nova, set a timer for 10 minutes", "pasta timer 12
 //! minutes", "timer for the laundry, 45 minutes". Each one counts down on
 //! the Island; when it's done Izuki chimes and says so out loud. Several can
-//! run at once. "How long's left on the pasta?", "cancel the timer".
+//! run at once. "How long's left on the pasta?", "pause the timer",
+//! "cancel the timer".
 
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,9 @@ struct Timer {
 }
 
 static TIMERS: Mutex<Vec<Timer>> = Mutex::new(Vec::new());
+/// Paused timers: their name and the seconds they had left. A paused
+/// timer's sleeping thread finds its id gone and stays quiet.
+static PAUSED: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Running {
@@ -25,6 +29,11 @@ pub struct Running {
     pub label: String,
     pub left: u64,
     pub total: u64,
+}
+
+/// Any timer at all, running or paused.
+pub fn any() -> bool {
+    !running().is_empty() || !PAUSED.lock().is_empty()
 }
 
 /// The timers running now, soonest first (for the Island).
@@ -47,6 +56,8 @@ pub enum Ask {
     Left(Option<String>),
     /// "What timers do I have?"
     List,
+    Pause(Option<String>),
+    Resume(Option<String>),
 }
 
 /// What a timer request wants, or None when it isn't one.
@@ -58,6 +69,12 @@ pub fn parse(said: &str) -> Option<Ask> {
         return None;
     }
     let label = label_in(s);
+    if ["pause", "hold"].iter().any(|w| s.starts_with(w)) {
+        return Some(Ask::Pause(label));
+    }
+    if ["resume", "unpause", "continue", "carry on with"].iter().any(|w| s.starts_with(w)) {
+        return Some(Ask::Resume(label));
+    }
     if ["cancel", "stop", "delete", "remove", "clear", "turn off"].iter().any(|w| s.starts_with(w) || s.contains(&format!(" {w} "))) {
         return Some(Ask::Cancel(label));
     }
@@ -134,7 +151,7 @@ fn split_num(w: &str) -> (String, String) {
 
 /// "pasta timer", "timer for the pasta", "laundry timer" → "Pasta"/"Laundry".
 fn label_in(s: &str) -> Option<String> {
-    const SKIP: &[&str] = &["a", "an", "the", "my", "set", "start", "make", "cancel", "stop", "how", "long", "is", "left", "on", "for", "of", "please", "new", "another", "minute", "minutes", "hour", "hours", "second", "seconds", "and", "half"];
+    const SKIP: &[&str] = &["a", "an", "the", "my", "set", "start", "make", "cancel", "stop", "pause", "resume", "unpause", "continue", "hold", "how", "long", "is", "left", "on", "for", "of", "please", "new", "another", "minute", "minutes", "hour", "hours", "second", "seconds", "and", "half"];
     let clean = |w: &str| -> Option<String> {
         let w = w.trim_matches(|c: char| !c.is_alphabetic());
         (w.len() > 2 && !SKIP.contains(&w) && w.parse::<f64>().is_err() && !w.chars().next().is_some_and(|c| c.is_ascii_digit()))
@@ -197,6 +214,11 @@ fn missing(label: &Option<String>) -> String {
     }
 }
 
+/// A timer's name fits what was said (no name: any timer).
+fn matches(timer: &str, label: &Option<String>) -> bool {
+    label.as_ref().map_or(true, |l| timer.to_lowercase().contains(&l.to_lowercase()))
+}
+
 fn find(label: &Option<String>) -> Option<Timer> {
     let now = Instant::now();
     let t = TIMERS.lock();
@@ -237,18 +259,51 @@ pub fn run(app: &AppHandle, ask: Ask) -> String {
                 TIMERS.lock().retain(|x| x.id != t.id);
                 format!("Cancelled the {} timer.", t.label.trim_end_matches(" timer"))
             }
+            None => {
+                let mut paused = PAUSED.lock();
+                match paused.iter().position(|(l, _)| matches(l, &label)) {
+                    Some(i) => format!("Cancelled the {} timer.", paused.remove(i).0.trim_end_matches(" timer")),
+                    None => {
+                        drop(paused);
+                        missing(&label)
+                    }
+                }
+            }
+        },
+        Ask::Pause(label) => match find(&label) {
+            Some(t) => {
+                TIMERS.lock().retain(|x| x.id != t.id);
+                let left = t.ends.saturating_duration_since(Instant::now()).as_secs().max(1);
+                PAUSED.lock().push((t.label.clone(), left));
+                format!("Paused the {} timer with {} left. Say \"resume my timer\" to carry on.", t.label.trim_end_matches(" timer"), pretty(left))
+            }
             None => missing(&label),
         },
+        Ask::Resume(label) => {
+            let found = {
+                let mut paused = PAUSED.lock();
+                paused.iter().position(|(l, _)| matches(l, &label)).map(|i| paused.remove(i))
+            };
+            match found {
+                Some((l, secs)) => {
+                    run(app, Ask::Start { secs, label: l.clone() });
+                    format!("Resumed the {} timer: {} left.", l.trim_end_matches(" timer"), pretty(secs))
+                }
+                None => "There's no paused timer.".into(),
+            }
+        }
         Ask::List => {
             let now = Instant::now();
             let mut running: Vec<Timer> = TIMERS.lock().iter().filter(|x| x.ends > now).cloned().collect();
             running.sort_by_key(|x| x.ends);
-            if running.is_empty() {
+            let paused = PAUSED.lock().clone();
+            if running.is_empty() && paused.is_empty() {
                 return "There's no timer running.".into();
             }
             running
                 .iter()
                 .map(|t| format!("⏲️ {}: {} left", capital(t.label.trim_end_matches(" timer")), pretty(t.ends.saturating_duration_since(now).as_secs())))
+                .chain(paused.iter().map(|(l, secs)| format!("⏸️ {}: {} left, paused", capital(l.trim_end_matches(" timer")), pretty(*secs))))
                 .collect::<Vec<_>>()
                 .join("\n")
         }
@@ -280,6 +335,9 @@ mod tests {
         assert_eq!(parse("set a timer for 2 minutes called tea"), Some(Ask::Start { secs: 120, label: "Tea".into() }));
         assert_eq!(parse("stop the tea timer"), Some(Ask::Cancel(Some("Tea".into()))));
         assert_eq!(parse("which timers are set for 10 minutes"), Some(Ask::List));
+        assert_eq!(parse("pause my timer"), Some(Ask::Pause(None)));
+        assert_eq!(parse("pause the tea timer"), Some(Ask::Pause(Some("Tea".into()))));
+        assert_eq!(parse("resume the timer"), Some(Ask::Resume(None)));
         assert_eq!(parse("set a timer for 2 minutes called éclair"), Some(Ask::Start { secs: 120, label: "Éclair".into() }));
         assert_eq!(parse("how long is left on the timer"), Some(Ask::Left(None)));
         assert_eq!(parse("what timers do i have"), Some(Ask::List));
