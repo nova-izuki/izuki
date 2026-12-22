@@ -117,7 +117,7 @@ fn record_start() -> Result<String> {
         }
     }
     let Some(ff) = ffmpeg() else {
-        return Ok("Screen recording needs FFmpeg, a free tool (about 100 MB). Say “install ffmpeg” and I'll set it up, then ask me to record again.".into());
+        return Ok("Screen recording needs FFmpeg, a free tool (about 100 MB). Install it with “winget install Gyan.FFmpeg” (or from ffmpeg.org), then ask me to record again.".into());
     };
     let dir = dirs::video_dir().ok_or_else(|| anyhow!("no Videos folder"))?.join("Izuki Recordings");
     std::fs::create_dir_all(&dir)?;
@@ -147,7 +147,7 @@ fn record_start() -> Result<String> {
             }
         }
     });
-    Ok("Recording your screen 🔴 — say “stop recording” when you're done.".into())
+    Ok("Recording your screen 🔴 — say “stop recording” or tap Stop recording on the Island when you're done.".into())
 }
 
 fn record_stop() -> Result<String> {
@@ -174,6 +174,16 @@ fn record_stop() -> Result<String> {
     Ok(format!("Saved your {} recording to Videos › Izuki Recordings.", if secs >= 60 { format!("{} min {} s", secs / 60, secs % 60) } else { format!("{secs} s") }))
 }
 
+/// How long the screen recording has run, in seconds; `None` when none is running.
+pub fn recording_secs() -> Option<u64> {
+    let mut rec = RECORDING.lock();
+    let r = rec.as_mut()?;
+    if r.child.try_wait().ok().flatten().is_some() {
+        return None;
+    }
+    Some(r.started.elapsed().as_secs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +198,10 @@ mod tests {
         assert_eq!(parse("stop recording"), Some(Shot::RecordStop));
         assert_eq!(parse("record a voice note"), None);
         assert_eq!(parse("what's on my screen"), None);
+    }
+
+    #[test]
+    fn recording_secs_off_when_idle() {
+        assert_eq!(recording_secs(), None);
     }
 }

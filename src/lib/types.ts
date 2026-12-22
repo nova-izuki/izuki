@@ -828,6 +828,8 @@ export interface IslandStatus {
   approvals_waiting?: number;
   /** Lecture Mode recording: [title, seconds so far]. */
   lecture?: [string, number] | null;
+  /** Screen recording running now: seconds so far (shots.rs). */
+  recording?: number | null;
   /** School work due in the next 7 days: [how many, the next one, its unix ms]. */
   due?: [number, string, number] | null;
   /** Business websites down at their last check: [name, url]. */

@@ -52,6 +52,8 @@ pub struct IslandStatus {
     pub approvals_waiting: usize,
     /// Lecture Mode recording (lecture.rs): (title, seconds so far).
     pub lecture: Option<(String, u64)>,
+    /// Screen recording running now (shots.rs): seconds so far.
+    pub recording: Option<u64>,
     /// School work due in the next 7 days: (how many, the next one, its unix ms).
     pub due: Option<(usize, String, i64)>,
     /// Business websites that were down at their last check: (name, url).
@@ -201,6 +203,7 @@ pub fn status() -> IslandStatus {
         missions: crate::missions::glance(),
         lesson: crate::coach::glance().or_else(crate::tutor::glance),
         lecture: crate::lecture::now().map(|(t, s, _)| (t, s)),
+        recording: crate::shots::recording_secs(),
         // The approval card (ApprovalCard.tsx) is the one place that asks; the
         // Island only says how many wait (oldest first, as the card shows them).
         approval: waiting.first().map(|a| (a.id.clone(), a.app.clone(), approval_summary(&a.draft))),

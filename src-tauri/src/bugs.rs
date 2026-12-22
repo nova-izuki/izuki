@@ -518,6 +518,10 @@ fn replace_ignoring_case(s: &str, find: &str, with: &str) -> String {
 pub fn is_check_request(said: &str) -> bool {
     let t = said.to_lowercase();
     let t = t.trim().trim_start_matches("hey ").trim_start_matches("izuki").trim_start_matches("nova");
+    // Writing about a check ("draft a note saying check on Izuki") isn't asking for one.
+    if ["write a ", "write an ", "write me", "draft", "compose", "tweet", "post about"].iter().any(|w| t.contains(w)) {
+        return false;
+    }
     let check = ["check on izuki", "check izuki", "test izuki", "check yourself", "test yourself"].iter().any(|w| t.contains(w));
     check
         || ["find bug", "check for bug", "any bug", "bug check", "look for bug", "scan for bug", "find any bug", "find some bug"].iter().any(|w| t.contains(w))
@@ -577,6 +581,8 @@ mod tests {
     fn a_bug_check_lists_real_problems_and_nothing_private() {
         assert!(is_check_request("can u find bugs on izuki and let claude code know abt it"));
         assert!(is_check_request("check yourself for bugs"));
+        assert!(!is_check_request("draft a tweet saying check on izuki, it's great"));
+        assert!(is_check_request("check on izuki for email errors"));
         assert!(is_check_request("chan u help me check on izuki tho"));
         assert!(!is_check_request("izuki check my email"));
         assert!(!is_check_request("izuki, find bugs in my website"), "the owner's code, not Izuki");

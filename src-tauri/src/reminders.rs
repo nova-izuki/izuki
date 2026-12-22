@@ -83,6 +83,26 @@ fn write(all: &[Reminder]) {
 }
 
 /// Every pending reminder, soonest first.
+/// "What reminders do I have?" (not "remind me…" or "cancel…").
+pub fn is_list_question(said: &str) -> bool {
+    let t = said.to_lowercase();
+    let words = format!(" {} ", t.replace(|c: char| !c.is_alphanumeric() && c != '\'', " "));
+    ["what reminders", "which reminders", "my reminders", "any reminders", "list reminders", "list my reminders", "show reminders", "reminders do i have"].iter().any(|w| t.contains(w))
+        // Cancelling (cancel_request's words), and another app's reminders, aren't this list.
+        && !["cancel", "delete", "remove", "clear", "unset", "get rid", "don't remind", "dont remind", "no need", "stop", "remind me"].iter().any(|w| words.contains(&format!(" {w} ")))
+        // "on my phone" is where to show Izuki's list; the iPhone's own Reminders app isn't it.
+        && !["todoist", "calendar", "google", "outlook", "ticktick", "notion", "microsoft", "iphone", "timer"].iter().any(|w| t.contains(w))
+}
+
+/// Every reminder, one line each, or how to add one.
+pub fn spoken_list() -> String {
+    let all = list();
+    if all.is_empty() {
+        return "No reminders set. Say \"remind me…\" to add one.".into();
+    }
+    all.iter().map(|r| format!("⏰ {} — {}", describe_time(r.at), r.text)).collect::<Vec<_>>().join("\n")
+}
+
 pub fn list() -> Vec<Reminder> {
     let _g = LOCK.lock();
     let mut all = read();
@@ -685,6 +705,19 @@ impl TimeZone for Central2026 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_for_the_list_is_not_setting_or_cancelling() {
+        assert!(is_list_question("what reminders do i have"));
+        assert!(is_list_question("show my reminders, it's almost sunset"), "unset inside sunset");
+        assert!(is_list_question("show my reminders on my phone"));
+        assert!(!is_list_question("set a timer for 5 minutes to check my reminders"));
+        assert!(is_list_question("Hey Nova, any reminders today?"));
+        assert!(!is_list_question("remind me to check my reminders at 6"));
+        assert!(!is_list_question("cancel my reminders"));
+        assert!(!is_list_question("unset my reminders"));
+        assert!(!is_list_question("what reminders do i have in todoist"), "Todoist's own list");
+    }
 
     #[test]
     fn a_time_inside_the_hour_the_clocks_change_still_happens_once() {

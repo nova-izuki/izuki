@@ -1081,10 +1081,14 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         .ok();
     }
     // Timers: "set a pasta timer for 12 minutes", "cancel the timer".
+    // "What reminders do I have?": the real list, not the chat's guess.
+    if crate::reminders::is_list_question(&said) {
+        return Some(crate::reminders::spoken_list());
+    }
     if let Some(ask) = crate::timers::parse(&said) {
         // "Cancel the check in with Solomon timer" with no timer running is
         // a reminder, called a timer.
-        if matches!(ask, crate::timers::Ask::Cancel(_)) && crate::timers::running().is_empty() {
+        if matches!(&ask, crate::timers::Ask::Cancel(l) if !crate::timers::has(l)) {
             if let Some(reply) = crate::reminders::cancel_request(&said) {
                 return Some(reply);
             }
