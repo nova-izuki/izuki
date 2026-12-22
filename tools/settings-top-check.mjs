@@ -180,7 +180,47 @@ const shot = async (name) => {
     assert.match(folded.active, /Privacy/, 'picking Privacy marks it');
     assert(folded.sectionTop >= folded.barBottom + 4 && folded.sectionTop <= folded.barBottom + 40, `Privacy lands below the slim bar: ${JSON.stringify(folded)}`);
     await shot('settings-top-folded.png');
-    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows and folds back, and a jump lands below it.');
+    // An open bar folds by itself when the page scrolls under it, when you
+    // press somewhere else, or when focus leaves it.
+    const reopen = async () => {
+      await evaluate(`(() => { const t = document.querySelector('.izk-jump-toggle'); t.focus(); t.click(); })()`);
+      await pause(500);
+      const state = await evaluate(`(() => ({ expanded: document.querySelector('.izk-jumpbar').dataset.expanded === 'true', keyExpanded: document.querySelector('.izk-jump-toggle')?.getAttribute('aria-expanded') }))()`);
+      assert.equal(state.expanded, true, 'the Settings bar opens again');
+    };
+    const foldedState = async () => evaluate(`(() => { const bar = document.querySelector('.izk-jumpbar'); const t = document.querySelector('.izk-jump-toggle'); const r = bar.getBoundingClientRect(); return { expanded: bar.dataset.expanded ?? null, keyExpanded: t?.getAttribute('aria-expanded'), height: r.height }; })()`);
+
+    // 1) Scroll the page under the open bar.
+    await reopen();
+    await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(450);
+    let auto = await foldedState();
+    assert.equal(auto.expanded, null, 'scrolling the page folds the open Settings bar');
+    assert.equal(auto.keyExpanded, 'false', 'the key reads folded after a scroll');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after a scroll: ${JSON.stringify(auto)}`);
+
+    // 2) Press somewhere outside the bar.
+    await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 300, behavior: 'instant' })`);
+    await pause(350);
+    await reopen();
+    const outside = await evaluate(`(() => { const r = document.querySelector('#settings-main').getBoundingClientRect(); const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(innerHeight - 20, Math.max(bar.bottom + 40, innerHeight * 0.6)) }; })()`);
+    await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: outside.x, y: outside.y, button: 'left', buttons: 1, clickCount: 1 });
+    await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: outside.x, y: outside.y, button: 'left', buttons: 0, clickCount: 1 });
+    await pause(450);
+    auto = await foldedState();
+    assert.equal(auto.expanded, null, 'a press outside the open Settings bar folds it');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after an outside press: ${JSON.stringify(auto)}`);
+
+    // 3) Tab away: focus leaves the bar.
+    await reopen();
+    const focusedAway = await evaluate(`(() => { const other = [...document.querySelectorAll('#settings-main button, #settings-main input, #settings-main select')].find((el) => !el.closest('.izk-jumpbar') && !el.disabled && el.getClientRects().length); if (!other) return false; other.focus(); return document.activeElement === other; })()`);
+    assert.equal(focusedAway, true, 'the fixture has a focusable control outside the bar');
+    await pause(400);
+    auto = await foldedState();
+    assert.equal(auto.expanded, null, 'moving focus out of the open Settings bar folds it');
+    assert.ok(auto.height <= 50, `the Settings bar is one slim row after focus leaves: ${JSON.stringify(auto)}`);
+    await shot('settings-top-autofold.png');
+    console.log('OK: the Settings jump bar is fully visible at rest and stuck, opens into wrapped rows, folds back on a pick, Escape, page scroll, outside press or focus leaving, and a jump lands below it.');
     console.log(JSON.stringify({ atRest, landed, stuck }, null, 2));
   } finally {
     try { ws?.close(); } catch { }

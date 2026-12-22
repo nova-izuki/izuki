@@ -153,6 +153,38 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     };
   }, [expanded]);
 
+  // An open bar lies across the page. If the page scrolls under it, the
+  // person presses somewhere else, or focus leaves it, fold it back to one
+  // slim row so the wrapped rows never sit over the content being read. The
+  // first moments after opening are ignored: growing the bar can nudge the
+  // scroll position on its own.
+  useEffect(() => {
+    if (!expanded) return;
+    const root = topRef.current?.closest("main");
+    const openedAt = performance.now();
+    let start = root ? root.scrollTop : 0;
+    const onScroll = () => {
+      if (!root) return;
+      if (performance.now() - openedAt < 180) {
+        start = root.scrollTop;
+        return;
+      }
+      if (Math.abs(root.scrollTop - start) < 10) return;
+      setExpanded(false);
+    };
+    const onPress = (event: PointerEvent) => {
+      const bar = navRef.current;
+      if (bar && event.target instanceof Node && bar.contains(event.target)) return;
+      setExpanded(false);
+    };
+    root?.addEventListener("scroll", onScroll, { passive: true });
+    document.addEventListener("pointerdown", onPress, true);
+    return () => {
+      root?.removeEventListener("scroll", onScroll);
+      document.removeEventListener("pointerdown", onPress, true);
+    };
+  }, [expanded]);
+
   // Highlight the part of the page that is in view (just below the bar).
   useEffect(() => {
     const top = topRef.current;
@@ -322,6 +354,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
         data-stuck={stuck ? "true" : undefined}
         data-expanded={expanded ? "true" : undefined}
         className="izk-no-drag izk-jumpbar"
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (expanded && next instanceof Node && !event.currentTarget.contains(next)) setExpanded(false);
+        }}
       >
         {showToggle && (
           <button

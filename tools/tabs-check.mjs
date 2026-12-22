@@ -367,19 +367,36 @@ const noSideways = async (width) => {
     const upChip = await evaluate(`(() => { const a = document.activeElement; const chips = [...document.querySelectorAll('.izk-jump-chip')]; return { chip: chips.includes(a), top: a?.getBoundingClientRect().top ?? 0 }; })()`);
     assert.ok(upChip.chip && Math.abs(upChip.top - firstTop) < 4, `Arrow Up moves back to the first wrapped row (${JSON.stringify(upChip)})`);
     await evaluate(`document.activeElement?.blur()`);
-    // The wheel scrolls the page under the open bar, not the rail sideways.
+    // The wheel scrolls the page under the open bar (not the rail sideways),
+    // and that page scroll folds the bar back to one slim row. Start from the
+    // top: moving there first would fold an already open bar by itself.
+    await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); })()`);
+    await pause(300);
+    if (!(await evaluate(`document.querySelector('.izk-jumpbar')?.dataset.expanded === 'true'`))) {
+      await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
+      await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded === 'true'`);
+    }
+    await pause(250);
     const openRailBox = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 16 }; })()`);
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: openRailBox.x, y: openRailBox.y });
-    await evaluate(`(() => { document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' }); document.querySelector('.izk-jumpbar-rail').scrollTo({ left: 0, behavior: 'instant' }); window.__openWheelPrevented = null; window.addEventListener('wheel', (e) => { window.__openWheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
+    await evaluate(`(() => { window.__openWheelPrevented = null; window.addEventListener('wheel', (e) => { window.__openWheelPrevented = e.defaultPrevented; }, { once: true }); })()`);
     await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: openRailBox.x, y: openRailBox.y, deltaX: 0, deltaY: 140 });
     await pause(450);
     const openWheel = await evaluate(`(() => ({ prevented: window.__openWheelPrevented, page: document.querySelector('.nova-content').scrollTop, railLeft: document.querySelector('.izk-jumpbar-rail').scrollLeft }))()`);
     assert.equal(openWheel.prevented, false, 'the wheel falls through to the page while the bar is open');
     assert.ok(openWheel.page > 10, `the page scrolls under the open bar (got ${openWheel.page})`);
     assert.ok(openWheel.railLeft <= 1, `the open rail does not scroll sideways on the wheel (got ${openWheel.railLeft})`);
+    // The page moved, so the open bar folds itself back to one slim row.
+    await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded !== 'true'`);
+    const afterWheel = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { h: r.height, expanded: document.querySelector('.izk-jump-toggle')?.getAttribute('aria-expanded') }; })()`);
+    assert.equal(afterWheel.expanded, 'false', 'scrolling the page folds the open section bar');
+    assert.ok(afterWheel.h <= 50, `the section bar is one slim row after the page scrolls (got ${afterWheel.h}px)`);
     await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
     await pause(350);
-    // Picking a section from the open bar folds it and lands below the slim row.
+    // Open it again, then pick Money: the pick folds it and lands below the slim row.
+    await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
+    await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded === 'true'`);
+    await pause(400);
     await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Money'))?.click()`);
     await wait(`document.querySelector('.izk-jumpbar')?.dataset.expanded !== 'true'`);
     let picked = { active: '', expanded: 'true', h: 99, secTop: 0, navBottom: 0 };
