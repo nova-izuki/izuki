@@ -49,6 +49,7 @@ pub enum Tell {
     Day,
     Battery,
     Memory,
+    Uptime,
 }
 
 /// The command in `said`, and the few words said back — or `None` when it's
@@ -171,9 +172,12 @@ pub fn parse(said: &str) -> Option<(Act, &'static str)> {
         }
         "how much ram am i using" | "how much memory am i using" | "how much ram is used" | "how much ram is free"
         | "how much memory is used" | "how much memory is free" | "ram usage" | "memory usage" | "my ram usage"
-        | "what's my ram usage" | "whats my ram usage" | "what's my memory usage" | "how much ram" => {
+        | "what's my ram usage" | "whats my ram usage" | "what's my memory usage" | "how much ram"
+        | "how much ram do i have" | "how much memory do i have" | "how much ram does my pc have" => {
             (Act::Tell(Tell::Memory), "One moment.")
         }
+        "how long has my pc been on" | "how long has my computer been on" | "how long has the pc been on"
+        | "uptime" | "my uptime" | "when did my pc start" | "when did i turn on my pc" => (Act::Tell(Tell::Uptime), "One moment."),
         "full screen" | "fullscreen" | "make it full screen" | "go full screen" | "exit full screen"
         | "leave full screen" | "exit fullscreen" | "make it fullscreen" => (Act::FullScreen, "Full screen."),
 
@@ -393,13 +397,49 @@ pub fn spoken(act: Act) -> Option<String> {
         }
         Act::Tell(Tell::Day) => Some(format!("It's {}.", now.format("%A"))),
         Act::Tell(Tell::Battery) => Some(battery_line()),
-        Act::Tell(Tell::Memory) => Some(match crate::briefing::health_raw().0 {
-            Some(m) if m >= 85 => format!("{m}% of memory is in use: that's a lot. Say \"why is my PC slow\" and I'll show what's using it."),
-            Some(m) => format!("{m}% of memory is in use."),
-            None => "I can't read the memory on this PC.".into(),
-        }),
+        Act::Tell(Tell::Memory) => Some(memory_line()),
+        Act::Tell(Tell::Uptime) => Some(uptime_line()),
         _ => None,
     }
+}
+
+/// Memory in use, and how much the PC has.
+#[cfg(windows)]
+fn memory_line() -> String {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() {
+        return "I can't read the memory on this PC.".into();
+    }
+    let gb = |b: u64| (b as f64 / 1_073_741_824.0).round() as u64;
+    let load = m.dwMemoryLoad;
+    let base = format!("{load}% of memory is in use ({} of {} GB).", gb(m.ullTotalPhys - m.ullAvailPhys), gb(m.ullTotalPhys));
+    if load >= 85 { format!("{base} That's a lot. Say \"why is my PC slow\" and I'll show what's using it.") } else { base }
+}
+
+#[cfg(not(windows))]
+fn memory_line() -> String {
+    "I can only read the memory on Windows.".into()
+}
+
+/// How long since Windows started (sleep included, as Task Manager counts it).
+#[cfg(windows)]
+fn uptime_line() -> String {
+    let secs = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 1000;
+    let (d, h, m) = (secs / 86_400, (secs % 86_400) / 3600, (secs % 3600) / 60);
+    let part = |n: u64, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
+    let took = match (d, h) {
+        (0, 0) => part(m.max(1), "minute"),
+        (0, _) => format!("{} {}", part(h, "hour"), part(m, "minute")),
+        _ => format!("{} {}", part(d, "day"), part(h, "hour")),
+    };
+    let tip = if d >= 7 { " A restart now and then keeps Windows quick." } else { "" };
+    format!("Your PC has been on for {took}.{tip}")
+}
+
+#[cfg(not(windows))]
+fn uptime_line() -> String {
+    "I can only read that on Windows.".into()
 }
 
 /// What the battery is doing, in words — a desktop that has no battery says
@@ -635,6 +675,8 @@ mod tests {
         assert!(date.starts_with("Today is "), "{date}");
         assert_eq!(act("how much battery is left"), Some(Act::Tell(Tell::Battery)));
         assert_eq!(act("how much ram am i using"), Some(Act::Tell(Tell::Memory)));
+        assert_eq!(act("how much ram do i have"), Some(Act::Tell(Tell::Memory)));
+        assert_eq!(act("how long has my pc been on"), Some(Act::Tell(Tell::Uptime)));
         assert_eq!(act("what's the date today"), Some(Act::Tell(Tell::Date)));
         // Always an answer, never silence — a desktop says it has no battery.
         assert!(!spoken(Act::Tell(Tell::Battery)).unwrap().is_empty());
