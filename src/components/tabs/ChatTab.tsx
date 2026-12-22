@@ -23,7 +23,7 @@ import { rememberPrompt } from "../../lib/recentPrompts";
 import { chatTitle, CUT_SHORT, doneRecord, orderSessions, pinSession, rememberSession, removeSession, renameSession, resumePrompt, searchSessions, startingMessages, timeAgo, type ChatSession, type LiveCopy } from "../../lib/chatHistory";
 import { clarificationFor, continuesPrevious, friendlyProviderError, joinContinued, providerRefusal, PROVIDER_REFUSAL_NOTE } from "../../lib/chatIntent";
 import { isNoteStudyPrompt } from "../../lib/notes";
-import { answerOnScreenPrompt, answersOnScreenQuestion, forgetHistory, looksLikeDirections, MISSION_ADD, needsApps, opensAnApp, recentHistory, shareHistory, wantsDirectAnswer } from "../../lib/conversation";
+import { answerOnScreenPrompt, answersOnScreenQuestion, forAi, forgetHistory, looksLikeDirections, MISSION_ADD, needsApps, opensAnApp, recentHistory, shareHistory, wantsDirectAnswer } from "../../lib/conversation";
 import { parseInstant } from "../../lib/instant";
 import { findScrollParent, followActionFor, isAtBottom } from "../../lib/scrollAnchor";
 
@@ -1070,7 +1070,7 @@ export function ChatTab() {
       // are answered from facts, not memory (chatHistory.ts doneRecord).
       const history = [...msgs.filter((m) => !m.failed && !m.screen), { role: "user" as const, content: t, images, documents: attached }].map((m) => ({
         role: m.role,
-        content: m.content + (doneRecord(m) || attachmentContext(m.documents ?? [])),
+        content: forAi(m.content) + (doneRecord(m) || attachmentContext(m.documents ?? [])),
         ...(m.images?.length ? { images: m.images } : {}),
       }));
       if (here) {
