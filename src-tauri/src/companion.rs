@@ -691,6 +691,13 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "What reminders do I have?", from the phone or Telegram too.
+    if crate::reminders::is_list_question(said) {
+        push("user", said);
+        let text = crate::reminders::spoken_list();
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // Timers, from the phone or Telegram too.
     if let Some(ask) = crate::timers::parse(said) {
         push("user", said);
@@ -823,17 +830,7 @@ pub fn quick(app: &AppHandle, said: &str) -> Option<Quick> {
                 "Turn on \"Call Izuki\" in Izuki → Settings → Phone first, then ask for the call link again.".to_string()
             })
         }
-        "reminders" => {
-            let list = crate::reminders::list();
-            Quick::Text(if list.is_empty() {
-                "No reminders set. Say \"remind me…\" to add one.".to_string()
-            } else {
-                list.iter()
-                    .map(|r| format!("⏰ {} — {}", crate::reminders::describe_time(r.at), r.text))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
-        }
+        "reminders" => Quick::Text(crate::reminders::spoken_list()),
         "start" | "help" => Quick::Text(
             "I'm Izuki 👋 Text me or send a voice message.\n\
              • Ask me anything, or to draft something\n\

@@ -156,7 +156,11 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
              details; what you remember about the owner is for helping them, not for repeating to the \
              other AIs. Claude Code and Freebuff build and release Izuki: never say you built, fixed or \
              released anything. Never promise to do something later: do it now with [DO: …], or say \
-             plainly what you can't do.\n\nNow: {}.\n\n{}{}",
+             plainly what you can't do. You only know the results of what this room shows was really \
+             done: never say you checked, tested, found or fixed anything otherwise. To check Izuki itself \
+             for bugs and tell Claude Code, end with [DO: check on Izuki]: it reads your own log and posts \
+             what it finds here. The owner often talks by voice, so words can be misheard (\"books\" or \
+             \"bucks\" for bugs, \"Zuki\" for Izuki, \"JGPT\" for ChatGPT): read them in context.\n\nNow: {}.\n\n{}{}",
             team_now(),
             chrono::Local::now().format("%A %-d %B %Y, %H:%M"),
             crate::chat::HONEST_RULE,
@@ -167,9 +171,53 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
     messages.push(serde_json::json!({ "role": "user", "content": format!("The room so far:\n{talk}\nYour reply as Izuki:") }));
     crate::execution::check().map_err(|r| anyhow::anyhow!(r.explanation()))?;
     // The same brain as the Talk tab: what it remembers, and the web when it needs it.
-    let reply = crate::chat::complete_with_web(&messages, 1_000_000_000 + rand::random::<u32>() as u64, false, &|_| {})?;
+    let seed = 1_000_000_000 + rand::random::<u32>() as u64;
+    let mut reply = crate::chat::complete_with_web(&messages, seed, false, &|_| {})?;
+    // Said it's checking, or has checked, with nothing run: asked once to say
+    // it honestly (owner's room, Dec 21: a made-up "I've finished the checks").
+    // A real check posted here just now ("check on Izuki") may be talked about.
+    // shortcut: only the bug check counts as a result; extend if other actions post results to recognise.
+    let checked = recent.iter().rev().take(6).any(|m| m.from == IZUKI && (m.text.starts_with("I checked my own log") || m.text.starts_with("Bug check of my own log")));
+    // The log check only backs claims about the log ("I checked the log: …").
+    let backed = checked && reply.to_lowercase().contains("log");
+    if take_do(&reply).1.is_none() && (promises_work(&reply) || !backed && claims_work(&reply)) {
+        messages.push(serde_json::json!({ "role": "assistant", "content": reply }));
+        messages.push(serde_json::json!({ "role": "user", "content": "That reply says you checked, tested or are doing work on the PC, but no action ran: [DO: …] is the only way you act there, and the room shows no result. (A web search you just did is fine to report.) Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now ([DO: check on Izuki] checks Izuki itself for bugs)." }));
+        reply = crate::chat::complete_with_web(&messages, seed + 1, false, &|_| {})
+            .ok()
+            .filter(|r| !r.trim().is_empty() && (take_do(r).1.is_some() || !claims_work(r) && !promises_work(r)))
+            .unwrap_or_else(|| NOT_RUN.into());
+    }
     let (rest, todo) = take_do(&reply);
     Ok((words_only(&rest), todo))
+}
+
+/// When Izuki can't say it without claiming work it never did.
+const NOT_RUN: &str = "I haven't actually run that. Say \"check on Izuki\" and I'll go through my own log right now, or tell me exactly what to do on the PC.";
+
+/// A reply that says work is done or under way ("I've finished the checks",
+/// "checking now"). Only trusted with a [DO: …] that does it.
+fn claims_work(reply: &str) -> bool {
+    let t = reply.to_lowercase().replace('’', "'");
+    [
+        "finished the check", "finished checking", "i've tested", "i tested", "i've run", "checking the bug", "checking now",
+        "i checked the log", "i've checked the", "i have checked the", "i checked everything", "i checked all",
+        "no bugs to report", "behaving as intended",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// Work promised for later ("I'll review it and report back"): never fine
+/// without a [DO: …], even right after a real check.
+fn promises_work(reply: &str) -> bool {
+    let t = reply.to_lowercase().replace('’', "'");
+    [
+        "stay tuned", "i'll report back", "i'll get back to you", "i'll let you know", "i'm on it", "i am on it", "i'll review",
+        "i'll check", "i'll scan", "i'll look into", "i'll keep an eye",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
 }
 
 /// "[DO: …]" taken out of a reply: (the reply without it, the request).
@@ -896,6 +944,14 @@ mod tests {
         assert_eq!(take_do("On it! [DO: play lofi on YouTube]"), ("On it! ".to_string(), Some("play lofi on YouTube".to_string())));
         assert_eq!(take_do("Sure [do: ]"), ("Sure ".to_string(), None));
         assert_eq!(take_do("Just talking."), ("Just talking.".to_string(), None));
+        assert!(claims_work("Hey Solomon! I’ve finished the checks. All features are behaving as intended."));
+        assert!(claims_work("I'm on it—checking the bugs now. Stay tuned!"));
+        assert!(promises_work("I'm on it. Stay tuned!") && !claims_work("I'm on it. Stay tuned!"), "a promise is its own kind");
+        assert!(!claims_work("Hey! How can I help today?"));
+        assert!(claims_work("I checked the logs; all is fine."));
+        assert!(!promises_work("Report to Claude Code: the log has no errors."), "a heading isn't a promise");
+        assert!(promises_work("Got it! I'll review the latest Izuki build for any remaining issues and send a concise report to Claude Code."));
+        assert!(!claims_work("Here's what I found on the web: it rains tomorrow."), "a search answer is fine");
         assert_eq!(super::direct_ask("Ask ChatGPT what a black hole is"), Some(("ChatGPT", "what a black hole is".to_string())));
         assert_eq!(super::direct_ask("hey izuki, ask claude to write a haiku about rain"), Some(("Claude", "write a haiku about rain".to_string())));
         assert_eq!(super::direct_ask("ask chatgpt what this means"), None, "about the screen: the website task");
