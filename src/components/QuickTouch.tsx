@@ -6,7 +6,7 @@ import { useDictation } from "../hooks/useDictation";
 import { useIzuki } from "../lib/store";
 import { sendChatCommand } from "./VoiceEngine";
 import { FRAME_MS, LevelHistory, smoothLevel } from "../lib/audioVisual";
-import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
+import { drawPillars } from "../../docs/app/pillars.js";
 import type { DesktopBounds, Settings, StatusEvent } from "../lib/types";
 import { handOffMark } from "../lib/quickTouchBridge";
 import { lockHit, unlockHit } from "../lib/hitTest";
@@ -951,7 +951,6 @@ function MicBars({ level, phase, calm }: { level: React.RefObject<number>; phase
         count: BARS,
         barWidth: 2.6,
         sample: (lag: number) => history.current.sample(1 - lag),
-        colors: PILLAR_COLORS,
         live: alive || talking,
         thinking: phase === "thinking" || phase === "transcribing" || phase === "working",
         muted: phase === "sent" || phase === "muted" || phase === "idle",

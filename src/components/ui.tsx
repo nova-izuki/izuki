@@ -256,7 +256,7 @@ export function Toggle({
       )}
       style={
         checked
-          ? { background: "linear-gradient(135deg,#7C5CFF 0%,#4ECDC4 100%)" }
+          ? { background: "rgb(var(--izk-a))" }
           : undefined
       }
     >

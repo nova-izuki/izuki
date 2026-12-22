@@ -9,9 +9,9 @@ import {
   MousePointerClick,
   PenTool,
   Snowflake,
-  Sparkles,
   Square,
   Type,
+  PenLine,
 } from "lucide-react";
 import { HandCursor } from "../HandCursor";
 import { TalkToIzuki } from "../TalkToIzuki";
@@ -115,12 +115,12 @@ export function DrawTab() {
           </div>
           <div
             className="absolute right-[26px] top-[44px] h-[30px] w-[86px] rounded-[10px] border"
-            style={{ borderColor: "rgba(var(--izk-a), 0.45)", background: "linear-gradient(135deg, rgba(var(--izk-a), 0.24), rgba(var(--izk-c), 0.12))" }}
+            style={{ borderColor: "rgba(var(--izk-a), 0.45)", background: "rgba(var(--izk-a), 0.16)" }}
           />
           <div className="absolute bottom-[26px] left-[26px] h-[26px] w-[150px] rounded-[9px] border border-white/10 bg-black/30" />
           <div
             className="absolute bottom-[24px] right-[26px] h-[30px] w-[70px] rounded-[9px]"
-            style={{ background: "linear-gradient(125deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-c)) 55%, rgb(var(--izk-b)) 100%)", opacity: 0.9 }}
+            style={{ background: "#eef0f4", opacity: 0.9 }}
           />
 
           <HandCursor trail={settings.trail_length} size={36} />
@@ -309,7 +309,7 @@ export function DrawTab() {
         />
         <div className="izk-divider" />
         <QuickRow
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<PenLine size={14} strokeWidth={2.3} />}
           label="Ghost hand"
           hint="After three passes in an app, Izuki pre-draws its guess."
           checked={settings.ghost_hand}

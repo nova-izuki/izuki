@@ -904,15 +904,19 @@ test("\"Want me to build it in 3D?\" … \"yes\" builds a hologram of what they 
   assert.ok(!again?.done, "no second hologram from the same offer");
 });
 
-test("in a headset call you can talk over Izuki, and voice bars show it hears you", () => {
+test("in a headset call you can talk over Izuki, and the voice bars show it hears you", () => {
   const page = read("docs/app/index.html");
   assert.match(page, /bargeWatch\(orbState === "speaking"\)/, "every time Izuki starts speaking, the cut-in watch starts");
   assert.match(page, /var bargeTimer = null;/, "safe while the page is still starting");
   assert.match(page, /!window\.IzukiVr\?\.active \|\| store\.get\("bargeIn", true\) === false/, "headset calls only, and it can be switched off");
   assert.match(page, /loud >= 350\) \{[^}]*hush\(\)/, "about a third of a second of your voice stops Izuki");
   const scene = read("docs/app/vr-scene.src.js");
-  assert.match(scene, /function voiceBarsTick\(dt, t\)/);
-  assert.match(scene, /const on = view\.state === "listening";/, "bars only while listening");
+  assert.match(scene, /function voiceFlowTick\(dt, t\)/);
+  assert.match(scene, /import \{ drawVoice, resetVoice \} from "\.\/pillars\.js"/, "the same thin voice bars as the PC and the phone");
+  assert.match(scene, /f\.mesh\.visible && f\.ctx\) resetVoice\(f\.ctx\)/, "hiding the bars forgets the last turn");
+  assert.match(scene, /const on = view\.state === "listening";/, "the flow only while listening");
+  assert.match(scene, /sample: \(\) => \(on \? view\.mic : 0\)/, "fed only by the measured mic level");
+  assert.doesNotMatch(scene, /voiceBars/, "the old wobbling bars are gone");
 });
 
 test("a thin listening ring shows after a tap and is not drawn when hidden", () => {

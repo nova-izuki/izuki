@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { motion } from "motion/react";
-import { Copy, Info, Loader2, Mic, MousePointer2, MousePointerClick, Send, SquareMousePointer, Trash2, X } from "lucide-react";
-import { VoiceOrb } from "./VoiceOrb";
+import { Copy, Info, Loader2, Mic, MousePointer2, MousePointerClick, Send, Square, SquareMousePointer, Trash2, X } from "lucide-react";
+import { VoiceFlow } from "./CursorWave";
 import { cx } from "./ui";
 import { useBackdropTone } from "../lib/tone";
 
@@ -19,7 +19,7 @@ const QUICK_ACTIONS = [
 /**
  * The oval chat that pops up beside a Ctrl+D mark once you let go of the
  * keys: the mark stays on screen while you type what you want done with it
- * — or tap the mic and just say it (the button turns into a live waveform
+ * — or tap the mic and just say it (flowing lines of light cross the box
  * while it listens). Enter sends; the bin clears the mark to draw again;
  * Esc or × cancels.
  */
@@ -72,9 +72,10 @@ export function QuickAsk({
     >
       <div
         ref={card}
-        className={`izk-card izk-grain flex items-center gap-1.5 rounded-full p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.55)] ${look.className}`}
+        className={`izk-card izk-grain flex flex-col gap-1.5 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.55)] ${listening ? "rounded-[22px]" : "rounded-full"} ${look.className}`}
         style={look.style}
       >
+        <div className="flex items-center gap-1.5">
         <button
           type="button"
           onClick={onMic}
@@ -87,7 +88,7 @@ export function QuickAsk({
           )}
         >
           {listening ? (
-            <VoiceOrb size={30} mic />
+            <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
           ) : transcribing ? (
             <Loader2 size={15} className="animate-spin text-izk-muted" />
           ) : (
@@ -109,7 +110,7 @@ export function QuickAsk({
             if (e.key === "Escape") onCancel();
           }}
           placeholder={
-            listening ? "Listening… tap the waveform when done" : transcribing ? "Working out what you said…" : "Ask about it — or just press Enter"
+            listening ? "Listening… speak, then tap stop" : transcribing ? "Working out what you said…" : "Ask about it — or just press Enter"
           }
           className="izk-tone-text h-[36px] min-w-0 flex-1 resize-none bg-transparent px-1 py-[9px] text-[13px] leading-snug text-izk-ink outline-none placeholder:text-izk-muted/60"
         />
@@ -141,6 +142,12 @@ export function QuickAsk({
         >
           <X size={13} strokeWidth={2.4} />
         </button>
+        </div>
+        {listening && (
+          <div className="izk-chat-flow is-compact" aria-hidden="true">
+            <VoiceFlow />
+          </div>
+        )}
       </div>
       {onQuick && !prompt.trim() && !listening && !transcribing && (
         <div className="mt-1.5 flex flex-wrap justify-center gap-1">

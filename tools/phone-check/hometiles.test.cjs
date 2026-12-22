@@ -29,8 +29,10 @@ assert.equal(labels(true, false).length, 6, "Android app: six starts");
 assert.ok(labels(true, false).includes("Wake word"));
 assert.deepEqual(labels(false, true), ["Talk", "Siri", "A screenshot", "Drive mode", "Your PC"], "iPhone: five starts");
 
-// The midnight glass home: three app colours feed one gradient, the headline
-// has one gradient word, and the old flat solid colours are gone.
+// The midnight glass home: the app colour is one faint wash and one accent
+// hue; the primary key is the PC's soft-white key (owner, 2026-12-22: nothing
+// should look AI-made, so no violet → blue → teal neon); the old flat solid
+// colours are gone.
 const css = fs.readFileSync(path.resolve(__dirname, "../../docs/app/izuki-os.css"), "utf8");
 assert.ok(/el\("div", "welcome midnight"\)/.test(html), "the phone home mounts the midnight glass layout");
 assert.ok(!/welcome flat|#78e8d5|#111826/.test(html), "the old flat solid home is gone");
@@ -38,9 +40,9 @@ assert.ok(html.includes('title.append(el("em", "", "do?"))') && html.includes(".
 assert.ok(html.includes("--os-glass-fill") && html.includes("var(--os-grad-soft)"), "the home cards use the frosted glass layers");
 assert.match(html, /const \[a, b, c\] = ACCENTS\[name\] \|\| ACCENTS\.nova;/, "each app colour carries three colours");
 assert.match(html, /h\.style\.setProperty\("--os-a", triple\(a\)\)/, "the chosen app colour sets the RGB triplets");
-assert.ok(html.includes("linear-gradient(125deg, ${a} 0%, ${c} 52%, ${b} 100%)"), "the phone gradient runs violet → blue → teal like the PC home");
+assert.ok(!html.includes('setProperty("--os-grad"'), "the app colour never repaints the primary key as a gradient");
 const bodyAt = css.indexOf("html.izos body {");
 const bodyCss = css.slice(bodyAt, css.indexOf("}", bodyAt));
-assert.ok(bodyAt > 0 && bodyCss.includes("rgba(var(--os-a)") && bodyCss.includes("rgba(var(--os-b)"), "the phone ground uses the app colours as soft aurora light");
-assert.ok(css.includes("--os-grad: linear-gradient(125deg, rgb(var(--os-a)) 0%, rgb(var(--os-c)) 52%, rgb(var(--os-b)) 100%)"), "the phone gradient token matches the PC one");
+assert.ok(bodyAt > 0 && bodyCss.includes("rgba(var(--os-a)") && !bodyCss.includes("rgba(var(--os-b)"), "the phone ground is one faint wash of the app colour");
+assert.ok(css.includes("--os-grad: linear-gradient(#eef0f4, #eef0f4);"), "the phone primary key matches the PC's soft-white key");
 console.log("home tiles: web 2, Android 6, iPhone 5 ✓");

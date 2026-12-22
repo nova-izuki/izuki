@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Briefcase, Globe, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Briefcase, Globe, Loader2, Plus, Trash2, ListTodo } from "lucide-react";
 import { api, type Business } from "../lib/ipc";
 import { Section, cx } from "./ui";
 
@@ -54,7 +54,7 @@ export function EmpireCard() {
       hint="Izuki for running a business: a real check of your website, and one briefing of what needs you — from what's actually connected. Read only; shops and payments come later, one platform at a time."
       right={
         <button type="button" disabled={busy !== null} onClick={() => run("attention", async () => setSaid(await api.empireAttention()))} className="izk-btn-primary izk-no-drag flex h-[28px] items-center gap-1.5 px-3 text-[11.5px]">
-          {busy === "attention" ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} What needs me?
+          {busy === "attention" ? <Loader2 size={12} className="animate-spin" /> : <ListTodo size={12} />} What needs me?
         </button>
       }
     >

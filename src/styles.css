@@ -60,8 +60,7 @@ body {
    backdrop lives behind it, so the page paints only the glass layers. */
 html.izuki-config body {
   background:
-    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.22) 0%, rgba(var(--izk-a), 0) 58%),
-    radial-gradient(110% 80% at 108% 106%, rgba(var(--izk-b), 0.18) 0%, rgba(var(--izk-b), 0) 60%),
+    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.08) 0%, rgba(var(--izk-a), 0) 58%),
     rgba(14, 14, 17, 0.62);
 }
 
@@ -105,8 +104,7 @@ html.izuki-config[data-backdrop="acrylic"] body,
 html.izuki-config[data-backdrop="mica"] body,
 html.izuki-config[data-backdrop="tabbed"] body {
   background:
-    radial-gradient(120% 90% at 12% -10%, rgba(124, 92, 255, 0.2) 0%, rgba(124, 92, 255, 0) 58%),
-    radial-gradient(110% 80% at 108% 106%, rgba(78, 205, 196, 0.16) 0%, rgba(78, 205, 196, 0) 60%),
+    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.08) 0%, rgba(var(--izk-a), 0) 58%),
     rgba(14, 14, 17, 0.2);
 }
 
@@ -380,9 +378,9 @@ html.izuki-config #root,
    picked colours, so it never showed which one you'd chosen. */
 .izk-pill[aria-pressed="true"] {
   color: #fff;
-  border-color: rgba(78, 205, 196, 0.85);
-  background: linear-gradient(135deg, rgba(124, 92, 255, 0.45), rgba(78, 205, 196, 0.4));
-  box-shadow: 0 0 0 1px rgba(78, 205, 196, 0.35), 0 4px 14px rgba(78, 205, 196, 0.25);
+  border-color: rgba(238, 243, 255, 0.34);
+  background: linear-gradient(135deg, rgba(238, 243, 255, 0.18), rgba(238, 243, 255, 0.16));
+  box-shadow: 0 0 0 1px rgba(238, 243, 255, 0.14), 0 4px 14px rgba(238, 243, 255, 0.1);
   font-weight: 650;
 }
 
@@ -636,15 +634,8 @@ html.izuki-config #root,
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
 }
 .izk-orb-label {
-  color: #e0f2fe;
-}
-@supports (-webkit-background-clip: text) {
-  .izk-orb-label {
-    background-image: linear-gradient(90deg, #67e8f9, #a5b4fc 50%, #f0abfc), linear-gradient(rgba(10, 14, 30, 0.72), rgba(10, 14, 30, 0.72));
-    -webkit-background-clip: text, padding-box;
-    background-clip: text, padding-box;
-    -webkit-text-fill-color: transparent;
-  }
+  color: rgba(242, 244, 248, 0.94);
+  background-color: rgba(10, 12, 18, 0.72);
 }
 
 /* Your words under the voice sphere / above the taskbar. Dark and nearly
@@ -654,7 +645,7 @@ html.izuki-config #root,
 .izk-transcript {
   background:
     linear-gradient(rgba(9, 12, 26, 0.86), rgba(9, 12, 26, 0.86)) padding-box,
-    linear-gradient(100deg, rgba(103, 232, 249, 0.55), rgba(165, 180, 252, 0.35), rgba(240, 171, 252, 0.55)) border-box;
+    linear-gradient(100deg, rgba(238, 243, 255, 0.275), rgba(238, 243, 255, 0.175), rgba(238, 243, 255, 0.275)) border-box;
   border: 1px solid transparent;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
 }
@@ -689,7 +680,7 @@ html.izuki-config #root,
 .izk-transcript.izk-tone-light {
   background:
     linear-gradient(rgba(255, 255, 255, 0.93), rgba(255, 255, 255, 0.93)) padding-box,
-    linear-gradient(100deg, rgba(8, 145, 178, 0.55), rgba(99, 102, 241, 0.4), rgba(192, 38, 211, 0.55)) border-box;
+    linear-gradient(100deg, rgba(15, 23, 42, 0.275), rgba(15, 23, 42, 0.2), rgba(15, 23, 42, 0.275)) border-box;
 }
 .izk-card.izk-tone-vivid {
   background: rgba(10, 12, 24, 0.76);
@@ -772,9 +763,9 @@ html[data-backdrop="tabbed"] .izk-card {
   position: absolute;
   inset: -45%;
   background:
-    radial-gradient(38% 32% at 24% 22%, rgba(34, 211, 238, 0.26), transparent 70%),
-    radial-gradient(42% 36% at 80% 28%, rgba(217, 70, 239, 0.22), transparent 70%),
-    radial-gradient(50% 42% at 50% 96%, rgba(99, 102, 241, 0.3), transparent 70%);
+    radial-gradient(38% 32% at 24% 22%, rgba(238, 243, 255, 0.13), transparent 70%),
+    radial-gradient(42% 36% at 80% 28%, rgba(238, 243, 255, 0.11), transparent 70%),
+    radial-gradient(50% 42% at 50% 96%, rgba(238, 243, 255, 0.15), transparent 70%);
   filter: blur(16px);
   animation: izk-spin 26s linear infinite;
   pointer-events: none;
@@ -1181,9 +1172,9 @@ html[data-backdrop="tabbed"] .izk-card {
 .izk-island-rest {
   /* Static on purpose: this sits over live video all day, and a moving
      background would repaint every frame. */
-  background: linear-gradient(90deg, #22d3ee, #6366f1, #d946ef);
+  background: linear-gradient(90deg, rgba(238, 243, 255, 0.9), rgba(238, 243, 255, 0.9), rgba(238, 243, 255, 0.9));
   opacity: 0.35;
-  box-shadow: 0 0 10px rgba(129, 140, 248, 0.45);
+  box-shadow: 0 0 10px rgba(238, 243, 255, 0.45);
 }
 
 /* The face: Izuki's liquid orb, always drifting. */
@@ -1223,21 +1214,21 @@ html[data-backdrop="tabbed"] .izk-card {
   animation: izk-spin 0.6s linear infinite;
 }
 
-/* Suggestions: a soft aurora behind the ones worth a peek. */
+/* Suggestions: a quiet glass chip marks the ones worth a peek. */
 .izk-sparkle {
-  background: conic-gradient(from 200deg, #22d3ee, #6366f1, #d946ef, #22d3ee);
-  box-shadow: 0 0 12px rgba(168, 85, 247, 0.6);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 .izk-suggest-strong {
   background:
     linear-gradient(rgba(14, 12, 24, 0.86), rgba(14, 12, 24, 0.86)) padding-box,
-    linear-gradient(100deg, #22d3ee, #6366f1, #d946ef) border-box;
+    linear-gradient(100deg, rgba(238, 243, 255, 0.45), rgba(238, 243, 255, 0.45), rgba(238, 243, 255, 0.45)) border-box;
   border: 1px solid transparent;
 }
 .izk-suggest-strong:hover {
   background:
     linear-gradient(rgba(30, 26, 48, 0.86), rgba(30, 26, 48, 0.86)) padding-box,
-    linear-gradient(100deg, #22d3ee, #6366f1, #d946ef) border-box;
+    linear-gradient(100deg, rgba(238, 243, 255, 0.54), rgba(238, 243, 255, 0.54), rgba(238, 243, 255, 0.54)) border-box;
 }
 
 /* Music: four bars dancing; still when paused. */
@@ -1268,19 +1259,17 @@ html[data-backdrop="tabbed"] .izk-card {
 
 /* ------------------------------------------------------- the status HUD */
 .izk-hud {
-  background: radial-gradient(70% 70% at 50% 50%, rgba(4, 18, 34, 0.72), rgba(2, 6, 16, 0.86));
+  background: radial-gradient(70% 70% at 50% 50%, rgba(10, 12, 16, 0.74), rgba(4, 5, 8, 0.88));
   font-family: inherit;
 }
-/* Faint scan lines — static, so nothing repaints over a video. */
 .izk-hud-scan {
-  background: repeating-linear-gradient(0deg, rgba(103, 232, 249, 0.035) 0 1px, transparent 1px 4px);
   pointer-events: none;
 }
 .izk-hud-panel {
-  background: linear-gradient(160deg, rgba(14, 40, 64, 0.62), rgba(6, 16, 30, 0.7));
-  border: 1px solid rgba(103, 232, 249, 0.22);
+  background: rgba(18, 20, 26, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
-  box-shadow: inset 0 0 24px rgba(34, 211, 238, 0.07), 0 0 30px rgba(34, 211, 238, 0.08);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 /* HUD corner brackets. */
 .izk-hud-panel::before,
@@ -1289,17 +1278,11 @@ html[data-backdrop="tabbed"] .izk-card {
   position: absolute;
   width: 14px;
   height: 14px;
-  border-color: #67e8f9;
+  border-color: rgba(242, 244, 248, 0.42);
   border-style: solid;
-  filter: drop-shadow(0 0 4px #22d3ee);
 }
 .izk-hud-panel::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; border-radius: 6px 0 0 0; }
 .izk-hud-panel::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; border-radius: 0 0 6px 0; }
-.izk-hud-glow { filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.55)); }
-.izk-hud-time { text-shadow: 0 0 24px rgba(103, 232, 249, 0.6); }
-.izk-hud-spin-slow { animation: izk-spin 40s linear infinite; }
-.izk-hud-spin-rev { animation: izk-spin 22s linear infinite reverse; }
-.izk-hud-spin-fast { animation: izk-spin 9s linear infinite; }
 .izk-hud-eq i {
   display: block;
   width: 3px;
@@ -1381,7 +1364,7 @@ html[data-backdrop="tabbed"] .izk-card {
   height: 30px;
   border: 1px solid rgba(var(--izk-b), 0.55);
   border-radius: 11px;
-  background: linear-gradient(135deg, rgba(var(--izk-a), 0.46) 0%, rgba(var(--izk-c), 0.32) 52%, rgba(var(--izk-b), 0.40) 100%);
+  background: linear-gradient(135deg, rgba(var(--izk-a), 0.46) 0%, rgba(var(--izk-a), 0.32) 52%, rgba(var(--izk-a), 0.40) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.20),
     0 6px 18px rgba(var(--izk-a), 0.20);
@@ -1614,9 +1597,7 @@ html.izk-away .izk-aurora span {
 
 html.izuki-config body {
   background:
-    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.24) 0%, rgba(var(--izk-a), 0) 58%),
-    radial-gradient(90% 70% at 104% 104%, rgba(var(--izk-b), 0.18) 0%, rgba(var(--izk-b), 0) 62%),
-    radial-gradient(70% 50% at 54% 48%, rgba(103, 232, 249, 0.05) 0%, transparent 72%),
+    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.08) 0%, rgba(var(--izk-a), 0) 58%),
     rgba(9, 10, 18, 0.68);
 }
 
@@ -1624,8 +1605,7 @@ html.izuki-config[data-backdrop="acrylic"] body,
 html.izuki-config[data-backdrop="mica"] body,
 html.izuki-config[data-backdrop="tabbed"] body {
   background:
-    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.2) 0%, rgba(var(--izk-a), 0) 58%),
-    radial-gradient(90% 70% at 104% 104%, rgba(var(--izk-b), 0.14) 0%, rgba(var(--izk-b), 0) 62%),
+    radial-gradient(120% 90% at 12% -10%, rgba(var(--izk-a), 0.08) 0%, rgba(var(--izk-a), 0) 58%),
     rgba(14, 14, 17, 0.2);
 }
 
@@ -1649,7 +1629,7 @@ html.izuki-config[data-backdrop="tabbed"] body {
 .izk-sheet::before {
   background:
     linear-gradient(168deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.055) 30%, transparent 76%),
-    linear-gradient(90deg, transparent 18%, rgba(103, 232, 249, 0.09) 62%, rgba(240, 171, 252, 0.08) 82%, transparent 100%);
+    linear-gradient(90deg, transparent 18%, rgba(238, 243, 255, 0.09) 62%, rgba(238, 243, 255, 0.08) 82%, transparent 100%);
 }
 
 .izk-cosmic,
@@ -1664,8 +1644,8 @@ html.izuki-config[data-backdrop="tabbed"] body {
   opacity: 0.32;
   background-image:
     radial-gradient(circle at 18% 22%, rgba(255, 255, 255, 0.58) 0 1px, transparent 1.6px),
-    radial-gradient(circle at 74% 12%, rgba(103, 232, 249, 0.48) 0 1px, transparent 1.8px),
-    radial-gradient(circle at 88% 74%, rgba(240, 171, 252, 0.36) 0 1px, transparent 1.7px);
+    radial-gradient(circle at 74% 12%, rgba(238, 243, 255, 0.288) 0 1px, transparent 1.8px),
+    radial-gradient(circle at 88% 74%, rgba(238, 243, 255, 0.216) 0 1px, transparent 1.7px);
   background-size: 173px 167px, 241px 223px, 307px 281px;
   background-position: 8px 19px, 61px 7px, 23px 44px;
   mix-blend-mode: screen;
@@ -1944,16 +1924,12 @@ html.izuki-config[data-backdrop="tabbed"] body {
   border-radius: inherit;
   background:
     radial-gradient(120% 160% at 18% 0%, rgba(255, 255, 255, 0.24), transparent 42%),
-    linear-gradient(125deg, rgba(139, 92, 246, 0.98) 0%, rgba(99, 102, 241, 0.95) 42%, rgba(34, 211, 238, 0.9) 100%);
+    linear-gradient(125deg, rgba(238, 243, 255, 0.157) 0%, rgba(238, 243, 255, 0.152) 42%, rgba(238, 243, 255, 0.144) 100%);
   box-shadow:
-    0 5px 16px rgba(99, 102, 241, 0.32),
+    0 5px 16px rgba(238, 243, 255, 0.051),
     0 0 0 1px rgba(255, 255, 255, 0.16),
     inset 0 1px 0 rgba(255, 255, 255, 0.6);
   pointer-events: none;
-}
-
-.izk-seg[aria-pressed="true"] {
-  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.32);
 }
 
 .izk-tab-rail {
@@ -2107,16 +2083,16 @@ html.izuki-config[data-backdrop="tabbed"] body {
 
 .izk-chat-idea > svg {
   flex: none;
-  color: #67e8f9;
-  opacity: 0.82;
+  color: currentColor;
+  opacity: 0.6;
 }
 
 .izk-chat-idea:hover {
   color: #ffffff;
-  border-color: rgba(103, 232, 249, 0.42);
-  background: linear-gradient(125deg, rgba(103, 232, 249, 0.12), rgba(124, 92, 255, 0.08));
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.07);
   transform: translateY(-1px);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(103, 232, 249, 0.08);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
 }
 
 /* The voice orb (mic button, quick-ask bar, hold-to-talk badge): wears the
@@ -2129,7 +2105,7 @@ html.izuki-config[data-backdrop="tabbed"] body {
 .izk-voice-orb-halo {
   opacity: 0.4;
   pointer-events: none;
-  background: radial-gradient(circle, rgba(var(--izk-b), 0.55) 0%, rgba(var(--izk-c), 0.30) 48%, rgba(var(--izk-a), 0) 72%);
+  background: radial-gradient(circle, rgba(var(--izk-a), 0.55) 0%, rgba(var(--izk-a), 0.30) 48%, rgba(var(--izk-a), 0) 72%);
 }
 .izk-voice-orb-stop-mid { stop-color: rgb(var(--izk-b)); }
 .izk-voice-orb-stop-edge { stop-color: rgb(var(--izk-c)); }
@@ -2145,8 +2121,8 @@ html.izuki-config[data-backdrop="tabbed"] body {
 
 /* The Chat box: one glass surface. The writing line (with Send on its right)
    sits on top; a quiet tool rail sits under it. While the mic listens the rail
-   becomes a live strip — the theme-coloured voice orb, a waveform that follows
-   the real voice, the words as they are heard, and how to stop. */
+   becomes a live strip — flowing lines of light that follow the real voice
+   across the box, the words as they are heard, and how to stop. */
 .izk-chat-box {
   padding: 7px 7px 6px;
   border-radius: 20px;
@@ -2327,7 +2303,7 @@ html.izuki-config[data-backdrop="tabbed"] body {
 }
 .izk-mode-chip[aria-pressed="true"] {
   border-color: rgba(var(--izk-c), 0.38);
-  background: linear-gradient(135deg, rgba(var(--izk-a), 0.26), rgba(var(--izk-c), 0.16));
+  background: linear-gradient(135deg, rgba(var(--izk-a), 0.26), rgba(var(--izk-a), 0.16));
   color: #ffffff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
@@ -2391,17 +2367,35 @@ html.izuki-config[data-backdrop="tabbed"] body {
   color: rgba(238, 243, 255, 0.52);
   white-space: nowrap;
 }
-/* The waveform in the chat strip: a flowing row of theme-coloured bars drawn
-   at the real width of its slot. */
+/* The voice while the mic listens: thin bars from the real mic level flowing
+   across the box, in the surrounding text colour. Drawn by the shared drawVoice in
+   docs/app/pillars.js (the phone chat and VR draw the same); it fades its own
+   old end, so there is no mask here. */
+.izk-chat-flow {
+  height: 46px;
+  margin: 2px 2px 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.izk-chat-flow.is-compact {
+  height: 36px;
+  margin: 0 2px;
+}
+.izk-chat-flow-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (max-height: 640px) {
+  .izk-chat-flow { height: 38px; }
+  .izk-chat-flow.is-compact { height: 32px; }
+}
+/* The loading strip while words are written down: a flowing row of
+   theme-coloured dots drawn at the real width of its slot. */
 .izk-chat-wave {
   width: clamp(88px, 22vw, 156px);
   height: 24px;
   flex: 0 0 auto;
-}
-.izk-chat-wave-canvas {
-  display: block;
-  width: 100%;
-  height: 24px;
 }
 .izk-chat-wave-loading {
   display: inline-flex;
@@ -2620,11 +2614,11 @@ html.izuki-config[data-backdrop="tabbed"] body {
   border: 1px solid transparent;
   background:
     linear-gradient(rgba(8, 10, 19, 0.84), rgba(8, 10, 19, 0.84)) padding-box,
-    linear-gradient(115deg, rgba(103, 232, 249, 0.4), rgba(124, 92, 255, 0.22) 42%, rgba(240, 171, 252, 0.3)) border-box;
+    linear-gradient(115deg, rgba(238, 243, 255, 0.2), rgba(238, 243, 255, 0.11) 42%, rgba(238, 243, 255, 0.15)) border-box;
   box-shadow:
     inset 0 2px 8px rgba(0, 0, 0, 0.32),
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 0 0 1px rgba(103, 232, 249, 0.035);
+    0 0 0 1px rgba(238, 243, 255, 0.018);
   transition:
     background 200ms var(--ease-glass),
     box-shadow 200ms var(--ease-glass),
@@ -2634,11 +2628,10 @@ html.izuki-config[data-backdrop="tabbed"] body {
 .izk-command-dock:focus-within {
   background:
     linear-gradient(rgba(10, 13, 25, 0.92), rgba(10, 13, 25, 0.92)) padding-box,
-    linear-gradient(115deg, rgba(103, 232, 249, 0.8), rgba(124, 92, 255, 0.48) 42%, rgba(240, 171, 252, 0.56)) border-box;
+    linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.3)) border-box;
   box-shadow:
     inset 0 2px 8px rgba(0, 0, 0, 0.28),
-    0 0 0 3px rgba(103, 232, 249, 0.07),
-    0 0 28px rgba(124, 92, 255, 0.16);
+    0 0 0 3px rgba(255, 255, 255, 0.05);
 }
 
 .izk-command-glyph {
@@ -2648,9 +2641,7 @@ html.izuki-config[data-backdrop="tabbed"] body {
   flex: none;
   align-items: center;
   justify-content: center;
-  color: #67e8f9;
-  filter: drop-shadow(0 0 6px rgba(103, 232, 249, 0.46));
-  opacity: 0.82;
+  color: rgba(226, 232, 240, 0.62);
 }
 
 .izk-command-input::placeholder {
@@ -2659,28 +2650,21 @@ html.izuki-config[data-backdrop="tabbed"] body {
 
 /* ------------------------------------------------------------ controls */
 .izk-btn-primary {
-  background: linear-gradient(125deg, #8b5cf6 0%, #6366f1 42%, #22d3ee 100%);
-  border-color: rgba(255, 255, 255, 0.34);
+  /* One solid soft-white key with dark ink: calm, never a neon gradient. */
+  background: #eef0f4;
+  color: #0b0c10;
+  border-color: rgba(255, 255, 255, 0.6);
   box-shadow:
-    0 10px 28px rgba(99, 102, 241, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.65),
-    inset 0 -1px 0 rgba(4, 8, 20, 0.2);
-}
-
-.izk-btn-primary::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0) 58%);
-  pointer-events: none;
+    0 6px 18px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .izk-btn-primary:hover {
-  filter: brightness(1.08) saturate(1.04);
+  filter: none;
+  background: #ffffff;
   box-shadow:
-    0 14px 34px rgba(99, 102, 241, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    0 8px 22px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
 .izk-finder-trigger {
@@ -2744,28 +2728,14 @@ html.izk-away .izk-nova-orb-spin {
   right: 14%;
   left: 14%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(103, 232, 249, 0.46), rgba(240, 171, 252, 0.28), transparent);
+  background: linear-gradient(90deg, transparent, rgba(238, 243, 255, 0.46), rgba(238, 243, 255, 0.28), transparent);
   opacity: 0.78;
   pointer-events: none;
 }
 
 .izk-setup-mark {
   position: relative;
-  box-shadow:
-    0 8px 22px rgba(99, 102, 241, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34);
-}
-
-.izk-setup-mark::before {
-  content: "";
-  position: absolute;
-  inset: -5px;
-  z-index: 0;
-  border-radius: 15px;
-  background: conic-gradient(from 210deg, rgba(103, 232, 249, 0.38), rgba(124, 92, 255, 0.42), rgba(240, 171, 252, 0.28), rgba(103, 232, 249, 0.38));
-  filter: blur(7px);
-  opacity: 0.72;
-  pointer-events: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .izk-setup-progress {
@@ -2773,8 +2743,8 @@ html.izk-away .izk-nova-orb-spin {
 }
 
 .izk-setup-progress-fill {
-  background: linear-gradient(90deg, #8b5cf6, #6366f1 48%, #4ecdc4);
-  box-shadow: 0 0 12px rgba(99, 102, 241, 0.32);
+  background: linear-gradient(90deg, rgba(238, 243, 255, 0.765), rgba(238, 243, 255, 0.765) 48%, rgba(238, 243, 255, 0.765));
+  box-shadow: 0 0 12px rgba(238, 243, 255, 0.272);
 }
 
 .izk-setup-step {
@@ -2783,10 +2753,10 @@ html.izk-away .izk-nova-orb-spin {
 
 .izk-tour-overlay {
   background:
-    radial-gradient(680px 460px at 50% -8%, rgba(124, 92, 255, 0.22) 0%, transparent 68%),
-    radial-gradient(520px 420px at 50% 110%, rgba(34, 211, 238, 0.09) 0%, transparent 70%),
+    radial-gradient(680px 460px at 50% -8%, rgba(238, 243, 255, 0.088) 0%, transparent 68%),
+    radial-gradient(520px 420px at 50% 110%, rgba(238, 243, 255, 0.036) 0%, transparent 70%),
     radial-gradient(circle, rgba(255, 255, 255, 0.36) 0 1px, transparent 1.5px),
-    radial-gradient(circle, rgba(103, 232, 249, 0.28) 0 1px, transparent 1.5px),
+    radial-gradient(circle, rgba(238, 243, 255, 0.112) 0 1px, transparent 1.5px),
     rgba(4, 5, 11, 0.7);
   background-size: auto, auto, 173px 167px, 241px 223px, auto;
   background-position: center, center, 12px 19px, 61px 7px, center;
@@ -2813,7 +2783,7 @@ html.izk-away .izk-nova-orb-spin {
   right: 18%;
   left: 18%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), rgba(103, 232, 249, 0.22), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), rgba(238, 243, 255, 0.22), transparent);
   pointer-events: none;
 }
 
@@ -2828,14 +2798,13 @@ html.izk-away .izk-nova-orb-spin {
   position: absolute;
   inset: -17px;
   border-radius: 32px;
-  background: radial-gradient(circle, rgba(124, 92, 255, 0.24) 0%, rgba(34, 211, 238, 0.07) 42%, transparent 70%);
+  background: radial-gradient(circle, rgba(238, 243, 255, 0.12) 0%, rgba(238, 243, 255, 0.035) 42%, transparent 70%);
   filter: blur(11px);
   pointer-events: none;
 }
 
 .izk-tour-dot[data-active="true"] {
-  background: linear-gradient(90deg, #8b5cf6, #22d3ee);
-  box-shadow: 0 0 10px rgba(103, 232, 249, 0.36);
+  background: rgba(242, 244, 248, 0.9);
 }
 
 /* The Chat welcome is a conversation header, not a showcase. The orb is the
@@ -2931,7 +2900,7 @@ html.izuki-config .izk-sheet {
 html.izuki-config .izk-sheet::before {
   background:
     linear-gradient(168deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.05) 31%, transparent 76%),
-    linear-gradient(92deg, transparent 12%, rgba(103, 232, 249, 0.14) 66%, rgba(240, 171, 252, 0.10) 84%, transparent 100%);
+    linear-gradient(92deg, transparent 12%, rgba(238, 243, 255, 0.14) 66%, rgba(238, 243, 255, 0.1) 84%, transparent 100%);
 }
 
 html.izuki-config .izk-aurora span:nth-child(1) { opacity: 0.95; }
@@ -2952,10 +2921,10 @@ html.izuki-config .izk-segmented {
 html.izuki-config .izk-seg-thumb {
   background:
     radial-gradient(130% 180% at 18% -10%, rgba(255, 255, 255, 0.34), transparent 40%),
-    linear-gradient(125deg, rgba(139, 92, 246, 1) 0%, rgba(99, 102, 241, 0.96) 45%, rgba(34, 211, 238, 0.94) 100%);
+    linear-gradient(125deg, rgba(238, 243, 255, 0.16) 0%, rgba(238, 243, 255, 0.154) 45%, rgba(238, 243, 255, 0.15) 100%);
   box-shadow:
-    0 7px 20px rgba(99, 102, 241, 0.38),
-    0 0 24px rgba(34, 211, 238, 0.10),
+    0 7px 20px rgba(238, 243, 255, 0.061),
+    0 0 24px rgba(238, 243, 255, 0.016),
     0 0 0 1px rgba(255, 255, 255, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.8),
     inset 0 -1px 0 rgba(4, 8, 20, 0.24);
@@ -3055,12 +3024,12 @@ html.izuki-config .izk-status-card::before {
   inset: 0 auto 0 0;
   width: 2px;
   pointer-events: none;
-  background: linear-gradient(180deg, #67e8f9, #8b5cf6);
+  background: linear-gradient(180deg, rgba(238, 243, 255, 0.63), rgba(238, 243, 255, 0.63));
   opacity: 0.78;
 }
 
 html.izuki-config .izk-status-card[data-kind="success"]::before {
-  background: linear-gradient(180deg, #6ee7b7, #22d3ee);
+  background: #6ee7b7;
 }
 
 html.izuki-config .izk-status-card[data-kind="error"]::before {
@@ -3096,8 +3065,8 @@ html.izuki-config .izk-status-progress > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #67e8f9, #8b5cf6 58%, #f0abfc);
-  box-shadow: 0 0 12px rgba(103, 232, 249, 0.38);
+  background: linear-gradient(90deg, rgba(238, 243, 255, 0.765), rgba(238, 243, 255, 0.765) 58%, rgba(238, 243, 255, 0.765));
+  box-shadow: 0 0 12px rgba(238, 243, 255, 0.323);
   transition: width 260ms var(--ease-glass);
 }
 
@@ -3123,7 +3092,7 @@ html.izuki-overlay .izk-task-stage {
   border-radius: 20px;
   border: 1px solid rgba(196, 229, 255, 0.22);
   background:
-    radial-gradient(120% 120% at 0% 0%, rgba(103, 232, 249, 0.13), transparent 54%),
+    radial-gradient(120% 120% at 0% 0%, rgba(238, 243, 255, 0.052), transparent 54%),
     radial-gradient(100% 110% at 100% 100%, rgba(167, 139, 250, 0.13), transparent 58%),
     rgba(8, 13, 23, 0.93);
   box-shadow:
@@ -3590,7 +3559,7 @@ html.izuki-overlay .izk-approval {
   border-radius: 20px;
   border: 1px solid rgba(196, 229, 255, 0.24);
   background:
-    radial-gradient(120% 120% at 0% 0%, rgba(103, 232, 249, 0.14), transparent 55%),
+    radial-gradient(120% 120% at 0% 0%, rgba(238, 243, 255, 0.056), transparent 55%),
     radial-gradient(100% 110% at 100% 100%, rgba(167, 139, 250, 0.14), transparent 58%),
     rgba(8, 13, 23, 0.94);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 44px rgba(125, 211, 252, 0.1);
@@ -3632,7 +3601,7 @@ html.izuki-overlay .izk-approval-said { padding: 8px 12px; border-radius: 12px; 
 /* Easy settings (EasySettings.tsx): the answer in use wears the accent. */
 .izk-easy-choice.is-on {
   border-color: rgba(var(--izk-a), 0.55);
-  background: linear-gradient(120deg, rgba(var(--izk-a), 0.16), rgba(var(--izk-c), 0.08));
+  background: linear-gradient(120deg, rgba(var(--izk-a), 0.16), rgba(var(--izk-a), 0.08));
 }
 .izk-easy-choice.is-on .izk-easy-dot {
   border-color: transparent;
@@ -3669,7 +3638,7 @@ html.izuki-overlay .izk-approval-said { padding: 8px 12px; border-radius: 12px; 
   position: absolute;
   inset: auto 0 0 0;
   height: 0;
-  background: linear-gradient(180deg, rgba(var(--izk-a), 0.04), rgba(var(--izk-c), 0.12));
+  background: linear-gradient(180deg, rgba(var(--izk-a), 0.04), rgba(var(--izk-a), 0.12));
   border-top: 1px solid rgba(255, 255, 255, 0.22);
   transition: height 520ms var(--ease-glass);
   pointer-events: none;

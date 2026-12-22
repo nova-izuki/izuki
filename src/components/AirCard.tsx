@@ -369,7 +369,7 @@ export function AirCard() {
           {note && <p className="mb-2 text-[10.5px] text-izk-accent" role="status">{note}</p>}
           {settings.air_gestures.map((g) => (
             <div key={g.name} className="flex items-center justify-between gap-2 py-1 text-[11.5px]">
-              <span className="text-izk-ink">✨ {g.name}</span>
+              <span className="text-izk-ink">{g.name}</span>
               <span className="flex-1 truncate text-right text-izk-muted">{g.action === "quick_touch" ? "opens Quick Touch" : g.action.replace(/^keys:/, "keys ").replace(/^type:/, "types ").replace(/^say:/, "asks ")}</span>
               <button
                 type="button"

@@ -59,7 +59,6 @@
       h.style.setProperty("--os-c", triple(c));
       h.style.setProperty("--os-violet", a);
       h.style.setProperty("--os-cyan", b);
-      h.style.setProperty("--os-grad", `linear-gradient(125deg, ${a} 0%, ${c} 52%, ${b} 100%)`);
       h.dataset.accent = ACCENTS[name] ? name : "nova";
     };
     try { window.IzukiAccent(JSON.parse(localStorage.getItem("izuki.accent") || '""')); } catch {}
@@ -104,7 +103,7 @@
     --teal: #3fd7c9;
     --pink: #ff6fae;
     --danger: #ff6b81;
-    --grad: linear-gradient(135deg, #8b6cff, #3fd7c9);
+    --grad: linear-gradient(#eef0f4, #eef0f4);
     /* Android's navigation bar: Capacitor also reports it as
        --safe-area-inset-* when the WebView's env() doesn't, so setup steps at
        the bottom of a sheet never sit under the bar. */
@@ -121,9 +120,7 @@
   html, body { height: 100%; margin: 0; overflow-x: hidden; }
   body {
     background:
-      radial-gradient(90% 50% at 50% -10%, rgba(139, 108, 255, 0.28), transparent 65%),
-      radial-gradient(80% 45% at 100% 105%, rgba(63, 215, 201, 0.14), transparent 60%),
-      radial-gradient(70% 40% at 0% 100%, rgba(255, 111, 174, 0.1), transparent 60%),
+      radial-gradient(90% 50% at 50% -10%, rgba(139, 108, 255, 0.08), transparent 65%),
       var(--ground);
     color: var(--ink);
     /* Rounded letters on iPhones: friendlier than a plain system face. */
@@ -141,8 +138,8 @@
   /* top: who you're talking to */
   header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 12px 6px; }
   .who { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 4px 6px 4px 0; text-align: left; min-width: 0; }
-  .avatar { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff;
-    background: var(--grad); box-shadow: 0 6px 18px rgba(139, 108, 255, 0.35); }
+  .avatar { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #0b0c10;
+    background: var(--grad); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
   .who-text { min-width: 0; }
   .who-text b { display: block; font-size: 16px; line-height: 1.2; }
   .who-text span { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -151,7 +148,7 @@
   .icon-btn svg { width: 19px; height: 19px; }
   .icon-btn.on { background: var(--teal); color: var(--ground); border-color: transparent; }
   .call-btn { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 15px; border-radius: 999px; border: 0;
-    background: var(--grad); color: #fff; font-weight: 700; font-size: 14.5px; box-shadow: 0 6px 20px rgba(63, 215, 201, 0.25); }
+    background: var(--grad); color: #0b0c10; font-weight: 700; font-size: 14.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28); }
   .call-btn svg { width: 17px; height: 17px; }
   .compact-action { width: auto; min-width: 40px; padding: 0 11px; gap: 5px; font-size: 12px; font-weight: 700; display: inline-flex; }
   .compact-action svg { width: 17px; height: 17px; }
@@ -180,7 +177,7 @@
      conversation still scrolls normally. */
   #log.chat > :first-child { margin-top: auto; }
   .msg { max-width: 86%; padding: 10px 15px; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; }
-  .me { align-self: flex-end; background: var(--grad); color: #fff; border-bottom-right-radius: 8px; box-shadow: 0 6px 18px rgba(139, 108, 255, 0.22); }
+  .me { align-self: flex-end; background: var(--grad); color: #0b0c10; border-bottom-right-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); }
   .izuki { align-self: flex-start; background: var(--soft); border: 1px solid var(--line); border-bottom-left-radius: 8px; }
   .izuki.error { color: #ffc2cc; border-color: rgba(255, 107, 129, 0.35); background: rgba(255, 107, 129, 0.08); }
   .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -247,8 +244,8 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 8px 24px rgba(0,0,0,.45); animation: islandIn .32s cubic-bezier(.16,1,.3,1); }
   .island[hidden] { display: none; }
   .island .face { position: relative; width: 24px; height: 24px; flex: none; border-radius: 50%;
-    background: conic-gradient(#3fd7c9, #8b6cff, #ff6fae, #3fd7c9); box-shadow: 0 0 12px rgba(139,108,255,.6); animation: islandSpin 7s linear infinite; }
-  .island.busy .face { animation-duration: 1.3s; }
+    background: rgba(238, 243, 255, 0.2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+  .island.busy .face { animation: islandSpin 1.3s linear infinite; }
   .island .face::before, .island .face::after { content: ""; position: absolute; top: 8px; width: 3.5px; height: 6px; border-radius: 3px; background: #fff; }
   .island .face::before { left: 7px; } .island .face::after { right: 7px; }
   .island span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -260,7 +257,6 @@
   @keyframes islandSpin { to { transform: rotate(360deg); } }
   @keyframes islandDot { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .island, .island .face, .island .dots i { animation: none; } }
-  .home-label.smart::before { content: "\2728  "; }
   .home-label { width: 100%; max-width: 420px; margin: 5px 0 -3px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: left; letter-spacing: .04em; text-transform: uppercase; }
   .home-resume { border: 1px solid rgba(63,215,201,.38); background: rgba(63,215,201,.08); border-radius: 999px; padding: 9px 14px; color: var(--ink); font-weight: 700; }
   .suggest { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; max-width: 420px; margin-top: 6px; }
@@ -272,13 +268,13 @@
   .person .face { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: #fff;
     background: linear-gradient(135deg, #3b3553, #24212f); border: 2px solid transparent; }
   .person.on { color: var(--ink); font-weight: 700; }
-  .person.on .face { background: var(--grad); border-color: rgba(255, 255, 255, 0.55); }
+  .person.on .face { background: var(--grad); color: #0b0c10; border-color: rgba(255, 255, 255, 0.55); }
 
   /* first run: one free key, two steps */
   .setup { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; text-align: left; }
   .step { display: flex; align-items: center; gap: 12px; width: 100%; border: 1px solid var(--line); background: var(--soft); color: var(--ink);
     border-radius: 20px; padding: 14px; text-decoration: none; text-align: left; }
-  .step .n { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--grad); color: #fff; }
+  .step .n { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--grad); color: #0b0c10; }
   .step b { display: block; font-size: 16px; }
   .step small { display: block; color: var(--muted); font-size: 12.5px; }
   .step .go { margin-left: auto; font-size: 18px; }
@@ -322,7 +318,7 @@
   #clip svg { width: 21px; height: 21px; }
   #text { flex: 1; min-width: 0; max-height: 120px; resize: none; border: 0; background: none; padding: 10px 4px; outline: none; line-height: 1.4; }
   #text::placeholder { color: #7f7b95; }
-  #send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--grad); color: #fff; display: grid; place-items: center; }
+  #send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--grad); color: #0b0c10; display: grid; place-items: center; }
   #send svg { width: 20px; height: 20px; }
   #send:disabled { display: none; }
   /* The talk button is a tiny live orb — it becomes Send while you type. */
@@ -364,12 +360,17 @@
   .chat-wave { width: 100%; max-width: 560px; align-self: center; height: 0; margin: 0; opacity: 0; overflow: hidden; pointer-events: none;
     transition: height .3s cubic-bezier(.2,.8,.2,1), margin .3s cubic-bezier(.2,.8,.2,1), opacity .24s ease; }
   .chat-wave.live { height: 42px; margin: 4px 0 8px; opacity: .97; }
-  .chat-wave canvas { display: block; width: 100%; height: 100%;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
-    filter: drop-shadow(0 0 9px rgba(63, 215, 201, .22)); }
+  /* The voice bars fade their own old end; the newest edge stays crisp. */
+  .chat-wave canvas { display: block; width: 100%; height: 100%; }
   @media (max-height: 680px) { .chat-wave.live { height: 26px; margin: 0 0 4px; } }
-  @media (max-height: 680px) { .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
+  /* While the mic listens in a call, the round orb steps aside for the voice
+     bars across the screen, with a small stop key in its place. Tapping the
+     bars does the same as the stop key. */
+  #live[data-orb="listening"] #live-orb { width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); display: grid; place-items: center; }
+  #live[data-orb="listening"] #live-orb canvas { display: none; }
+  #live[data-orb="listening"] #live-orb::before { content: ""; position: static; inset: auto; filter: none; width: 15px; height: 15px; border-radius: 4px; background: var(--ink); }
+  #live[data-orb="listening"] .live-wave { width: min(88vw, 520px); height: clamp(72px, 24vh, 140px); margin: 0; opacity: .98; cursor: pointer; }
+  @media (max-height: 680px) { .live-wave { height: 38px; } #live[data-orb="listening"] .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
   #live-status { color: var(--muted); font-size: 14.5px; min-height: 1.4em; }
@@ -392,6 +393,8 @@
     .live-top span { font-size: 11.5px; }
     #live-orb { width: min(30vh, 34vw, 150px); }
     .live-wave { width: min(58vw, 320px); height: 22px; margin: 0; }
+    #live[data-orb="listening"] .live-wave { width: min(58vw, 320px); height: 22px; margin: 0; }
+    #live[data-orb="listening"] #live-orb { width: 46px; height: 46px; }
     .lines { min-height: 0; gap: 3px; }
     #live-status { font-size: 11.5px; min-height: 1.1em; }
     #live-heard { font-size: 14px; }
@@ -420,7 +423,7 @@
   .field input, .field select, .panel textarea { width: 100%; border-radius: 14px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); padding: 12px 14px; color: inherit; font: inherit; }
   .panel textarea { resize: vertical; min-height: 64px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .btn { border: 0; border-radius: 999px; padding: 11px 18px; background: var(--grad); color: #fff; font-weight: 700; }
+  .btn { border: 0; border-radius: 999px; padding: 11px 18px; background: var(--grad); color: #0b0c10; font-weight: 700; }
   .btn.ghost { background: var(--soft); border: 1px solid var(--line); color: var(--ink); font-weight: 600; }
   .btn.danger { background: none; border: 1px solid rgba(255, 107, 129, 0.4); color: var(--danger); font-weight: 600; }
   .note { font-size: 12.5px; color: var(--muted); }
@@ -665,7 +668,7 @@
     @keyframes izuki-drawer-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
     .history-head { display: flex; align-items: center; gap: 10px; }
     .history-mark { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #08111a;
-      background: var(--os-grad, var(--grad)); box-shadow: 0 8px 22px rgba(var(--os-a, 138, 108, 255), 0.3); }
+      background: var(--os-grad, var(--grad)); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3); }
     .history-mark svg { width: 24px; height: 24px; }
     .history-heading { flex: 1; min-width: 0; }
     .history-heading .eyebrow { display: block; color: var(--os-cyan, var(--teal)); font-size: 9.5px; font-weight: 800; letter-spacing: 0.16em; }
@@ -998,7 +1001,7 @@
           <button type="button" class="accent" data-accent="ember" role="radio" aria-label="Ember"></button>
         </div>
       </div>
-      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses the bars while you talk and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. Bars move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
+      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses thin voice bars on the chat box and calls, rounded bars on small strips and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. They move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
       <div class="field"><label for="orb-style">Voice companion style</label><select id="orb-style"><optgroup label="Orbs"><option value="liquid">Liquid glass</option><option value="ferrofluid">Clear water</option><option value="dew">Pure water</option><option value="ripple">Tidal pearl</option><option value="constellation">Star crystal</option><option value="particles">Stardust</option><option value="face">Hologram face</option><option value="ferro">Ferrofluid</option></optgroup><optgroup label="2D characters"><option value="toon">My character (follows the voice)</option></optgroup><optgroup label="3D faces" id="orb-faces"><option value="model:holo-female">Hologram woman</option><option value="model:holo-male">Hologram man</option><option value="model:lightskin-female">Woman</option><option value="model:black-male">Man</option></optgroup></select></div>
       <div class="row" style="align-items:center;gap:10px;margin:8px 0">
         <label class="swatch" title="One colour for the orb around Izuki and the orb that floats over your other apps">Orb colour <input type="color" id="orb-tint" value="#5ee7ff"></label>
@@ -1199,7 +1202,7 @@
         <label for="voice-sample-natural">Compare the voices</label>
         <p class="note" id="voice-compare-note" style="margin-top:2px">Both read the same sentence. <span id="voice-avail-natural"></span></p>
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">
-          <button class="btn ghost" id="voice-sample-natural" type="button">✨ Natural AI voice</button>
+          <button class="btn ghost" id="voice-sample-natural" type="button">Natural AI voice</button>
           <button class="btn ghost" id="voice-sample-phone" type="button">📱 Phone voice</button>
         </div>
       </div>
@@ -1600,8 +1603,8 @@
   const log = $("log"), status = $("status"), orb = $("orb"), text = $("text"), send = $("send");
   IzukiOrb.add($("orb-canvas"));
   IzukiOrb.add($("live-canvas"));
-  IzukiOrb.wave($("live-wave"));
-  IzukiOrb.wave($("chat-wave-canvas"));
+  IzukiOrb.wave($("live-wave"), "flow");
+  IzukiOrb.wave($("chat-wave-canvas"), "flow");
   /** What Izuki is doing: "", "listening", "thinking" or "speaking". */
   let orbState = "";
   /**
@@ -1717,6 +1720,7 @@
     bargeWatch(orbState === "speaking");
     toViews("orb", orbState);
     orb.className = orbState;
+    $("live").dataset.orb = orbState;
     refreshIsland();
     IzukiOrb.mode(orbState || "idle");
     syncNativeLevelWatch();
@@ -4079,6 +4083,8 @@
     if (!turnOpen()) turnStart(turnSource);
     if (said && !audio) turnMark("words");
     if (busy || (!said && !audio && !files.length)) return;
+    // A new question is the person picking the call back up: a parked call listens again after the answer.
+    waitingForTap = false;
     if (said && !audio) {
       if (lastAsked && continuesPrevious(lastAsked, said, Date.now() - lastAskAt)) said = joinContinued(lastAsked, said);
       lastAsked = said;
@@ -4224,7 +4230,7 @@
         }
         return;
       }
-      if (!said) { setOrb(""); if (talking) listen(); return; }
+      if (!said) { setOrb(""); if (talking) listenOrPark(); return; }
       liveHeard(said);
       return ask(said);
     }
@@ -5655,7 +5661,34 @@
   /** What useRecorder was before a headset asked for recording (put back on the way out). */
   let recorderBefore = null;
   /** Anything heard in this listening session? A tap before words is "talk", not "done". */
-  let heardInListen = false, listenStartedAt = 0;
+  let heardInListen = false, listenStartedAt = 0, stopTapped = false;
+  // The call rests until a tap: the mic is put down and released (a
+  // recognizer or recorder that is stopped is detached first, so its late end
+  // can't touch the next one) and any native result still on its way is
+  // dropped. listen() won't run again until a tap clears waitingForTap.
+  function parkCall() {
+    earSeq++;
+    waitingForTap = true;
+    missed = 0;
+    if (nativeEar) { nativeEar = 0; void window.IzukiNative.stopListening(); }
+    if (recog) { recog.onend = recog.onresult = recog.onerror = null; try { recog.abort(); } catch {} recog = null; }
+    if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch {} recorder = null; }
+    // "Tap the orb when you want to talk" means the mic is off, not just idle.
+    closeMic();
+    liveHeard("");
+    setOrb("");
+    setStatus("Tap the orb when you want to talk.");
+  }
+  /** After a turn that heard nothing: the stop key's tap parks, otherwise listen on. */
+  function listenOrPark() {
+    if (stopTapped) { stopTapped = false; return parkCall(); }
+    listen();
+  }
+  /** Listen again in `ms`, unless the call was parked or stopped meanwhile. */
+  function listenLater(ms) {
+    const seq = earSeq;
+    setTimeout(() => { if (seq === earSeq) listen(); }, ms);
+  }
 
   function stopTalking(message) {
     talking = false;
@@ -5679,9 +5712,10 @@
   }
 
   function listen() {
-    if (!talking || busy || manualPlayback) return;
+    if (!talking || busy || manualPlayback || waitingForTap) return;
     if (!turnOpen()) turnStart(turnSource);
     heardInListen = false;
+    stopTapped = false;
     listenStartedAt = Date.now();
     // A wake whose own audio was unavailable leaves a voice check pending.
     // Recognized text alone cannot prove the speaker, so force a recording
@@ -5727,11 +5761,11 @@
       // A pause isn't the end of the call: listen again. If the phone keeps
       // returning silence, say so instead of looking frozen.
       if (!heardAny && ++missed >= 2) { liveHeard("I didn't catch that — say it again."); missed = 0; }
-      setTimeout(listen, heardAny ? 120 : 350);
+      listenLater(heardAny ? 120 : 350);
     };
     setOrb("listening");
     setStatus("");
-    try { recog.start(); } catch (e) { note("speech recognition didn't start: " + (e && e.name)); setTimeout(listen, 500); }
+    try { recog.start(); } catch (e) { note("speech recognition didn't start: " + (e && e.name)); listenLater(500); }
   }
 
   // ---- after a listening session ends (tested by tools/phone-check/ears.test.cjs) ----
@@ -5797,6 +5831,8 @@
   // ---- end is this Izuki hearing itself? ----
 
   let useNativeEars = true, earSeq = 0, waitingForTap = false;
+  /** The call's own Android session in flight (its earSeq), 0 when none. */
+  let nativeEar = 0;
   /** One listening session with Android's recognizer; the call goes on after the answer. */
   async function listenNative() {
     const my = ++earSeq;
@@ -5805,6 +5841,7 @@
     listenStartedAt = Date.now();
     setOrb("listening");
     setStatus("");
+    nativeEar = my;
     const r = await window.IzukiNative.listen((words) => {
       if (my !== earSeq || !talking) return;
       if (words.trim()) heardInListen = true;
@@ -5812,6 +5849,7 @@
       turnMark("heard");
       IzukiOrb.kick(0.55);
     });
+    if (nativeEar === my) nativeEar = 0;
     if (my !== earSeq || !talking || busy || manualPlayback) return;
     const what = earsAfter(r.text ? "" : r.error, missed, canHear());
     if (what === "") return;
@@ -5822,7 +5860,7 @@
         missed++;
         note("call: its own words came back");
         liveHeard("");
-        return void setTimeout(listen, againIn("echo", missed));
+        return void listenLater(againIn("echo", missed));
       }
       missed = 0; useNativeEars = true; liveHeard(r.text); return ask(r.text);
     }
@@ -5830,6 +5868,7 @@
     if (what === "park") {
       missed = 0;
       waitingForTap = true;
+      closeMic();
       setOrb("");
       setStatus("Tap the orb when you want to talk.");
       return;
@@ -5838,7 +5877,7 @@
       missed++;
       // A quiet room waits longer each time: the microphone sound every quarter
       // of a second, in a car with nothing said, was the whole complaint.
-      return void setTimeout(listen, againIn(r.error, missed));
+      return void listenLater(againIn(r.error, missed));
     }
     // This phone's recognizer isn't doing it right now: record this turn and
     // let the AI hear it. `useNativeEars` is put back when a call starts, so a
@@ -5875,13 +5914,21 @@
     }, 50);
   }
 
+  // ---- the call's microphone (tested by tools/phone-check/callquiet.test.cjs) ----
   // The microphone stays open for the whole call (opened from the tap), so
   // the phone asks only once and each turn starts at once.
   let callMic = null, analyser = null, meterCtx = null;
   const level = new Float32Array(1024);
   async function openMic() {
-    if (callMic && callMic.getAudioTracks().some((t) => t.readyState === "live")) return callMic;
-    callMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const live = () => callMic && callMic.getAudioTracks().some((t) => t.readyState === "live");
+    if (live()) return callMic;
+    const seq = earSeq;
+    const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (seq !== earSeq || !talking || waitingForTap || live()) {
+      got.getTracks().forEach((t) => t.stop());
+      return seq === earSeq && live() ? callMic : null;
+    }
+    callMic = got;
     pageMic(true);
     buildMeter();
     return callMic;
@@ -5915,6 +5962,7 @@
     try { meterCtx?.close(); } catch {}
     meterCtx = null;
   }
+  // ---- end the call's microphone ----
   /** How loud the mic is right now (0…1), or -1 if it can't be measured. */
   function loudness() {
     if (!analyser || !meterCtx) return -1;
@@ -5981,7 +6029,8 @@
   // ---- end of when you start and stop talking ----
 
   async function record() {
-    if (!talking || busy || manualPlayback) return;
+    if (!talking || busy || manualPlayback || waitingForTap) return;
+    const seq = earSeq;
     if (!canHear()) return stopTalking("To talk out loud here, add a free Gemini key in Settings — or type.");
     if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
       bug("can't record on this phone");
@@ -5989,8 +6038,13 @@
     }
     let stream;
     try { stream = await openMic(); }
-    catch (e) { note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again."); }
-    if (!talking || busy || manualPlayback) return;
+    catch (e) {
+      // A refusal for an attempt a park or stop already replaced isn't this call's to end.
+      if (seq !== earSeq || waitingForTap) return;
+      note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again.");
+    }
+    // Parked (or stopped) while the mic was opening: a later tap starts afresh.
+    if (!stream || !talking || busy || manualPlayback || waitingForTap || seq !== earSeq) return;
     const type = recordType();
     const chunks = [];
     let rec;
@@ -6006,10 +6060,10 @@
       // Nobody spoke: just keep listening (a hands-free call, in a headset
       // above all, is mostly quiet; saying "I didn't catch that" every 15 s
       // was wrong). Words that came out as nothing are worth saying.
-      if (discard) return listen();
-      if (!chunks.length) { liveHeard("I didn't catch that — say it again."); return listen(); }
+      if (discard) return listenOrPark();
+      if (!chunks.length) { if (stopTapped) return listenOrPark(); liveHeard("I didn't catch that — say it again."); return listen(); }
       const blob = new Blob(chunks, { type: chunks[0].type || type || "audio/mp4" });
-      if (blob.size < 2500) { liveHeard("I didn't hear words — try again."); return listen(); } // a tap or a cough, not words
+      if (blob.size < 2500) { if (stopTapped) return listenOrPark(); liveHeard("I didn't hear words — try again."); return listen(); } // a tap or a cough, not words
       setOrb("thinking");
       const b64 = await blobToB64(blob);
       ask("", { type: (blob.type || "audio/mp4").split(";")[0], b64 });
@@ -6282,18 +6336,26 @@
     setTimeout(() => setStatus(""), 2000);
   };
   $("live-type").onclick = () => { endLive(); text.focus(); };
-  // Tap the orb: cut Izuki off, or say you've finished talking.
-  $("live-orb").onclick = () => {
+  // Tap the orb (or the voice flow where it shows while listening): cut Izuki
+  // off, or say you've finished talking.
+  const tapTalk = () => {
     if (orbState === "speaking") { hush(); return; }
-    if (recorder) { try { recorder.stop(); } catch {} return; }
-    // A tap that lands just as listening starts, or before a single word was
-    // heard, is the person tapping to talk — not to finish. Ending the session
-    // there was why the orb felt like it stopped listening by itself.
-    if (talking && !busy && orbState === "listening" && (!heardInListen || Date.now() - listenStartedAt < 700)) {
+    // A tap that lands just as listening starts is the person tapping to talk,
+    // not to finish. After that the stop key in the orb's place ends the listen,
+    // words or not.
+    if (talking && !busy && orbState === "listening" && Date.now() - listenStartedAt < 700) {
       setStatus("Listening…");
       setOrb("listening");
       return;
     }
+    // Recording: a tap finishes the turn; if it held no words, the call parks.
+    if (recorder) { stopTapped = true; try { recorder.stop(); } catch {} return; }
+    // The stop key before any words: put the mic down and wait for a tap, the
+    // same rest a quiet call reaches. (Stopping the recognizer instead just
+    // started it again on the web, and Android ignored an empty stop.)
+    if (talking && !busy && orbState === "listening" && !heardInListen) return parkCall();
+    // Parked (after a quiet spell or the stop key): a tap on the orb listens again.
+    if (talking && !busy && waitingForTap) { waitingForTap = false; setStatus(""); turnSource = "tap"; listen(); return; }
     if (window.IzukiNative?.canListen?.() && useNativeEars) {
       // Waiting after a quiet spell: listen now. Listening: "I'm done", the words so far count.
       if (talking && !busy && (waitingForTap || orbState !== "listening")) { setStatus(""); turnSource = "tap"; listen(); return; }
@@ -6302,6 +6364,9 @@
     }
     try { recog?.stop(); } catch {}
   };
+  $("live-orb").onclick = tapTalk;
+  // The flow only shows while listening: there it is the stop key, never a way to start the mic.
+  $("live-wave").onclick = () => { if (orbState === "listening") tapTalk(); };
   $("read-aloud").classList.toggle("on", readAloud);
   $("read-aloud").onclick = () => {
     readAloud = !readAloud;
@@ -7459,7 +7524,7 @@
   const SETTINGS_LOOK = [
     [/^Who's your Izuki/, "🧑", "person"],
     [/^Your free AI key/, "🔑", "key"],
-    [/^Other free AIs/, "✨", "brains"],
+    [/^Other free AIs/, "🧩", "brains"],
     [/^Language/, "🌍", "language"],
     [/^Your orb/, "🔮", "orb"],
     [/^Alarms/, "⏰"],

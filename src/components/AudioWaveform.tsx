@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, peakToLevel, smoothLevel, wavePhaseSpeed } from "../lib/audioVisual";
-import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
+import { drawPillars } from "../../docs/app/pillars.js";
 
 export const WAVES = ["silk", "pillars", "bars", "mirror", "neon", "dots"] as const;
 export type WaveStyle = (typeof WAVES)[number];
@@ -217,7 +217,6 @@ export function Waveform({
           width,
           height,
           sample: (lag) => history.current.sample(1 - lag),
-          colors: PILLAR_COLORS,
           live: true,
           gain: 2.4,
           reduced: motionless,

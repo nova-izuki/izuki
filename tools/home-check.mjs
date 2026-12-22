@@ -86,8 +86,9 @@ const inputValue = () => evaluate(`document.querySelector('#draw-command-input')
     assert.equal(await text('.nova-live .nova-eyebrow'), 'Live', 'the stage names its live state');
     assert.ok((await text('.nova-live-word')).length > 0, 'the live word is real');
     const submit = await evaluate(`(() => { const s = getComputedStyle(document.querySelector('.nova-ask button[type="submit"]')); return { img: s.backgroundImage, bg: s.backgroundColor, fg: s.color }; })()`);
-    assert.match(submit.img, /linear-gradient/, 'the send button wears the theme gradient');
-    assert.equal(submit.fg, 'rgb(8, 17, 31)', 'dark glyph on the gradient');
+    assert.equal(submit.img, 'none', 'the send button is one solid key, never a neon gradient');
+    assert.equal(submit.bg, 'rgb(238, 240, 244)', 'a soft-white key');
+    assert.equal(submit.fg, 'rgb(11, 12, 16)', 'dark glyph on the key');
     const look = await evaluate(`(() => {
       const h = document.querySelector('.nova-hero h1');
       const e = h?.querySelector('em');

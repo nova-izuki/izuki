@@ -90,7 +90,7 @@
   const speeches = new Map();
   let speechSeq = 0, speechListening = false;
   /** Bumped by every hush: a clip still being prepared then is never played. */
-  let hushes = 0;
+  let hushes = 0, stops = 0;
   const listenSpeech = () => {
     const p = control();
     if (speechListening || !p?.addListener) return;
@@ -216,14 +216,19 @@
     async listen(onPartial) {
       const p = control();
       if (!p?.listen) return { text: "", error: "unavailable" };
+      const asked = stops;
       let sub = null;
-      try { sub = await p.addListener?.("hearing", (d) => { try { onPartial?.(String(d?.text || "")); } catch {} }); } catch {}
-      try { return (await p.listen()) || { text: "", error: "client" }; }
+      try {
+        try { sub = await p.addListener?.("hearing", (d) => { try { onPartial?.(String(d?.text || "")); } catch {} }); } catch {}
+        // Stopped while the listener was still being set up: never open the mic after that.
+        if (asked !== stops) return { text: "", error: "cancelled" };
+        return (await p.listen()) || { text: "", error: "client" };
+      }
       catch { return { text: "", error: "client" }; }
       finally { try { await sub?.remove?.(); } catch {} }
     },
     /** End the listening session: `finish` keeps the words heard so far ("I'm done"), else drops them. */
-    async stopListening(finish = false) { try { await control()?.stopListening?.({ finish: !!finish }); } catch {} },
+    async stopListening(finish = false) { stops++; try { await control()?.stopListening?.({ finish: !!finish }); } catch {} },
     /** The page's own microphone is open (or closed): the "Hey Nova" listener steps aside meanwhile. */
     micBusy(on) { try { void control()?.micBusy?.({ on: !!on }); } catch {} },
     /**

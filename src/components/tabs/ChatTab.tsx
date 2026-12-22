@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlarmClock, AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Code2, FolderOpen, History, Keyboard, Link2, Loader2, Maximize2, Mic, Minimize2, MonitorSmartphone, Paperclip, Pencil, Pin, RotateCcw, Send, ShieldCheck, Sparkles, Square, Telescope, Trash2, X, Zap } from "lucide-react";
+import { AlarmClock, AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Code2, FolderOpen, History, Keyboard, Link2, Loader2, Maximize2, Mic, Minimize2, MonitorSmartphone, Paperclip, Pencil, Pin, RotateCcw, Send, ShieldCheck, Square, Telescope, Trash2, X, Zap, Settings2 } from "lucide-react";
 import { api, CAMERA_PICTURE_KEY, emit, EV, ISLAND_TO_CHAT_KEY, on, type CodingUpdate, type ResearchUpdate } from "../../lib/ipc";
 import { ResearchPanel, researchAsk, type ResearchState } from "../ResearchPanel";
 import { CodingPanel, type CodingState } from "../CodingPanel";
@@ -9,8 +9,7 @@ import { LaterCard } from "../LaterCard";
 import { useDictation } from "../../hooks/useDictation";
 import { useSmartIdeas } from "../../lib/smartIdeas";
 import { sendChatCommand } from "../VoiceEngine";
-import { VoiceOrb } from "../VoiceOrb";
-import { CursorWave } from "../CursorWave";
+import { CursorWave, VoiceFlow } from "../CursorWave";
 import { NovaOrb } from "../NovaOrb";
 import { cx } from "../ui";
 import { CopyButton, ReplyTools } from "../ReplyTools";
@@ -1914,8 +1913,8 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               onClick={() => openSetup(true)}
               className="izk-no-drag flex items-center gap-3 rounded-[16px] border border-izk-violet/40 bg-izk-violet/12 p-3 text-left transition-colors hover:bg-izk-violet/18"
             >
-              <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[12px] bg-gradient-to-br from-izk-violet/70 to-izk-teal/60">
-                <Sparkles size={16} className="text-white" />
+              <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[12px] bg-white/[0.08] ring-1 ring-white/10">
+                <Settings2 size={16} className="text-izk-ink" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold text-izk-ink">Give Izuki a brain first — free, one minute</span>
@@ -2056,7 +2055,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     onClick={() => openSetup(true)}
                     className="izk-btn-primary izk-no-drag mt-2 flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[11.5px]"
                   >
-                    <Sparkles size={12} strokeWidth={2.4} /> Set me up
+                    <Settings2 size={12} strokeWidth={2.4} /> Set me up
                   </button>
                 )}
                 {m.retry && i === msgs.length - 1 && (
@@ -2292,6 +2291,11 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 </button>
               )}
             </div>
+            {dictation.listening && (
+              <div className="izk-chat-flow" aria-hidden="true">
+                <VoiceFlow />
+              </div>
+            )}
             <div className="izk-composer-tools">
               <div className="izk-composer-group izk-composer-tools-left">
                 <button
@@ -2314,13 +2318,13 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     dictation.transcribing
                       ? "Writing down what you said — click to cancel"
                       : dictation.listening
-                        ? "Listening — click the mic again or press Esc to stop"
+                        ? "Listening — click the stop key or press Esc"
                         : "Talk instead of typing — click, speak, and your words land here"
                   }
                   className={cx("izk-chat-tool izk-chat-mic izk-no-drag", dictation.listening && "is-listening")}
                 >
                   {dictation.listening ? (
-                    <VoiceOrb size={30} mic />
+                    <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
                   ) : dictation.transcribing ? (
                     <Loader2 size={15} className="animate-spin" />
                   ) : (
@@ -2340,7 +2344,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               </div>
               {(dictation.listening || dictation.transcribing) && (
                 <div className="izk-chat-listen">
-                  <CursorWave state={dictation.transcribing ? "loading" : "listening"} inline />
+                  {dictation.transcribing && <CursorWave state="loading" inline />}
                   <span className="izk-chat-listen-text" aria-hidden="true">
                     {dictation.listening ? (
                       partial ? (

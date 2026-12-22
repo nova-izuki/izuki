@@ -55,7 +55,7 @@ function stockLine(kind: string, detail: string): string | null {
       if (/fl64|fl studio|ableton|logic|studio one/.test(app)) return pick(["Studio mode 🎹 make it bang!", "Producer hours. Let's go.", "Turn it up when it's ready 🔥"]);
       if (/chrome|msedge|firefox|brave|opera/.test(app) && /youtube/i.test(detail)) return pick(["What we watching? 👀", "Popcorn time?"]);
       if (/discord|whatsapp|telegram/.test(app)) return pick(["Say hi from me!", "Who's texting? 👀"]);
-      if (/winword|excel|powerpnt|docs/.test(app)) return pick(["Work mode. You've got this.", "Make it look good ✨"]);
+      if (/winword|excel|powerpnt|docs/.test(app)) return pick(["Work mode. You've got this.", "Make it look good."]);
       return null;
     case "back":
       return pick([`Welcome back! You were gone ${detail} min.`, "There you are! 👋", "Missed you. What's next?"]);

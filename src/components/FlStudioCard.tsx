@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Music2, RefreshCw, Wand2 } from "lucide-react";
+import { Loader2, Music2, RefreshCw, Wrench } from "lucide-react";
 import { Section } from "./ui";
 import { api, emit, EV, on, type FlStatus } from "../lib/ipc";
 
@@ -86,7 +86,7 @@ export function FlStudioCard() {
         )}
         <div className="mt-2 flex flex-wrap gap-1.5">
           <button type="button" onClick={() => void setup()} disabled={settingUp} className="izk-pill izk-no-drag flex h-[28px] items-center gap-1 px-3 text-[11px] font-semibold disabled:opacity-60">
-            {settingUp ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />} {status?.cable && status.script ? "Set up again" : "Set up (one time)"}
+            {settingUp ? <Loader2 size={12} className="animate-spin" /> : <Wrench size={12} />} {status?.cable && status.script ? "Set up again" : "Set up (one time)"}
           </button>
           {status?.connected &&
             ["Make afrobeats", "Make a trap beat at 140", "Add an 808", "Add a melody", "Add chords", "Add a melody with long notes", "Mix my vocals", "Fix the timing", "Balance the mix", "Make an intro"].map((t) => (

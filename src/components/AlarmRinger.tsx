@@ -100,7 +100,7 @@ export function AlarmRinger() {
   return (
     <div className="izk-no-drag fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-6 backdrop-blur-md">
       <div className="izk-card flex w-full max-w-[360px] flex-col items-center gap-3 p-6 text-center">
-        <div className="flex h-[64px] w-[64px] animate-pulse items-center justify-center rounded-full bg-gradient-to-br from-izk-violet/80 to-izk-teal/70">
+        <div className="flex h-[64px] w-[64px] animate-pulse items-center justify-center rounded-full bg-izk-violet/80">
           <AlarmClock size={30} className="text-white" />
         </div>
         <div className="text-[34px] font-semibold leading-none text-izk-ink">{time}</div>

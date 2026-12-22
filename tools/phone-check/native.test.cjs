@@ -205,6 +205,22 @@ vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../../docs/app/nativ
   window.Capacitor.Plugins.IzukiControl.perform = async () => { throw new Error("permission denied"); };
   assert.match(await window.IzukiNative.quickDeviceCommand("go back on my Android"), /haven't sent it to your PC/, "failed phone action must not fall through to a PC command");
   let draft = "Explain this & that";
+  {
+    const plug = window.Capacitor.Plugins.IzukiControl;
+    let opened = 0, release;
+    const keep = plug.addListener;
+    plug.listen = async () => { opened++; return { text: "hi", error: "" }; };
+    plug.stopListening = async () => {};
+    plug.addListener = () => new Promise((r) => { release = () => r({ remove() {} }); });
+    const pending = window.IzukiNative.listen(() => {});
+    await window.IzukiNative.stopListening();
+    release();
+    assert.equal((await pending).error, "cancelled", "a stop during setup cancels the session");
+    assert.equal(opened, 0, "a stop during setup never opens the mic");
+    plug.addListener = keep;
+    assert.equal((await window.IzukiNative.listen(() => {})).text, "hi", "the next session still listens");
+    delete plug.listen; delete plug.stopListening;
+  }
   window.Capacitor.getPlatform = () => "ios";
   window.Capacitor.Plugins.IzukiDevice = {
     haptic: async () => ({ done: true }),

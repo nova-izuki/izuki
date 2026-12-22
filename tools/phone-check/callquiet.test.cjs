@@ -50,4 +50,42 @@ test("a real answer is never thrown away", () => {
   assert.equal(saidBack("and cloudy today", ""), false, "nothing was said");
 });
 
-console.log(`\ncallquiet.test.cjs: ${passed} passed`);
+
+test("a tap just as recording starts keeps listening (the grace check comes first)", () => {
+  const grace = html.indexOf("Date.now() - listenStartedAt < 700");
+  const stopRec = html.indexOf("if (recorder) { stopTapped = true;");
+  assert.ok(grace > 0 && stopRec > grace, "the 700 ms grace is checked before a tap can stop the recorder");
+});
+
+// The call's microphone: a request that a park (or a newer request) overtook
+// never becomes the call's stream, and its tracks stop at once.
+const micCode = grab("  // ---- the call's microphone", "  // ---- end the call's microphone ----");
+const asks = [];
+const micCtx = {
+  window: {},
+  navigator: { mediaDevices: { getUserMedia: () => new Promise((resolve) => asks.push(resolve)) } },
+};
+vm.runInNewContext("let earSeq = 0, talking = true, waitingForTap = false; const pageMic = () => {};\n" + micCode
+  + "\nthis.openMic = openMic; this.closeMic = closeMic; this.park = () => { earSeq++; waitingForTap = true; }; this.resume = () => { waitingForTap = false; }; this.mic = () => callMic;", micCtx);
+const stream = () => { const t = { readyState: "live", stop() { t.readyState = "ended"; } }; return { t, getTracks: () => [t], getAudioTracks: () => [t] }; };
+const micChecks = (async () => {
+  const pending = micCtx.openMic();
+  micCtx.park();
+  const late = stream();
+  asks.shift()(late);
+  assert.equal(await pending, null, "a park while the mic was opening leaves no stream");
+  assert.equal(late.t.readyState, "ended", "the late stream's mic is switched off");
+  assert.equal(micCtx.mic(), null, "the parked call holds no microphone");
+  micCtx.resume();
+  const one = micCtx.openMic(), two = micCtx.openMic();
+  const a = stream(), b = stream();
+  asks.shift()(a); asks.shift()(b);
+  assert.equal(await one, a, "the first request becomes the call's stream");
+  assert.equal(await two, micCtx.mic(), "a second request in the same turn reuses the call's stream");
+  assert.equal(b.t.readyState, "ended", "the extra stream is stopped, never left open");
+  assert.equal(micCtx.mic().t, a.t, "the first stream stays the call's");
+  micCtx.closeMic();
+  assert.equal(a.t.readyState, "ended", "ending the call switches the mic off");
+  passed++; console.log("  \u2713 a parked call holds no microphone, and no stream is ever left open");
+})();
+micChecks.then(() => { console.log(`\ncallquiet.test.cjs: ${passed} passed`); }).catch((e) => { console.error(e); process.exitCode = 1; });

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { Brain, Cloud, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, Sparkles, AudioLines, Tv, Workflow, X } from "lucide-react";
+import { Brain, Cloud, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, AudioLines, Tv, Workflow, X, Compass, Settings2 } from "lucide-react";
 import { cx } from "./ui";
 import { useIzuki } from "../lib/store";
 import { applyKey, brainReady, getKey } from "../lib/setup";
@@ -255,7 +255,7 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             </button>
           </Step>
 
-          <Step icon={<Sparkles size={16} />} title="Take the tour" text="A one-minute look at everything Izuki can do.">
+          <Step icon={<Compass size={16} />} title="Take the tour" text="A one-minute look at everything Izuki can do.">
             <button type="button" onClick={() => { onClose(); useIzuki.getState().setTourOpen?.(true); }} className="izk-pill h-[30px] px-3 text-[11.5px]">
               Show me around
             </button>
@@ -302,8 +302,8 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
     >
       <div className="izk-no-drag izk-setup-sheet relative mx-auto flex min-h-0 max-h-full w-full max-w-[520px] flex-col overflow-hidden rounded-[22px] border border-white/12 bg-[#11131f]/95 shadow-[0_24px_70px_rgba(0,0,0,0.6)]">
         <div className="flex items-start gap-3 border-b border-white/8 p-4">
-          <span className="izk-setup-mark flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[13px] bg-gradient-to-br from-izk-violet/60 to-izk-teal/50">
-            <Sparkles size={18} className="relative z-10 text-white" />
+          <span className="izk-setup-mark flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[13px] bg-white/[0.08] ring-1 ring-white/10">
+            <Settings2 size={18} className="relative z-10 text-izk-ink" />
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="text-[16px] font-bold text-izk-ink">{brain ? "Get Izuki connected" : "How should Izuki think?"}</h2>
@@ -312,7 +312,7 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             </p>
             {brain && <div className="mt-2 flex items-center gap-2">
               <div className="izk-setup-progress h-[6px] flex-1 overflow-hidden rounded-full bg-white/8">
-                <div className="izk-setup-progress-fill h-full rounded-full bg-gradient-to-r from-izk-violet to-izk-teal transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+                <div className="izk-setup-progress-fill h-full rounded-full bg-izk-violet transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
               </div>
               <span className="shrink-0 text-[10.5px] font-semibold text-izk-muted">{doneCount} of {steps.length} ready</span>
             </div>}

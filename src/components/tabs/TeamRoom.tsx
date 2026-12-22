@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Mic, Send, Users } from "lucide-react";
+import { Loader2, Mic, Send, Square, Users } from "lucide-react";
 import { useDictation } from "../../hooks/useDictation";
 import { api, emit, EV, on, type RoomAgent, type RoomMsg } from "../../lib/ipc";
 import { useIzuki } from "../../lib/store";
 import { cx, EmptyState, Section } from "../ui";
-import { VoiceOrb } from "../VoiceOrb";
+import { VoiceFlow } from "../CursorWave";
 
 /** Each voice in the room gets its own steady colour. */
 const TINT: Record<string, string> = {
@@ -179,12 +179,17 @@ export function TeamRoom() {
           title={mic.listening ? "Listening. Click again when you're done." : mic.transcribing ? "Writing down what you said. Click to cancel." : "Talk instead of typing"}
           className={cx("izk-pill izk-chat-mic izk-no-drag flex h-[38px] w-[38px] shrink-0 items-center justify-center", mic.listening && "is-listening")}
         >
-          {mic.listening ? <VoiceOrb size={26} mic /> : mic.transcribing ? <Loader2 size={15} className="animate-spin" /> : <Mic size={15} strokeWidth={2.2} />}
+          {mic.listening ? <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" /> : mic.transcribing ? <Loader2 size={15} className="animate-spin" /> : <Mic size={15} strokeWidth={2.2} />}
         </button>
         <button type="submit" className="izk-btn-primary izk-no-drag flex h-[38px] items-center gap-1.5 px-3.5 text-[12.5px]" disabled={!draft.trim() || sending}>
           {sending ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send
         </button>
       </form>
+      {mic.listening && (
+        <div className="izk-chat-flow is-compact mt-2" aria-hidden="true">
+          <VoiceFlow />
+        </div>
+      )}
       {(mic.listening || mic.transcribing) && (
         <p className="mt-2 text-[11.5px] text-izk-muted" aria-live="polite">{mic.listening ? heard || "Listening…" : "Writing down what you said…"}</p>
       )}
