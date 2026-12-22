@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.261", items: [
+    { icon: "⏳", title: "Messages wait their turn", how: "Send a message while Izuki is working and it waits, then goes by itself when Izuki is free, like ChatGPT. Talk tab, floating chat and phone." },
+    { icon: "📋", title: "Ask ChatGPT, then paste it", how: "\"Ask ChatGPT for a poem and paste it in Notepad\": the app answers and Izuki pastes it where you said. Claude and Gemini too." },
+    { icon: "🐞", title: "\"Check on Izuki\"", how: "Izuki reads its own log, lists what really failed, and posts it in the Team room for Claude Code.", try: { label: "Open Team", tab: "team" } },
+  ] },
   { v: "1.0.260", items: [
     { icon: "💬", title: "\"Ask ChatGPT …\" right here", how: "Say or type \"ask ChatGPT\" (or Claude, or Gemini) and the app you're signed in to answers in Izuki. No website to drive." },
     { icon: "🔔", title: "Team unread count", how: "The Team tab shows how many new room messages came in while you were elsewhere.", try: { label: "Open Team", tab: "team" } },
