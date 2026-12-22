@@ -240,13 +240,27 @@ pub fn notes_summary() -> String {
     text.chars().take(2200).collect()
 }
 
+/// What Izuki has had for a while, so "what can you do?" never forgets it:
+/// the release notes only carry what's new.
+const ALWAYS: &str = "\
+- Your screen: \"what's on my screen?\", \"summarise this page\", \"read it to me\"; \"show me how to…\" points at what to click.
+- Screen video: \"record my screen\", then \"stop recording\" (saved in Videos › Izuki Recordings); \"take a screenshot\".
+- Screen memory (Recall): \"what was I doing earlier?\", \"find that page I was reading\".
+- Screen time: \"how long was I on YouTube today?\"
+- Watchers (Watchers tab): keeps an eye on part of the screen and tells you when it changes. Show me once: do a task while Izuki watches and it learns the steps.
+- Hearing the PC: \"what are they saying?\", \"summarise this video\"; \"why is my sound so low?\"
+- Other AIs: \"ask ChatGPT (or Claude, or Gemini) …\", and \"…and paste it in Notepad\"; the Team room.
+- Timers, reminders, PC Care (\"why is my PC slow?\"), free up space, and \"check on Izuki\" for its own bug check.";
+
 /// What goes in the chat prompt when the question is about Izuki itself.
 pub fn self_block() -> String {
     let version = env!("CARGO_PKG_VERSION");
     let notes = notes_summary();
     let notes = if notes.trim().is_empty() { "(no release notes were built into this copy)".to_string() } else { notes };
+    let always = ALWAYS;
     format!(
         "\nABOUT YOU, IZUKI — you are version {version}. What's new in your latest releases, newest first:\n{notes}\n\
+         What you've had for a while (say how to ask for it):\n{always}\n\
          When they ask about Izuki itself — its features, what's new, what it can do, its version — answer from \
          this and from what you know of the app. Do NOT search the web for it: results about Izuki are old \
          release pages and will be wrong. Never put a date on a release you weren't given. If something isn't \
@@ -257,6 +271,16 @@ pub fn self_block() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "What can you do?" knew only the newest releases, so screen video,
+    /// Recall and Watchers sounded missing (owner, Dec 22).
+    #[test]
+    fn what_izuki_has_had_for_a_while_is_in_the_prompt() {
+        let b = self_block();
+        for ask in ["record my screen", "what was I doing earlier", "how long was I on YouTube today", "Watchers"] {
+            assert!(b.contains(ask), "{ask}");
+        }
+    }
 
     /// "what are izukis new features now" was answered from GitHub pages for
     /// releases a hundred versions old. Questions about Izuki itself have to
