@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.262", items: [
+    { icon: "⏸️", title: "Pause and resume timers", how: "\"Pause the tea timer\", \"resume my timer\": by voice, typing, phone, the Island's buttons and in VR. \"What timers do I have?\" lists them." },
+    { icon: "✏️", title: "Edit your last message", how: "The pencil next to your last message puts it back in the box to fix and send again, like ChatGPT. Phone: More → Edit my question." },
+    { icon: "🤝", title: "An honest Team room", how: "Izuki can't claim checks it never ran. When it says it'll check itself, it really runs the bug check and posts it.", try: { label: "Open Team", tab: "team" } },
+  ] },
   { v: "1.0.261", items: [
     { icon: "⏳", title: "Messages wait their turn", how: "Send a message while Izuki is working and it waits, then goes by itself when Izuki is free, like ChatGPT. Talk tab, floating chat and phone." },
     { icon: "📋", title: "Ask ChatGPT, then paste it", how: "\"Ask ChatGPT for a poem and paste it in Notepad\": the app answers and Izuki pastes it where you said. Claude and Gemini too." },
