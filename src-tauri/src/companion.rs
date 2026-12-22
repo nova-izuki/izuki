@@ -684,6 +684,13 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "Is my PC safe?" / "is my antivirus on?", from the phone too: Windows asked directly.
+    if crate::pccare::is_care_question(said) {
+        push("user", said);
+        let text = crate::pccare::spoken();
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // "My PC is lagging", from the phone too: PC Boost on the PC.
     if crate::boost::is_request(said) {
         push("user", said);
