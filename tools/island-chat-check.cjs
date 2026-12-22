@@ -180,6 +180,15 @@ let browser, ws, profile, server, cacheDir;
   await pause(80);await evaluate(`document.querySelector('[aria-label="Send"]').click()`);
   await wait('window.fixtureCalls.chats.length===5 && document.querySelector("[aria-label=Send]")');
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('izk.recentPrompts'))[0]`),'continue','generated continuation text leaked into prompt history');
+  // Edit your last message (like ChatGPT): only the last one offers it, its
+  // words go back in the box, and it and its answer leave the chat.
+  assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Edit message"]').length`),1,'Edit is offered on the last message only');
+  const before=await evaluate(`document.querySelectorAll('[aria-label="Copy message"]').length`);
+  await evaluate(`document.querySelector('[aria-label="Edit message"]').click()`);
+  // "continue" is kept spelled out ("Continue with my last request: …").
+  await wait(`/^continue/i.test(document.querySelector('textarea').value)`);
+  assert.equal(await evaluate(`document.querySelectorAll('[aria-label="Copy message"]').length`),before-1,'the edited message stayed in the chat');
+  await evaluate(`(()=>{const input=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await evaluate(`document.querySelector('[data-fixture-tab="extension"]').click()`);
   await wait(`document.querySelector('select[aria-label="Browser for the extension"]')`);
   await evaluate(`(()=>{const select=document.querySelector('select');select.value='edge';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);

@@ -1511,6 +1511,21 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
     );
   };
 
+  /** Edit your last message, like ChatGPT: its words and files go back in the
+   *  box, and it and the answer after it leave the chat, so Send asks again. */
+  const editLast = (i: number) => {
+    if (busy) return;
+    const m = msgs[i];
+    setMsgs(msgs.slice(0, i));
+    setDraft(m.content);
+    setPics(m.images ?? []);
+    setDocuments(m.documents ?? []);
+    setTimeout(() => {
+      input.current?.focus();
+      grow();
+    }, 0);
+  };
+
   /** Ask the question before a failed reply again. */
   const retry = (i: number) => {
     const previous = msgs[i - 1];
@@ -1973,7 +1988,12 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
             <div key={i} className="group flex flex-col">
               <div className={cx("flex max-w-full items-center gap-1", m.role === "user" ? "justify-end" : "justify-start")}>
               {m.role === "user" && m.content && (
-                <span className="shrink-0">
+                <span className="flex shrink-0 items-center">
+                  {!busy && !msgs.slice(i + 1).some((x) => x.role === "user") && (
+                    <button type="button" onClick={() => editLast(i)} aria-label="Edit message" title="Edit and send again" className="izk-copy-btn rounded p-1 text-izk-muted hover:bg-white/10 hover:text-izk-ink">
+                      <Pencil size={11} />
+                    </button>
+                  )}
                   <CopyButton text={m.content} label="Copy message" />
                 </span>
               )}
