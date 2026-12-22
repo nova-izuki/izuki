@@ -50,6 +50,7 @@ pub enum Tell {
     Battery,
     Memory,
     Uptime,
+    Network,
 }
 
 /// The command in `said`, and the few words said back — or `None` when it's
@@ -178,6 +179,12 @@ pub fn parse(said: &str) -> Option<(Act, &'static str)> {
         }
         "how long has my pc been on" | "how long has my computer been on" | "how long has the pc been on"
         | "uptime" | "my uptime" | "when did my pc start" | "when did i turn on my pc" => (Act::Tell(Tell::Uptime), "One moment."),
+        "am i online" | "am i connected" | "am i connected to the internet" | "is my internet working" | "is the internet working"
+        | "is my internet down" | "is the internet down" | "is my wifi working" | "is my wi fi working" | "is my wifi connected"
+        | "is my wi fi connected" | "is my wifi on" | "is my wi fi on" | "what wifi am i on" | "what wi fi am i on"
+        | "which wifi am i on" | "which wi fi am i on" | "what wifi am i connected to" | "what wi fi am i connected to"
+        | "what network am i on" | "what network am i connected to" | "check my internet" | "check my connection"
+        | "check my wifi" | "check my wi fi" | "internet status" | "wifi status" | "wi fi status" => (Act::Tell(Tell::Network), "One moment."),
         "full screen" | "fullscreen" | "make it full screen" | "go full screen" | "exit full screen"
         | "leave full screen" | "exit fullscreen" | "make it fullscreen" => (Act::FullScreen, "Full screen."),
 
@@ -399,6 +406,7 @@ pub fn spoken(act: Act) -> Option<String> {
         Act::Tell(Tell::Battery) => Some(battery_line()),
         Act::Tell(Tell::Memory) => Some(memory_line()),
         Act::Tell(Tell::Uptime) => Some(uptime_line()),
+        Act::Tell(Tell::Network) => Some(network_line(crate::brain::online(), wifi_name().as_deref())),
         _ => None,
     }
 }
@@ -440,6 +448,38 @@ fn uptime_line() -> String {
 #[cfg(not(windows))]
 fn uptime_line() -> String {
     "I can only read that on Windows.".into()
+}
+
+/// The Wi-Fi this PC is on, from Windows itself (`netsh wlan show interfaces`);
+/// `None` on a cable, with Wi-Fi off, or without a Wi-Fi card.
+fn wifi_name() -> Option<String> {
+    let mut cmd = std::process::Command::new("netsh");
+    cmd.args(["wlan", "show", "interfaces"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().ok()?;
+    ssid_in(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The "SSID : name" line (not "BSSID"), which every Windows language keeps.
+fn ssid_in(netsh: &str) -> Option<String> {
+    netsh.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        (k.trim() == "SSID").then(|| v.trim().to_string()).filter(|v| !v.is_empty())
+    })
+}
+
+/// "Am I online?" in words: whether the internet answers, and over which Wi-Fi.
+fn network_line(online: bool, wifi: Option<&str>) -> String {
+    match (online, wifi) {
+        (true, Some(w)) => format!("You're online, on the Wi-Fi \"{w}\"."),
+        (true, None) => "You're online, over a cable or another connection (not Wi-Fi).".into(),
+        (false, Some(w)) => format!("You're on the Wi-Fi \"{w}\", but it isn't reaching the internet right now. Try turning Wi-Fi off and on, or restarting the router."),
+        (false, None) => "You're offline: this PC isn't on Wi-Fi or a network. Click the network icon on the taskbar to join one.".into(),
+    }
 }
 
 /// What the battery is doing, in words — a desktop that has no battery says
@@ -674,6 +714,15 @@ mod tests {
         let date = spoken(Act::Tell(Tell::Date)).unwrap();
         assert!(date.starts_with("Today is "), "{date}");
         assert_eq!(act("how much battery is left"), Some(Act::Tell(Tell::Battery)));
+        assert_eq!(act("is my wi-fi working?"), Some(Act::Tell(Tell::Network)));
+        assert_eq!(act("Hey Nova, am I online"), Some(Act::Tell(Tell::Network)));
+        assert_eq!(act("what wifi am i connected to"), Some(Act::Tell(Tell::Network)));
+        let netsh = "    Name                   : Wi-Fi\r\n    SSID                   : Home 5G\r\n    BSSID                  : aa:bb:cc:dd:ee:ff\r\n";
+        assert_eq!(ssid_in(netsh).as_deref(), Some("Home 5G"));
+        assert_eq!(ssid_in("There is no wireless interface on the system."), None);
+        assert_eq!(network_line(true, Some("Home 5G")), "You're online, on the Wi-Fi \"Home 5G\".");
+        assert!(network_line(false, Some("Home 5G")).contains("isn't reaching the internet"));
+        assert!(network_line(false, None).starts_with("You're offline"));
         assert_eq!(act("how much ram am i using"), Some(Act::Tell(Tell::Memory)));
         assert_eq!(act("how much ram do i have"), Some(Act::Tell(Tell::Memory)));
         assert_eq!(act("how long has my pc been on"), Some(Act::Tell(Tell::Uptime)));
