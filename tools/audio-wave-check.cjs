@@ -176,9 +176,23 @@ assert.ok(loud.arcs.some((a) => a.fill === "rgba(255,255,255,0.94)"), "beads hav
 assert.ok(spreadOf(loud) > spreadOf(quiet) + 4, `a loud voice lifts the strands (${spreadOf(quiet).toFixed(1)} -> ${spreadOf(loud).toFixed(1)})`);
 const bigBeads = (probe) => probe.arcs.filter((a) => a.r > 4 && flowColors.includes(a.fill)).length;
 assert.ok(bigBeads(loud) >= bigBeads(quiet), "the beads swell with the voice");
-const flowA = runFlow({ time: 1 });
-const flowB = runFlow({ time: 2 });
-assert.notDeepEqual(flowA.arcs.map((a) => Math.round(a.x)), flowB.arcs.map((a) => Math.round(a.x)), "beads travel over time");
+// Two frames on one canvas: motion is kept per canvas between frames.
+const twoFrames = (a, b) => {
+  const probe = flowProbe();
+  const draw = (o) => {
+    probe.arcs.length = 0;
+    pillars.exports.drawFlow(probe.fake, { width: 420, height: 46, live: true, sample: () => 0.9, colors: flowColors, ...o });
+    return probe.arcs.map((x) => x.x);
+  };
+  return [draw(a), draw(b)];
+};
+const [flowA, flowB] = twoFrames({ time: 1 }, { time: 1.05 });
+assert.notDeepEqual(flowA.map(Math.round), flowB.map(Math.round), "beads travel over time");
+const [hushA, hushB] = twoFrames({ time: 1, sample: () => 0 }, { time: 1.05, sample: () => 0 });
+assert.deepEqual(hushA, hushB, "a silent mic holds the flow still (no fake motion)");
+const [softA, softB] = twoFrames({ time: 100, sample: () => 0.1 }, { time: 100.033, sample: () => 0.11 });
+const jump = Math.max(...softA.map((x, i) => { const d = Math.abs(x - softB[i]); return Math.min(d, 420 - d); }));
+assert.ok(jump < 6, `a small level change moves beads a little, not across the flow (${jump.toFixed(1)}px)`);
 const stillA = runFlow({ time: 1, reduced: true });
 const stillB = runFlow({ time: 2, reduced: true });
 assert.deepEqual(stillA.arcs.map((a) => [Math.round(a.x * 10), Math.round(a.y * 10)]), stillB.arcs.map((a) => [Math.round(a.x * 10), Math.round(a.y * 10)]), "reduced motion holds every bead still");

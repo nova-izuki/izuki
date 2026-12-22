@@ -131,6 +131,7 @@ export function drawPillars(ctx, o) {
  * Reduced motion holds the beads still and keeps the shape. Nothing here is
  * random — pass the same measured `sample` the bars read.
  */
+const flowState = new WeakMap();
 export function drawFlow(ctx, o) {
   const w = Math.max(0, o.width || 0);
   const h = Math.max(0, o.height || 0);
@@ -153,8 +154,20 @@ export function drawFlow(ctx, o) {
   const read = live && o.sample ? o.sample : () => 0;
   const measure = (age) => Math.min(1, Math.max(0, read(age) * gain));
   const colors = o.colors && o.colors.length >= 2 ? o.colors : PILLAR_COLORS;
-  const clock = o.reduced ? 0 : o.time || 0;
   const energy = measure(0);
+  // Motion is accumulated per canvas and only while there is measured sound:
+  // a silent mic holds still (no fake motion), and a level change only changes
+  // the speed from here on instead of jumping every bead to a new place.
+  const now = o.time || 0;
+  let st = flowState.get(ctx);
+  if (!st) flowState.set(ctx, (st = { at: now, flow: 0, travel: 0 }));
+  const dt = Math.min(0.1, Math.max(0, now - st.at));
+  st.at = now;
+  if (!o.reduced && energy > 0.02) {
+    st.flow += dt * Math.min(1, energy * 3);
+    st.travel += dt * (0.02 + energy * 0.6);
+  }
+  const clock = o.reduced ? 0 : st.flow;
   const mid = h / 2;
   const lanes = 5;
   const gap = Math.max(3, h * 0.105);
@@ -203,7 +216,7 @@ export function drawFlow(ctx, o) {
     const dir = lane % 2 ? -1 : 1;
     for (let i = 0; i < perLane; i++) {
       const seed = (((i + lane * 0.37 + 0.5) / perLane) % 1 + 1) % 1;
-      const travel = clock * (0.02 + energy * 0.6);
+      const travel = st.travel;
       const u = o.reduced ? seed : ((seed + dir * travel) % 1 + 1) % 1;
       const x = u * w;
       const y = yAt(lane, x);

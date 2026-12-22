@@ -374,7 +374,7 @@
      flow does the same as tapping the orb. */
   #live[data-orb="listening"] #live-orb { width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); display: grid; place-items: center; }
   #live[data-orb="listening"] #live-orb canvas { display: none; }
-  #live[data-orb="listening"] #live-orb::before { content: ""; width: 15px; height: 15px; border-radius: 4px; background: var(--ink); }
+  #live[data-orb="listening"] #live-orb::before { content: ""; position: static; inset: auto; filter: none; width: 15px; height: 15px; border-radius: 4px; background: var(--ink); }
   #live[data-orb="listening"] .live-wave { width: min(88vw, 520px); height: clamp(72px, 24vh, 140px); margin: 0; opacity: .98; cursor: pointer; }
   @media (max-height: 680px) { .live-wave { height: 38px; } #live[data-orb="listening"] .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
@@ -5665,7 +5665,7 @@
   /** What useRecorder was before a headset asked for recording (put back on the way out). */
   let recorderBefore = null;
   /** Anything heard in this listening session? A tap before words is "talk", not "done". */
-  let heardInListen = false, listenStartedAt = 0;
+  let listenStartedAt = 0;
 
   function stopTalking(message) {
     talking = false;
@@ -5691,7 +5691,6 @@
   function listen() {
     if (!talking || busy || manualPlayback) return;
     if (!turnOpen()) turnStart(turnSource);
-    heardInListen = false;
     listenStartedAt = Date.now();
     // A wake whose own audio was unavailable leaves a voice check pending.
     // Recognized text alone cannot prove the speaker, so force a recording
@@ -5715,7 +5714,6 @@
     recog.interimResults = true;
     recog.onresult = (e) => {
       heardAny = true;
-      heardInListen = true;
       let interim = "";
       final = "";
       for (const r of e.results) (r.isFinal ? (final += r[0].transcript) : (interim += r[0].transcript));
@@ -5811,13 +5809,11 @@
   async function listenNative() {
     const my = ++earSeq;
     waitingForTap = false;
-    heardInListen = false;
     listenStartedAt = Date.now();
     setOrb("listening");
     setStatus("");
     const r = await window.IzukiNative.listen((words) => {
       if (my !== earSeq || !talking) return;
-      if (words.trim()) heardInListen = true;
       liveHeard(words);
       turnMark("heard");
       IzukiOrb.kick(0.55);
@@ -6297,10 +6293,10 @@
   const tapTalk = () => {
     if (orbState === "speaking") { hush(); return; }
     if (recorder) { try { recorder.stop(); } catch {} return; }
-    // A tap that lands just as listening starts, or before a single word was
-    // heard, is the person tapping to talk — not to finish. Ending the session
-    // there was why the orb felt like it stopped listening by itself.
-    if (talking && !busy && orbState === "listening" && (!heardInListen || Date.now() - listenStartedAt < 700)) {
+    // A tap that lands just as listening starts is the person tapping to talk,
+    // not to finish. After that the stop key in the orb's place ends the listen,
+    // words or not.
+    if (talking && !busy && orbState === "listening" && Date.now() - listenStartedAt < 700) {
       setStatus("Listening…");
       setOrb("listening");
       return;
