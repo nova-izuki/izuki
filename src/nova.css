@@ -8,7 +8,7 @@
   --nova-obsidian: #070b16;
   --nova-glass: #141d32;
   --nova-mint: rgb(var(--izk-c));
-  --nova-accent-ink: rgb(var(--izk-on-c, 8, 17, 31));
+  --nova-accent-ink: rgb(var(--izk-on-a, 8, 17, 31));
   --nova-aurora: #9d99f5;
   --nova-pearl: #eef3ff;
   --nova-warn: #ff8a7a;
@@ -17,10 +17,10 @@
   --nova-ink-3: rgba(238, 243, 255, 0.46);
   --nova-hair: rgba(238, 243, 255, 0.10);
   --nova-pressed: rgba(238, 243, 255, 0.08);
-  /* One gradient from the three app colours: violet → blue → teal on Nova,
-     and the same shape on every theme and custom colour. */
-  --nova-grad: linear-gradient(125deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-c)) 52%, rgb(var(--izk-b)) 100%);
-  --nova-grad-soft: linear-gradient(135deg, rgba(var(--izk-a), 0.22) 0%, rgba(var(--izk-c), 0.12) 55%, rgba(var(--izk-b), 0.18) 100%);
+  /* The accent: one hue from the app colours, flat. Never a multi-hue
+     neon gradient (owner, 2026-12-22: nothing should look AI-made). */
+  --nova-grad: linear-gradient(125deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-a)) 52%, rgb(var(--izk-a)) 100%);
+  --nova-grad-soft: linear-gradient(135deg, rgba(var(--izk-a), 0.22) 0%, rgba(var(--izk-a), 0.12) 55%, rgba(var(--izk-a), 0.18) 100%);
   --nova-glass-fill: linear-gradient(155deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.035) 100%);
   --nova-glass-rim: rgba(238, 243, 255, 0.12);
   --nova-glass-shadow: 0 18px 46px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.10);
@@ -31,12 +31,10 @@
   --nova-calm: 520ms;
 }
 
-/* The page: deep midnight with the app colours as faint aurora light. */
+/* The page: deep midnight with one faint wash of the app colour. */
 .izk-window[data-layout="stage"] .izk-sheet {
   background:
-    radial-gradient(120% 85% at 8% -12%, rgba(var(--izk-a), 0.30) 0%, rgba(var(--izk-a), 0) 58%),
-    radial-gradient(95% 80% at 102% 108%, rgba(var(--izk-b), 0.22) 0%, rgba(var(--izk-b), 0) 62%),
-    radial-gradient(55% 42% at 74% -4%, rgba(var(--izk-c), 0.12) 0%, rgba(var(--izk-c), 0) 70%),
+    radial-gradient(120% 85% at 8% -12%, rgba(var(--izk-a), 0.10) 0%, rgba(var(--izk-a), 0) 58%),
     linear-gradient(180deg, #0a1021 0%, #070b16 55%, #050810 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
@@ -56,7 +54,7 @@
   opacity: 0.55;
   background:
     linear-gradient(168deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 30%, transparent 62%),
-    linear-gradient(90deg, transparent 20%, rgba(var(--izk-c), 0.10) 60%, rgba(var(--izk-a), 0.10) 84%, transparent 100%);
+    linear-gradient(90deg, transparent 20%, rgba(var(--izk-a), 0.10) 60%, rgba(var(--izk-a), 0.10) 84%, transparent 100%);
 }
 .izk-window[data-layout="stage"] .izk-grain::after {
   display: block;
@@ -69,25 +67,8 @@
   --color-izk-good: rgb(var(--izk-c));
   --color-izk-teal: rgb(var(--izk-c));
 }
-.izk-window[data-layout="stage"] .izk-btn-primary,
-.izk-window[data-layout="stage"] .izk-btn-primary:hover {
+.izk-window[data-layout="stage"] .izk-btn-primary {
   border-radius: 12px;
-  background: var(--nova-grad);
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow:
-    0 10px 26px rgba(var(--izk-a), 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42);
-  color: var(--nova-accent-ink);
-}
-.izk-window[data-layout="stage"] .izk-btn-primary::before {
-  display: block;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 58%);
-}
-.izk-window[data-layout="stage"] .izk-btn-primary:hover {
-  filter: brightness(1.07) saturate(1.04);
-  box-shadow:
-    0 12px 32px rgba(var(--izk-b), 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.50);
 }
 /* Cards: frosted glass with a soft light from the theme colour. */
 .izk-window[data-layout="stage"] .izk-card {
@@ -161,10 +142,7 @@
 }
 .nova-stage::before {
   background:
-    radial-gradient(56% 38% at 14% -6%, rgba(var(--izk-a), 0.28) 0%, rgba(var(--izk-a), 0) 72%),
-    radial-gradient(44% 34% at 88% -2%, rgba(var(--izk-b), 0.20) 0%, rgba(var(--izk-b), 0) 74%),
-    radial-gradient(38% 42% at 56% 108%, rgba(var(--izk-c), 0.13) 0%, rgba(var(--izk-c), 0) 72%),
-    radial-gradient(30% 26% at 4% 36%, rgba(var(--izk-c), 0.06) 0%, rgba(var(--izk-c), 0) 72%);
+    radial-gradient(56% 38% at 14% -6%, rgba(var(--izk-a), 0.08) 0%, rgba(var(--izk-a), 0) 72%);
 }
 .nova-stage::after {
   opacity: 0.55;
@@ -194,7 +172,7 @@
   bottom: 0;
   left: 22px;
   height: 1px;
-  background: linear-gradient(90deg, transparent 0%, rgba(238, 243, 255, 0.10) 12%, rgba(var(--izk-a), 0.30) 42%, rgba(var(--izk-c), 0.26) 68%, rgba(238, 243, 255, 0.07) 90%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, rgba(238, 243, 255, 0.10) 12%, rgba(var(--izk-a), 0.30) 42%, rgba(var(--izk-a), 0.26) 68%, rgba(238, 243, 255, 0.07) 90%, transparent 100%);
   pointer-events: none;
 }
 .nova-brand {
@@ -312,7 +290,7 @@
   inset: -1px;
   padding: 1px;
   border-radius: inherit;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(var(--izk-c), 0.28) 34%, rgba(255, 255, 255, 0.03) 58%, rgba(var(--izk-a), 0.32));
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.34), rgba(var(--izk-a), 0.28) 34%, rgba(255, 255, 255, 0.03) 58%, rgba(var(--izk-a), 0.32));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -391,12 +369,11 @@
 }
 .nova-dock-btn[aria-current="page"],
 .nova-dock-btn[aria-current="page"]:hover {
-  color: var(--nova-accent-ink);
-  background: var(--nova-grad);
+  color: var(--nova-ink);
+  background: rgba(238, 243, 255, 0.14);
   box-shadow:
-    0 10px 24px rgba(var(--izk-a), 0.32),
-    0 0 0 1px rgba(255, 255, 255, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.46);
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   transform: none;
 }
 .nova-dock-btn[aria-current="page"] .nova-dock-label {
@@ -461,12 +438,11 @@
   width: 46px;
   height: 46px;
   border-radius: 15px;
-  color: var(--nova-accent-ink);
-  background: var(--nova-grad);
+  color: var(--nova-ink);
+  background: rgba(238, 243, 255, 0.12);
   box-shadow:
-    0 12px 26px rgba(var(--izk-a), 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.44),
-    0 0 0 1px rgba(255, 255, 255, 0.16);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .nova-tabdeck-seal svg {
   width: 21px;
@@ -514,13 +490,10 @@
   width: 0;
   overflow: hidden;
   border-radius: 11px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 46%),
-    var(--nova-grad);
+  background: rgba(238, 243, 255, 0.13);
   box-shadow:
-    0 8px 20px rgba(var(--izk-c), 0.26),
-    0 0 0 1px rgba(255, 255, 255, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
   opacity: 0;
   transition:
     transform 380ms var(--nova-spring),
@@ -591,7 +564,7 @@
 }
 .nova-subnav button[aria-selected="true"],
 .nova-subnav button[aria-selected="true"]:hover {
-  color: var(--nova-accent-ink);
+  color: var(--nova-ink);
   background: transparent;
 }
 .nova-tab-ico {
@@ -615,8 +588,8 @@
   transform: translateY(-1px);
 }
 .nova-subnav button[aria-selected="true"] .nova-tab-ico {
-  color: var(--nova-accent-ink);
-  background: rgba(8, 17, 31, 0.14);
+  color: var(--nova-ink);
+  background: rgba(238, 243, 255, 0.10);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 @media (max-width: 720px) {
@@ -935,7 +908,7 @@
   border: 0;
   border-radius: 0;
   background:
-    linear-gradient(90deg, rgba(var(--izk-a), 0.55) 0%, rgba(var(--izk-c), 0.55) 48%, rgba(var(--izk-b), 0.50) 82%, rgba(var(--izk-b), 0) 100%) bottom / 100% 1px no-repeat;
+    linear-gradient(90deg, rgba(var(--izk-a), 0.55) 0%, rgba(var(--izk-a), 0.55) 48%, rgba(var(--izk-a), 0.50) 82%, rgba(var(--izk-a), 0) 100%) bottom / 100% 1px no-repeat;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   box-shadow: none;
@@ -945,12 +918,10 @@
   padding: 0 10px 2px 2px;
   font: 300 24px/1 var(--nova-display);
   color: rgb(var(--izk-c));
-  text-shadow: 0 0 14px rgba(var(--izk-c), 0.55);
 }
 .nova-stage[data-home] .nova-ask .izk-command-dock:focus-within {
   background:
-    linear-gradient(90deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-c)) 48%, rgb(var(--izk-b)) 82%, rgba(var(--izk-b), 0) 100%) bottom / 100% 1.5px no-repeat;
-  box-shadow: 0 14px 30px -20px rgba(var(--izk-a), 0.65);
+    linear-gradient(90deg, rgb(var(--izk-a)) 0%, rgb(var(--izk-a)) 48%, rgb(var(--izk-a)) 82%, rgba(var(--izk-a), 0) 100%) bottom / 100% 1.5px no-repeat;
 }
 .nova-stage[data-home] .nova-ask .izk-command-input {
   height: 58px;
@@ -973,7 +944,7 @@
   margin-top: 14px;
   border-top: 0;
   background:
-    linear-gradient(90deg, rgba(var(--izk-a), 0.50) 0%, rgba(var(--izk-c), 0.40) 48%, rgba(var(--izk-b), 0.40) 82%, rgba(238, 243, 255, 0.08) 100%) top / 100% 1px no-repeat;
+    linear-gradient(90deg, rgba(var(--izk-a), 0.50) 0%, rgba(var(--izk-a), 0.40) 48%, rgba(var(--izk-a), 0.40) 82%, rgba(238, 243, 255, 0.08) 100%) top / 100% 1px no-repeat;
 }
 .nova-stage[data-home] .nova-ask .izk-starters button {
   flex-direction: column;
@@ -990,7 +961,7 @@
   border-left: 1px solid var(--nova-hair);
 }
 .nova-stage[data-home] .nova-ask .izk-starters button:hover {
-  background: linear-gradient(180deg, rgba(var(--izk-a), 0.10), rgba(var(--izk-c), 0.025) 70%, transparent);
+  background: linear-gradient(180deg, rgba(var(--izk-a), 0.10), rgba(var(--izk-a), 0.025) 70%, transparent);
   border-color: var(--nova-hair);
 }
 .nova-stage[data-home] .nova-ask .izk-starters button:hover b {
@@ -1012,11 +983,11 @@
   color: #f2f7ff;
   background:
     radial-gradient(120% 120% at 22% 12%, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%),
-    linear-gradient(145deg, rgba(var(--izk-a), 0.48) 0%, rgba(var(--izk-c), 0.34) 55%, rgba(var(--izk-b), 0.30) 100%);
+    linear-gradient(145deg, rgba(var(--izk-a), 0.48) 0%, rgba(var(--izk-a), 0.34) 55%, rgba(var(--izk-a), 0.30) 100%);
   border: 1px solid rgba(238, 243, 255, 0.16);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 6px 14px -8px rgba(var(--izk-a), 0.65);
+    0 6px 14px -8px rgba(0, 0, 0, 0.5);
   filter: none;
   transition: transform var(--nova-quick) var(--nova-spring), border-color var(--nova-quick), box-shadow var(--nova-quick);
 }
@@ -1094,7 +1065,6 @@
   box-shadow:
     inset 0 0 0 1px var(--nova-glass-rim),
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 42px 90px -64px rgba(var(--izk-a), 0.42),
     0 20px 50px rgba(0, 0, 0, 0.34);
 }
 
@@ -1403,7 +1373,7 @@
   background: var(--nova-grad);
   color: var(--nova-accent-ink);
   box-shadow:
-    0 6px 18px rgba(var(--izk-a), 0.28),
+    0 6px 18px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
 .nova-primary:hover {
@@ -1733,7 +1703,7 @@
   padding: 8px 10px 8px 11px;
   border: 1px solid rgba(var(--izk-c), 0.24);
   border-radius: 12px;
-  background: linear-gradient(120deg, rgba(var(--izk-c), 0.10), rgba(var(--izk-a), 0.07));
+  background: linear-gradient(120deg, rgba(var(--izk-a), 0.10), rgba(var(--izk-a), 0.07));
   font: 500 11.5px/1.35 var(--nova-text);
   color: var(--nova-ink-2);
 }

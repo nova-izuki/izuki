@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, BadgeCheck } from "lucide-react";
 import { api } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
 import { brainReady } from "../lib/setup";
@@ -81,7 +81,7 @@ export function EasySettings() {
         disabled={saving}
         className="izk-btn-primary izk-no-drag inline-flex h-[40px] items-center justify-center gap-2 px-4 text-[13px] font-semibold disabled:opacity-70"
       >
-        <Sparkles size={15} /> {saving ? "Saving…" : "Use recommended settings"}
+        <BadgeCheck size={15} /> {saving ? "Saving…" : "Use recommended settings"}
       </button>
       {done && (
         <div role="status" className={`izk-easy-done izk-settle -mt-1 flex items-start gap-2 rounded-[12px] border px-3 py-2 text-[12px] leading-snug ${done.ok ? "is-ok" : "is-bad"}`}>

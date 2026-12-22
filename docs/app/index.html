@@ -59,7 +59,6 @@
       h.style.setProperty("--os-c", triple(c));
       h.style.setProperty("--os-violet", a);
       h.style.setProperty("--os-cyan", b);
-      h.style.setProperty("--os-grad", `linear-gradient(125deg, ${a} 0%, ${c} 52%, ${b} 100%)`);
       h.dataset.accent = ACCENTS[name] ? name : "nova";
     };
     try { window.IzukiAccent(JSON.parse(localStorage.getItem("izuki.accent") || '""')); } catch {}
@@ -104,7 +103,7 @@
     --teal: #3fd7c9;
     --pink: #ff6fae;
     --danger: #ff6b81;
-    --grad: linear-gradient(135deg, #8b6cff, #3fd7c9);
+    --grad: linear-gradient(#eef0f4, #eef0f4);
     /* Android's navigation bar: Capacitor also reports it as
        --safe-area-inset-* when the WebView's env() doesn't, so setup steps at
        the bottom of a sheet never sit under the bar. */
@@ -121,9 +120,7 @@
   html, body { height: 100%; margin: 0; overflow-x: hidden; }
   body {
     background:
-      radial-gradient(90% 50% at 50% -10%, rgba(139, 108, 255, 0.28), transparent 65%),
-      radial-gradient(80% 45% at 100% 105%, rgba(63, 215, 201, 0.14), transparent 60%),
-      radial-gradient(70% 40% at 0% 100%, rgba(255, 111, 174, 0.1), transparent 60%),
+      radial-gradient(90% 50% at 50% -10%, rgba(139, 108, 255, 0.08), transparent 65%),
       var(--ground);
     color: var(--ink);
     /* Rounded letters on iPhones: friendlier than a plain system face. */
@@ -141,8 +138,8 @@
   /* top: who you're talking to */
   header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 12px 6px; }
   .who { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 4px 6px 4px 0; text-align: left; min-width: 0; }
-  .avatar { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff;
-    background: var(--grad); box-shadow: 0 6px 18px rgba(139, 108, 255, 0.35); }
+  .avatar { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #0b0c10;
+    background: var(--grad); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
   .who-text { min-width: 0; }
   .who-text b { display: block; font-size: 16px; line-height: 1.2; }
   .who-text span { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -151,7 +148,7 @@
   .icon-btn svg { width: 19px; height: 19px; }
   .icon-btn.on { background: var(--teal); color: var(--ground); border-color: transparent; }
   .call-btn { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 15px; border-radius: 999px; border: 0;
-    background: var(--grad); color: #fff; font-weight: 700; font-size: 14.5px; box-shadow: 0 6px 20px rgba(63, 215, 201, 0.25); }
+    background: var(--grad); color: #0b0c10; font-weight: 700; font-size: 14.5px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28); }
   .call-btn svg { width: 17px; height: 17px; }
   .compact-action { width: auto; min-width: 40px; padding: 0 11px; gap: 5px; font-size: 12px; font-weight: 700; display: inline-flex; }
   .compact-action svg { width: 17px; height: 17px; }
@@ -180,7 +177,7 @@
      conversation still scrolls normally. */
   #log.chat > :first-child { margin-top: auto; }
   .msg { max-width: 86%; padding: 10px 15px; border-radius: 22px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; }
-  .me { align-self: flex-end; background: var(--grad); color: #fff; border-bottom-right-radius: 8px; box-shadow: 0 6px 18px rgba(139, 108, 255, 0.22); }
+  .me { align-self: flex-end; background: var(--grad); color: #0b0c10; border-bottom-right-radius: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); }
   .izuki { align-self: flex-start; background: var(--soft); border: 1px solid var(--line); border-bottom-left-radius: 8px; }
   .izuki.error { color: #ffc2cc; border-color: rgba(255, 107, 129, 0.35); background: rgba(255, 107, 129, 0.08); }
   .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -247,8 +244,8 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 8px 24px rgba(0,0,0,.45); animation: islandIn .32s cubic-bezier(.16,1,.3,1); }
   .island[hidden] { display: none; }
   .island .face { position: relative; width: 24px; height: 24px; flex: none; border-radius: 50%;
-    background: conic-gradient(#3fd7c9, #8b6cff, #ff6fae, #3fd7c9); box-shadow: 0 0 12px rgba(139,108,255,.6); animation: islandSpin 7s linear infinite; }
-  .island.busy .face { animation-duration: 1.3s; }
+    background: rgba(238, 243, 255, 0.2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+  .island.busy .face { animation: islandSpin 1.3s linear infinite; }
   .island .face::before, .island .face::after { content: ""; position: absolute; top: 8px; width: 3.5px; height: 6px; border-radius: 3px; background: #fff; }
   .island .face::before { left: 7px; } .island .face::after { right: 7px; }
   .island span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -260,7 +257,6 @@
   @keyframes islandSpin { to { transform: rotate(360deg); } }
   @keyframes islandDot { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .island, .island .face, .island .dots i { animation: none; } }
-  .home-label.smart::before { content: "\2728  "; }
   .home-label { width: 100%; max-width: 420px; margin: 5px 0 -3px; color: var(--muted); font-size: 12px; font-weight: 700; text-align: left; letter-spacing: .04em; text-transform: uppercase; }
   .home-resume { border: 1px solid rgba(63,215,201,.38); background: rgba(63,215,201,.08); border-radius: 999px; padding: 9px 14px; color: var(--ink); font-weight: 700; }
   .suggest { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; max-width: 420px; margin-top: 6px; }
@@ -272,13 +268,13 @@
   .person .face { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: #fff;
     background: linear-gradient(135deg, #3b3553, #24212f); border: 2px solid transparent; }
   .person.on { color: var(--ink); font-weight: 700; }
-  .person.on .face { background: var(--grad); border-color: rgba(255, 255, 255, 0.55); }
+  .person.on .face { background: var(--grad); color: #0b0c10; border-color: rgba(255, 255, 255, 0.55); }
 
   /* first run: one free key, two steps */
   .setup { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; text-align: left; }
   .step { display: flex; align-items: center; gap: 12px; width: 100%; border: 1px solid var(--line); background: var(--soft); color: var(--ink);
     border-radius: 20px; padding: 14px; text-decoration: none; text-align: left; }
-  .step .n { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--grad); color: #fff; }
+  .step .n { width: 32px; height: 32px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--grad); color: #0b0c10; }
   .step b { display: block; font-size: 16px; }
   .step small { display: block; color: var(--muted); font-size: 12.5px; }
   .step .go { margin-left: auto; font-size: 18px; }
@@ -322,7 +318,7 @@
   #clip svg { width: 21px; height: 21px; }
   #text { flex: 1; min-width: 0; max-height: 120px; resize: none; border: 0; background: none; padding: 10px 4px; outline: none; line-height: 1.4; }
   #text::placeholder { color: #7f7b95; }
-  #send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--grad); color: #fff; display: grid; place-items: center; }
+  #send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--grad); color: #0b0c10; display: grid; place-items: center; }
   #send svg { width: 20px; height: 20px; }
   #send:disabled { display: none; }
   /* The talk button is a tiny live orb — it becomes Send while you type. */
@@ -427,7 +423,7 @@
   .field input, .field select, .panel textarea { width: 100%; border-radius: 14px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); padding: 12px 14px; color: inherit; font: inherit; }
   .panel textarea { resize: vertical; min-height: 64px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .btn { border: 0; border-radius: 999px; padding: 11px 18px; background: var(--grad); color: #fff; font-weight: 700; }
+  .btn { border: 0; border-radius: 999px; padding: 11px 18px; background: var(--grad); color: #0b0c10; font-weight: 700; }
   .btn.ghost { background: var(--soft); border: 1px solid var(--line); color: var(--ink); font-weight: 600; }
   .btn.danger { background: none; border: 1px solid rgba(255, 107, 129, 0.4); color: var(--danger); font-weight: 600; }
   .note { font-size: 12.5px; color: var(--muted); }
@@ -672,7 +668,7 @@
     @keyframes izuki-drawer-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
     .history-head { display: flex; align-items: center; gap: 10px; }
     .history-mark { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 14px; color: #08111a;
-      background: var(--os-grad, var(--grad)); box-shadow: 0 8px 22px rgba(var(--os-a, 138, 108, 255), 0.3); }
+      background: var(--os-grad, var(--grad)); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3); }
     .history-mark svg { width: 24px; height: 24px; }
     .history-heading { flex: 1; min-width: 0; }
     .history-heading .eyebrow { display: block; color: var(--os-cyan, var(--teal)); font-size: 9.5px; font-weight: 800; letter-spacing: 0.16em; }
@@ -1206,7 +1202,7 @@
         <label for="voice-sample-natural">Compare the voices</label>
         <p class="note" id="voice-compare-note" style="margin-top:2px">Both read the same sentence. <span id="voice-avail-natural"></span></p>
         <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">
-          <button class="btn ghost" id="voice-sample-natural" type="button">✨ Natural AI voice</button>
+          <button class="btn ghost" id="voice-sample-natural" type="button">Natural AI voice</button>
           <button class="btn ghost" id="voice-sample-phone" type="button">📱 Phone voice</button>
         </div>
       </div>
@@ -7528,7 +7524,7 @@
   const SETTINGS_LOOK = [
     [/^Who's your Izuki/, "🧑", "person"],
     [/^Your free AI key/, "🔑", "key"],
-    [/^Other free AIs/, "✨", "brains"],
+    [/^Other free AIs/, "🧩", "brains"],
     [/^Language/, "🌍", "language"],
     [/^Your orb/, "🔮", "orb"],
     [/^Alarms/, "⏰"],

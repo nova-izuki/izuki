@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { HardDrive, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { HardDrive, Loader2, Trash2 } from "lucide-react";
 import { Row, Section, Toggle } from "./ui";
 import { useIzuki } from "../lib/store";
 import { api, IS_TAURI } from "../lib/ipc";
@@ -69,7 +69,7 @@ export function SpaceCard() {
         )}
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void clean()} disabled={!IS_TAURI || busy !== ""} className={btn}>
-            {busy === "clean" ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} strokeWidth={2.4} />}
+            {busy === "clean" ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} strokeWidth={2.4} />}
             Free up space
           </button>
           <button type="button" onClick={() => void emptyBin()} disabled={!IS_TAURI || busy !== "" || !bin?.[0]} className={btn}>

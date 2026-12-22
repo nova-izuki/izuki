@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MousePointer2, Mic, Sparkles } from "lucide-react";
+import { MousePointer2, Mic, Hand } from "lucide-react";
 import { useIzuki } from "../lib/store";
 import { api } from "../lib/ipc";
 import { Row, Section, Toggle } from "./ui";
@@ -101,7 +101,7 @@ export function QuickTouchCard() {
               ? "Hey Nova only. Manual gestures and the Quick Touch shortcut stay quiet."
               : "Manual gestures and Hey Nova both open this capsule. Hey Nova keeps its wake listener active; the capsule's own microphone opens when you activate it."
         }
-        icon={<Sparkles size={14} strokeWidth={2.3} />}
+        icon={<Hand size={14} strokeWidth={2.3} />}
       >
         <select
           aria-label="Quick Touch activation"

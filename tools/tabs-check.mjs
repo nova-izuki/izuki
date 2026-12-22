@@ -125,10 +125,12 @@ const noSideways = async (width) => {
       const active = document.querySelector('.nova-dock-btn[aria-current="page"]');
       const s = getComputedStyle(active);
       const r = active.getBoundingClientRect();
-      return { title: active.title, bg: s.backgroundImage, color: s.color, w: r.width, h: r.height };
+      return { title: active.title, bg: s.backgroundImage, fill: s.backgroundColor, color: s.color, w: r.width, h: r.height };
     })()`);
     assert.equal(dockLook.title, 'Draw', 'Draw is the current place on home');
-    assert.match(dockLook.bg, /linear-gradient/, 'the current dock item wears the gradient');
+    // Calm glass, not a neon gradient (owner, 2026-12-22: nothing should look AI-made).
+    assert.equal(dockLook.bg, 'none', 'the current dock item wears no gradient');
+    assert.match(dockLook.fill, /rgba\(238, 243, 255, 0\.14\)/, 'the current dock item is lit with quiet glass');
     assert.ok(dockLook.w >= 44 && dockLook.h >= 44, `dock target is at least 44px (got ${dockLook.w}x${dockLook.h})`);
     const dockInfo = await evaluate(`(() => {
       const nav = document.querySelector('.nova-dock');
@@ -173,7 +175,7 @@ const noSideways = async (width) => {
     const markNow = await evaluate(`(() => { const m = document.querySelector('.nova-dock-mark').getBoundingClientRect(); const b = document.querySelector('.nova-dock-btn[aria-current="page"]').getBoundingClientRect(); return { title: document.querySelector('.nova-dock-btn[aria-current="page"]')?.title, aligned: Math.abs(m.top - b.top) <= 1 && Math.abs(m.height - b.height) <= 1 }; })()`);
     assert.equal(markNow.title, 'Library', 'the dock marks Library as the current place');
     assert.ok(markNow.aligned, 'the dock marker slid down to the current place');
-    // --- Library: five real tabs, a glass deck, and a sliding gradient pill.
+    // --- Library: five real tabs, a glass deck, and a sliding glass pill.
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll('.nova-subnav button .nova-tab-text')].map((e) => e.textContent.trim())`),
       ['Apps', 'Notes', 'Files', 'Flows', 'Watchers'],
@@ -189,8 +191,8 @@ const noSideways = async (width) => {
       const br = btn.getBoundingClientRect();
       return { thumbW: parseFloat(s.width), thumbOpacity: s.opacity, thumbBg: s.backgroundImage, btnH: br.height, railX: sr.x, railW: sr.width, sealW: seal.getBoundingClientRect().width, overflowX: getComputedStyle(rail).overflowX };
     })()`);
-    assert.match(deckLook.thumbBg, /linear-gradient/, 'the picked tab sits on the gradient pill');
-    assert.equal(deckLook.thumbOpacity, '1', 'the gradient pill is shown');
+    assert.doesNotMatch(deckLook.thumbBg, /linear-gradient\(.*rgb.*rgb.*rgb/, 'the picked tab pill is not a multi-hue gradient');
+    assert.equal(deckLook.thumbOpacity, '1', 'the picked tab pill is shown');
     assert.ok(deckLook.thumbW >= 60, `the picked tab pill has real width (got ${deckLook.thumbW})`);
     assert.ok(deckLook.btnH >= 32, `each tab is easy to hit (got ${deckLook.btnH}px high)`);
     assert.ok(deckLook.sealW >= 36, 'the place seal is drawn');

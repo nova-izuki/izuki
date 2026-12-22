@@ -24,7 +24,7 @@ import type { Settings } from "../lib/types";
  *   👉  point and hold still on a box: it's clicked, and what you say next is
  *       typed into it (or written for you: "reply that I'll be there at 6")
  *   ✊  fist, held: pause / resume
- *   ✨  your own gestures: a pose you taught it, bound to keys, words or a command
+ *   ·   your own gestures: a pose you taught it, bound to keys, words or a command
  *
  * A box hugs whatever is under your hand — sized to it, from a whole window
  * to one tiny step button — and a pinch lands on its centre.
@@ -913,7 +913,7 @@ export function AirControl({
           customAt = now;
         } else if (now - customAt > 600) {
           customAt = Infinity;
-          flash(`✨ ${taught.name}`);
+          flash(taught.name);
           act(taught.action);
         }
       } else customName = "";
