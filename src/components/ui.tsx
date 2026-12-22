@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { foldSections } from "../lib/sections";
+import { matchingSections, SETTINGS_SECTIONS, settingsSectionMatches } from "../lib/settingsSections";
 
 export function cx(...parts: Array<string | false | null | undefined>) {
   return parts.filter(Boolean).join(" ");
@@ -10,14 +11,23 @@ const SectionContext = createContext<{
   search: string;
   setSearch: (value: string) => void;
   root: RefObject<HTMLDivElement | null>;
+  /** The bar chips that match the running search, and the query they belong to; null when not searching. */
+  matched: { query: string; ids: string[] } | null;
+  setMatched: (value: { query: string; ids: string[] } | null) => void;
 } | null>(null);
+
+/** Read the Settings search and section scope (inside CollapsibleSections). */
+export function useSectionScope() {
+  return useContext(SectionContext);
+}
 
 /** A compact settings page; each card remembers whether it was open. */
 export function CollapsibleSections({ children }: { children: ReactNode }) {
   const [search, setSearch] = useState("");
+  const [matched, setMatched] = useState<{ query: string; ids: string[] } | null>(null);
   const root = useRef<HTMLDivElement>(null);
   return (
-    <SectionContext.Provider value={{ search, setSearch, root }}>
+    <SectionContext.Provider value={{ search, setSearch, root, matched, setMatched }}>
       <div ref={root} data-izk-section-scope="" className="contents">{children}</div>
     </SectionContext.Provider>
   );
@@ -126,9 +136,10 @@ export function Section({
  * Find any setting by name.
  *
  * Settings has grown past what anyone can scan, so this hides every section
- * that doesn't mention what you typed. It reads the rendered words rather
- * than a hand-kept list, so a setting added later is findable with no extra
- * work — and nothing can fall out of the index by being forgotten.
+ * that doesn't match what you typed and keeps the ones that do. It matches
+ * the rendered words and, on the Settings page, each section's entry in the
+ * shared list (`SETTINGS_SECTIONS`, keywords like "boost") as well, then
+ * publishes the matching bar chips so the bar and the page always agree.
  */
 export function SettingsSearch({
   placeholder = "Search settings…",
@@ -136,7 +147,7 @@ export function SettingsSearch({
   onPick,
 }: {
   placeholder?: string;
-  /** Extra matches by keyword ("boost" → PC Care), shown as jump buttons. */
+  /** Best matching sections from the shared list, shown as jump buttons. */
   suggest?: (q: string) => { label: string; id: string }[];
   onPick?: (id: string) => void;
 }) {
@@ -145,16 +156,63 @@ export function SettingsSearch({
   const q = scope?.search ?? localQuery;
   const setQ = scope?.setSearch ?? setLocalQuery;
   useEffect(() => {
-    const want = q.trim().toLowerCase();
+    const want = q.trim();
     const root = scope?.root.current ?? document;
+    const setMatched = scope?.setMatched;
     const sections = Array.from(root.querySelectorAll<HTMLElement>("[data-izk-section]"));
-    for (const el of sections) {
-      const hit = !want || (el.textContent ?? "").toLowerCase().includes(want) || (el.dataset.izkGroup ?? "").toLowerCase().includes(want);
-      el.style.display = hit ? "" : "none";
-    }
-    return () => {
+    const reset = () => {
       for (const el of sections) el.style.display = "";
+      setMatched?.(null);
     };
+    if (!want) {
+      reset();
+      return reset;
+    }
+    // Each card's anchor: its own id, or the id of the wrapper some jumps
+    // target (<div id="settings-phone"><Section/></div>).
+    const anchorOf = (el: HTMLElement) => {
+      if (el.id) return el.id;
+      const parent = el.parentElement;
+      return parent?.id && !parent.hasAttribute("data-izk-section") && !parent.hasAttribute("data-izk-section-scope") ? parent.id : "";
+    };
+    const cards = new Map<HTMLElement, string>();
+    const hits = new Set<HTMLElement>();
+    for (const el of sections) {
+      const anchor = anchorOf(el);
+      cards.set(el, anchor);
+      if (settingsSectionMatches(anchor, el.textContent ?? "", el.dataset.izkGroup ?? "", want)) hits.add(el);
+    }
+    // A plain block (Easy settings, Offline AI) is never hidden; when its own
+    // words or its shown words match, keep the card that holds it showing too.
+    const blocks = new Map<string, string>();
+    for (const s of SETTINGS_SECTIONS) {
+      if (!s.plain) continue;
+      const block = root.querySelector<HTMLElement>("#" + s.id);
+      const text = block?.textContent ?? "";
+      blocks.set(s.id, text);
+      if (!block || !settingsSectionMatches(s.id, text, "", want)) continue;
+      const holder = block.closest<HTMLElement>("[data-izk-section]");
+      if (holder) hits.add(holder);
+    }
+    // A matching nested card keeps the cards that hold it showing too.
+    for (const el of Array.from(hits)) {
+      let up = el.parentElement?.closest<HTMLElement>("[data-izk-section]") ?? null;
+      while (up) {
+        hits.add(up);
+        up = up.parentElement?.closest<HTMLElement>("[data-izk-section]") ?? null;
+      }
+    }
+    for (const el of sections) el.style.display = hits.has(el) ? "" : "none";
+    const cardAnchors = new Set<string>();
+    const shownAnchors = new Set<string>();
+    for (const el of sections) {
+      const anchor = cards.get(el) ?? "";
+      if (!anchor) continue;
+      cardAnchors.add(anchor);
+      if (hits.has(el)) shownAnchors.add(anchor);
+    }
+    setMatched?.({ query: want, ids: matchingSections(want, cardAnchors, shownAnchors, blocks).map((s) => s.id) });
+    return reset;
   }, [q]);
   const picks = q.trim() && suggest ? suggest(q) : [];
   return (
