@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AlarmClock, Camera, Check, GripHorizontal, Mic, Pause, Pencil, Play, Settings2, SkipBack, SkipForward, Sparkles, Square, X } from "lucide-react";
+import { AlarmClock, Camera, Check, GripHorizontal, Mic, Pause, Pencil, Play, Settings2, SkipBack, SkipForward, Square, X, MessageSquare } from "lucide-react";
 import { api, CAMERA_PICTURE_KEY, emit, EV, IS_TAURI, on } from "../lib/ipc";
 import { workArea } from "../lib/floating";
 import { lockHit, markHit, unlockHit } from "../lib/hitTest";
@@ -1638,7 +1638,7 @@ function Expanded({
                     (visualizing ? "bg-fuchsia-500/80 text-white" : "bg-white/10 text-white/80 hover:bg-white/16")
                   }
                 >
-                  {visualizing ? "✨ Flowing" : "✨ Flow with it"}
+                  {visualizing ? "Flowing" : "Flow with it"}
                 </button>
               )}
               {(() => {
@@ -1876,7 +1876,7 @@ function VitalsTab() {
           <div>{v.online ? "Online" : "Offline"}</div>
         </div>
         <div className="rounded-xl bg-white/[0.06] px-1 py-2" title="Izuki's main process (its windows are counted separately by Windows)">
-          <div className="text-[15px]">✨</div>
+          <div className="text-[11px] font-semibold leading-[22px]">Izuki</div>
           <div className="tabular-nums">{v.izuki_mb} MB</div>
         </div>
       </div>
@@ -2386,7 +2386,7 @@ function CameraView({ onClose, onAsked }: { onClose: () => void; onAsked: () => 
           disabled={state !== "live"}
           className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12.5px] font-medium text-black transition hover:bg-white/90 disabled:opacity-40"
         >
-          <Sparkles size={13} /> Ask Izuki about this
+          <MessageSquare size={13} /> Ask Izuki about this
         </button>
         <button type="button" aria-label="Turn the camera off" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white/85 hover:bg-black/70">
           <X size={15} />

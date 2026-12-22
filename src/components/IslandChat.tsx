@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Brain, FileText, GripHorizontal, History, Monitor, Paperclip, Pin, Plus, Square, Wand2, X } from "lucide-react";
+import { Brain, FileText, GripHorizontal, History, Monitor, Paperclip, Pin, Plus, Square, X, Play } from "lucide-react";
 import { api, emit, EV, ISLAND_CHATS_KEY, ISLAND_DEEP_KEY, on } from "../lib/ipc";
 import { markHit } from "../lib/hitTest";
 import { AirToggle } from "./AirToggle";
@@ -525,7 +525,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
       {asked && !working && !error && full && (
         <div className="flex flex-wrap gap-1.5">
           <button type="button" onClick={doIt} title="Izuki does these steps on your screen — Stop any time" className="flex items-center gap-1 rounded-full bg-fuchsia-500/85 px-2.5 py-[3px] text-[11px] font-semibold text-white transition hover:bg-fuchsia-500">
-            <Wand2 size={11} /> Do it for me
+            <Play size={11} /> Do it for me
           </button>
           <button
             type="button"

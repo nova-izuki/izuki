@@ -14,11 +14,11 @@ import {
   MousePointer2,
   RotateCcw,
   Send,
-  Sparkles,
   Timer,
   Volume1,
   Volume2,
   PanelTop,
+  ChevronRight,
 } from "lucide-react";
 import { Row, Section, Segmented, Slider, Toggle, cx } from "./ui";
 import { useIzuki } from "../lib/store";
@@ -65,7 +65,7 @@ export function DrawCommandBar({ starters }: { starters?: Starter[] } = {}) {
   return <section id="draw-command" className="izk-command-section relative" aria-label="Type a command">
     <label htmlFor="draw-command-input" className="sr-only">Or type it</label>
     <form className="izk-command-dock flex items-center gap-2 rounded-[16px] p-1.5" onSubmit={e=>{e.preventDefault();submit();}}>
-      <span className="izk-command-glyph" aria-hidden="true"><Sparkles size={14} strokeWidth={2.2}/></span>
+      <span className="izk-command-glyph" aria-hidden="true"><ChevronRight size={14} strokeWidth={2.2}/></span>
       <input ref={input} id="draw-command-input" value={text} onChange={e=>{setText(e.target.value);api.prefetchWhileTyping();}} onKeyDown={e=>{if(e.key==='Enter'&&e.nativeEvent.isComposing)e.preventDefault();}} disabled={busy} placeholder="Tell Izuki what to do — “open Spotify”, “summarise this page”…" className="izk-command-input h-[38px] min-w-0 flex-1 bg-transparent px-2 text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted/55"/>
       <button type="submit" aria-label="Send command" disabled={busy||!text.trim()} className="izk-btn-primary flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] disabled:opacity-40"><Send size={15}/></button>
     </form>
@@ -148,7 +148,7 @@ export function TalkToIzuki() {
               ? 'Say your wake word (like "Hey Nova") from anywhere — the orb pops up and you keep talking, back and forth. Holding the talk key works too.'
               : `Hold ${prettyKeys(settings.hotkey_voice)} and talk — a little waveform under your mouse moves with your voice. Let go: it sends, and the orb answers. The mic is only on while you hold it — "Hey Nova" doesn't work in this mode.`
           }
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<Mic size={14} strokeWidth={2.3} />}
         >
           <Segmented
             value={settings.voice_wake_enabled ? "wake" : "key"}
@@ -212,7 +212,7 @@ export function TalkToIzuki() {
         {settings.island_enabled && (
           <Row label="Island Shape Studio" hint="Pick the Island's shape live — no restart. The screen notch hangs from the top middle like a laptop's notch, its top corners curving out into the screen edge, and stays hidden until your mouse reaches the top middle; Float is a detached glass pill. Classic, Nova and the other looks are unchanged.">
             <div className="flex flex-wrap justify-end gap-1">
-              {([["nova", "✨ Nova"], ["default", "Classic"], ["notch", "Screen notch"], ["float", "Float"], ["windows", "Windows bar"], ["dot", "Tiny dot"], ["strip", "Wide strip"], ["glass", "Glass"], ["bubble", "Bubble"], ["squircle", "Squircle"], ["outline", "Neon outline"], ["aero", "Aero (classic)"]] as const).map(([k, l]) => (
+              {([["nova", "Nova"], ["default", "Classic"], ["notch", "Screen notch"], ["float", "Float"], ["windows", "Windows bar"], ["dot", "Tiny dot"], ["strip", "Wide strip"], ["glass", "Glass"], ["bubble", "Bubble"], ["squircle", "Squircle"], ["outline", "Neon outline"], ["aero", "Aero (classic)"]] as const).map(([k, l]) => (
                 <button
                   key={k}
                   type="button"

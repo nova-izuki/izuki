@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Clock, Gamepad2, Gem, Heart, Image as ImageIcon, Layers, MapPin, Moon, Palette, RefreshCw, RotateCcw, Shuffle, Sparkles, Sun, Undo2, Wand2, Wrench, Zap } from "lucide-react";
+import { Clock, Gamepad2, Gem, Heart, Image as ImageIcon, Layers, MapPin, Moon, Palette, RefreshCw, RotateCcw, Shuffle, Sun, Undo2, Wrench, Zap, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { api, type LookAuto, type LookPhoto, type LookPreset, type LooksStatus, type LookVibe, type PackUndoInfo, type WindowsTweak } from "../../lib/ipc";
 import { onStyleSection, takeStyleSection, type StyleSection } from "../../lib/styleNav";
 import { Section, cx } from "../ui";
@@ -170,7 +170,7 @@ function Hero({ preset, photo, label, sweep, accent, dark, bars, titles }: { pre
 }
 
 const GROUPS: Array<{ id: string; label: string; icon: string }> = [
-  { id: "all", label: "All", icon: "✨" },
+  { id: "all", label: "All", icon: "◎" },
   { id: "taskbar", label: "Taskbar", icon: "▭" },
   { id: "start", label: "Start", icon: "⊞" },
   { id: "desktop", label: "Desktop", icon: "🖼️" },
@@ -182,7 +182,7 @@ const GROUPS: Array<{ id: string; label: string; icon: string }> = [
 
 const PACKS: Array<{ id: string; label: string; hint: string; icon: React.ReactNode; colours: string }> = [
   { id: "gamer", label: "Gamer", hint: "Snappy windows, no game recording, no Sticky Keys pop-up", icon: <Gamepad2 size={15} />, colours: "from-fuchsia-500/30 to-indigo-500/25" },
-  { id: "clean", label: "Clean & private", hint: "No ads, tips, nags or tracking ID", icon: <Sparkles size={15} />, colours: "from-emerald-500/25 to-cyan-500/25" },
+  { id: "clean", label: "Clean & private", hint: "No ads, tips, nags or tracking ID", icon: <ShieldCheck size={15} />, colours: "from-emerald-500/25 to-cyan-500/25" },
   { id: "premium", label: "Premium & minimal", hint: "Just your apps on the taskbar: no search box, Task view, Widgets, Copilot or badges", icon: <Gem size={15} />, colours: "from-sky-500/25 to-violet-500/25" },
   { id: "power", label: "Power user", hint: "Extensions, hidden files, full paths, End task, seconds", icon: <Wrench size={15} />, colours: "from-amber-500/25 to-rose-500/25" },
 ];
@@ -248,7 +248,7 @@ function VibeBox({ disabled, onApply }: { disabled: boolean; onApply: (vibe: Loo
     <div className="rounded-[14px] border border-white/10 p-3" style={{ background: "linear-gradient(120deg, rgba(124,92,255,0.13), rgba(78,205,196,0.08) 60%, rgba(255,255,255,0.02))" }}>
       <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
         <label htmlFor="vibe-text" className="flex items-center gap-1.5 text-[12.5px] font-semibold text-izk-ink">
-          <Sparkles size={13} /> Describe a vibe
+          <Palette size={13} /> Describe a vibe
         </label>
         <input
           id="vibe-text"
@@ -461,7 +461,7 @@ export function StyleTab() {
             [
               ["looks", "Looks", <Palette key="p" size={13} />],
               ["layouts", "Layouts", <Layers key="l" size={13} />],
-              ["tweaks", "Tweaks", <Wand2 key="w" size={13} />],
+              ["tweaks", "Tweaks", <SlidersHorizontal key="w" size={13} />],
               ["auto", "Auto", <Clock key="c" size={13} />],
             ] as const
           ).map(([id, label, icon]) => (
@@ -498,7 +498,7 @@ export function StyleTab() {
             <span className="block text-[11px] leading-snug text-izk-muted">Real 4K photos from Windows Spotlight and Bing, a new one you haven't seen each time, with colours matched to it and a clean taskbar. Undo puts yours back.</span>
           </span>
           <button type="button" disabled={busy !== null} onClick={makePremium} className="izk-btn-primary izk-no-drag flex h-[32px] items-center gap-1.5 px-3.5 text-[12px] disabled:opacity-60">
-            <Sparkles size={13} /> {busy === "premium" ? "Finding a photo…" : "Make my PC premium"}
+            <ImageIcon size={13} /> {busy === "premium" ? "Finding a photo…" : "Make my PC premium"}
           </button>
         </div>
       )}

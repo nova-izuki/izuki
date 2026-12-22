@@ -53,6 +53,7 @@ export function applyTheme(theme: string, custom: string) {
   root.setProperty("--izk-b", b.join(", "));
   root.setProperty("--izk-c", c.join(", "));
   root.setProperty("--izk-on-c", onAccentInk(c));
+  root.setProperty("--izk-on-a", onAccentInk(a));
 }
 
 /**

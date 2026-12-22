@@ -264,7 +264,7 @@ pub fn self_block() -> String {
          When they ask about Izuki itself — its features, what's new, what it can do, its version — answer from \
          this and from what you know of the app. Do NOT search the web for it: results about Izuki are old \
          release pages and will be wrong. Never put a date on a release you weren't given. If something isn't \
-         covered here, say you're not sure and point them to What's new (the ✨ button) or Ctrl+K search.\n"
+         covered here, say you're not sure and point them to the What's new button or Ctrl+K search.\n"
     )
 }
 

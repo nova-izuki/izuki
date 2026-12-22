@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlarmClock, AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Code2, FolderOpen, History, Keyboard, Link2, Loader2, Maximize2, Mic, Minimize2, MonitorSmartphone, Paperclip, Pencil, Pin, RotateCcw, Send, ShieldCheck, Sparkles, Square, Telescope, Trash2, X, Zap } from "lucide-react";
+import { AlarmClock, AlertCircle, AlertTriangle, ChevronDown, ChevronRight, Code2, FolderOpen, History, Keyboard, Link2, Loader2, Maximize2, Mic, Minimize2, MonitorSmartphone, Paperclip, Pencil, Pin, RotateCcw, Send, ShieldCheck, Square, Telescope, Trash2, X, Zap, Settings2 } from "lucide-react";
 import { api, CAMERA_PICTURE_KEY, emit, EV, ISLAND_TO_CHAT_KEY, on, type CodingUpdate, type ResearchUpdate } from "../../lib/ipc";
 import { ResearchPanel, researchAsk, type ResearchState } from "../ResearchPanel";
 import { CodingPanel, type CodingState } from "../CodingPanel";
@@ -1914,8 +1914,8 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               onClick={() => openSetup(true)}
               className="izk-no-drag flex items-center gap-3 rounded-[16px] border border-izk-violet/40 bg-izk-violet/12 p-3 text-left transition-colors hover:bg-izk-violet/18"
             >
-              <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[12px] bg-gradient-to-br from-izk-violet/70 to-izk-teal/60">
-                <Sparkles size={16} className="text-white" />
+              <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[12px] bg-white/[0.08] ring-1 ring-white/10">
+                <Settings2 size={16} className="text-izk-ink" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold text-izk-ink">Give Izuki a brain first — free, one minute</span>
@@ -2056,7 +2056,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     onClick={() => openSetup(true)}
                     className="izk-btn-primary izk-no-drag mt-2 flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[11.5px]"
                   >
-                    <Sparkles size={12} strokeWidth={2.4} /> Set me up
+                    <Settings2 size={12} strokeWidth={2.4} /> Set me up
                   </button>
                 )}
                 {m.retry && i === msgs.length - 1 && (
