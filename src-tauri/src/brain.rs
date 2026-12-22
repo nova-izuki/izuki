@@ -4930,6 +4930,19 @@ pub fn run_instant(app: &AppHandle, store: &Arc<Store>, said: &str) -> Option<Vi
     if uia::screen_locked() {
         return None;
     }
+    // A question about the PC (time, battery, Wi-Fi, specs…) only reads: it
+    // answers without taking over, so a task already running keeps going.
+    if matches!(act, crate::instant::Act::Tell(_)) {
+        return Some(VisionPlan {
+            summary: crate::instant::spoken(act).unwrap_or_else(|| say.to_string()),
+            provider: "local".into(),
+            model: "instant".into(),
+            mood: Some("cheerful".into()),
+            done: true,
+            outcome: crate::model::TaskOutcome::Partial,
+            ..Default::default()
+        });
+    }
     // An instant command is Izuki's own action, not the person's next lesson
     // step. Reset the practical mode first so a scroll after Teach does not
     // wait for the person or leave `done` looking unconfirmed.

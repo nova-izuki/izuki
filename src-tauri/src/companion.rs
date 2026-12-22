@@ -82,7 +82,7 @@ fn push(role: &str, content: &str) {
 
 fn push_with(role: &str, content: &str, images: Vec<String>) {
     let mut h = talk();
-    h.push(Turn { role: role.into(), content: content.to_string(), images });
+    h.push(Turn { role: role.into(), content: crate::instant::hide_wifi_name(content).into_owned(), images });
     let excess = h.len().saturating_sub(KEEP);
     h.drain(..excess);
 }

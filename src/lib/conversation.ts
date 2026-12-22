@@ -24,6 +24,22 @@ let lastAt = 0;
 const FRESH_AFTER_MS = 15 * 60_000;
 
 /** Add a line to the conversation (both lanes do). */
+/**
+ * What the AI is shown of a reply. The open-apps list ("Open now (N):") is
+ * window titles, which web pages control, and a Wi-Fi name is set by whoever
+ * runs the network, so the AI gets placeholders (as the phone does,
+ * companion.rs); the person still sees the real text. History keeps the real
+ * text; this is applied only where turns leave for an AI.
+ */
+export function forAi(content: string): string {
+  if (content.startsWith("Open now (")) return "(I listed the apps open on the PC.)";
+  // Only the two shapes of Izuki's own network reply (instant.rs network_line),
+  // never the person's words; greedy, so a quote inside the name can't end it early.
+  return content
+    .replace(/^(You're online, on the Wi-Fi )"[^\n]*"(\.)(?=\n|$)/, "$1(its name)$2")
+    .replace(/^(You're on the Wi-Fi )"[^\n]*"(, but it isn't reaching the internet)/, "$1(its name)$2");
+}
+
 export function remember(role: Turn["role"], content: string) {
   const t = content.trim();
   if (!t) return;
@@ -47,8 +63,13 @@ function publish() {
   }
 }
 
-/** The conversation so far (oldest first) — for the apps lane. */
+/** The conversation so far (oldest first), as an AI may see it. */
 export function recentHistory(): Turn[] {
+  return history.map((t) => ({ ...t, content: forAi(t.content) }));
+}
+
+/** The conversation so far as it was said, for showing it to the person. */
+export function shownHistory(): Turn[] {
   return history.slice();
 }
 
@@ -464,7 +485,7 @@ export function chatLane(
 
     void off.then(() => {
       if (finished) return;
-      void api.chatStream(id, history.slice(), expressive).catch(() => finish("failed"));
+      void api.chatStream(id, recentHistory(), expressive).catch(() => finish("failed"));
     });
   });
 }

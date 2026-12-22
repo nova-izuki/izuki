@@ -109,10 +109,31 @@ pub fn top_today(n: usize) -> Vec<(String, u64)> {
     })
 }
 
+/// The question is about time at the PC: an app or site ("on YouTube"), the
+/// PC or screen itself. "How long is a week" or "my commute yesterday" is not.
+fn on_screen(s: &str) -> bool {
+    on_screen_words(s) || with(|d| d.values().flat_map(|day| day.keys()).any(|k| in_use(s, k)))
+}
+
+/// The app or site is named as something used: "on Netflix", "watching
+/// Netflix", "using Word". A bare name is not ("a zoom call", "a steam engine
+/// using coal").
+fn in_use(s: &str, name: &str) -> bool {
+    let cues = ["on", "in", "using", "use", "used", "watching", "watch", "playing", "browsing"];
+    // "on Google Chrome", "using Microsoft Word": the brand may sit between.
+    cues.iter().any(|cue| ["", "google ", "microsoft "].iter().any(|brand| mentions(s, &format!("{cue} {brand}{name}"))))
+}
+
+/// The words alone (no counted apps): what the tests can check without data.
+fn on_screen_words(s: &str) -> bool {
+    let words = ["my pc", "my computer", "my laptop", "the pc", "the computer", "my screen", "on screen", "on the screen", "apps", "app ", "online", "on youtube", "on my phone", "playing games", "video games", "gaming", "browsing", "on the internet", "on social media", "on the web"];
+    words.iter().any(|w| s.contains(w)) || SITES.iter().chain(APPS).any(|(_, n)| in_use(s, n))
+}
+
 pub fn is_question(said: &str) -> bool {
     let s = said.to_lowercase();
     s.contains("screen time")
-        || (s.contains("how long") || s.contains("how much time")) && (s.contains(" on ") || s.contains("spent") || s.contains("today") || s.contains("yesterday")) && !s.contains("timer") && !s.contains("left")
+        || (s.contains("how long") || s.contains("how much time")) && on_screen(&s) && !s.contains("timer") && !s.contains("left")
         || s.contains("what did i spend") || s.contains("spend most time") || s.contains("spent most time")
 }
 
@@ -121,19 +142,44 @@ pub fn answer(said: &str) -> String {
         return "Screen time is off — turn it on under Talk to Izuki → Screen time, and I'll start counting.".into();
     }
     let s = said.to_lowercase();
-    let day = if s.contains("yesterday") {
-        (chrono::Local::now() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string()
-    } else {
-        today()
-    };
-    let when = if s.contains("yesterday") { "yesterday" } else { "today" };
-    let totals: BTreeMap<String, u64> = with(|d| d.get(&day).cloned().unwrap_or_default());
+    let (days, when) = span(&s, chrono::Local::now().date_naive());
+    let totals: BTreeMap<String, u64> = with(|d| {
+        let mut t = BTreeMap::new();
+        for day in &days {
+            for (k, secs) in d.get(day).into_iter().flatten() {
+                *t.entry(k.clone()).or_insert(0) += secs;
+            }
+        }
+        t
+    });
     answer_from(&totals, &s, when)
+}
+
+/// Which days the question means: today, yesterday, this week (Monday to
+/// today), last week (the Monday to Sunday before) or the last 7 days.
+fn span(s: &str, now: chrono::NaiveDate) -> (Vec<String>, &'static str) {
+    use chrono::Datelike;
+    let day = |d: chrono::NaiveDate| d.format("%Y-%m-%d").to_string();
+    let monday = now - chrono::Duration::days(now.weekday().num_days_from_monday() as i64);
+    if s.contains("past week") || s.contains("last 7 days") || s.contains("last seven days") {
+        return ((0..7).rev().map(|i| day(now - chrono::Duration::days(i))).collect(), "in the last 7 days");
+    }
+    if s.contains("last week") {
+        let start = monday - chrono::Duration::days(7);
+        return ((0..7).map(|i| day(start + chrono::Duration::days(i))).collect(), "last week");
+    }
+    if s.contains("this week") {
+        return ((0..=(now - monday).num_days()).map(|i| day(monday + chrono::Duration::days(i))).collect(), "this week");
+    }
+    if s.contains("yesterday") {
+        return (vec![day(now - chrono::Duration::days(1))], "yesterday");
+    }
+    (vec![day(now)], "today")
 }
 
 fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
     if totals.is_empty() {
-        return format!("I don't have any screen time counted for {when} yet.");
+        return format!("I don't have any screen time counted {when} yet.");
     }
     let pretty = |secs: u64| {
         let m = secs / 60;
@@ -180,6 +226,21 @@ mod tests {
         assert!(is_question("how long was I on youtube today"));
         assert!(is_question("what's my screen time"));
         assert!(!is_question("how long is left on the timer"));
+        // Time that isn't at the PC is not screen time (the app names come
+        // from the counted data, which unit tests never read).
+        assert!(!on_screen_words("how long is a week"));
+        assert!(!on_screen_words("how much time did i spend on my commute yesterday"));
+        assert!(on_screen_words("how long have i been on my pc today"));
+        assert!(on_screen_words("how long was i on netflix today"));
+        assert!(!on_screen_words("how long is a zoom call"));
+        assert!(on_screen_words("how long was i watching netflix today"));
+        assert!(on_screen_words("how much time did i spend on discord"));
+        assert!(on_screen_words("how long was i on google chrome yesterday"));
+        assert!(on_screen_words("how long have i been using microsoft word"));
+        assert!(!on_screen_words("how long does a steam engine run using coal"));
+        assert!(!on_screen_words("how long did i spend playing football"));
+        assert!(on_screen_words("how long have i been playing games today"));
+        assert!(in_use("how long was i in zoom today", "Zoom") && !in_use("how long is a zoom call", "Zoom"), "recorded names need the same cue");
         let mut t = BTreeMap::new();
         t.insert("YouTube".to_string(), 5400);
         t.insert("Word".to_string(), 1800);
@@ -200,5 +261,18 @@ mod tests {
         assert!(wordle.contains("on the PC today"), "{wordle}");
         assert!(!wordle.starts_with("You've spent"), "{wordle}");
         assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You haven't spent any time on YouTube today.");
+    }
+
+    #[test]
+    fn weeks_mean_monday_to_now_and_the_week_before() {
+        let wed = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap(); // a Wednesday
+        assert_eq!(span("screen time this week", wed), (vec!["2026-12-21".into(), "2026-12-22".into(), "2026-12-23".into()], "this week"));
+        let (last, when) = span("how long was i on youtube last week", wed);
+        assert_eq!((last.first().unwrap().as_str(), last.last().unwrap().as_str(), last.len(), when), ("2026-12-14", "2026-12-20", 7, "last week"));
+        let (past, when) = span("screen time for the past week", wed);
+        assert_eq!((past[0].as_str(), past[6].as_str(), when), ("2026-12-17", "2026-12-23", "in the last 7 days"));
+        assert_eq!(span("screen time yesterday", wed), (vec!["2026-12-22".into()], "yesterday"));
+        assert_eq!(span("what's my screen time", wed).1, "today");
+        assert!(is_question("how long was i on youtube this week"));
     }
 }
