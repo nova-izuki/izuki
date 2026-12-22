@@ -2789,18 +2789,18 @@ export async function start({ mode, session, api, tint }) {
   }
 
   // ---- a timer by the orb ----------------------------------------------------------------
-  const timerUi = { card: card(0.2, 0.09), until: 0, total: 0, words: "", shown: "", doneAt: 0 };
+  const timerUi = { card: card(0.2, 0.09), until: 0, total: 0, words: "", shown: "", doneAt: 0, paused: 0 };
   timerUi.card.mesh.visible = false;
   timerUi.card.mesh.position.set(0.36, 0.1, 0.01);
   rig.add(timerUi.card.mesh);
   track(timerUi.card.tex);
   function drawTimer(left) {
     const { ctx, w, h } = timerUi.card;
-    const done = left <= 0;
+    const done = left <= 0 && !timerUi.paused;
     glass(ctx, w, h, 40, done ? { hot: true } : {});
     const s = Math.max(0, Math.ceil(left / 1000)), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
     const clock = done ? "Time's up" : (hh ? hh + ":" + String(mm).padStart(2, "0") : String(mm)) + ":" + String(ss).padStart(2, "0");
-    write(ctx, "Timer · " + timerUi.words, 34, 56, 26, INK2, 600, "left", DISPLAY, "0.02em");
+    write(ctx, "Timer · " + timerUi.words + (timerUi.paused ? " · paused" : ""), 34, 56, 26, INK2, 600, "left", DISPLAY, "0.02em");
     write(ctx, clock, 34, h - 40, done ? 56 : 72, done ? TEAL : INK, 600, "left", DISPLAY);
     // How much is left, as a hairline along the bottom.
     const frac = timerUi.total ? Math.max(0, Math.min(1, left / timerUi.total)) : 0;
@@ -2810,13 +2810,28 @@ export async function start({ mode, session, api, tint }) {
     timerUi.card.update();
   }
   function timerStart(ms, words) {
-    Object.assign(timerUi, { until: performance.now() + ms, total: ms, words: words || "", shown: "", doneAt: 0 });
+    Object.assign(timerUi, { until: performance.now() + ms, total: ms, words: words || "", shown: "", doneAt: 0, paused: 0 });
     timerUi.card.mesh.visible = true;
     drawTimer(ms);
   }
+  // Paused: the card stays up showing what's left; `paused` holds those ms.
+  function timerPause() {
+    if (!timerUi.until || timerUi.doneAt) return false;
+    timerUi.paused = Math.max(1000, timerUi.until - performance.now());
+    timerUi.until = 0;
+    drawTimer(timerUi.paused);
+    return true;
+  }
+  function timerResume() {
+    if (!timerUi.paused) return false;
+    timerUi.until = performance.now() + timerUi.paused;
+    timerUi.paused = 0; timerUi.shown = "";
+    drawTimer(timerUi.until - performance.now());
+    return true;
+  }
   function timerStop() {
-    const was = timerUi.until > 0;
-    timerUi.until = 0; timerUi.doneAt = 0;
+    const was = timerUi.until > 0 || timerUi.paused > 0;
+    timerUi.until = 0; timerUi.doneAt = 0; timerUi.paused = 0;
     timerUi.card.mesh.visible = false;
     return was;
   }
@@ -3333,6 +3348,8 @@ export async function start({ mode, session, api, tint }) {
     dreamShown: () => !!dreamUi.group,
     timerStart,
     timerStop,
+    timerPause,
+    timerResume,
     breathe,
     breatheStop: () => breatheStop(""),
     nextTheme,

@@ -60,15 +60,35 @@ fn push(a: Activity) {
 pub fn now() -> Vec<Activity> {
     let mut out: Vec<Activity> = crate::timers::running()
         .into_iter()
-        .map(|t| Activity {
-            id: format!("timer-{}", t.id),
-            kind: "timer",
-            icon: "⏱️",
-            title: t.label.clone(),
-            detail: clock(t.left),
-            actions: vec![Action { label: "Cancel".into(), op: format!("ask:cancel the {} timer", t.label.trim_end_matches(" timer")) }],
+        .map(|t| {
+            let name = t.label.trim_end_matches(" timer").to_string();
+            Activity {
+                id: format!("timer-{}", t.id),
+                kind: "timer",
+                icon: "⏱️",
+                title: t.label.clone(),
+                detail: clock(t.left),
+                actions: vec![
+                    Action { label: "Pause".into(), op: format!("ask:pause the {name} timer") },
+                    Action { label: "Cancel".into(), op: format!("ask:cancel the {name} timer") },
+                ],
+            }
         })
         .collect();
+    out.extend(crate::timers::paused().into_iter().map(|(label, left)| {
+        let name = label.trim_end_matches(" timer").to_string();
+        Activity {
+            id: format!("timer-paused-{name}"),
+            kind: "timer",
+            icon: "⏸️",
+            title: label.clone(),
+            detail: format!("{} · paused", clock(left)),
+            actions: vec![
+                Action { label: "Resume".into(), op: format!("ask:resume the {name} timer") },
+                Action { label: "Cancel".into(), op: format!("ask:cancel the {name} timer") },
+            ],
+        }
+    }));
     out.extend(downloading());
     let mut s = SHOWN.lock();
     s.retain(|x| x.at.elapsed() < SHOW_FOR);

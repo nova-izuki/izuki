@@ -9,4 +9,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 - "What timers do I have?" and "what reminders do I have?" get the real list (PC, phone, Discord), instead of the chat guessing. [Claude]
 - In the Team room, Izuki can't claim it checked, tested or finished something it never ran ("I've finished the checks… no bugs"): a reply like that is rewritten honestly, or it says plainly it hasn't run it. [Claude]
 - Timers: "a timer for 2 minutes called tea" is named Tea, and stopping a timer by a name that isn't running says which ones are. "How much RAM am I using?" and "what's the date today" answer at once from the PC itself (spoken, and typed Talk for RAM). [Claude]
-- Timers pause and resume ("pause the tea timer", "resume my timer"), and the list shows paused ones. Typed Talk now sets, pauses and cancels timers for real instead of the chat answering. [Claude]
+- Timers pause and resume ("pause the tea timer", "resume my timer") on the PC, phone, Island (Pause/Resume buttons) and in VR, and the list shows paused ones. Typed Talk now sets, pauses and cancels timers for real instead of the chat answering. [Claude]

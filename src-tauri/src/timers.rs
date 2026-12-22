@@ -31,6 +31,11 @@ pub struct Running {
     pub total: u64,
 }
 
+/// Paused timers: name and seconds left (for the Island).
+pub fn paused() -> Vec<(String, u64)> {
+    PAUSED.lock().clone()
+}
+
 /// Any timer at all, running or paused.
 pub fn any() -> bool {
     !running().is_empty() || !PAUSED.lock().is_empty()

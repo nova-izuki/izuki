@@ -252,6 +252,8 @@
     }
     if (HOLO.test(s) && !ABOUT_HERE.test(s)) return { kind: "holo", ask: s };
     if (TIMER_STOP.test(s)) return { kind: "timer-stop" };
+    if (TIMER_PAUSE.test(s)) return { kind: "timer-pause" };
+    if (TIMER_RESUME.test(s)) return { kind: "timer-resume" };
     const tm = s.match(TIMER);
     if (tm) {
       const ms = timerMs(tm[1] || tm[3], tm[2] || tm[4]);
@@ -353,6 +355,8 @@
   const UNIT = String.raw`(seconds?|secs?|minutes?|mins?|hours?|hrs?)`;
   const TIMER = whole(String.raw`(?:set|start|make)?\s*(?:a\s+|an\s+|me\s+a\s+)?timer\s+(?:for\s+)?` + AMOUNT + String.raw`\s*` + UNIT + "|" + AMOUNT + String.raw`[\s-]*` + UNIT.replace("s?|secs?", "|sec").replace("s?|mins?", "|min").replace("s?|hrs?", "|hr") + String.raw`\s+timer`);
   const TIMER_STOP = whole(String.raw`(?:stop|cancel|clear|end|turn\s+off|delete)\s+(?:the\s+|my\s+|that\s+)?timer`);
+  const TIMER_PAUSE = whole(String.raw`(?:pause|hold)\s+(?:the\s+|my\s+|that\s+)?timer`);
+  const TIMER_RESUME = whole(String.raw`(?:resume|unpause|continue|restart)\s+(?:the\s+|my\s+|that\s+)?timer`);
   const BREATHE = whole(String.raw`(?:help\s+me\s+)?(?:relax|calm\s+down|breathe|de-?stress|unwind)|(?:start\s+|do\s+|let'?s\s+do\s+)?(?:a\s+|some\s+)?breathing(?:\s+(?:exercise|session))?|let'?s\s+breathe|i(?:'?m|\s+am|\s+feel)\s+(?:so\s+|really\s+|very\s+)?(?:stressed|anxious|overwhelmed)(?:\s+out)?`);
   const BREATHE_STOP = whole(String.raw`(?:stop|end|enough)\s+(?:the\s+)?(?:breathing|exercise)(?:\s+exercise)?`);
   /** "10 minutes" → milliseconds (a minute to a day), else 0. */
@@ -1656,7 +1660,7 @@
       // "Stop listening" always works, name or not.
       const bare = !n.called && command(s)?.kind === "sleep";
       const ctl = !n.called ? command(s) : null;
-      const live = !!ctl && ((/^holo-/.test(ctl.kind) && !!vr.scene?.holoShown?.()) || (ctl.kind === "dream-end" && !!vr.scene?.dreamShown?.()) || (ctl.kind === "sim-tweak" && !!simNow && !!vr.scene?.simShown?.()) || ctl.kind === "timer-stop" || ctl.kind === "breathe-stop" || ctl.kind === "web-hide");
+      const live = !!ctl && ((/^holo-/.test(ctl.kind) && !!vr.scene?.holoShown?.()) || (ctl.kind === "dream-end" && !!vr.scene?.dreamShown?.()) || (ctl.kind === "sim-tweak" && !!simNow && !!vr.scene?.simShown?.()) || /^timer-(?:stop|pause|resume)$/.test(ctl.kind) || ctl.kind === "breathe-stop" || ctl.kind === "web-hide");
       // A quiz question waiting is for Izuki too, even after the follow-up window.
       const quizOn = !!(quiz && quiz.current);
       if (heyNova && !armed && !bare && !live && !quizOn && Date.now() - spokeAt > FOLLOW_ON_MS) {
@@ -1754,6 +1758,8 @@
         if (c.kind === "holo-view") return done(HOLO_SAY[vr.scene?.holoView?.(c.what)] || "Okay.");
         if (c.kind === "timer") { vr.scene?.timerStart?.(c.ms, timerWords(c.ms)); return done("Timer set for " + timerWords(c.ms) + ". It's floating by me."); }
         if (c.kind === "timer-stop") return done(vr.scene?.timerStop?.() ? "Okay, timer cancelled." : "There's no timer running.");
+        if (c.kind === "timer-pause") return done(vr.scene?.timerPause?.() ? "Paused the timer. Say \"resume the timer\" to carry on." : "There's no timer running.");
+        if (c.kind === "timer-resume") return done(vr.scene?.timerResume?.() ? "Timer's running again." : "There's no paused timer.");
         if (c.kind === "breathe") { vr.scene?.breathe?.(4); return done("Let's breathe together. Follow me: breathe in as I grow, hold, and breathe out slowly as I shrink."); }
         if (c.kind === "breathe-stop") { vr.scene?.breatheStop?.(); return done("Okay, we'll stop there."); }
         if (c.kind === "photo-ask" || c.kind === "screen" || c.kind === "look" || c.kind === "guide") {

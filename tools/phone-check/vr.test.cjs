@@ -479,6 +479,8 @@ test("timers by the orb, and breathing together", async () => {
   for (const [s, ms] of Object.entries(cases)) { const c = command(s); assert.equal(c?.kind, "timer", s); assert.equal(c.ms, ms, s); }
   assert.equal(command("set a timer for 1 second"), null, "too short to be a timer");
   assert.equal(command("cancel the timer").kind, "timer-stop");
+  assert.equal(command("pause the timer").kind, "timer-pause");
+  assert.equal(command("resume my timer").kind, "timer-resume");
   assert.equal(timerWords(5400000), "1 hour 30 minutes");
   assert.equal(timerWords(60000), "1 minute");
   for (const s of ["help me relax", "breathing exercise", "I'm so stressed", "let's breathe", "calm down"]) assert.equal(command(s)?.kind, "breathe", s);
