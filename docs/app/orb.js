@@ -110,6 +110,10 @@
   const visible = (o) => { const r=o.canvas.getBoundingClientRect();return o.canvas.isConnected && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight; };
   /** Which picture a surface shows now. Nothing is drawn for "off". */
   const resolveLook = (r) => {
+    // A surface may ask for the voice flow (the chat and call composers do).
+    // The person's own look in Settings still wins once they pick one; Off
+    // silences every surface including the flow.
+    if (r?.look === "flow") return waveLook === "auto" ? "flow" : waveLook;
     if (r?.look && r.look !== "auto") return r.look;
     if (waveLook !== "auto") return waveLook;
     const h = r ? r.h || r.canvas.clientHeight || 0 : 0;
@@ -325,8 +329,8 @@
     if (!pillarsLib) { ctx.clearRect(0, 0, w, h); return; }
     const live = mode === "listening" || mode === "speaking";
     // One renderer, shared with the desktop Island, the hold-to-talk cursor,
-    // the desktop chat and the TV. Only the measured history and the palette
-    // are ours; the geometry and motion live in pillars.js.
+    // the desktop chat and the TV. Only the measured history is ours; the
+    // ink is the page's text colour; the geometry and motion live in pillars.js.
     pillarsLib.drawPillars(ctx, {
       width: w,
       height: h,
@@ -337,7 +341,6 @@
         return live ? Math.max(history[at], history[earlier] * 0.85) : 0;
       },
       bands: { low: bandNow("low", now), mid: bandNow("mid", now), high: bandNow("high", now) },
-      colors: [mix[1], mix[0], mix[3], mix[2]].map((col) => rgba(col, 0.93)),
       live,
       muted: muted && mode === "speaking",
       thinking: mode === "thinking",
@@ -374,10 +377,37 @@
     ctx.globalAlpha = 1;
   }
 
+  /**
+   * The voice while you speak: thin bars, each a real moment of your voice,
+   * flowing across the surface (pillars.js drawVoice, shared with the desktop
+   * chat and VR). The chat and call composers use it.
+   */
+  function paintFlow(r, now) {
+    fitRibbon(r);
+    const { ctx, w, h } = r;
+    if (!w || !h) return;
+    if (!pillarsLib?.drawVoice) { ctx.clearRect(0, 0, w, h); return; }
+    const live = mode === "listening" || mode === "speaking";
+    // The bars wear the page's own text colour, so they read on light and dark themes.
+    if (!r.inkAt || now - r.inkAt > 1000) { r.ink = getComputedStyle(r.canvas).color; r.inkAt = now; }
+    pillarsLib.drawVoice(ctx, {
+      width: w,
+      height: h,
+      sample: () => (live ? history[(historyAt - 1 + history.length) % history.length] : 0),
+      ink: r.ink,
+      live,
+      muted: muted && mode === "speaking",
+      reduced,
+      gain: 1.05,
+      time: now / 1000,
+    });
+  }
+
   function paintWave(r, now) {
     const kind = resolveLook(r);
     if (kind === "bars") paintBars(r, now);
     else if (kind === "minimal") paintMinimal(r);
+    else if (kind === "flow") paintFlow(r, now);
     else paintRibbon(r, now);
   }
 
@@ -491,7 +521,7 @@
     wave(canvas, lookAt) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return canvas;
-      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0, look: LOOKS.includes(lookAt) ? lookAt : "auto" });
+      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0, look: lookAt === "flow" || LOOKS.includes(lookAt) ? lookAt : "auto" });
       wake();
       return canvas;
     },

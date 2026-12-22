@@ -2121,8 +2121,8 @@ html.izuki-config[data-backdrop="tabbed"] body {
 
 /* The Chat box: one glass surface. The writing line (with Send on its right)
    sits on top; a quiet tool rail sits under it. While the mic listens the rail
-   becomes a live strip — the theme-coloured voice orb, a waveform that follows
-   the real voice, the words as they are heard, and how to stop. */
+   becomes a live strip — flowing lines of light that follow the real voice
+   across the box, the words as they are heard, and how to stop. */
 .izk-chat-box {
   padding: 7px 7px 6px;
   border-radius: 20px;
@@ -2367,17 +2367,35 @@ html.izuki-config[data-backdrop="tabbed"] body {
   color: rgba(238, 243, 255, 0.52);
   white-space: nowrap;
 }
-/* The waveform in the chat strip: a flowing row of theme-coloured bars drawn
-   at the real width of its slot. */
+/* The voice while the mic listens: thin bars from the real mic level flowing
+   across the box, in the surrounding text colour. Drawn by the shared drawVoice in
+   docs/app/pillars.js (the phone chat and VR draw the same); it fades its own
+   old end, so there is no mask here. */
+.izk-chat-flow {
+  height: 46px;
+  margin: 2px 2px 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.izk-chat-flow.is-compact {
+  height: 36px;
+  margin: 0 2px;
+}
+.izk-chat-flow-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (max-height: 640px) {
+  .izk-chat-flow { height: 38px; }
+  .izk-chat-flow.is-compact { height: 32px; }
+}
+/* The loading strip while words are written down: a flowing row of
+   theme-coloured dots drawn at the real width of its slot. */
 .izk-chat-wave {
   width: clamp(88px, 22vw, 156px);
   height: 24px;
   flex: 0 0 auto;
-}
-.izk-chat-wave-canvas {
-  display: block;
-  width: 100%;
-  height: 24px;
 }
 .izk-chat-wave-loading {
   display: inline-flex;

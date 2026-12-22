@@ -9,8 +9,7 @@ import { LaterCard } from "../LaterCard";
 import { useDictation } from "../../hooks/useDictation";
 import { useSmartIdeas } from "../../lib/smartIdeas";
 import { sendChatCommand } from "../VoiceEngine";
-import { VoiceOrb } from "../VoiceOrb";
-import { CursorWave } from "../CursorWave";
+import { CursorWave, VoiceFlow } from "../CursorWave";
 import { NovaOrb } from "../NovaOrb";
 import { cx } from "../ui";
 import { CopyButton, ReplyTools } from "../ReplyTools";
@@ -2292,6 +2291,11 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 </button>
               )}
             </div>
+            {dictation.listening && (
+              <div className="izk-chat-flow" aria-hidden="true">
+                <VoiceFlow />
+              </div>
+            )}
             <div className="izk-composer-tools">
               <div className="izk-composer-group izk-composer-tools-left">
                 <button
@@ -2314,13 +2318,13 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     dictation.transcribing
                       ? "Writing down what you said — click to cancel"
                       : dictation.listening
-                        ? "Listening — click the mic again or press Esc to stop"
+                        ? "Listening — click the stop key or press Esc"
                         : "Talk instead of typing — click, speak, and your words land here"
                   }
                   className={cx("izk-chat-tool izk-chat-mic izk-no-drag", dictation.listening && "is-listening")}
                 >
                   {dictation.listening ? (
-                    <VoiceOrb size={30} mic />
+                    <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
                   ) : dictation.transcribing ? (
                     <Loader2 size={15} className="animate-spin" />
                   ) : (
@@ -2340,7 +2344,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               </div>
               {(dictation.listening || dictation.transcribing) && (
                 <div className="izk-chat-listen">
-                  <CursorWave state={dictation.transcribing ? "loading" : "listening"} inline />
+                  {dictation.transcribing && <CursorWave state="loading" inline />}
                   <span className="izk-chat-listen-text" aria-hidden="true">
                     {dictation.listening ? (
                       partial ? (

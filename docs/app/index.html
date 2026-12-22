@@ -360,12 +360,17 @@
   .chat-wave { width: 100%; max-width: 560px; align-self: center; height: 0; margin: 0; opacity: 0; overflow: hidden; pointer-events: none;
     transition: height .3s cubic-bezier(.2,.8,.2,1), margin .3s cubic-bezier(.2,.8,.2,1), opacity .24s ease; }
   .chat-wave.live { height: 42px; margin: 4px 0 8px; opacity: .97; }
-  .chat-wave canvas { display: block; width: 100%; height: 100%;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
-    filter: drop-shadow(0 0 9px rgba(63, 215, 201, .22)); }
+  /* The voice bars fade their own old end; the newest edge stays crisp. */
+  .chat-wave canvas { display: block; width: 100%; height: 100%; }
   @media (max-height: 680px) { .chat-wave.live { height: 26px; margin: 0 0 4px; } }
-  @media (max-height: 680px) { .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
+  /* While the mic listens in a call, the round orb steps aside for the voice
+     bars across the screen, with a small stop key in its place. Tapping the
+     bars does the same as the stop key. */
+  #live[data-orb="listening"] #live-orb { width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); display: grid; place-items: center; }
+  #live[data-orb="listening"] #live-orb canvas { display: none; }
+  #live[data-orb="listening"] #live-orb::before { content: ""; position: static; inset: auto; filter: none; width: 15px; height: 15px; border-radius: 4px; background: var(--ink); }
+  #live[data-orb="listening"] .live-wave { width: min(88vw, 520px); height: clamp(72px, 24vh, 140px); margin: 0; opacity: .98; cursor: pointer; }
+  @media (max-height: 680px) { .live-wave { height: 38px; } #live[data-orb="listening"] .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
   #live-status { color: var(--muted); font-size: 14.5px; min-height: 1.4em; }
@@ -388,6 +393,8 @@
     .live-top span { font-size: 11.5px; }
     #live-orb { width: min(30vh, 34vw, 150px); }
     .live-wave { width: min(58vw, 320px); height: 22px; margin: 0; }
+    #live[data-orb="listening"] .live-wave { width: min(58vw, 320px); height: 22px; margin: 0; }
+    #live[data-orb="listening"] #live-orb { width: 46px; height: 46px; }
     .lines { min-height: 0; gap: 3px; }
     #live-status { font-size: 11.5px; min-height: 1.1em; }
     #live-heard { font-size: 14px; }
@@ -994,7 +1001,7 @@
           <button type="button" class="accent" data-accent="ember" role="radio" aria-label="Ember"></button>
         </div>
       </div>
-      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses the bars while you talk and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. Bars move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
+      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses thin voice bars on the chat box and calls, rounded bars on small strips and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. They move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
       <div class="field"><label for="orb-style">Voice companion style</label><select id="orb-style"><optgroup label="Orbs"><option value="liquid">Liquid glass</option><option value="ferrofluid">Clear water</option><option value="dew">Pure water</option><option value="ripple">Tidal pearl</option><option value="constellation">Star crystal</option><option value="particles">Stardust</option><option value="face">Hologram face</option><option value="ferro">Ferrofluid</option></optgroup><optgroup label="2D characters"><option value="toon">My character (follows the voice)</option></optgroup><optgroup label="3D faces" id="orb-faces"><option value="model:holo-female">Hologram woman</option><option value="model:holo-male">Hologram man</option><option value="model:lightskin-female">Woman</option><option value="model:black-male">Man</option></optgroup></select></div>
       <div class="row" style="align-items:center;gap:10px;margin:8px 0">
         <label class="swatch" title="One colour for the orb around Izuki and the orb that floats over your other apps">Orb colour <input type="color" id="orb-tint" value="#5ee7ff"></label>
@@ -1596,8 +1603,8 @@
   const log = $("log"), status = $("status"), orb = $("orb"), text = $("text"), send = $("send");
   IzukiOrb.add($("orb-canvas"));
   IzukiOrb.add($("live-canvas"));
-  IzukiOrb.wave($("live-wave"));
-  IzukiOrb.wave($("chat-wave-canvas"));
+  IzukiOrb.wave($("live-wave"), "flow");
+  IzukiOrb.wave($("chat-wave-canvas"), "flow");
   /** What Izuki is doing: "", "listening", "thinking" or "speaking". */
   let orbState = "";
   /**
@@ -1713,6 +1720,7 @@
     bargeWatch(orbState === "speaking");
     toViews("orb", orbState);
     orb.className = orbState;
+    $("live").dataset.orb = orbState;
     refreshIsland();
     IzukiOrb.mode(orbState || "idle");
     syncNativeLevelWatch();
@@ -4075,6 +4083,8 @@
     if (!turnOpen()) turnStart(turnSource);
     if (said && !audio) turnMark("words");
     if (busy || (!said && !audio && !files.length)) return;
+    // A new question is the person picking the call back up: a parked call listens again after the answer.
+    waitingForTap = false;
     if (said && !audio) {
       if (lastAsked && continuesPrevious(lastAsked, said, Date.now() - lastAskAt)) said = joinContinued(lastAsked, said);
       lastAsked = said;
@@ -4220,7 +4230,7 @@
         }
         return;
       }
-      if (!said) { setOrb(""); if (talking) listen(); return; }
+      if (!said) { setOrb(""); if (talking) listenOrPark(); return; }
       liveHeard(said);
       return ask(said);
     }
@@ -5651,7 +5661,34 @@
   /** What useRecorder was before a headset asked for recording (put back on the way out). */
   let recorderBefore = null;
   /** Anything heard in this listening session? A tap before words is "talk", not "done". */
-  let heardInListen = false, listenStartedAt = 0;
+  let heardInListen = false, listenStartedAt = 0, stopTapped = false;
+  // The call rests until a tap: the mic is put down and released (a
+  // recognizer or recorder that is stopped is detached first, so its late end
+  // can't touch the next one) and any native result still on its way is
+  // dropped. listen() won't run again until a tap clears waitingForTap.
+  function parkCall() {
+    earSeq++;
+    waitingForTap = true;
+    missed = 0;
+    if (nativeEar) { nativeEar = 0; void window.IzukiNative.stopListening(); }
+    if (recog) { recog.onend = recog.onresult = recog.onerror = null; try { recog.abort(); } catch {} recog = null; }
+    if (recorder) { recorder.onstop = null; try { recorder.stop(); } catch {} recorder = null; }
+    // "Tap the orb when you want to talk" means the mic is off, not just idle.
+    closeMic();
+    liveHeard("");
+    setOrb("");
+    setStatus("Tap the orb when you want to talk.");
+  }
+  /** After a turn that heard nothing: the stop key's tap parks, otherwise listen on. */
+  function listenOrPark() {
+    if (stopTapped) { stopTapped = false; return parkCall(); }
+    listen();
+  }
+  /** Listen again in `ms`, unless the call was parked or stopped meanwhile. */
+  function listenLater(ms) {
+    const seq = earSeq;
+    setTimeout(() => { if (seq === earSeq) listen(); }, ms);
+  }
 
   function stopTalking(message) {
     talking = false;
@@ -5675,9 +5712,10 @@
   }
 
   function listen() {
-    if (!talking || busy || manualPlayback) return;
+    if (!talking || busy || manualPlayback || waitingForTap) return;
     if (!turnOpen()) turnStart(turnSource);
     heardInListen = false;
+    stopTapped = false;
     listenStartedAt = Date.now();
     // A wake whose own audio was unavailable leaves a voice check pending.
     // Recognized text alone cannot prove the speaker, so force a recording
@@ -5723,11 +5761,11 @@
       // A pause isn't the end of the call: listen again. If the phone keeps
       // returning silence, say so instead of looking frozen.
       if (!heardAny && ++missed >= 2) { liveHeard("I didn't catch that — say it again."); missed = 0; }
-      setTimeout(listen, heardAny ? 120 : 350);
+      listenLater(heardAny ? 120 : 350);
     };
     setOrb("listening");
     setStatus("");
-    try { recog.start(); } catch (e) { note("speech recognition didn't start: " + (e && e.name)); setTimeout(listen, 500); }
+    try { recog.start(); } catch (e) { note("speech recognition didn't start: " + (e && e.name)); listenLater(500); }
   }
 
   // ---- after a listening session ends (tested by tools/phone-check/ears.test.cjs) ----
@@ -5793,6 +5831,8 @@
   // ---- end is this Izuki hearing itself? ----
 
   let useNativeEars = true, earSeq = 0, waitingForTap = false;
+  /** The call's own Android session in flight (its earSeq), 0 when none. */
+  let nativeEar = 0;
   /** One listening session with Android's recognizer; the call goes on after the answer. */
   async function listenNative() {
     const my = ++earSeq;
@@ -5801,6 +5841,7 @@
     listenStartedAt = Date.now();
     setOrb("listening");
     setStatus("");
+    nativeEar = my;
     const r = await window.IzukiNative.listen((words) => {
       if (my !== earSeq || !talking) return;
       if (words.trim()) heardInListen = true;
@@ -5808,6 +5849,7 @@
       turnMark("heard");
       IzukiOrb.kick(0.55);
     });
+    if (nativeEar === my) nativeEar = 0;
     if (my !== earSeq || !talking || busy || manualPlayback) return;
     const what = earsAfter(r.text ? "" : r.error, missed, canHear());
     if (what === "") return;
@@ -5818,7 +5860,7 @@
         missed++;
         note("call: its own words came back");
         liveHeard("");
-        return void setTimeout(listen, againIn("echo", missed));
+        return void listenLater(againIn("echo", missed));
       }
       missed = 0; useNativeEars = true; liveHeard(r.text); return ask(r.text);
     }
@@ -5826,6 +5868,7 @@
     if (what === "park") {
       missed = 0;
       waitingForTap = true;
+      closeMic();
       setOrb("");
       setStatus("Tap the orb when you want to talk.");
       return;
@@ -5834,7 +5877,7 @@
       missed++;
       // A quiet room waits longer each time: the microphone sound every quarter
       // of a second, in a car with nothing said, was the whole complaint.
-      return void setTimeout(listen, againIn(r.error, missed));
+      return void listenLater(againIn(r.error, missed));
     }
     // This phone's recognizer isn't doing it right now: record this turn and
     // let the AI hear it. `useNativeEars` is put back when a call starts, so a
@@ -5871,13 +5914,21 @@
     }, 50);
   }
 
+  // ---- the call's microphone (tested by tools/phone-check/callquiet.test.cjs) ----
   // The microphone stays open for the whole call (opened from the tap), so
   // the phone asks only once and each turn starts at once.
   let callMic = null, analyser = null, meterCtx = null;
   const level = new Float32Array(1024);
   async function openMic() {
-    if (callMic && callMic.getAudioTracks().some((t) => t.readyState === "live")) return callMic;
-    callMic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const live = () => callMic && callMic.getAudioTracks().some((t) => t.readyState === "live");
+    if (live()) return callMic;
+    const seq = earSeq;
+    const got = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (seq !== earSeq || !talking || waitingForTap || live()) {
+      got.getTracks().forEach((t) => t.stop());
+      return seq === earSeq && live() ? callMic : null;
+    }
+    callMic = got;
     pageMic(true);
     buildMeter();
     return callMic;
@@ -5911,6 +5962,7 @@
     try { meterCtx?.close(); } catch {}
     meterCtx = null;
   }
+  // ---- end the call's microphone ----
   /** How loud the mic is right now (0…1), or -1 if it can't be measured. */
   function loudness() {
     if (!analyser || !meterCtx) return -1;
@@ -5977,7 +6029,8 @@
   // ---- end of when you start and stop talking ----
 
   async function record() {
-    if (!talking || busy || manualPlayback) return;
+    if (!talking || busy || manualPlayback || waitingForTap) return;
+    const seq = earSeq;
     if (!canHear()) return stopTalking("To talk out loud here, add a free Gemini key in Settings — or type.");
     if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
       bug("can't record on this phone");
@@ -5985,8 +6038,13 @@
     }
     let stream;
     try { stream = await openMic(); }
-    catch (e) { note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again."); }
-    if (!talking || busy || manualPlayback) return;
+    catch (e) {
+      // A refusal for an attempt a park or stop already replaced isn't this call's to end.
+      if (seq !== earSeq || waitingForTap) return;
+      note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again.");
+    }
+    // Parked (or stopped) while the mic was opening: a later tap starts afresh.
+    if (!stream || !talking || busy || manualPlayback || waitingForTap || seq !== earSeq) return;
     const type = recordType();
     const chunks = [];
     let rec;
@@ -6002,10 +6060,10 @@
       // Nobody spoke: just keep listening (a hands-free call, in a headset
       // above all, is mostly quiet; saying "I didn't catch that" every 15 s
       // was wrong). Words that came out as nothing are worth saying.
-      if (discard) return listen();
-      if (!chunks.length) { liveHeard("I didn't catch that — say it again."); return listen(); }
+      if (discard) return listenOrPark();
+      if (!chunks.length) { if (stopTapped) return listenOrPark(); liveHeard("I didn't catch that — say it again."); return listen(); }
       const blob = new Blob(chunks, { type: chunks[0].type || type || "audio/mp4" });
-      if (blob.size < 2500) { liveHeard("I didn't hear words — try again."); return listen(); } // a tap or a cough, not words
+      if (blob.size < 2500) { if (stopTapped) return listenOrPark(); liveHeard("I didn't hear words — try again."); return listen(); } // a tap or a cough, not words
       setOrb("thinking");
       const b64 = await blobToB64(blob);
       ask("", { type: (blob.type || "audio/mp4").split(";")[0], b64 });
@@ -6278,18 +6336,26 @@
     setTimeout(() => setStatus(""), 2000);
   };
   $("live-type").onclick = () => { endLive(); text.focus(); };
-  // Tap the orb: cut Izuki off, or say you've finished talking.
-  $("live-orb").onclick = () => {
+  // Tap the orb (or the voice flow where it shows while listening): cut Izuki
+  // off, or say you've finished talking.
+  const tapTalk = () => {
     if (orbState === "speaking") { hush(); return; }
-    if (recorder) { try { recorder.stop(); } catch {} return; }
-    // A tap that lands just as listening starts, or before a single word was
-    // heard, is the person tapping to talk — not to finish. Ending the session
-    // there was why the orb felt like it stopped listening by itself.
-    if (talking && !busy && orbState === "listening" && (!heardInListen || Date.now() - listenStartedAt < 700)) {
+    // A tap that lands just as listening starts is the person tapping to talk,
+    // not to finish. After that the stop key in the orb's place ends the listen,
+    // words or not.
+    if (talking && !busy && orbState === "listening" && Date.now() - listenStartedAt < 700) {
       setStatus("Listening…");
       setOrb("listening");
       return;
     }
+    // Recording: a tap finishes the turn; if it held no words, the call parks.
+    if (recorder) { stopTapped = true; try { recorder.stop(); } catch {} return; }
+    // The stop key before any words: put the mic down and wait for a tap, the
+    // same rest a quiet call reaches. (Stopping the recognizer instead just
+    // started it again on the web, and Android ignored an empty stop.)
+    if (talking && !busy && orbState === "listening" && !heardInListen) return parkCall();
+    // Parked (after a quiet spell or the stop key): a tap on the orb listens again.
+    if (talking && !busy && waitingForTap) { waitingForTap = false; setStatus(""); turnSource = "tap"; listen(); return; }
     if (window.IzukiNative?.canListen?.() && useNativeEars) {
       // Waiting after a quiet spell: listen now. Listening: "I'm done", the words so far count.
       if (talking && !busy && (waitingForTap || orbState !== "listening")) { setStatus(""); turnSource = "tap"; listen(); return; }
@@ -6298,6 +6364,9 @@
     }
     try { recog?.stop(); } catch {}
   };
+  $("live-orb").onclick = tapTalk;
+  // The flow only shows while listening: there it is the stop key, never a way to start the mic.
+  $("live-wave").onclick = () => { if (orbState === "listening") tapTalk(); };
   $("read-aloud").classList.toggle("on", readAloud);
   $("read-aloud").onclick = () => {
     readAloud = !readAloud;
