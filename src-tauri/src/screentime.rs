@@ -119,7 +119,9 @@ fn on_screen(s: &str) -> bool {
 /// Netflix", "using Word". A bare name is not ("a zoom call", "a steam engine
 /// using coal").
 fn in_use(s: &str, name: &str) -> bool {
-    ["on", "in", "using", "use", "used", "watching", "watch", "playing", "browsing"].iter().any(|cue| mentions(s, &format!("{cue} {name}")))
+    let cues = ["on", "in", "using", "use", "used", "watching", "watch", "playing", "browsing"];
+    // "on Google Chrome", "using Microsoft Word": the brand may sit between.
+    cues.iter().any(|cue| ["", "google ", "microsoft "].iter().any(|brand| mentions(s, &format!("{cue} {brand}{name}"))))
 }
 
 /// The words alone (no counted apps): what the tests can check without data.
@@ -233,6 +235,8 @@ mod tests {
         assert!(!on_screen_words("how long is a zoom call"));
         assert!(on_screen_words("how long was i watching netflix today"));
         assert!(on_screen_words("how much time did i spend on discord"));
+        assert!(on_screen_words("how long was i on google chrome yesterday"));
+        assert!(on_screen_words("how long have i been using microsoft word"));
         assert!(!on_screen_words("how long does a steam engine run using coal"));
         assert!(!on_screen_words("how long did i spend playing football"));
         assert!(on_screen_words("how long have i been playing games today"));

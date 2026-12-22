@@ -557,7 +557,9 @@ pub fn hide_wifi_name(text: &str) -> std::borrow::Cow<'_, str> {
     // name can't stop the hiding early.
     for (head, tail) in [("You're online, on the Wi-Fi \"", "\"."), ("You're on the Wi-Fi \"", "\", but it isn't reaching the internet")] {
         let Some(rest) = text.strip_prefix(head) else { continue };
-        if let Some(end) = rest.rfind(tail) {
+        // Rightmost within the reply's own line: words on later lines stay.
+        let line = rest.split('\n').next().unwrap_or(rest);
+        if let Some(end) = line.rfind(tail) {
             return format!("{}(its name){}", &head[..head.len() - 1], &rest[end + 1..]).into();
         }
     }
@@ -822,6 +824,7 @@ mod tests {
         assert_eq!(hide_wifi_name(&network_line(false, Some("Cafe\"x"))), "You're on the Wi-Fi (its name), but it isn't reaching the internet right now. Try turning Wi-Fi off and on, or restarting the router.");
         let asked = "Explain Wi-Fi \"WPA3\" and translate \"bonjour\".";
         assert_eq!(hide_wifi_name(asked), asked, "the person's own words reach the AI whole");
+        assert_eq!(hide_wifi_name("You're online, on the Wi-Fi \"Cafe\".\nTranslate \"bonjour\"."), "You're online, on the Wi-Fi (its name).\nTranslate \"bonjour\".");
         assert_eq!(act("what version of Windows am I running?"), Some(Act::Tell(Tell::Specs)));
         assert_eq!(act("what graphics card do i have"), Some(Act::Tell(Tell::Specs)));
         assert_eq!(

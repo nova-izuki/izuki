@@ -36,7 +36,7 @@ export function forAi(content: string): string {
   // Only the two shapes of Izuki's own network reply (instant.rs network_line),
   // never the person's words; greedy, so a quote inside the name can't end it early.
   return content
-    .replace(/^(You're online, on the Wi-Fi )"[^\n]*"(\.)$/, "$1(its name)$2")
+    .replace(/^(You're online, on the Wi-Fi )"[^\n]*"(\.)(?=\n|$)/, "$1(its name)$2")
     .replace(/^(You're on the Wi-Fi )"[^\n]*"(, but it isn't reaching the internet)/, "$1(its name)$2");
 }
 
