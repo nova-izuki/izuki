@@ -112,7 +112,7 @@ pub fn top_today(n: usize) -> Vec<(String, u64)> {
 pub fn is_question(said: &str) -> bool {
     let s = said.to_lowercase();
     s.contains("screen time")
-        || (s.contains("how long") || s.contains("how much time")) && (s.contains(" on ") || s.contains("spent") || s.contains("today") || s.contains("yesterday")) && !s.contains("timer") && !s.contains("left")
+        || (s.contains("how long") || s.contains("how much time")) && (s.contains(" on ") || s.contains("spent") || s.contains("today") || s.contains("yesterday") || s.contains("week")) && !s.contains("timer") && !s.contains("left")
         || s.contains("what did i spend") || s.contains("spend most time") || s.contains("spent most time")
 }
 
@@ -121,14 +121,39 @@ pub fn answer(said: &str) -> String {
         return "Screen time is off — turn it on under Talk to Izuki → Screen time, and I'll start counting.".into();
     }
     let s = said.to_lowercase();
-    let day = if s.contains("yesterday") {
-        (chrono::Local::now() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string()
-    } else {
-        today()
-    };
-    let when = if s.contains("yesterday") { "yesterday" } else { "today" };
-    let totals: BTreeMap<String, u64> = with(|d| d.get(&day).cloned().unwrap_or_default());
+    let (days, when) = span(&s, chrono::Local::now().date_naive());
+    let totals: BTreeMap<String, u64> = with(|d| {
+        let mut t = BTreeMap::new();
+        for day in &days {
+            for (k, secs) in d.get(day).into_iter().flatten() {
+                *t.entry(k.clone()).or_insert(0) += secs;
+            }
+        }
+        t
+    });
     answer_from(&totals, &s, when)
+}
+
+/// Which days the question means: today, yesterday, this week (Monday to
+/// today), last week (the Monday to Sunday before) or the last 7 days.
+fn span(s: &str, now: chrono::NaiveDate) -> (Vec<String>, &'static str) {
+    use chrono::Datelike;
+    let day = |d: chrono::NaiveDate| d.format("%Y-%m-%d").to_string();
+    let monday = now - chrono::Duration::days(now.weekday().num_days_from_monday() as i64);
+    if s.contains("past week") || s.contains("last 7 days") || s.contains("last seven days") {
+        return ((0..7).rev().map(|i| day(now - chrono::Duration::days(i))).collect(), "in the last 7 days");
+    }
+    if s.contains("last week") {
+        let start = monday - chrono::Duration::days(7);
+        return ((0..7).map(|i| day(start + chrono::Duration::days(i))).collect(), "last week");
+    }
+    if s.contains("this week") {
+        return ((0..=(now - monday).num_days()).map(|i| day(monday + chrono::Duration::days(i))).collect(), "this week");
+    }
+    if s.contains("yesterday") {
+        return (vec![day(now - chrono::Duration::days(1))], "yesterday");
+    }
+    (vec![day(now)], "today")
 }
 
 fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
@@ -200,5 +225,18 @@ mod tests {
         assert!(wordle.contains("on the PC today"), "{wordle}");
         assert!(!wordle.starts_with("You've spent"), "{wordle}");
         assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You haven't spent any time on YouTube today.");
+    }
+
+    #[test]
+    fn weeks_mean_monday_to_now_and_the_week_before() {
+        let wed = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap(); // a Wednesday
+        assert_eq!(span("screen time this week", wed), (vec!["2026-12-21".into(), "2026-12-22".into(), "2026-12-23".into()], "this week"));
+        let (last, when) = span("how long was i on youtube last week", wed);
+        assert_eq!((last.first().unwrap().as_str(), last.last().unwrap().as_str(), last.len(), when), ("2026-12-14", "2026-12-20", 7, "last week"));
+        let (past, when) = span("screen time for the past week", wed);
+        assert_eq!((past[0].as_str(), past[6].as_str(), when), ("2026-12-17", "2026-12-23", "in the last 7 days"));
+        assert_eq!(span("screen time yesterday", wed), (vec!["2026-12-22".into()], "yesterday"));
+        assert_eq!(span("what's my screen time", wed).1, "today");
+        assert!(is_question("how long was i on youtube this week"));
     }
 }
