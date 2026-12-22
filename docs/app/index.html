@@ -4567,6 +4567,10 @@
    * more, translate, share) — free, with any brain. Plain words, plain
    * feedback, and a working fallback when the clipboard or share sheet is
    * blocked. */
+  // ---- the question Edit gives back (tested by tools/phone-check/editlast.test.cjs) ----
+  /** The last question, when the chat ends on it and its answer; else null. */
+  const lastQuestion = (h) => (h.at(-1)?.role === "model" && h.at(-2)?.role === "user" ? h.at(-2).text : null);
+  // ---- end the question Edit gives back ----
   function replyTools() {
     log.querySelectorAll(".reply-tools").forEach((t) => t.remove());
     const last = [...log.querySelectorAll(".msg.izuki")].pop();
@@ -4641,6 +4645,24 @@
         box.append(inp, go, cancel);
         row.appendChild(box);
         inp.focus();
+      }),
+      // Like ChatGPT: your last question goes back in the box, and it and
+      // this answer leave the chat, so Send asks again.
+      item("Edit my question", () => {
+        menu.open = false;
+        if (busy) return flash("Wait for this reply to finish first.", true);
+        const asked = lastQuestion(history);
+        const mine = [...log.querySelectorAll(".msg.me")].pop();
+        if (asked === null || !mine) return flash("Type your question again below.", true);
+        const box = $("text");
+        box.value = asked;
+        history.splice(history.length - 2, 2);
+        saveAll();
+        for (let node = mine; node && node !== row; ) { const next = node.nextSibling; node.remove(); node = next; }
+        row.remove();
+        box.dispatchEvent(new Event("input"));
+        box.focus();
+        refreshSend();
       }),
       item("Share reply", () => {
         menu.open = false;

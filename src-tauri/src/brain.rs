@@ -2818,6 +2818,9 @@ pub(crate) fn temporary_trouble(err: &str) -> bool {
         "error sending request", "timed out", "timeout", "connection", "network", "unreachable",
         "no such host", "dns", "429", "too many requests", "rate limit", "rate-limit",
         "overloaded", "unavailable", "free limit reached",
+        // The plain sentences `why_none_answered` turns those into: a task
+        // that got one of these used to give up after two tries.
+        "brains are busy", "having a moment", "couldn't reach the ai", "took too long",
     ]
     .iter()
     .any(|p| e.contains(p))
@@ -9307,6 +9310,14 @@ mod honesty_tests {
         // A genuine setup problem still fails fast instead of burning five tries.
         let setup = "None of the AI models set up can drive a screen — they're too small or have no key.";
         assert!(!super::temporary_trouble(setup));
+        // Already turned into plain words, it's still worth waiting out.
+        for plain in [
+            super::why_none_answered(&["groq is rate-limiting you (429 Too Many Requests)".into()]),
+            super::why_none_answered(&["nvidia answered 503 Service Unavailable".into()]),
+            "the screen model took too long; try a faster brain in Settings".to_string(),
+        ] {
+            assert!(super::temporary_trouble(&plain), "{plain}");
+        }
     }
 
     #[test]
