@@ -87,6 +87,8 @@ export function TalkToIzuki() {
   const voice = useIzuki((s) => s.voice);
   // Optimistic default so the nudge doesn't flash in before voices load.
   const [naturalVoice, setNaturalVoice] = useState(true);
+  // "Forget everything Recall noted" shows a short note once it's done.
+  const [forgotRecall, setForgotRecall] = useState(false);
 
   useEffect(() => {
     const check = () => setNaturalVoice(hasNaturalVoice());
@@ -374,8 +376,18 @@ export function TalkToIzuki() {
           <Toggle checked={settings.recall_enabled} onChange={(v) => patch({ recall_enabled: v })} />
         </Row>
         {settings.recall_enabled && (
-          <div className="-mt-1 flex justify-end">
-            <button type="button" className="izk-pill izk-no-drag px-2.5 py-1 text-[11px]" onClick={() => void api.recallForget()}>
+          <div className="-mt-1 flex items-center justify-end gap-2">
+            {forgotRecall && <span role="status" className="text-[11px] text-izk-muted">Forgotten — nothing kept.</span>}
+            <button
+              type="button"
+              className="izk-pill izk-no-drag px-2.5 py-1 text-[11px]"
+              onClick={() => {
+                void api.recallForget().then(() => {
+                  setForgotRecall(true);
+                  window.setTimeout(() => setForgotRecall(false), 4000);
+                });
+              }}
+            >
               Forget everything Recall noted
             </button>
           </div>

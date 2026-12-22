@@ -162,18 +162,24 @@ fn answer_from(all: &[Seen], said: &str, now: u64) -> String {
     format!("Here's what I found: {}.", lines.join("; "))
 }
 
-/// "at 3", "at 3pm", "around 10" → 15, 15, 10 (afternoon guessed for 1–6).
+/// "at 3", "at 3pm", "at 3 am", "around 10" → 15, 15, 3, 10 (afternoon guessed for 1–6 only without am/pm).
 fn hour_asked(s: &str) -> Option<u64> {
-    let words: Vec<&str> = s.split_whitespace().collect();
+    // Words lose punctuation ("at 3 am?" → "am") so am/pm is seen; 12 am is 0, 12 pm is 12.
+    let words: Vec<String> = s
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| c.is_ascii_punctuation() && c != ':').to_lowercase())
+        .collect();
     for (i, w) in words.iter().enumerate() {
-        if *w == "at" || *w == "around" {
+        if w == "at" || w == "around" {
             let next = words.get(i + 1)?;
-            let pm = next.ends_with("pm") || words.get(i + 2).is_some_and(|x| *x == "pm");
+            let tail = words.get(i + 2).map(String::as_str);
+            let pm = next.ends_with("pm") || tail == Some("pm");
+            let am = next.ends_with("am") || tail == Some("am");
             let n: u64 = next.trim_end_matches("pm").trim_end_matches("am").split(':').next()?.parse().ok()?;
             if n > 23 {
                 return None;
             }
-            return Some(if pm && n < 12 { n + 12 } else if !pm && (1..=6).contains(&n) && !next.ends_with("am") { n + 12 } else { n });
+            return Some(if am { n % 12 } else if pm { if n < 12 { n + 12 } else { n } } else if (1..=6).contains(&n) { n + 12 } else { n });
         }
     }
     None
@@ -211,5 +217,25 @@ mod tests {
         assert!(!is_recall_question("open netflix"));
         assert!(private("chrome.exe", "New InPrivate tab"));
         assert!(private("chrome.exe", "Sign in - Google Accounts"));
+    }
+
+    #[test]
+    fn early_hours_are_morning_not_afternoon() {
+        let base = Local.with_ymd_and_hms(2026, 10, 4, 0, 0, 0).single().unwrap().timestamp_millis() as u64;
+        let at = |h: u64, m: u64| base + h * 3_600_000 + m * 60_000;
+        let all = vec![
+            Seen { at: at(3, 5), app: "winword".into(), title: "Night essay.docx - Word".into() },
+            Seen { at: at(15, 5), app: "chrome".into(), title: "Afternoon page - Google Chrome".into() },
+        ];
+        let now = at(18, 0);
+        let am = answer_from(&all, "what was I doing at 3 am?", now);
+        assert!(am.contains("Night essay"), "{am}");
+        assert!(!am.contains("Afternoon page"), "{am}");
+        let plain = answer_from(&all, "what was I doing at 3", now);
+        assert!(plain.contains("Afternoon page"), "{plain}");
+        assert_eq!(hour_asked("at 12 am"), Some(0));
+        assert_eq!(hour_asked("at 12 pm"), Some(12));
+        assert_eq!(hour_asked("at 3 am?"), Some(3));
+        assert_eq!(hour_asked("at 3 pm"), Some(15));
     }
 }

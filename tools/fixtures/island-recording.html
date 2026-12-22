@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Island screen recording fixture</title></head>
+<body style="margin:0;background:#1c2330"><div id="root"></div><script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { Island } from '/src/components/Island.tsx';
+import { api } from '/src/lib/ipc.ts';
+import '/src/styles.css';
+const noop = async () => undefined;
+window.testCalls = { instant: [] };
+// What shots.rs would report through island_status: seconds so far, or null when idle.
+window.mockRecording = 42;
+api.islandStatus = async () => ({ media: null, fullscreen: false, suggestions: [], context: '', recording: window.mockRecording });
+api.islandVitals = async () => null;
+api.islandRecentApps = async () => [];
+api.remindersList = async () => [];
+api.approvalsList = async () => [];
+api.laterList = async () => [];
+api.mediaControl = noop;
+api.activityDo = noop;
+api.cancelTask = noop;
+api.copyAgain = noop;
+api.remoteEnd = noop;
+api.openOverlay = noop;
+api.setOverlayInteractive = noop;
+api.showConfig = noop;
+api.instantCommand = async (text) => { window.testCalls.instant.push(text); return 'Stopped the screen recording and saved the video.'; };
+const root = createRoot(document.getElementById('root'));
+window.mountIsland = (props = {}) => flushSync(() => root.render(React.createElement(Island, { orb: 'hidden', doing: null, thinking: false, look: 'notch', animated: false, peeks: false, ...props })));
+window.mountIsland();
+window.islandFixtureReady = true;
+</script></body></html>

@@ -134,6 +134,7 @@ type Live =
   | { kind: "activity"; a: Activity }
   | { kind: "approval"; id: string; app: string; text: string; waiting: number }
   | { kind: "lecture"; title: string; secs: number }
+  | { kind: "recording"; secs: number }
   | { kind: "error"; message: string }
   | { kind: "remote"; device: string; controlling: boolean }
   | { kind: "sitedown"; name: string; url: string }
@@ -631,6 +632,8 @@ export function Island({
     ? { kind: "error", message: failure }
     : status.lecture
     ? { kind: "lecture", title: status.lecture[0], secs: status.lecture[1] }
+    : status.recording != null
+    ? { kind: "recording", secs: status.recording }
     : quiet
     ? { kind: "rest" }
     : finished
@@ -843,6 +846,7 @@ export function Island({
                 onMoveStart={beginMove}
                 onMoveKey={moveByKeyboard}
                 onDone={closeIsland}
+                recording={status.recording != null}
                 onClearError={() => setFailure(null)}
                 onSeenSite={(url) => setSiteSeen(url)}
                 due={due}
@@ -898,6 +902,7 @@ function same(a: IslandStatus, b: IslandStatus) {
     (a.lesson ?? null) === (b.lesson ?? null) &&
     Math.floor((a.lecture?.[1] ?? -60) / 60) === Math.floor((b.lecture?.[1] ?? -60) / 60) &&
     (a.lecture?.[0] ?? null) === (b.lecture?.[0] ?? null) &&
+    (a.recording ?? null) === (b.recording ?? null) &&
     // A change waiting for your OK (or answered) must show at once.
     JSON.stringify(a.approval ?? null) === JSON.stringify(b.approval ?? null) &&
     (a.approvals_waiting ?? 0) === (b.approvals_waiting ?? 0) &&
@@ -988,6 +993,8 @@ function notchMiniCopy(live: Live, doing: string | null, thinking: boolean): {
       return { line: live.a.title, meta: live.a.detail || "Activity", active: false, alert: false, done: false, step: null };
     case "lecture":
       return { line: live.title, meta: `Recording · ${Math.floor(live.secs / 60)} min`, active: true, alert: false, done: false, step: null };
+    case "recording":
+      return { line: "Recording your screen", meta: live.secs >= 60 ? "Screen video · " + Math.floor(live.secs / 60) + " min" : "Screen video · " + live.secs + " s", active: true, alert: false, done: false, step: null };
     case "remote":
       return { line: live.device || "Your phone", meta: live.controlling ? "Controlling this PC" : "Viewing your screen", active: false, alert: false, done: false, step: null };
     case "suggest":
@@ -1174,6 +1181,18 @@ function Compact({ live, dancing, wave = "auto", calm = false, listen = false }:
           </span>
           <span className="max-w-[300px] truncate text-[13px] font-semibold tracking-wide text-white/95">
             LECTURE MODE • RECORDING · {Math.floor(live.secs / 60)} min
+          </span>
+        </>
+      );
+    case "recording":
+      return (
+        <>
+          <span className="relative flex h-[24px] w-[24px] items-center justify-center rounded-full bg-rose-600 text-[12px]">
+            ⏺
+            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-black/60" />
+          </span>
+          <span className="max-w-[300px] truncate text-[13px] font-semibold tracking-wide text-white/95">
+            RECORDING YOUR SCREEN · {live.secs >= 60 ? Math.floor(live.secs / 60) + " min" : live.secs + " s"}
           </span>
         </>
       );
@@ -1425,6 +1444,7 @@ function Expanded({
   onMoveStart,
   onMoveKey,
   onDone,
+  recording = false,
   onClearError,
   onSeenSite,
   due = null,
@@ -1442,6 +1462,8 @@ function Expanded({
   todo?: TodoItem[];
   /** The Island's size scale: the panel's height limit allows for it. */
   scale?: number;
+  /** A screen recording is running: the quick grid gets a Stop recording tile. */
+  recording?: boolean;
   wave?: string;
   /** Calm motion: draw the waveform once instead of animating the canvas. */
   calm?: boolean;
@@ -1762,7 +1784,7 @@ function Expanded({
         </div>
       )}
 
-      <QuickGrid onDone={onDone} />
+      <QuickGrid onDone={onDone} recording={recording} />
         </>
       )}
 
@@ -1954,7 +1976,7 @@ const QUICK: { icon: string; label: string; instant?: string; ask?: string }[] =
 
 const QUICK_MORE_KEY = "izk.island.quickMore";
 
-function QuickGrid({ onDone }: { onDone: () => void }) {
+function QuickGrid({ onDone, recording = false }: { onDone: () => void; recording?: boolean }) {
   /** The button whose job is running now — lit until it finishes. */
   const [working, setWorking] = useState<string | null>(null);
   /** What the last one said, under the buttons for a moment. */
@@ -1975,10 +1997,12 @@ function QuickGrid({ onDone }: { onDone: () => void }) {
     });
   };
   const tile = "flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10.5px] font-medium transition active:scale-[0.94] disabled:opacity-40 ";
+  // While a screen recording runs, its Stop tile is always first.
+  const items = recording ? [{ icon: "⏹️", label: "Stop recording", instant: "stop recording" }, ...QUICK] : QUICK;
   return (
     <div className="flex flex-col gap-1.5">
       <div className="grid grid-cols-4 gap-1.5">
-        {(more ? QUICK : QUICK.slice(0, 3)).map((q) => {
+        {(more ? items : items.slice(0, 3)).map((q) => {
           const running = working === q.label;
           const done = said?.label === q.label;
           return (
@@ -2013,7 +2037,9 @@ function QuickGrid({ onDone }: { onDone: () => void }) {
               }}
               className={
                 tile +
-                (running
+                (q.label === "Stop recording"
+                  ? "bg-rose-500/25 text-white ring-1 ring-rose-400/60 hover:bg-rose-500/35"
+                  : running
                   ? "animate-pulse bg-cyan-400/25 text-white ring-1 ring-cyan-300/70"
                   : done
                     ? "bg-emerald-400/20 text-white ring-1 ring-emerald-300/50"
