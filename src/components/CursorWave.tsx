@@ -17,7 +17,6 @@ import { PILLAR_COLORS, drawFlow, drawPillars } from "../../docs/app/pillars.js"
  * the app colours.
  */
 const CHIP = { bars: 11, width: 44, height: 16, barWidth: 3, gain: 1.5 };
-const STRIP = { minWidth: 88, maxWidth: 156, height: 24, barWidth: 3.2, gain: 1.35 };
 
 export type TalkWaveState = "listening" | "loading";
 
@@ -40,48 +39,60 @@ function waveColors(): string[] {
   return PILLAR_COLORS;
 }
 
+/**
+ * One smoothed measured voice level for the waves: same-window speech first,
+ * then the cross-window EV.voiceLevel; both settle to silence in the pauses,
+ * so the picture moves with words, not a timer.
+ */
+class LiveLevels {
+  private readonly history: LevelHistory;
+  private readonly stop: Promise<() => void>;
+  private evTarget = 0;
+  private evAt = -Infinity;
+  private shown = 0;
+
+  constructor(frames: number) {
+    this.history = new LevelHistory(frames);
+    this.stop = on<number>(EV.voiceLevel, (value) => {
+      this.evTarget = clamp01(Number(value));
+      this.evAt = performance.now();
+    });
+  }
+
+  /** Advance one frame; the returned sample takes an age (0 = newest). */
+  step(now: number): (age: number) => number {
+    const local = readMicLevel(now);
+    const heard = Math.max(now - this.evAt < 450 ? this.evTarget : 0, local.live ? local.level : 0);
+    this.shown = smoothLevel(this.shown, heard, FRAME_MS, 70, 240);
+    this.history.push(this.shown);
+    return (age) => this.history.sample(1 - clamp01(age));
+  }
+
+  close(): void {
+    void this.stop.then((stop) => stop());
+  }
+}
+
 export const CursorWave = forwardRef<
   HTMLDivElement,
   { state: TalkWaveState; x?: number; y?: number; inline?: boolean }
 >(function CursorWave({ state, x = 0, y = 0, inline = false }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (state !== "listening") return;
-    const history = new LevelHistory(28);
-    const waveState: { env?: Float32Array } = {};
+    if (state !== "listening" || inline) return;
     const element = canvas.current;
     const ctx = element?.getContext("2d");
     if (!element || !ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const host = inline ? element.parentElement : null;
-    const height = inline ? STRIP.height : CHIP.height;
-    let width = CHIP.width;
-    let bars = CHIP.bars;
-    let barWidth = CHIP.barWidth;
-    const fit = () => {
-      width = inline
-        ? Math.max(STRIP.minWidth, Math.min(STRIP.maxWidth, Math.round(host?.clientWidth || STRIP.maxWidth)))
-        : CHIP.width;
-      bars = inline ? Math.max(11, Math.min(24, Math.round(width / 7.2))) : CHIP.bars;
-      barWidth = inline ? STRIP.barWidth : CHIP.barWidth;
-      element.width = Math.round(width * dpr);
-      element.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    fit();
-    const resizer = inline && host && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => fit()) : null;
-    if (resizer && host) resizer.observe(host);
-
-    let shown = 0;
+    const waveState: { env?: Float32Array } = {};
+    const { width, height, barWidth, bars, gain } = CHIP;
+    element.width = Math.round(width * dpr);
+    element.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const colors = waveColors();
+    const levels = new LiveLevels(28);
     let raf = 0;
     let last = 0;
-    let evTarget = 0;
-    let evAt = -Infinity;
-    const colors = waveColors();
-    const off = on<number>(EV.voiceLevel, (value) => {
-      evTarget = clamp01(Number(value));
-      evAt = performance.now();
-    });
     const draw = (now = 0) => {
       raf = 0;
       if (now - last < FRAME_MS) {
@@ -89,21 +100,15 @@ export const CursorWave = forwardRef<
         return;
       }
       last = now;
-      const local = readMicLevel(now);
-      // Same-window speech first, then the cross-window level; both settle to
-      // silence in the pauses, so the bars flow with words, not a timer.
-      const heard = Math.max(now - evAt < 450 ? evTarget : 0, local.live ? local.level : 0);
-      shown = smoothLevel(shown, heard, FRAME_MS, 70, 240);
-      history.push(shown);
       drawPillars(ctx, {
         width,
         height,
         count: bars,
         barWidth,
-        sample: (lag) => history.sample(1 - lag),
+        sample: levels.step(now),
         colors,
         live: true,
-        gain: inline ? STRIP.gain : CHIP.gain,
+        gain,
         time: now / 1000,
         state: waveState,
       });
@@ -112,23 +117,18 @@ export const CursorWave = forwardRef<
     raf = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(raf);
-      resizer?.disconnect();
-      void off.then((stop) => stop());
+      levels.close();
     };
   }, [state, inline]);
 
   if (inline) {
     return (
       <div ref={ref} className="izk-chat-wave pointer-events-none" aria-hidden="true">
-        {state === "listening" ? (
-          <canvas ref={canvas} className="izk-chat-wave-canvas" />
-        ) : (
-          <span className="izk-chat-wave-loading">
-            {[0, 1, 2].map((i) => (
-              <i key={i} className="izk-breathe" style={{ animationDelay: `${i * 0.15}s` }} />
-            ))}
-          </span>
-        )}
+        <span className="izk-chat-wave-loading">
+          {[0, 1, 2].map((i) => (
+            <i key={i} className="izk-breathe" style={{ animationDelay: `${i * 0.15}s` }} />
+          ))}
+        </span>
       </div>
     );
   }
@@ -168,15 +168,12 @@ export function VoiceFlow() {
     if (!element || !ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const history = new LevelHistory(36);
     const colors = waveColors();
+    const levels = new LiveLevels(36);
     let width = 1;
     let height = 1;
     let raf = 0;
     let last = 0;
-    let evTarget = 0;
-    let evAt = -Infinity;
-    let shown = 0;
     const fit = () => {
       width = Math.max(1, Math.round(element.clientWidth || element.parentElement?.clientWidth || 1));
       height = Math.max(1, Math.round(element.clientHeight || 40));
@@ -187,10 +184,6 @@ export function VoiceFlow() {
     fit();
     const resizer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
     resizer?.observe(element);
-    const off = on<number>(EV.voiceLevel, (value) => {
-      evTarget = clamp01(Number(value));
-      evAt = performance.now();
-    });
     const draw = (now = 0) => {
       raf = 0;
       if (now - last < FRAME_MS) {
@@ -198,16 +191,10 @@ export function VoiceFlow() {
         return;
       }
       last = now;
-      const local = readMicLevel(now);
-      // Same-window speech first, then the cross-window level; both settle to
-      // silence in the pauses, so the flow moves with words, not a timer.
-      const heard = Math.max(now - evAt < 450 ? evTarget : 0, local.live ? local.level : 0);
-      shown = smoothLevel(shown, heard, FRAME_MS, 70, 240);
-      history.push(shown);
       drawFlow(ctx, {
         width,
         height,
-        sample: (age) => history.sample(1 - clamp01(age)),
+        sample: levels.step(now),
         colors,
         live: true,
         gain: 1.2,
@@ -220,7 +207,7 @@ export function VoiceFlow() {
     return () => {
       cancelAnimationFrame(raf);
       resizer?.disconnect();
-      void off.then((stop) => stop());
+      levels.close();
     };
   }, []);
   return <canvas ref={canvas} className="izk-chat-flow-canvas" aria-hidden="true" />;

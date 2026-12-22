@@ -522,6 +522,20 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
     assert(!closed.live && (closed.height === 0 || closed.opacity === '0'), 'the chat waveform stayed open after the turn at ' + width + ': ' + JSON.stringify(closed));
   }
   console.log('Phone chat waveform: opens out of the composer, draws measured ink, follows mic and voice, decays to silence and closes at 390 and 320.');
+  // A short screen (landscape, or a phone with the keyboard up) keeps the
+  // call's listening flow small, so the stop key and the button row stay on
+  // screen while the mic listens.
+  for (const [width, height, maxFlow] of [[844, 390, 24], [640, 320, 24], [320, 568, 40]]) {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await navigate('/docs/app/?audio-debug', '!!window.__izukiAudioDebug && !!document.getElementById("live")');
+    await evaluate(`(() => { const live = document.getElementById('live'); live.hidden = false; const d = window.__izukiAudioDebug; d.setOrb('listening'); for (let i = 0; i < 10; i++) d.level(0.35 + (i % 5) * 0.1, 'mic'); })()`);
+    await pause(450);
+    const shortCall = await evaluate(`(() => { const orb = document.getElementById('live-orb').getBoundingClientRect(); const wave = document.querySelector('.live-wave').getBoundingClientRect(); const buttons = [...document.querySelectorAll('.live-bar .round')].map((b) => b.getBoundingClientRect()); return { orb: Math.round(orb.height), waveH: Math.round(wave.height), waveW: Math.round(wave.width), buttonsIn: buttons.every((r) => r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5), overflow: document.documentElement.scrollWidth > innerWidth + 1 }; })()`);
+    assert(shortCall.waveH <= maxFlow, 'the listening flow stays small on a short screen ' + width + 'x' + height + ': ' + JSON.stringify(shortCall));
+    assert(shortCall.buttonsIn && !shortCall.overflow, 'the listening call fits the screen at ' + width + 'x' + height + ': ' + JSON.stringify(shortCall));
+    await evaluate(`window.__izukiAudioDebug.setOrb('')`);
+  }
+  console.log('Phone call listening on short screens: the flow stays small and the button row fits at 844x390, 640x320 and 320x568.');
   const nativeMock = await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>"ios",Plugins:{IzukiDevice:{takeLaunchPrompt:async()=>({prompt:"A draft from Siri"}),haptic:async()=>({done:true})}}};` });
   await navigate('/docs/app/', 'document.getElementById("text")?.value === "A draft from Siri"');
   await evaluate('document.getElementById("open-settings").click()');

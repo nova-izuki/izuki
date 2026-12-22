@@ -306,6 +306,14 @@ const flowStats = () => evaluate(`(() => {
     await pause(320);
     const flowB = (await flowStats()).hash;
     assert.notEqual(flowA, flowB, 'the flow keeps moving while you speak');
+    // The swell breathes with the clock, so compare a soft voice with the
+    // widest the flow got while the tone was loud, not with one snapshot.
+    let toneSpread = toneFlow.spread;
+    for (let i = 0; i < 6; i++) {
+      await pause(130);
+      const s = await flowStats();
+      if (s && s.spread > toneSpread) toneSpread = s.spread;
+    }
     const liveUi = await evaluate(`(() => {
       const b = document.querySelector('.izk-chat-composer button[aria-label="Done talking"]');
       const strip = document.querySelector('.izk-chat-listen');
@@ -373,7 +381,7 @@ const flowStats = () => evaluate(`(() => {
     await pause(900);
     const softFlow = await flowStats();
     assert.equal(await evaluate(`document.querySelector('.izk-chat-composer button[aria-label="Done talking"]')?.getAttribute('aria-pressed')`), 'true', 'a soft voice keeps the listen open');
-    assert.ok(softFlow && softFlow.spread <= toneFlow.spread - 4, `the flow settles when the voice is soft (${toneFlow.spread} → ${softFlow?.spread})`);
+    assert.ok(softFlow && softFlow.spread <= toneSpread - 4, `the flow settles when the voice is soft (${toneSpread} → ${softFlow?.spread})`);
     await evaluate(`window.__setGain(0.12)`);
     let againFlow = null;
     for (let i = 0; i < 30; i++) {

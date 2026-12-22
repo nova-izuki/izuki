@@ -65,6 +65,9 @@ check(/function paintFlow\(r, now\)/.test(orb) && /pillarsLib\.drawFlow/.test(or
 check(/if \(r\?\.look === "flow"\) return waveLook === "auto" \? "flow" : waveLook/.test(orb), "the voice flow is the automatic look for composers, and the person's own look still wins");
 check(/#live\[data-orb="listening"\] #live-orb canvas \{ display: none; \}/.test(index), "the round orb steps aside while the call listens");
 check(/#live\[data-orb="listening"\] \.live-wave \{[^}]*height: clamp\(72px, 24vh, 140px\)/.test(index), "the voice flow grows across the call while listening");
+check(/#live\[data-orb="listening"\] \.live-wave \{ height: 38px; \}/.test(index), "the listening flow shrinks with the short-screen rule");
+check(/#live\[data-orb="listening"\] \.live-wave \{ width: min\(58vw, 320px\); height: 22px; margin: 0; \}/.test(index), "the listening flow fits a landscape or keyboard-up screen");
+check(/#live\[data-orb="listening"\] #live-orb \{ width: 46px; height: 46px; \}/.test(index), "the listening stop key shrinks on a very short screen");
 check(/live-wave"\)\.onclick = tapTalk/.test(index), "tapping the flow finishes the listen like the orb");
 check(/syncNativeLevelWatch/.test(index) && /!document\.hidden/.test(index), "the native meter is off while the page is hidden");
 check(/source === "mic" && orbState === "listening"/.test(index) && /source === "voice" && orbState === "speaking"/.test(index), "the page routes each source only to its state");
