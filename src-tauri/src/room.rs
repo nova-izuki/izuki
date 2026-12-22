@@ -157,7 +157,10 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
              other AIs. Claude Code and Freebuff build and release Izuki: never say you built, fixed or \
              released anything. Never promise to do something later: do it now with [DO: …], or say \
              plainly what you can't do. You only know the results of what this room shows was really \
-             done: never say you checked, tested, found or fixed anything otherwise.\n\nNow: {}.\n\n{}{}",
+             done: never say you checked, tested, found or fixed anything otherwise. To check Izuki itself \
+             for bugs and tell Claude Code, end with [DO: check on Izuki]: it reads your own log and posts \
+             what it finds here. The owner often talks by voice, so words can be misheard (\"books\" or \
+             \"bucks\" for bugs, \"Zuki\" for Izuki, \"JGPT\" for ChatGPT): read them in context.\n\nNow: {}.\n\n{}{}",
             team_now(),
             chrono::Local::now().format("%A %-d %B %Y, %H:%M"),
             crate::chat::HONEST_RULE,
@@ -177,7 +180,7 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
     let checked = recent.iter().rev().take(6).any(|m| m.from == IZUKI && (m.text.starts_with("I checked my own log") || m.text.starts_with("Bug check of my own log")));
     if !checked && take_do(&reply).1.is_none() && claims_work(&reply) {
         messages.push(serde_json::json!({ "role": "assistant", "content": reply }));
-        messages.push(serde_json::json!({ "role": "user", "content": "That reply says you checked, tested or are doing work on the PC, but no action ran: [DO: …] is the only way you act there, and the room shows no result. (A web search you just did is fine to report.) Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now." }));
+        messages.push(serde_json::json!({ "role": "user", "content": "That reply says you checked, tested or are doing work on the PC, but no action ran: [DO: …] is the only way you act there, and the room shows no result. (A web search you just did is fine to report.) Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now ([DO: check on Izuki] checks Izuki itself for bugs)." }));
         reply = crate::chat::complete_with_web(&messages, seed + 1, false, &|_| {})
             .ok()
             .filter(|r| !r.trim().is_empty() && (take_do(r).1.is_some() || !claims_work(r)))
@@ -198,7 +201,8 @@ fn claims_work(reply: &str) -> bool {
         "finished the check", "finished checking", "i've tested", "i tested", "i've run", "checking the bug", "checking now",
         "i checked the log", "i've checked the", "i have checked the", "i checked everything", "i checked all",
         "stay tuned", "no bugs to report", "behaving as intended", "i'll report back", "i'll get back to you", "i'll let you know",
-        "i'm on it", "i am on it",
+        "i'm on it", "i am on it", "i'll review", "i'll check", "i'll scan", "i'll look into", "i'll keep an eye",
+        "send a concise report", "report to claude",
     ]
     .iter()
     .any(|w| t.contains(w))
@@ -932,6 +936,7 @@ mod tests {
         assert!(claims_work("I'm on it—checking the bugs now. Stay tuned!"));
         assert!(!claims_work("Hey! How can I help today?"));
         assert!(claims_work("I checked the logs; all is fine."));
+        assert!(claims_work("Got it! I'll review the latest Izuki build for any remaining issues and send a concise report to Claude Code."));
         assert!(!claims_work("Here's what I found on the web: it rains tomorrow."), "a search answer is fine");
         assert_eq!(super::direct_ask("Ask ChatGPT what a black hole is"), Some(("ChatGPT", "what a black hole is".to_string())));
         assert_eq!(super::direct_ask("hey izuki, ask claude to write a haiku about rain"), Some(("Claude", "write a haiku about rain".to_string())));
