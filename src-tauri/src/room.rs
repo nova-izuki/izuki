@@ -178,12 +178,12 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
     // A real check posted here just now ("check on Izuki") may be talked about.
     // shortcut: only the bug check counts as a result; extend if other actions post results to recognise.
     let checked = recent.iter().rev().take(6).any(|m| m.from == IZUKI && (m.text.starts_with("I checked my own log") || m.text.starts_with("Bug check of my own log")));
-    if !checked && take_do(&reply).1.is_none() && claims_work(&reply) {
+    if take_do(&reply).1.is_none() && (promises_work(&reply) || !checked && claims_work(&reply)) {
         messages.push(serde_json::json!({ "role": "assistant", "content": reply }));
         messages.push(serde_json::json!({ "role": "user", "content": "That reply says you checked, tested or are doing work on the PC, but no action ran: [DO: …] is the only way you act there, and the room shows no result. (A web search you just did is fine to report.) Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now ([DO: check on Izuki] checks Izuki itself for bugs)." }));
         reply = crate::chat::complete_with_web(&messages, seed + 1, false, &|_| {})
             .ok()
-            .filter(|r| !r.trim().is_empty() && (take_do(r).1.is_some() || !claims_work(r)))
+            .filter(|r| !r.trim().is_empty() && (take_do(r).1.is_some() || !claims_work(r) && !promises_work(r)))
             .unwrap_or_else(|| NOT_RUN.into());
     }
     let (rest, todo) = take_do(&reply);
@@ -194,15 +194,25 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
 const NOT_RUN: &str = "I haven't actually run that. Say \"check on Izuki\" and I'll go through my own log right now, or tell me exactly what to do on the PC.";
 
 /// A reply that says work is done or under way ("I've finished the checks",
-/// "checking now, stay tuned"). Only trusted with a [DO: …] that does it.
+/// "checking now"). Only trusted with a [DO: …] that does it.
 fn claims_work(reply: &str) -> bool {
     let t = reply.to_lowercase().replace('’', "'");
     [
         "finished the check", "finished checking", "i've tested", "i tested", "i've run", "checking the bug", "checking now",
         "i checked the log", "i've checked the", "i have checked the", "i checked everything", "i checked all",
-        "stay tuned", "no bugs to report", "behaving as intended", "i'll report back", "i'll get back to you", "i'll let you know",
-        "i'm on it", "i am on it", "i'll review", "i'll check", "i'll scan", "i'll look into", "i'll keep an eye",
-        "send a concise report", "report to claude",
+        "no bugs to report", "behaving as intended",
+    ]
+    .iter()
+    .any(|w| t.contains(w))
+}
+
+/// Work promised for later ("I'll review it and report back"): never fine
+/// without a [DO: …], even right after a real check.
+fn promises_work(reply: &str) -> bool {
+    let t = reply.to_lowercase().replace('’', "'");
+    [
+        "stay tuned", "i'll report back", "i'll get back to you", "i'll let you know", "i'm on it", "i am on it", "i'll review",
+        "i'll check", "i'll scan", "i'll look into", "i'll keep an eye", "send a concise report", "report to claude",
     ]
     .iter()
     .any(|w| t.contains(w))
@@ -934,9 +944,10 @@ mod tests {
         assert_eq!(take_do("Just talking."), ("Just talking.".to_string(), None));
         assert!(claims_work("Hey Solomon! I’ve finished the checks. All features are behaving as intended."));
         assert!(claims_work("I'm on it—checking the bugs now. Stay tuned!"));
+        assert!(promises_work("I'm on it. Stay tuned!") && !claims_work("I'm on it. Stay tuned!"), "a promise is its own kind");
         assert!(!claims_work("Hey! How can I help today?"));
         assert!(claims_work("I checked the logs; all is fine."));
-        assert!(claims_work("Got it! I'll review the latest Izuki build for any remaining issues and send a concise report to Claude Code."));
+        assert!(promises_work("Got it! I'll review the latest Izuki build for any remaining issues and send a concise report to Claude Code."));
         assert!(!claims_work("Here's what I found on the web: it rains tomorrow."), "a search answer is fine");
         assert_eq!(super::direct_ask("Ask ChatGPT what a black hole is"), Some(("ChatGPT", "what a black hole is".to_string())));
         assert_eq!(super::direct_ask("hey izuki, ask claude to write a haiku about rain"), Some(("Claude", "write a haiku about rain".to_string())));
