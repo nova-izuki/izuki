@@ -3805,6 +3805,8 @@
   // ---- end what a press of the send button means ----
   /** Messages sent while Izuki works, sent in turn when it's free. */
   let waiting = [];
+  // One waiting message in flight at a time: ask() awaits before it sets busy.
+  let draining = false;
   function showQueued() {
     const box = $("queued");
     box.innerHTML = "";
@@ -3822,14 +3824,14 @@
       box.appendChild(row);
     });
   }
-  function sendWaiting() {
-    if (busy || !waiting.length) return;
+  async function sendWaiting() {
+    if (busy || draining || !waiting.length) return;
+    draining = true;
     const w = waiting.shift();
     showQueued();
     if (!attached.length && w.files.length) { attached = w.files; showAttached(); }
     turnSource = "typed";
-    ask(w.t);
-    refreshSend();
+    try { await ask(w.t); } finally { draining = false; refreshSend(); }
   }
   const refreshSend = () => {
     // With words in the box the button stays Send, because that is what the
@@ -3842,7 +3844,7 @@
       send.setAttribute("aria-label", stopping ? "Stop" : "Send");
     }
     // Free again: the next waiting message goes (sendWaiting looks again).
-    if (!busy && waiting.length) setTimeout(sendWaiting, 300);
+    if (!busy && !draining && waiting.length) setTimeout(sendWaiting, 300);
   };
   function showAttached() {
     const box = $("attached");
@@ -6322,7 +6324,7 @@
   $("form").addEventListener("submit", (e) => {
     e.preventDefault();
     const t = text.value.trim();
-    const press = sendPress(busy, !!(t || attached.length));
+    const press = sendPress(busy || draining, !!(t || attached.length));
     // Nothing typed while it works: the button was Stop, so this is Stop.
     if (press === "stop") { endRequest("cancelled"); return; }
     if (press === "queue") {
