@@ -301,6 +301,30 @@ pub fn diagnose(r: &Readings) -> Vec<Cause> {
     out
 }
 
+/// The spoken answer: the diagnosis, and for "what's using my RAM/CPU?" the
+/// apps using the most of it, even when nothing is slowing the PC.
+pub fn answer(said: &str) -> String {
+    let r = now();
+    let text = explain(&r.causes);
+    let t = said.to_lowercase();
+    if !t.contains("using my") {
+        return text;
+    }
+    let by_cpu = t.contains("cpu") || t.contains("processor");
+    let mut apps = r.readings.apps.clone();
+    if by_cpu {
+        apps.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+    } else {
+        apps.sort_by(|a, b| b.mem_mb.cmp(&a.mem_mb));
+    }
+    let top: Vec<String> = apps
+        .iter()
+        .take(3)
+        .map(|a| if by_cpu { format!("{} ({:.0}%)", a.name, a.cpu) } else { format!("{} ({:.1} GB)", a.name, a.mem_mb as f64 / 1024.0) })
+        .collect();
+    if top.is_empty() { text } else { format!("{text}\n\nUsing the most {}: {}.", if by_cpu { "processor" } else { "memory" }, top.join(", ")) }
+}
+
 /// The answer to "why is my PC slow?", in a few sentences.
 pub fn explain(causes: &[Cause]) -> String {
     let main: Vec<&Cause> = causes.iter().filter(|c| c.level >= Level::Warn).collect();

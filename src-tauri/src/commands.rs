@@ -835,7 +835,7 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     // "Every weekday at 9, set up my Work layout" is a routine (below), not now.
     let scheduled = crate::routines::scheduled(&said);
     // "What apps are open?": this PC's windows, not the connected accounts.
-    if crate::uia::is_open_apps_question(&said) {
+    if crate::uia::is_open_apps_question(&said) && !crate::routines::scheduled(&said) {
         return blocking(crate::uia::open_apps_answer).await.ok();
     }
     // "Check my connected accounts": every app, every account, really checked (accounts.rs).
@@ -1039,7 +1039,8 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     // "Why is my PC slow?": what's actually behind it (Smart Care), before
     // anything is cleaned. It used to run the cleanup instead of answering.
     if crate::smartcare::is_question(&said) {
-        return blocking(|| crate::smartcare::explain(&crate::smartcare::now().causes)).await.ok();
+        let asked = said.clone();
+        return blocking(move || crate::smartcare::answer(&asked)).await.ok();
     }
     // "Speed up my PC", "my laptop is lagging": PC Boost, at once.
     if crate::boost::is_request(&said) {

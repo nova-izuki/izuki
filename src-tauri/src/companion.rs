@@ -680,7 +680,7 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     // "Why is my PC slow?", from the phone too: the diagnosis, not a cleanup.
     if crate::smartcare::is_question(said) {
         push("user", said);
-        let text = crate::smartcare::explain(&crate::smartcare::now().causes);
+        let text = crate::smartcare::answer(said);
         push("assistant", &text);
         return Reply::text(text);
     }
@@ -702,7 +702,8 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     if crate::uia::is_open_apps_question(said) {
         push("user", said);
         let text = crate::uia::open_apps_answer();
-        push("assistant", &text);
+        // Window titles are text web pages control: kept out of the chat history.
+        push("assistant", "(I listed the apps open on the PC.)");
         return Reply::text(text);
     }
     // Timers, from the phone or Telegram too.
