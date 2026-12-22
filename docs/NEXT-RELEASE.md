@@ -7,3 +7,4 @@ into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - When every free AI is busy for a moment, a PC task now waits it out (up to 90 seconds, with a countdown) and carries on, instead of stopping after two tries and asking you to say "keep going". [Claude]
 - Edit your last message, like ChatGPT: the pencil next to it on the Talk tab (or More → Edit my question on the phone) puts your words back in the box and takes that question and its answer out, so you can fix it and send again. [Claude]
+- The flowing-lines mic now shows in VR too, through the orb, and on every screen it holds still when the mic hears nothing (no pretend movement). The stop key in a call ends the listen when you tap it. [Claude]

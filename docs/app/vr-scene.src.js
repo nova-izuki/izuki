@@ -26,6 +26,7 @@ import {
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
 } from "three";
 import { LIVE_FIELD_FRAG, LIVE_SCENE_VERT, LIVE_STATE } from "./live-field.js";
+import { PILLAR_COLORS, drawFlow } from "./pillars.js";
 
 // The room's type: IZUKI NOVA's own faces (the site's self-hosted Sora for
 // labels, Manrope for words), loaded before the first card is drawn.
@@ -3103,37 +3104,55 @@ export async function start({ mode, session, api, tint }) {
         listenRing.visible = false;
       }
     }
-    voiceBarsTick(dt, t);
+    voiceFlowTick(dt, t);
   }
 
-  // Voice bars either side of the orb while it listens (the owner missed them
-  // when talking by button): they jump with your voice, tallest nearest the orb.
-  const voiceBars = (() => {
-    const geo = track(new PlaneGeometry(0.008, 1));
-    const mat = track(new MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
-    const bars = [];
-    for (const side of [-1, 1]) for (let k = 0; k < 4; k++) {
-      const m = new Mesh(geo, mat);
-      m.position.set(side * (0.142 + k * 0.016), 0, 0.01);
-      m.userData = { k, phase: Math.random() * 6, h: 0.004 };
-      m.scale.y = 0.004;
-      rig.add(m);
-      bars.push(m);
-    }
-    return { bars, mat };
+  // The voice flow through the orb while it listens: the same flowing lines the
+  // PC and the phone draw (pillars.js), fed only by the measured mic level, so
+  // a silent mic holds still. Hidden means no draw call.
+  const voiceFlow = (() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 96;
+    const tex = track(new CanvasTexture(canvas));
+    const mat = track(new MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
+    const mesh = new Mesh(track(new PlaneGeometry(0.5, 0.094)), mat);
+    mesh.position.set(0, 0, -0.012);
+    mesh.visible = false;
+    rig.add(mesh);
+    const history = new Float32Array(64);
+    const ctx = canvas.getContext("2d");
+    const fade = ctx?.createLinearGradient(0, 0, 512, 0);
+    [[0, 0], [0.14, 1], [0.86, 1], [1, 0]].forEach(([at, a]) => fade?.addColorStop(at, `rgba(0,0,0,${a})`));
+    return { ctx, fade, tex, mat, mesh, history, at: 0, frame: 0 };
   })();
-  function voiceBarsTick(dt, t) {
+  function voiceFlowTick(dt, t) {
+    const f = voiceFlow;
     const on = view.state === "listening";
-    voiceBars.mat.opacity += ((on ? 0.9 : 0) - voiceBars.mat.opacity) * Math.min(1, dt * 8);
-    if (voiceBars.mat.opacity < 0.01) return;
-    for (const m of voiceBars.bars) {
-      const { k, phase } = m.userData;
-      // Louder voice, taller bars; a little life of their own so they never sit flat.
-      const wobble = calm ? 0.6 : 0.55 + 0.45 * Math.abs(Math.sin(t * (7 + k * 1.7) + phase));
-      const want = on ? 0.006 + view.mic * 0.07 * (1 - k * 0.18) * wobble : 0.004;
-      m.userData.h += (want - m.userData.h) * Math.min(1, dt * 14);
-      m.scale.y = Math.max(0.004, m.userData.h);
-    }
+    f.mat.opacity += ((on ? 0.95 : 0) - f.mat.opacity) * Math.min(1, dt * 8);
+    if (!on && f.mat.opacity < 0.01) { f.mat.opacity = 0; f.mesh.visible = false; f.history.fill(0); return; }
+    f.mesh.visible = true;
+    f.history[f.at] = on ? view.mic : 0;
+    f.at = (f.at + 1) % f.history.length;
+    if (!f.ctx || (f.frame++ & 1)) return; // every other frame is plenty for a texture
+    const n = f.history.length;
+    drawFlow(f.ctx, {
+      width: 512,
+      height: 96,
+      live: true,
+      gain: 1.2,
+      sample: (age) => f.history[(f.at - 1 - Math.round(age * (n - 1)) + n * 2) % n],
+      colors: PILLAR_COLORS,
+      reduced: calm,
+      time: t,
+    });
+    // The ends fade out, like the CSS mask on the PC and the phone.
+    f.ctx.globalCompositeOperation = "destination-in";
+    f.ctx.globalAlpha = 1;
+    f.ctx.fillStyle = f.fade;
+    f.ctx.fillRect(0, 0, 512, 96);
+    f.ctx.globalCompositeOperation = "source-over";
+    f.tex.needsUpdate = true;
   }
 
   // The Talk button says what a tap does now; End call shows during a call.
