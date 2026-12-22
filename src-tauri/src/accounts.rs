@@ -386,6 +386,8 @@ pub fn asks(said: &str) -> bool {
     .iter()
     .any(|w| s.contains(w));
     about && check && !["connect my", "link my", "disconnect", "remove", "unlink", "add another", "add a "].iter().any(|w| s.contains(w))
+        // "What apps are open?" is about this PC's windows (uia::open_apps_answer).
+        && !crate::uia::is_open_apps_question(&s)
 }
 
 #[cfg(test)]
@@ -510,6 +512,8 @@ mod tests {
         assert!(asks("check my connected accounts"));
         assert!(asks("which accounts are linked to izuki?"));
         assert!(asks("are my apps connected"));
+        assert!(!asks("what apps are open"));
+        assert!(!asks("which apps are running right now"));
         assert!(!asks("connect my gmail"));
         assert!(!asks("check my email"));
         assert!(!asks("add another gmail account"));

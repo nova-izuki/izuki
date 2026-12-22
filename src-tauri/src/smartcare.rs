@@ -301,6 +301,30 @@ pub fn diagnose(r: &Readings) -> Vec<Cause> {
     out
 }
 
+/// The spoken answer: the diagnosis, and for "what's using my RAM/CPU?" the
+/// apps using the most of it, even when nothing is slowing the PC.
+pub fn answer(said: &str) -> String {
+    let r = now();
+    let text = explain(&r.causes);
+    let t = said.to_lowercase();
+    if !t.contains("using my") {
+        return text;
+    }
+    let by_cpu = t.contains("cpu") || t.contains("processor");
+    let mut apps = r.readings.apps.clone();
+    if by_cpu {
+        apps.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+    } else {
+        apps.sort_by(|a, b| b.mem_mb.cmp(&a.mem_mb));
+    }
+    let top: Vec<String> = apps
+        .iter()
+        .take(3)
+        .map(|a| if by_cpu { format!("{} ({:.0}%)", a.name, a.cpu) } else { format!("{} ({:.1} GB)", a.name, a.mem_mb as f64 / 1024.0) })
+        .collect();
+    if top.is_empty() { text } else { format!("{text}\n\nUsing the most {}: {}.", if by_cpu { "processor" } else { "memory" }, top.join(", ")) }
+}
+
 /// The answer to "why is my PC slow?", in a few sentences.
 pub fn explain(causes: &[Cause]) -> String {
     let main: Vec<&Cause> = causes.iter().filter(|c| c.level >= Level::Warn).collect();
@@ -365,7 +389,7 @@ pub fn is_question(said: &str) -> bool {
     let t = t.trim().trim_start_matches("hey nova").trim_matches(|c: char| !c.is_alphanumeric() && c != ' ' && c != '\'').trim();
     let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
     // A whole word, and the machine itself: "computer science", "my laptop bag" aren't.
-    const MACHINE: &[&str] = &["pc", "pcs", "computer", "laptop", "machine"];
+    const MACHINE: &[&str] = &["pc", "pcs", "computer", "laptop", "machine", "cpu", "processor", "ram"];
     const NOT_IT: &[&str] = &["science", "class", "course", "lab", "labs", "program", "bag", "case", "stand", "screen"];
     let machine = words.windows(2).any(|w| MACHINE.contains(&w[0]) && !NOT_IT.contains(&w[1])) || words.last().is_some_and(|w| MACHINE.contains(w));
     let symptom = words.iter().any(|w| ["hot", "fan", "fans", "using", "check"].contains(w) || ["slow", "lag", "freez", "struggl", "diagnos"].iter().any(|p| w.starts_with(p)));
@@ -547,7 +571,7 @@ mod tests {
 
     #[test]
     fn hears_a_question_not_a_request() {
-        for q in ["why is my PC so slow?", "Hey Nova, what's slowing my laptop down", "why does my computer lag", "is my pc slow", "check my PC", "what's using my computer"] {
+        for q in ["why is my PC so slow?", "Hey Nova, what's slowing my laptop down", "why does my computer lag", "is my pc slow", "check my PC", "what's using my computer", "what's using my cpu", "what is using my ram"] {
             assert!(is_question(q), "{q}");
         }
         for q in ["speed up my pc", "why is the sky blue", "my pc is slow", "check my email", "what's slowing the download", "why is my computer science class so slow", "why is my laptop bag so heavy"] {

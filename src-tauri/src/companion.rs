@@ -680,7 +680,14 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
     // "Why is my PC slow?", from the phone too: the diagnosis, not a cleanup.
     if crate::smartcare::is_question(said) {
         push("user", said);
-        let text = crate::smartcare::explain(&crate::smartcare::now().causes);
+        let text = crate::smartcare::answer(said);
+        push("assistant", &text);
+        return Reply::text(text);
+    }
+    // "Is my PC safe?" / "is my antivirus on?", from the phone too: Windows asked directly.
+    if crate::pccare::is_care_question(said) {
+        push("user", said);
+        let text = crate::pccare::spoken();
         push("assistant", &text);
         return Reply::text(text);
     }
@@ -696,6 +703,14 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("user", said);
         let text = crate::reminders::spoken_list();
         push("assistant", &text);
+        return Reply::text(text);
+    }
+    // "What apps are open?" on the PC, from the phone or Telegram too.
+    if crate::uia::is_open_apps_question(said) {
+        push("user", said);
+        let text = crate::uia::open_apps_answer();
+        // Window titles are text web pages control: kept out of the chat history.
+        push("assistant", "(I listed the apps open on the PC.)");
         return Reply::text(text);
     }
     // Timers, from the phone or Telegram too.
