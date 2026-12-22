@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Talk to Izuki forget fixture</title></head>
+<body style="margin:0;background:#0b0b12;min-height:100vh"><div id="root"></div><script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { TalkToIzuki } from '/src/components/TalkToIzuki.tsx';
+import { api, MOCK_SETTINGS } from '/src/lib/ipc.ts';
+import { useIzuki } from '/src/lib/store.ts';
+import '/src/styles.css';
+
+// The real "Talk to Izuki" card with Recall on. The test decides when
+// recall_forget answers, so the busy, done and failed notes can all be seen.
+window.testCalls = { forget: 0 };
+window.forgetMode = 'pending';
+window.pendingForget = null;
+api.recallForget = () => {
+  window.testCalls.forget++;
+  return new Promise((resolve, reject) => {
+    window.pendingForget = window.forgetMode === 'fail' ? () => reject(new Error('offline')) : () => resolve();
+  });
+};
+useIzuki.setState({
+  settings: { ...MOCK_SETTINGS, recall_enabled: true, voice_wake_enabled: false },
+  voice: { active: false, heard: false, error: null, lastHeard: null, busy: false },
+});
+const main = React.createElement('main', {
+  id: 'draw-main',
+  className: 'izk-content relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[18px] py-[16px]',
+  style: { height: '100vh' },
+}, React.createElement(TalkToIzuki));
+createRoot(document.getElementById('root')).render(
+  React.createElement('div', { className: 'izk-window', style: { height: '100vh' } },
+    React.createElement('div', { className: 'izk-sheet izk-grain izk-nova-surface flex h-full flex-col', style: { height: '100vh' } }, main))
+);
+window.talkFixtureReady = true;
+</script></body></html>
