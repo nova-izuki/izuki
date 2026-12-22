@@ -33,7 +33,8 @@ const FRESH_AFTER_MS = 15 * 60_000;
  */
 export function forAi(content: string): string {
   if (content.startsWith("Open now (")) return "(I listed the apps open on the PC.)";
-  return content.replace(/Wi-Fi "[^"\n]*"/g, "Wi-Fi (its name)");
+  // Greedy to the line's last quote: a quote inside the name can't end it early.
+  return content.replace(/Wi-Fi "[^\n]*"/g, "Wi-Fi (its name)");
 }
 
 export function remember(role: Turn["role"], content: string) {

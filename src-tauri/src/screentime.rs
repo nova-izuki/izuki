@@ -118,7 +118,9 @@ fn on_screen(s: &str) -> bool {
 /// The words alone (no counted apps): what the tests can check without data.
 fn on_screen_words(s: &str) -> bool {
     let words = ["my pc", "my computer", "my laptop", "the pc", "the computer", "my screen", "on screen", "on the screen", "apps", "app ", "online", "on youtube", "on my phone", "playing", "gaming", "browsing", "on the internet", "on social media", "on the web"];
-    words.iter().any(|w| s.contains(w))
+    // A name alone is too loose ("how long is a zoom call"); with a usage cue it's screen time.
+    let used = [" on ", "spend", "spent", "using", " use "].iter().any(|c| s.contains(c));
+    words.iter().any(|w| s.contains(w)) || used && SITES.iter().chain(APPS).any(|(_, n)| mentions(s, n))
 }
 
 pub fn is_question(said: &str) -> bool {
@@ -222,6 +224,8 @@ mod tests {
         assert!(!on_screen_words("how long is a week"));
         assert!(!on_screen_words("how much time did i spend on my commute yesterday"));
         assert!(on_screen_words("how long have i been on my pc today"));
+        assert!(on_screen_words("how long was i on netflix today"));
+        assert!(!on_screen_words("how long is a zoom call"));
         let mut t = BTreeMap::new();
         t.insert("YouTube".to_string(), 5400);
         t.insert("Word".to_string(), 1800);
