@@ -147,11 +147,59 @@ fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
     if let Some(name) = SITES.iter().map(|(_, n)| *n).chain(APPS.iter().map(|(_, n)| *n)).find(|n| mentions(s, n)) {
         return format!("You haven't spent any time on {name} {when}.");
     }
+    // Any other app or site named after "on", "using", "use" or "in", with
+    // no time counted for it: say so plainly instead of giving the day's total.
+    if let Some(name) = asked_name(s) {
+        return format!("You haven't spent any time on {name} {when}.");
+    }
     let total: u64 = totals.values().sum();
     let mut v: Vec<(&String, &u64)> = totals.iter().collect();
     v.sort_by(|a, b| b.1.cmp(a.1));
     let top: Vec<String> = v.iter().take(3).map(|(k, secs)| format!("{k} {}", pretty(**secs))).collect();
     format!("{} on the PC {when} — most of it on {}.", pretty(total).replace("min", "minutes"), top.join(", "))
+}
+
+/// The app or site the question asks about: "how long was I on Notion today?"
+/// → "Notion". None when it asks about the PC in general ("on my computer",
+/// "on the PC") or names nothing ("what did I spend most time on today?").
+fn asked_name(s: &str) -> Option<String> {
+    const MARKERS: &[&str] = &[" on ", " in ", " using ", " use "];
+    let (at, marker) = MARKERS
+        .iter()
+        .filter_map(|m| s.rfind(m).map(|i| (i, *m)))
+        .max_by_key(|(i, m)| i + m.len())?;
+    let words: Vec<&str> = s[at + marker.len()..]
+        .split(|c: char| !c.is_alphanumeric() && c != '+' && c != '#')
+        .filter(|w| !w.is_empty())
+        .collect();
+    const AFTER: &[&str] = &[
+        "today", "yesterday", "now", "right", "so", "far", "this", "last", "week", "month", "morning",
+        "afternoon", "evening", "night", "currently", "lately", "recently", "total", "overall", "most", "please",
+    ];
+    const BEFORE: &[&str] = &["the", "my", "a", "an", "your", "our"];
+    const NOUNS: &[&str] = &[
+        "app", "apps", "application", "site", "sites", "website", "websites", "web", "tab", "page",
+        "program", "software", "browser", "window", "pc", "computer",
+    ];
+    const GENERAL: &[&str] = &[
+        "pc", "computer", "laptop", "desktop", "phone", "device", "screen", "chromebook", "tablet",
+        "ipad", "internet", "online", "web", "it", "that", "something", "anything", "stuff", "things",
+    ];
+    let mut end = words.len();
+    while end > 0 && AFTER.contains(&words[end - 1]) { end -= 1; }
+    let mut start = 0;
+    while start < end && BEFORE.contains(&words[start]) { start += 1; }
+    let mut words = &words[start..end];
+    while let Some((last, rest)) = words.split_last() {
+        if NOUNS.contains(last) { words = rest; } else { break; }
+    }
+    if words.is_empty() || words.len() > 4 || words.iter().all(|w| GENERAL.contains(w)) {
+        return None;
+    }
+    Some(words.iter().map(|w| {
+        let mut c = w.chars();
+        c.next().map(|first| first.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    }).collect::<Vec<_>>().join(" "))
 }
 
 /// Does the question name this app or site as its own word, not inside
@@ -194,11 +242,25 @@ mod tests {
         t.insert("Word".to_string(), 1800);
         assert_eq!(answer_from(&t, "how long was i on x today", "today"), "You've spent 10 min on X today.");
         let texting = answer_from(&t, "how long was i on texting today", "today");
-        assert!(texting.contains("on the PC today"), "{texting}");
-        assert!(!texting.starts_with("You've spent"), "{texting}");
+        assert_eq!(texting, "You haven't spent any time on Texting today.");
         let wordle = answer_from(&t, "how long did i spend on wordle today", "today");
-        assert!(wordle.contains("on the PC today"), "{wordle}");
-        assert!(!wordle.starts_with("You've spent"), "{wordle}");
+        assert_eq!(wordle, "You haven't spent any time on Wordle today.");
         assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You haven't spent any time on YouTube today.");
+    }
+
+    #[test]
+    fn says_plainly_when_an_asked_app_or_site_has_no_time() {
+        let mut t = BTreeMap::new();
+        t.insert("YouTube".to_string(), 5400);
+        t.insert("Word".to_string(), 1800);
+        assert_eq!(answer_from(&t, "how long was i on notion today", "today"), "You haven't spent any time on Notion today.");
+        assert_eq!(answer_from(&t, "how long did i use figma today", "today"), "You haven't spent any time on Figma today.");
+        assert_eq!(answer_from(&t, "how much time did i spend using google docs yesterday", "yesterday"), "You haven't spent any time on Google Docs yesterday.");
+        // The PC itself, or no name at all, still gets the day's total.
+        assert!(answer_from(&t, "how long was i on the pc today", "today").starts_with("2 h 0 minutes on the PC today"));
+        assert!(answer_from(&t, "how long was i on my computer today", "today").starts_with("2 h 0 minutes on the PC today"));
+        assert!(answer_from(&t, "what did i spend most time on?", "today").starts_with("2 h 0 minutes on the PC today"));
+        // A name with time counted still gets its own time.
+        assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You've spent 1 h 30 min on YouTube today.");
     }
 }
