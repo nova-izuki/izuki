@@ -2415,6 +2415,29 @@ mod loading_tests {
     }
 }
 
+/// "What apps are open?", "what do I have open?" — this PC's windows now
+/// (not the connected accounts, and not Recall's "what did I have open").
+pub fn is_open_apps_question(said: &str) -> bool {
+    let s = said.to_lowercase();
+    let what = ["what", "which"].iter().any(|w| s.contains(w));
+    let things = ["apps", "programs", "windows", "applications"].iter().any(|w| s.contains(w));
+    let now = [" open", "running"].iter().any(|w| s.contains(w));
+    what && (things && now || s.contains("what do i have open") || s.contains("what's open on my") || s.contains("what is open on my"))
+        && !["connect", "link", "did i", "was i", "start", "should"].iter().any(|w| s.contains(w))
+}
+
+/// The apps open on this PC now, in words (window titles, clipped).
+pub fn open_apps_answer() -> String {
+    let all = open_windows(40);
+    if all.is_empty() {
+        return "I can't see any app windows open right now.".into();
+    }
+    let shown: Vec<String> = all.iter().take(12).map(|t| if t.chars().count() > 60 { format!("{}…", t.chars().take(59).collect::<String>()) } else { t.clone() }).collect();
+    let more = all.len().saturating_sub(shown.len());
+    let tail = if more > 0 { format!("\n…and {more} more.") } else { String::new() };
+    format!("Open now ({}):\n• {}{tail}", all.len(), shown.join("\n• "))
+}
+
 /// Every real app window that's open (title and whether it's minimised),
 /// front to back — so the agent knows Blackboard is already open in a
 /// background window and switches to it instead of hunting for it.
@@ -2539,6 +2562,16 @@ pub fn invalidate_controls() { PREFETCH.lock().take(); }
 #[cfg(test)]
 mod direct_tests {
     use super::*;
+
+    #[test]
+    fn open_apps_is_this_pcs_windows_now() {
+        for s in ["what apps are open", "Which programs are running?", "what do I have open", "what's open on my pc", "what windows are open right now"] {
+            assert!(is_open_apps_question(s), "{s}");
+        }
+        for s in ["what apps are connected", "what did i have open yesterday", "what apps should i open", "which apps start with windows", "open chrome"] {
+            assert!(!is_open_apps_question(s), "{s}");
+        }
+    }
 
     /// The real-desktop tests take turns: two test windows asked about at
     /// once from one process confuse UI Automation.

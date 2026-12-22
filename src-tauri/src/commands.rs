@@ -834,6 +834,10 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     }
     // "Every weekday at 9, set up my Work layout" is a routine (below), not now.
     let scheduled = crate::routines::scheduled(&said);
+    // "What apps are open?": this PC's windows, not the connected accounts.
+    if crate::uia::is_open_apps_question(&said) {
+        return blocking(crate::uia::open_apps_answer).await.ok();
+    }
     // "Check my connected accounts": every app, every account, really checked (accounts.rs).
     if crate::accounts::asks(&said) && !scheduled {
         return blocking(|| {

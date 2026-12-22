@@ -698,6 +698,13 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "What apps are open?" on the PC, from the phone or Telegram too.
+    if crate::uia::is_open_apps_question(said) {
+        push("user", said);
+        let text = crate::uia::open_apps_answer();
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // Timers, from the phone or Telegram too.
     if let Some(ask) = crate::timers::parse(said) {
         push("user", said);
