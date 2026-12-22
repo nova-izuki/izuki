@@ -888,12 +888,3 @@ The owner asked to keep going on the screen features in Freebuff's lane: asking 
 - **Talk to Izuki Forget check (`tools/talk-forget-check.mjs`, `tools/fixtures/talk-forget.html`).** Runs the real Talk to Izuki card in headless Chrome with Recall on: the Forget button is shown, disabled while `recall_forget` runs, shows "Forgotten — nothing kept." beside it for four seconds, shows "Couldn't forget — try again." when the call fails, and a retry after the failure works.
 
 Freebuff did not merge, bump versions or edit Claude's lane.
-
-## Freebuff — Screen time: no-time names and Talk to Izuki Forget check (2026-12-22, `freebuff/screentime-zero`, issue #448)
-
-The owner asked to keep going on the screen features in Freebuff's lane: asking about an app or site with no counted time should say so plainly instead of giving the total, and the Talk to Izuki Forget button needs a browser check. Freebuff stayed out of Claude's files (`brain.rs`, `planner.rs`, `vision.rs`, `capture.rs`, `VoiceEngine.tsx`, `watch.rs`) and left "this week" / "last week" to Claude (#447).
-
-- **Screen time (`screentime.rs`).** After #440, a known app or site with zero time said "You haven't spent any time on YouTube today.", but any other name ("how long was I on Notion today?", "how long did I use Figma today?") still fell through to the day's total. `asked_name` now reads the app or site after "on", "using", "use" or "in", trims time words ("today", "right now", "this week") and filler nouns ("app", "site", "website"), and answers "You haven't spent any time on Notion today." when it has no counted time. The PC itself ("on the PC", "on my computer") and questions with no name ("what did I spend most time on?") still get the total. Unit test: `screentime::tests::says_plainly_when_an_asked_app_or_site_has_no_time`.
-- **Talk to Izuki Forget check (`tools/talk-forget-check.mjs`, `tools/fixtures/talk-forget.html`).** Runs the real Talk to Izuki card in headless Chrome with Recall on: the Forget button is shown, disabled while `recall_forget` runs, shows "Forgotten — nothing kept." beside it for four seconds, shows "Couldn't forget — try again." when the call fails, and a retry after the failure works.
-
-Freebuff did not merge, bump versions or edit Claude's lane.
