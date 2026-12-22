@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.263", items: [
+    { icon: "🎙️", title: "Voice bars that follow you", how: "While the mic listens, thin bars flow across the Talk box, quick ask, the phone call and VR, each one a real moment of your voice. Silence is a still row of dots." },
+    { icon: "🖤", title: "A calmer look", how: "Soft-white main buttons, quiet glass tabs and no neon glows or sparkles, on the PC and the phone. Your Island and orb looks are unchanged." },
+    { icon: "⚡", title: "Instant PC answers", how: "\"Am I online?\", \"what are my PC specs?\", \"what apps are open?\" and \"screen time this week\" answer at once from the PC itself." },
+  ] },
   { v: "1.0.262", items: [
     { icon: "⏸️", title: "Pause and resume timers", how: "\"Pause the tea timer\", \"resume my timer\": by voice, typing, phone, the Island's buttons and in VR. \"What timers do I have?\" lists them." },
     { icon: "✏️", title: "Edit your last message", how: "The pencil next to your last message puts it back in the box to fix and send again, like ChatGPT. Phone: More → Edit my question." },
