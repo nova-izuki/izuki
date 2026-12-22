@@ -1937,8 +1937,18 @@ fn recall_route(asked: &str, messages: &mut [Value]) {
 /// now says plainly whether their city is known, and forbids guessing one.
 /// And a question about Izuki itself carries this build's own release notes,
 /// so it isn't answered from year-old web pages.
+/// The date and time on this PC, so "how many days until…" and "what time is
+/// it in Tokyo" are worked out from today, not from the model's training.
+fn now_line(now: chrono::DateTime<chrono::Local>) -> String {
+    format!(
+        "\nNOW: {} local time (UTC{}). Use it for today's date, \"how long until\" and the time in other places; never guess the date.\n",
+        now.format("%A %-d %B %Y, %-I:%M %p"),
+        now.format("%:z")
+    )
+}
+
 fn here_and_now(history: &[Turn]) -> String {
-    let mut s = String::new();
+    let mut s = now_line(chrono::Local::now());
     let city = crate::web::home_city();
     if city.trim().is_empty() {
         s.push_str(
@@ -2075,7 +2085,7 @@ pub fn reply_here(history: &[Turn], style: Style) -> anyhow::Result<String> {
     if let Some(question) = clarify(history) {
         return Ok(question.to_string());
     }
-    complete_with_tools(with_system(history, system_prompt(style, false, asked)), asked)
+    complete_with_tools(with_system(history, system_prompt(style, false, asked) + &now_line(chrono::Local::now())), asked)
 }
 
 /// One question back when a first message has nothing to work from ("answer
@@ -3287,6 +3297,15 @@ pub fn in_plain_words(cmd: &str) -> String {
 #[cfg(test)]
 mod tool_tests {
     use super::*;
+
+    #[test]
+    fn the_chat_is_told_the_date_and_time() {
+        use chrono::TimeZone;
+        let at = chrono::Local.with_ymd_and_hms(2026, 12, 22, 16, 5, 0).unwrap();
+        let line = now_line(at);
+        assert!(line.contains("NOW: Tuesday 22 December 2026, 4:05 PM local time (UTC"), "{line}");
+        assert!(line.contains(&at.format("%:z").to_string()), "{line}");
+    }
 
     #[test]
     fn chatgpt_is_asked_only_when_the_free_brains_are_busy() {
