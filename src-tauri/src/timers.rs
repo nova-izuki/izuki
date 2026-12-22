@@ -64,7 +64,8 @@ pub fn parse(said: &str) -> Option<Ask> {
     // Whole words only ("set a playlist timer for 10 minutes" starts one),
     // and a duration means it's a new timer.
     let padded = format!(" {s} ");
-    if duration_in(s).is_none()
+    let asking = ["which ", "what ", "any ", "show ", "list ", "how many ", "do i "].iter().any(|w| s.starts_with(w));
+    if (duration_in(s).is_none() || asking)
         && ["what timer", "which timer", "my timers", "any timer", "list timer", "list my timer", "show my timer", "timers running", "timers do i have"]
             .iter()
             .any(|w| padded.contains(&format!(" {w}")))
@@ -137,7 +138,7 @@ fn label_in(s: &str) -> Option<String> {
     let clean = |w: &str| -> Option<String> {
         let w = w.trim_matches(|c: char| !c.is_alphabetic());
         (w.len() > 2 && !SKIP.contains(&w) && w.parse::<f64>().is_err() && !w.chars().next().is_some_and(|c| c.is_ascii_digit()))
-            .then(|| w[..1].to_uppercase() + &w[1..])
+            .then(|| capital(w))
     };
     let words: Vec<&str> = s.split_whitespace().collect();
     // "a timer for 2 minutes called tea"
@@ -278,6 +279,8 @@ mod tests {
         assert_eq!(parse("cancel the pasta timer"), Some(Ask::Cancel(Some("Pasta".into()))));
         assert_eq!(parse("set a timer for 2 minutes called tea"), Some(Ask::Start { secs: 120, label: "Tea".into() }));
         assert_eq!(parse("stop the tea timer"), Some(Ask::Cancel(Some("Tea".into()))));
+        assert_eq!(parse("which timers are set for 10 minutes"), Some(Ask::List));
+        assert_eq!(parse("set a timer for 2 minutes called éclair"), Some(Ask::Start { secs: 120, label: "Éclair".into() }));
         assert_eq!(parse("how long is left on the timer"), Some(Ask::Left(None)));
         assert_eq!(parse("what timers do i have"), Some(Ask::List));
         assert_eq!(parse("any timers running?"), Some(Ask::List));

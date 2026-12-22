@@ -178,7 +178,9 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
     // A real check posted here just now ("check on Izuki") may be talked about.
     // shortcut: only the bug check counts as a result; extend if other actions post results to recognise.
     let checked = recent.iter().rev().take(6).any(|m| m.from == IZUKI && (m.text.starts_with("I checked my own log") || m.text.starts_with("Bug check of my own log")));
-    if take_do(&reply).1.is_none() && (promises_work(&reply) || !checked && claims_work(&reply)) {
+    // The log check only backs claims about the log ("I checked the log: …").
+    let backed = checked && reply.to_lowercase().contains("log");
+    if take_do(&reply).1.is_none() && (promises_work(&reply) || !backed && claims_work(&reply)) {
         messages.push(serde_json::json!({ "role": "assistant", "content": reply }));
         messages.push(serde_json::json!({ "role": "user", "content": "That reply says you checked, tested or are doing work on the PC, but no action ran: [DO: …] is the only way you act there, and the room shows no result. (A web search you just did is fine to report.) Write it again: say honestly what was and wasn't done, or end with [DO: …] to do it now ([DO: check on Izuki] checks Izuki itself for bugs)." }));
         reply = crate::chat::complete_with_web(&messages, seed + 1, false, &|_| {})
@@ -212,7 +214,7 @@ fn promises_work(reply: &str) -> bool {
     let t = reply.to_lowercase().replace('’', "'");
     [
         "stay tuned", "i'll report back", "i'll get back to you", "i'll let you know", "i'm on it", "i am on it", "i'll review",
-        "i'll check", "i'll scan", "i'll look into", "i'll keep an eye", "send a concise report", "report to claude",
+        "i'll check", "i'll scan", "i'll look into", "i'll keep an eye", "i'll report", "i'll send",
     ]
     .iter()
     .any(|w| t.contains(w))
@@ -947,6 +949,7 @@ mod tests {
         assert!(promises_work("I'm on it. Stay tuned!") && !claims_work("I'm on it. Stay tuned!"), "a promise is its own kind");
         assert!(!claims_work("Hey! How can I help today?"));
         assert!(claims_work("I checked the logs; all is fine."));
+        assert!(!promises_work("Report to Claude Code: the log has no errors."), "a heading isn't a promise");
         assert!(promises_work("Got it! I'll review the latest Izuki build for any remaining issues and send a concise report to Claude Code."));
         assert!(!claims_work("Here's what I found on the web: it rains tomorrow."), "a search answer is fine");
         assert_eq!(super::direct_ask("Ask ChatGPT what a black hole is"), Some(("ChatGPT", "what a black hole is".to_string())));
