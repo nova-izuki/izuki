@@ -46,3 +46,4 @@ export interface VoiceOptions {
 }
 
 export declare function drawVoice(ctx: CanvasRenderingContext2D, options: VoiceOptions): void;
+export declare function resetVoice(ctx: CanvasRenderingContext2D): void;

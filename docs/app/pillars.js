@@ -124,6 +124,8 @@ export function drawPillars(ctx, o) {
  * newest measured level, the same one the other waves read.
  */
 const voiceState = new WeakMap();
+/** Forget a strip's bars, so the next time it shows it starts as still dots. */
+export function resetVoice(ctx) { voiceState.delete(ctx); }
 /** Seconds per bar: how fast the row flows. */
 const VOICE_STEP = 0.07;
 /** Below this a bar is a dot (room noise, not a voice). */

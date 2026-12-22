@@ -5685,6 +5685,11 @@
     if (stopTapped) { stopTapped = false; return parkCall(); }
     listen();
   }
+  /** Listen again in `ms`, unless the call was parked or stopped meanwhile. */
+  function listenLater(ms) {
+    const seq = earSeq;
+    setTimeout(() => { if (seq === earSeq) listen(); }, ms);
+  }
 
   function stopTalking(message) {
     talking = false;
@@ -5757,11 +5762,11 @@
       // A pause isn't the end of the call: listen again. If the phone keeps
       // returning silence, say so instead of looking frozen.
       if (!heardAny && ++missed >= 2) { liveHeard("I didn't catch that — say it again."); missed = 0; }
-      setTimeout(listen, heardAny ? 120 : 350);
+      listenLater(heardAny ? 120 : 350);
     };
     setOrb("listening");
     setStatus("");
-    try { recog.start(); } catch (e) { note("speech recognition didn't start: " + (e && e.name)); setTimeout(listen, 500); }
+    try { recog.start(); } catch (e) { note("speech recognition didn't start: " + (e && e.name)); listenLater(500); }
   }
 
   // ---- after a listening session ends (tested by tools/phone-check/ears.test.cjs) ----
@@ -5852,7 +5857,7 @@
         missed++;
         note("call: its own words came back");
         liveHeard("");
-        return void setTimeout(listen, againIn("echo", missed));
+        return void listenLater(againIn("echo", missed));
       }
       missed = 0; useNativeEars = true; liveHeard(r.text); return ask(r.text);
     }
@@ -5868,7 +5873,7 @@
       missed++;
       // A quiet room waits longer each time: the microphone sound every quarter
       // of a second, in a car with nothing said, was the whole complaint.
-      return void setTimeout(listen, againIn(r.error, missed));
+      return void listenLater(againIn(r.error, missed));
     }
     // This phone's recognizer isn't doing it right now: record this turn and
     // let the AI hear it. `useNativeEars` is put back when a call starts, so a
@@ -6011,7 +6016,8 @@
   // ---- end of when you start and stop talking ----
 
   async function record() {
-    if (!talking || busy || manualPlayback) return;
+    if (!talking || busy || manualPlayback || waitingForTap) return;
+    const seq = earSeq;
     if (!canHear()) return stopTalking("To talk out loud here, add a free Gemini key in Settings — or type.");
     if (!window.MediaRecorder || !navigator.mediaDevices?.getUserMedia) {
       bug("can't record on this phone");
@@ -6020,7 +6026,8 @@
     let stream;
     try { stream = await openMic(); }
     catch (e) { note("microphone refused: " + (e && e.name)); return stopTalking("Allow the microphone for Izuki, then tap Call again."); }
-    if (!talking || busy || manualPlayback) return;
+    // Parked (or stopped) while the mic was opening: a later tap starts afresh.
+    if (!talking || busy || manualPlayback || waitingForTap || seq !== earSeq) return;
     const type = recordType();
     const chunks = [];
     let rec;

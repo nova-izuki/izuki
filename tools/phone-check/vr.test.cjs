@@ -912,7 +912,8 @@ test("in a headset call you can talk over Izuki, and the voice bars show it hear
   assert.match(page, /loud >= 350\) \{[^}]*hush\(\)/, "about a third of a second of your voice stops Izuki");
   const scene = read("docs/app/vr-scene.src.js");
   assert.match(scene, /function voiceFlowTick\(dt, t\)/);
-  assert.match(scene, /import \{ drawVoice \} from "\.\/pillars\.js"/, "the same thin voice bars as the PC and the phone");
+  assert.match(scene, /import \{ drawVoice, resetVoice \} from "\.\/pillars\.js"/, "the same thin voice bars as the PC and the phone");
+  assert.match(scene, /f\.mesh\.visible && f\.ctx\) resetVoice\(f\.ctx\)/, "hiding the bars forgets the last turn");
   assert.match(scene, /const on = view\.state === "listening";/, "the flow only while listening");
   assert.match(scene, /sample: \(\) => \(on \? view\.mic : 0\)/, "fed only by the measured mic level");
   assert.doesNotMatch(scene, /voiceBars/, "the old wobbling bars are gone");

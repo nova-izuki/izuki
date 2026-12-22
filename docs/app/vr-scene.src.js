@@ -26,7 +26,7 @@ import {
   SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer, WireframeGeometry,
 } from "three";
 import { LIVE_FIELD_FRAG, LIVE_SCENE_VERT, LIVE_STATE } from "./live-field.js";
-import { drawVoice } from "./pillars.js";
+import { drawVoice, resetVoice } from "./pillars.js";
 
 // The room's type: IZUKI NOVA's own faces (the site's self-hosted Sora for
 // labels, Manrope for words), loaded before the first card is drawn.
@@ -3126,7 +3126,11 @@ export async function start({ mode, session, api, tint }) {
     const f = voiceFlow;
     const on = view.state === "listening";
     f.mat.opacity += ((on ? 0.95 : 0) - f.mat.opacity) * Math.min(1, dt * 8);
-    if (!on && f.mat.opacity < 0.01) { f.mat.opacity = 0; f.mesh.visible = false; return; }
+    if (!on && f.mat.opacity < 0.01) {
+      // Hidden: the last turn's bars go too, so the next listen opens on still dots.
+      if (f.mesh.visible && f.ctx) resetVoice(f.ctx);
+      f.mat.opacity = 0; f.mesh.visible = false; return;
+    }
     f.mesh.visible = true;
     if (!f.ctx || (f.frame++ & 1)) return; // every other frame is plenty for a texture
     drawVoice(f.ctx, {

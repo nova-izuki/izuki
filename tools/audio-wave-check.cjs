@@ -196,6 +196,13 @@ let c1 = [];
 for (let t = 0; t <= 0.3; t += 1 / 30) c1 = voice(calm, { time: t, sample: () => 0.8, reduced: true });
 const onGrid = c1.every((b) => { const k = (c1[0].x - b.x) / 5.5; return Math.abs(k - Math.round(k)) < 1e-6; });
 assert.ok(onGrid, "reduced motion keeps the bars on the grid");
+// Within one 70 ms step, with sound, the bars stay exactly where they were
+// (absolute x, so a shared glide offset can't hide).
+const sx = (o) => voice(o.p, { time: o.t, sample: () => 0.8, reduced: o.r }).map((b) => b.x);
+const still = { p: voiceProbe(), r: true }, moving = { p: voiceProbe(), r: false };
+for (const o of [still, moving]) for (let t = 0; t <= 0.3; t += 1 / 30) sx({ ...o, t });
+assert.deepEqual(sx({ ...still, t: 0.31 }), sx({ ...still, t: 0.34 }), "reduced motion: no glide inside a step");
+assert.notDeepEqual(sx({ ...moving, t: 0.31 }), sx({ ...moving, t: 0.34 }), "full motion glides (so the check above can fail)");
 // Muted is one calm rule.
 const mute = voiceProbe();
 const m = voice(mute, { muted: true });
