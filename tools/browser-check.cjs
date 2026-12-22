@@ -598,9 +598,21 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
   assert(await evaluate(`document.getElementById('settings-orbs').checkVisibility()`), 'closed orb settings disappeared from search');
   assert.equal(await expanded('settings-look'), 'true', 'search did not open the matching parent');
   assert.equal(await evaluate(`localStorage.getItem('izk.fold.settings-look')`), '1', 'search changed saved folding choices');
+  // While a search runs the bar shows only the matching chips.
+  const searchChips = await evaluate(`(() => {
+    const chips = [...document.querySelectorAll('.izk-jump-chip')];
+    const shown = new Set([...document.querySelectorAll('[data-izk-section-scope] [data-izk-section]')].filter((el) => el.style.display !== 'none'));
+    const blind = chips.filter((b) => { const id = b.dataset.jump; if (id.startsWith('style-')) return false; const el = document.getElementById(id); if (!el) return true; const card = el.closest('[data-izk-section]') || el.querySelector('[data-izk-section]'); return !!card && !shown.has(card); }).map((b) => b.dataset.jump);
+    return { labels: chips.map((b) => b.textContent.replace(/\\s+/g, ' ').trim()), blind };
+  })()`);
+  assert(searchChips.labels.some((c) => c.endsWith('Look')), `searching keeps the Look chip: ${JSON.stringify(searchChips.labels)}`);
+  assert(!searchChips.labels.some((c) => /Privacy|Phone|Updates/.test(c)), `unrelated chips leave the bar while searching: ${JSON.stringify(searchChips.labels)}`);
+  assert.deepEqual(searchChips.blind, [], 'a chip in the bar points at a hidden section');
   await evaluate(`document.querySelector('[aria-label="Clear the search"]').click()`);
   await pause(100);
   assert.equal(await expanded('settings-look'), 'false', 'clearing search did not restore folding');
+  assert.equal(await evaluate(`document.querySelectorAll('.izk-jump-chip').length`), 32, 'clearing the search brings every chip back');
+  assert(await evaluate(`(() => { const chips = new Set([...document.querySelectorAll('.izk-jump-chip')].map((b) => b.dataset.jump)); return [...document.querySelectorAll('[data-izk-section-scope] [data-izk-section]')].filter((el) => !el.parentElement.closest('[data-izk-section]')).every((el) => chips.has(el.id || el.parentElement.id || '')); })()`), 'a top-level Settings card has no chip');
   await evaluate(`[...document.querySelectorAll('.izk-jumpbar button')].find(b=>b.textContent.trim().endsWith('Glow')).click()`);
   assert.equal(await expanded('settings-glow'), 'true', 'jump did not open a nested section');
   assert.equal(await expanded('settings-look'), 'true', 'jump did not open the parent');

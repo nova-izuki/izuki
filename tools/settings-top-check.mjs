@@ -1,6 +1,7 @@
 // The Settings jump bar must be fully visible when it sticks, and a jump must
-// land the section below it, not underneath it. Runs the real SettingsTab in a
-// browser; screenshots go to IZUKI_SHOTS when set.
+// land the section below it, not underneath it. While the search runs, the bar
+// and the search use one list and the bar keeps only the matching chips. Runs
+// the real SettingsTab in a browser; screenshots go to IZUKI_SHOTS when set.
 //
 // Usage: node tools/settings-top-check.mjs
 //        IZUKI_SHOTS=C:/tmp/shots node tools/settings-top-check.mjs
@@ -133,11 +134,11 @@ const shot = async (name) => {
     assert(stuck.barTop >= stuck.mainTop - 0.5, `the stuck bar is clipped at the top: ${JSON.stringify(stuck)}`);
     assert(stuck.barBottom <= stuck.mainTop + 120, `the stuck bar is too tall: ${JSON.stringify(stuck)}`);
 
-    // All 20 opens the bar into wrapped rows so no section needs sideways scrolling.
+    // All 32 opens the bar into wrapped rows so no section needs sideways scrolling.
     const toggle = await evaluate(`(() => { const b = document.querySelector('.izk-jump-toggle'); if (!b) return null; const r = b.getBoundingClientRect(); return { expanded: b.getAttribute('aria-expanded'), text: b.textContent.replace(/\\s+/g, ' ').trim(), inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 }; })()`);
     assert(toggle, 'the overflowing Settings bar shows an expand key');
     assert.equal(toggle.expanded, 'false', 'the Settings bar starts folded');
-    assert.match(toggle.text, /All 20/, 'the expand key says All 20');
+    assert.match(toggle.text, /All 32/, 'the expand key says All 32');
     assert(toggle.inside, `the expand key stays inside the window: ${JSON.stringify(toggle)}`);
     await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
     await pause(600);
@@ -180,6 +181,138 @@ const shot = async (name) => {
     assert.match(folded.active, /Privacy/, 'picking Privacy marks it');
     assert(folded.sectionTop >= folded.barBottom + 4 && folded.sectionTop <= folded.barBottom + 40, `Privacy lands below the slim bar: ${JSON.stringify(folded)}`);
     await shot('settings-top-folded.png');
+    // Search and the section bar share one list: while a search runs, the bar
+    // keeps only the chips for sections that match, and clearing brings all back.
+    const barState = () => evaluate(`(() => {
+      const chips = [...document.querySelectorAll('.izk-jump-chip')].map((b) => b.textContent.replace(/\\s+/g, ' ').trim());
+      const vis = [...document.querySelectorAll('[data-izk-section-scope] [data-izk-section]')].filter((el) => el.style.display !== 'none');
+      const shown = new Set(vis);
+      const blind = [...document.querySelectorAll('.izk-jump-chip')].filter((b) => {
+        const id = b.dataset.jump;
+        if (id.startsWith('style-')) return false;
+        const el = document.getElementById(id);
+        if (!el) return true;
+        const card = el.closest('[data-izk-section]') || el.querySelector('[data-izk-section]');
+        return !!card && !shown.has(card);
+      }).map((b) => b.dataset.jump);
+      return { bar: !!document.querySelector('.izk-jumpbar'), chips, vis: vis.length, blind, picks: [...document.querySelectorAll('button.izk-pill.izk-no-drag')].map((b) => b.textContent.trim()) };
+    })()`);
+    const setSearch = async (text) => {
+      await evaluate(`(() => { const el = document.querySelector('[aria-label="Search settings"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await pause(300);
+    };
+
+    // Every chip points at a real part of the Settings page.
+    const resting = await barState();
+    assert.equal(resting.chips.length, 32, 'the bar lists one chip per Settings section');
+    const chipTargets = await evaluate(`(() => [...document.querySelectorAll('.izk-jump-chip')].map((b) => {
+      const id = b.dataset.jump;
+      const style = id.startsWith('style-');
+      const el = style ? null : document.getElementById(id);
+      return { id, ok: style ? !document.getElementById(id) : !!el, card: style || !!(el && (el.hasAttribute('data-izk-section') || el.querySelector('[data-izk-section]'))) };
+    }))()`);
+    assert(chipTargets.every((c) => c.ok), `a chip points at no section on the page: ${JSON.stringify(chipTargets.filter((c) => !c.ok))}`);
+    // Easy settings and Offline AI are plain blocks on the page, not foldable cards.
+    const notCard = chipTargets.filter((c) => !c.card).map((c) => c.id).sort();
+    assert.deepEqual(notCard, ['settings-easy', 'settings-offline-ai'], `a section chip points at something that is not a Settings card: ${JSON.stringify(chipTargets)}`);
+
+    // Every top-level card on the Settings page has a chip in the bar.
+    const orphans = await evaluate(`(() => {
+      const chips = new Set([...document.querySelectorAll('.izk-jump-chip')].map((b) => b.dataset.jump));
+      return [...document.querySelectorAll('[data-izk-section-scope] [data-izk-section]')]
+        .filter((el) => !el.parentElement.closest('[data-izk-section]'))
+        .map((el) => el.id || el.parentElement.id || '')
+        .filter((anchor) => !anchor || !chips.has(anchor));
+    })()`);
+    assert.deepEqual(orphans, [], 'a top-level Settings card has no chip: ' + JSON.stringify(orphans));
+
+    // A keyword only in the list entry ("boost") shows the PC Care card and its chip.
+    await setSearch('boost');
+    const boost = await barState();
+    assert.deepEqual(boost.chips, ['🛡️ PC Care'], `searching "boost" keeps only the PC Care chip: ${JSON.stringify(boost.chips)}`);
+    assert.equal(boost.vis, 1, 'searching "boost" shows only the PC Care card');
+    assert(boost.picks.includes('PC Care'), `the suggestion row uses the same list: ${JSON.stringify(boost.picks)}`);
+    assert.deepEqual(boost.blind, [], 'a chip in the bar points at a hidden section');
+
+    // "privacy" keeps the privacy cards and their chips, nothing else.
+    await setSearch('privacy');
+    const priv = await barState();
+    // The Follow card links to Privacy, so its words match too.
+    assert.deepEqual(priv.chips.slice().sort(), ['🌐 Sites', '📝 What Izuki did', '📣 Follow Izuki', '🔒 Privacy', '🗂️ Your data'].sort(), `searching "privacy" keeps the privacy chips: ${JSON.stringify(priv.chips)}`);
+    assert(priv.chips.length < 32 && !priv.chips.some((c) => /Phone|AI|PC Care/.test(c)), 'unrelated chips leave the bar while searching');
+    assert.deepEqual(priv.blind, [], 'a chip in the bar points at a hidden section');
+    await shot('settings-search-filter.png');
+    // A filtered chip works like any other: it clears the search and lands on its section.
+    await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Sites'))?.click()`);
+    await pause(900);
+    const siteJump = await evaluate(`(() => { const el = document.getElementById('settings-sites'); const main = document.querySelector('#settings-main'); const r = el.getBoundingClientRect(); const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { q: document.querySelector('[aria-label="Search settings"]').value, chips: document.querySelectorAll('.izk-jump-chip').length, top: r.top, barBottom: bar.bottom, visible: r.height > 0, scrollTop: main.scrollTop }; })()`);
+    assert.equal(siteJump.q, '', 'picking a filtered chip clears the search');
+    assert.equal(siteJump.chips, 32, 'picking a filtered chip brings every chip back');
+    assert.equal(siteJump.visible, true, 'picking a filtered chip shows its section');
+    assert(siteJump.scrollTop > 0, 'picking a filtered chip scrolls to its section');
+
+
+    // The suggestion row's name and its chip come from the same entry.
+    await setSearch('dictate');
+    const dictate = await barState();
+    assert.deepEqual(dictate.chips, ['⌨️ Shortcuts'], `searching "dictate" keeps the Shortcuts chip: ${JSON.stringify(dictate.chips)}`);
+    assert(dictate.picks.includes('Shortcuts & hotkeys'), `the suggestion row uses the full section name: ${JSON.stringify(dictate.picks)}`);
+
+    // The dead old suggestion ("Desktop mate") is gone.
+    await setSearch('shimeji');
+    const dead = await barState();
+    assert.equal(dead.bar, false, 'the bar steps aside when nothing matches');
+    assert(!dead.picks.some((p) => /mate|shimeji/i.test(p)), `the dead Desktop mate suggestion is gone: ${JSON.stringify(dead.picks)}`);
+    await shot('settings-search-none.png');
+
+    // Style shortcuts show only while they match.
+    await setSearch('wallpaper');
+    const style = await barState();
+    assert.deepEqual(style.chips, ['🎨 Looks & tweaks'], `searching "wallpaper" shows the Style shortcut chip: ${JSON.stringify(style.chips)}`);
+    await setSearch('privacy');
+    assert(!(await barState()).chips.some((c) => /Looks|layouts/.test(c)), 'Style chips hide while they do not match');
+
+    // Cards that used to have no chip ("support", "android") keep their chip while searching.
+    await setSearch('support');
+    const sup = await barState();
+    assert(sup.bar && sup.chips.includes('☕ Support Izuki'), 'searching "support" keeps the Support Izuki chip: ' + JSON.stringify(sup.chips));
+    assert.deepEqual(sup.blind, [], 'a chip in the bar points at a hidden section');
+    await setSearch('android');
+    const and = await barState();
+    assert(and.chips.includes('🤖 Android'), 'searching "android" keeps the Android chip: ' + JSON.stringify(and.chips));
+    assert.deepEqual(and.blind, [], 'a chip in the bar points at a hidden section');
+
+    // Plain blocks match by the words they show too, and keep the card that holds them.
+    await setSearch('routine tasks');
+    const routine = await barState();
+    assert(routine.chips.includes('✨ Easy'), 'searching "routine tasks" keeps the Easy chip: ' + JSON.stringify(routine.chips));
+    await setSearch('offline download');
+    const offline = await barState();
+    assert(offline.chips.includes('📴 Offline AI'), 'searching "offline download" keeps the Offline AI chip: ' + JSON.stringify(offline.chips));
+    assert.equal(await evaluate("document.querySelector('#settings-brain').style.display !== 'none' && document.getElementById('settings-offline-ai').checkVisibility()"), true, 'the brain card stays around the Offline AI block while it matches');
+    assert.deepEqual(offline.blind, [], 'a chip in the bar points at a hidden section');
+
+    // Clear brings every chip and every card back.
+    await evaluate(`document.querySelector('[data-izk-clear-search]').click()`);
+    await pause(300);
+    const back = await barState();
+    assert.equal(back.bar, true, 'the bar comes back after Clear');
+    assert.equal(back.chips.length, 32, 'Clear brings every chip back');
+    assert.deepEqual(back.blind, [], 'a chip in the bar points at a hidden section');
+    assert(back.vis >= 20, `Clear brings every Settings card back: ${back.vis}`);
+
+    // A suggestion clears the search and lands on the section it names.
+    await setSearch('offline');
+    const off = await barState();
+    assert(off.chips.includes('📴 Offline AI'), `searching "offline" keeps the Offline AI chip: ${JSON.stringify(off.chips)}`);
+    await evaluate(`[...document.querySelectorAll('button.izk-pill.izk-no-drag')].find((b) => b.textContent.trim() === 'Offline AI on this PC')?.click()`);
+    await pause(800);
+    const jumpedOff = await evaluate(`(() => { const el = document.getElementById('settings-offline-ai'); const r = el ? el.getBoundingClientRect() : null; return { q: document.querySelector('[aria-label="Search settings"]').value, chips: document.querySelectorAll('.izk-jump-chip').length, visible: !!r && r.height > 0, open: document.querySelector('#settings-brain [data-izk-section-toggle]')?.getAttribute('aria-expanded') }; })()`);
+    assert.equal(jumpedOff.q, '', 'picking a suggestion clears the search');
+    assert.equal(jumpedOff.chips, 32, 'picking a suggestion brings every chip back');
+    assert.equal(jumpedOff.visible, true, 'picking a suggestion shows Offline AI');
+    assert.equal(jumpedOff.open, 'true', 'picking a suggestion opens the card that holds Offline AI');
+
     // An open bar folds by itself when the page scrolls under it, when you
     // press somewhere else, or when focus leaves it.
     const reopen = async () => {

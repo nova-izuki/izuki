@@ -1,7 +1,6 @@
-import type { TabId } from "../../lib/store";
 import { OfflineAiCard } from "../OfflineAiCard";
 import { EasySettings } from "../EasySettings";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Brain,
   Check,
@@ -38,14 +37,14 @@ import { AccessCard, ActivityCard, MyDataCard, SitesCard } from "../PrivacyCards
 import { BugCard } from "../BugCard";
 import { PermissionsCard } from "../PermissionsCard";
 import { DeveloperMode } from "../DeveloperMode";
-import { Badge, CollapsibleSections, Row, Section, SectionControls, Segmented, SettingsSearch, Slider, Toggle, cx } from "../ui";
+import { Badge, CollapsibleSections, Row, Section, SectionControls, Segmented, SettingsSearch, Slider, Toggle, cx, useSectionScope } from "../ui";
 import { AutonomousCard } from "../AutonomousCard";
 import { QuickTouchCard } from "../QuickTouchCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
 import { brainReady, catchesKey, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
-import { rank } from "../../lib/search";
+import { entryMatches, findSettings, SETTINGS_SECTIONS } from "../../lib/settingsSections";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { setTuckKey, useTuckShortcut } from "../../lib/windowToggle";
 import { JumpBar, jumpTo } from "../JumpBar";
@@ -59,29 +58,30 @@ const BRAIN_MODES: { id: BrainMode; name: string; hint: string }[] = [
   { id: "backup", name: "My brain + backup", hint: "Your brain answers. The fallback brain steps in only if it errors or says nothing for 20 seconds." },
   { id: "one", name: "Only my brain", hint: "Only your chosen brain, exactly the model you picked. If it can't answer, Izuki tells you instead of switching." },
 ];
-/** The quick-jump bar: every part of this long page, one tap away. */
-const JUMPS: { label: string; id: string; tab?: TabId }[] = [
-  { label: "🧠 AI", id: "settings-brain" },
-  { label: "⌨️ Shortcuts", id: "settings-shortcuts" },
-  { label: "🖱️ Control", id: "settings-execution" },
-  { label: "🎨 Look", id: "settings-look" },
-  { label: "🌈 Glow", id: "settings-glow" },
-  { label: "🖐️ Air control", id: "settings-air" },
-  { label: "🪟 System", id: "settings-system" },
-  { label: "🪄 On its own", id: "settings-autonomous" },
-  { label: "🛡️ PC Care", id: "settings-boost" },
-  { label: "🎨 Looks & tweaks", id: "style-looks", tab: "style" },
-  { label: "▤ Windows layouts", id: "style-layouts", tab: "style" },
-  { label: "🎹 FL Studio", id: "settings-flstudio" },
-  { label: "📱 Phone", id: "settings-phone" },
-  { label: "💬 Discord", id: "settings-discord" },
-  { label: "📺 TV", id: "settings-tv" },
-  { label: "🧩 Browser", id: "settings-browser" },
-  { label: "🔒 Privacy", id: "settings-access" },
-  { label: "📝 What Izuki did", id: "settings-activity" },
-  { label: "❓ Help", id: "settings-help" },
-  { label: "⬆️ Updates", id: "settings-updates" },
-];
+/** The section bar's chips, from the one list the search uses too. */
+const JUMPS = SETTINGS_SECTIONS.map(({ label, id, tab }) => ({ label, id, tab }));
+/** The search's best matches under the box, from the same list. */
+const suggestSettings = (typed: string) => findSettings(typed).map((s) => ({ label: s.name, id: s.id }));
+
+/**
+ * The Settings section bar, filtered by the search box: while a search runs,
+ * only the chips for sections that match stay in the bar, and the bar steps
+ * aside when nothing matches. It reads the same list and the same match as
+ * the search itself.
+ */
+function SettingsJumpBar() {
+  const scope = useSectionScope();
+  const query = scope?.search.trim() ?? "";
+  const matched = scope?.matched && scope.matched.query === query ? scope.matched.ids : null;
+  const jumps = useMemo(() => {
+    if (!query) return JUMPS;
+    const keep = new Set(matched ?? SETTINGS_SECTIONS.filter((s) => entryMatches(s, query)).map((s) => s.id));
+    return JUMPS.filter((j) => keep.has(j.id));
+  }, [query, matched]);
+  if (!jumps.length) return null;
+  return <JumpBar key={query ? "search" : "all"} jumps={jumps} topId="settings-top" />;
+}
+
 /** Meta's Llama 4, free on these (Meta's own API is a US-only waitlist). */
 const META_LLAMA: Record<string, string> = {
   groq: "meta-llama/llama-4-scout-17b-16e-instruct",
@@ -132,37 +132,6 @@ export function SettingsTab() {
     panic: settings.hotkey_panic,
     tuck: tuck.key,
   };
-  const findSettings = (typed: string) => {
-    const q = typed.trim().toLowerCase();
-    if (!q) return [];
-    const all = [
-      { label: "Brain & AI keys", id: "settings-brain", keywords: "model gemini groq ollama provider api" },
-      { label: "Offline AI on this PC", id: "settings-offline-ai", keywords: "offline local ollama no internet download model pc" },
-      { label: "Easy settings", id: "settings-easy", keywords: "easy simple auto recommended make izuki yours permission voice learn lazy quick" },
-      { label: "Shortcuts & hotkeys", id: "settings-shortcuts", keywords: "wake voice keyboard command tuck hide show bring back minimise" },
-      { label: "Mouse, precision & screen control", id: "settings-execution", keywords: "jarvis click screen accuracy automation" },
-      { label: "Orb, captions & appearance", id: "settings-look", keywords: "liquid ferrofluid water ripple constellation theme visual" },
-      { label: "Window & battery", id: "settings-system", keywords: "power idle background performance speed" },
-      { label: "Phone & Android", id: "settings-phone", keywords: "iphone ios mobile hands free siri accessibility" },
-      { label: "Discord & reminders", id: "settings-discord", keywords: "notify notification calendar alert" },
-      { label: "Updates", id: "settings-updates", keywords: "download version release" },
-      { label: "On its own", id: "settings-autonomous", keywords: "skip ads youtube cookie banner reject autonomous automatic chores" },
-      { label: "PC Care", id: "settings-boost", keywords: "pc boost lag slow speed fast temp clean memory cpu unlag duplicate downloads 24/7 antivirus firewall defender virus security drive disk health space alerts restart windows update services daemons harden telemetry remote registry" },
-      { label: "FL Studio", id: "settings-flstudio", keywords: "fl studio beats producer music daw afrobeats trap drill amapiano midi loopmidi make a beat" },
-      { label: "Desktop mate", id: "settings-mate", keywords: "desktop pet character companion buddy mate walking dancing cat dog shimeji overlay always on top" },
-      { label: "Control my TV", id: "settings-tv", keywords: "roku samsung lg android tv fire" },
-      { label: "Browser extension", id: "settings-browser", keywords: "chrome edge side panel ask page" },
-      { label: "What Izuki can access", id: "settings-access", keywords: "privacy permissions access microphone camera screen accounts keys revoke turn off trust" },
-      { label: "Izuki's permissions", id: "settings-permissions", keywords: "approval approve ask yes confirm permissions manual smart auto-approve auto approve remember don't ask again allowed revoke reset" },
-      { label: "What Izuki did", id: "settings-activity", keywords: "history log actions activity audit what happened changes clicked" },
-      { label: "Your data: copy or erase", id: "settings-mydata", keywords: "export download backup copy erase delete everything wipe reset data gdpr privacy" },
-      { label: "Meta Llama", id: "settings-brain", keywords: "meta llama facebook" },
-      { label: "Help & tour", id: "settings-help", keywords: "tour guide how" },
-      { label: "Hold to dictate", id: "settings-shortcuts", keywords: "dictate dictation wispr flow talk to type voice typing type what I say speech to text hold a key tidy filler words um" },
-    ];
-    return rank(all, q, (s) => `${s.label} ${s.keywords}`, 4, true);
-  };
-
   function setProvider(id: ProviderId, fields: Partial<(typeof settings.providers)[number]>) {
     patch({
       providers: settings.providers.map((p) => (p.id === id ? { ...p, ...fields } : p)),
@@ -193,7 +162,7 @@ export function SettingsTab() {
 
   return (
     <CollapsibleSections>
-      <JumpBar jumps={JUMPS} topId="settings-top" />
+      <SettingsJumpBar />
       <EasySettings />
       <div className="mt-2 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-izk-muted">Advanced settings</div>
       <button
@@ -211,7 +180,7 @@ export function SettingsTab() {
       </button>
 
       {/* Settings has grown past what anyone can scan: find any one by name. */}
-      <SettingsSearch placeholder="Find a setting — orb, Android, reminders…" suggest={findSettings} onPick={jumpTo} />
+      <SettingsSearch placeholder="Find a setting — orb, Android, reminders…" suggest={suggestSettings} onPick={jumpTo} />
       <SectionControls />
 
       {/* ------------------------------------------------ brain */}
@@ -818,7 +787,7 @@ export function SettingsTab() {
       <div id="settings-phone"><PhoneCard /></div>
 
       <div id="settings-discord"><DiscordCard /></div>
-      <AndroidCard />
+      <div id="settings-android"><AndroidCard /></div>
       <div id="settings-tv"><TvCard /></div>
       <div id="settings-browser"><ExtensionCard /></div>
 
@@ -857,14 +826,14 @@ export function SettingsTab() {
         </Row>
       </Section>
 
-      <BugCard />
+      <div id="settings-bug"><BugCard /></div>
       {/* Owner-only dev tools: renders nothing in public builds (the command refuses). */}
       <DeveloperMode />
       <Section id="settings-updates" title="Updates" hint={`You have v${pkg.version}. Automatic checks, signed downloads, installation when you choose.`}>
         <UpdateControls />
       </Section>
 
-      <FollowCard />
+      <div id="settings-follow"><FollowCard /></div>
 
       <SupportCard />
 
