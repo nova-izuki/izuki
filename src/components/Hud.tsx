@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Mic, Pause, Play, SendHorizontal, SkipForward, X } from "lucide-react";
+import { Mic, Music, Pause, Play, SendHorizontal, SkipForward, X } from "lucide-react";
 import { api, emit, EV, on, type BoostHealth } from "../lib/ipc";
 import { markHit } from "../lib/hitTest";
 
@@ -354,11 +354,7 @@ export function Hud({ preview = null }: { preview?: HudData | null } = {}) {
               {data.playing && (
                 <Panel title="NOW PLAYING">
                   <div className="flex items-center gap-3">
-                    <span className="izk-hud-eq flex h-4 items-end gap-[3px]">
-                      {[0, 1, 2, 3].map((i) => (
-                        <i key={i} style={{ animationDelay: `${i * -0.2}s` }} />
-                      ))}
-                    </span>
+                    <Music size={15} className="shrink-0 text-white/60" aria-hidden />
                     <span className="min-w-0 flex-1 truncate text-[14px] text-cyan-50">{data.playing}</span>
                     <HudButton label={paused ? "Play" : "Pause"} onClick={() => { void api.mediaControl(paused ? "play" : "pause"); setPaused(!paused); }}>
                       {paused ? <Play size={14} /> : <Pause size={14} />}

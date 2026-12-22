@@ -33,14 +33,14 @@ html.izos {
   --os-cyan: rgb(var(--os-b));
   --os-pink: #ff77b7;
   --os-amber: #ffc46b;
-  /* Midnight glass: one gradient accent (violet → blue → teal) and the same
-     frosted layers the PC home uses (src/nova.css), built from the app colours. */
-  --os-grad: linear-gradient(125deg, rgb(var(--os-a)) 0%, rgb(var(--os-c)) 52%, rgb(var(--os-b)) 100%);
-  --os-grad-soft: linear-gradient(135deg, rgba(var(--os-a), 0.22) 0%, rgba(var(--os-c), 0.12) 55%, rgba(var(--os-b), 0.18) 100%);
+  /* Midnight glass: the primary key is one soft-white surface with dark ink
+     (the PC's .izk-btn-primary), never a multi-hue neon gradient. */
+  --os-grad: linear-gradient(#eef0f4, #eef0f4);
+  --os-grad-soft: linear-gradient(135deg, rgba(var(--os-a), 0.22) 0%, rgba(var(--os-a), 0.12) 55%, rgba(var(--os-a), 0.18) 100%);
   --os-glass-fill: linear-gradient(155deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0.035) 100%);
   --os-glass-rim: rgba(238, 243, 255, 0.12);
   --os-glass-shadow: 0 18px 46px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.10);
-  --os-on-grad: #08111f;
+  --os-on-grad: #0b0c10;
   --os-grad-warm: linear-gradient(135deg, #ff77b7 0%, #ffc46b 100%);
   --os-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -50,8 +50,7 @@ html.izos {
 html.izos body {
   background-color: var(--os-ground);
   background-image:
-    radial-gradient(125% 68% at 8% -12%, rgba(var(--os-a), 0.32) 0%, rgba(var(--os-a), 0) 60%),
-    radial-gradient(100% 62% at 102% 108%, rgba(var(--os-b), 0.22) 0%, rgba(var(--os-b), 0) 64%),
+    radial-gradient(125% 68% at 8% -12%, rgba(var(--os-a), 0.10) 0%, rgba(var(--os-a), 0) 60%),
     radial-gradient(62% 44% at 78% -5%, rgba(var(--os-c), 0.15) 0%, rgba(var(--os-c), 0) 70%),
     linear-gradient(180deg, #0a1021 0%, #070b16 55%, #050810 100%);
   color: var(--os-ink);
@@ -91,7 +90,7 @@ html.izos .avatar {
   height: 40px;
   background: var(--os-grad);
   color: var(--os-on-grad);
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.22), 0 8px 22px rgba(var(--os-a), 0.45);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.22), 0 8px 22px rgba(0, 0, 0, 0.45);
   font-size: 16px;
   letter-spacing: 0.02em;
 }
@@ -130,7 +129,7 @@ html.izos .icon-btn.on {
 html.izos .call-btn {
   background: var(--os-grad);
   color: var(--os-on-grad);
-  box-shadow: 0 8px 24px rgba(var(--os-a), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   font-weight: 800;
   letter-spacing: 0.01em;
 }
@@ -225,7 +224,7 @@ html.izos .hero-orb::before {
   inset: -12%;
   z-index: -1;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(var(--os-a), 0.34), rgba(var(--os-b), 0.12) 46%, transparent 72%);
+  background: radial-gradient(circle, rgba(var(--os-a), 0.34), rgba(var(--os-a), 0.12) 46%, transparent 72%);
 }
 
 html.izos .hero-orb:active {
@@ -325,7 +324,7 @@ html.izos .idea small {
 
 html.izos .home-resume {
   border: 1px solid rgba(var(--os-b), 0.4);
-  background: linear-gradient(125deg, rgba(var(--os-a), 0.16) 0%, rgba(var(--os-c), 0.12) 52%, rgba(var(--os-b), 0.16) 100%);
+  background: linear-gradient(125deg, rgba(var(--os-a), 0.16) 0%, rgba(var(--os-a), 0.12) 52%, rgba(var(--os-a), 0.16) 100%);
   border-radius: 999px;
   padding: 10px 16px;
   font-weight: 750;
@@ -348,7 +347,7 @@ html.izos .person .face {
 html.izos .person.on .face {
   background: var(--os-grad);
   border-color: rgba(255, 255, 255, 0.6);
-  box-shadow: 0 6px 18px rgba(var(--os-b), 0.3);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 
 html.izos .step {
@@ -361,7 +360,7 @@ html.izos .step {
 html.izos .step .n {
   background: var(--os-grad);
   color: var(--os-on-grad);
-  box-shadow: 0 6px 16px rgba(var(--os-a), 0.4);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
 }
 
 html.izos .setup input,
@@ -398,7 +397,7 @@ html.izos .me {
   background: var(--os-grad);
   color: var(--os-on-grad);
   border-bottom-right-radius: 9px;
-  box-shadow: 0 10px 26px rgba(var(--os-a), 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 html.izos .izuki,
@@ -478,7 +477,7 @@ html.izos #text::placeholder {
 html.izos #send {
   background: var(--os-grad);
   color: var(--os-on-grad);
-  box-shadow: 0 8px 22px rgba(var(--os-a), 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
 html.izos #send:active {
@@ -524,7 +523,7 @@ html.izos .panel section {
 html.izos .btn {
   background: var(--os-grad);
   color: var(--os-on-grad);
-  box-shadow: 0 10px 24px rgba(var(--os-a), 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 
 html.izos .btn.ghost {
@@ -784,7 +783,7 @@ html.izos .panel .folded-away {
 
 html.izos .app > header {
   background:
-    radial-gradient(130% 160% at 6% -50%, rgba(var(--os-a), 0.38) 0%, rgba(var(--os-a), 0) 62%),
+    radial-gradient(130% 160% at 6% -50%, rgba(var(--os-a), 0.12) 0%, rgba(var(--os-a), 0) 62%),
     var(--os-glass-fill),
     rgba(11, 17, 32, 0.62);
   box-shadow:
@@ -797,7 +796,7 @@ html.izos .avatar {
   box-shadow:
     0 0 0 1.5px rgba(255, 255, 255, 0.24),
     0 0 0 4px rgba(var(--os-a), 0.16),
-    0 8px 22px rgba(var(--os-a), 0.45);
+    0 8px 22px rgba(0, 0, 0, 0.45);
 }
 
 html.izos .who-text span {
@@ -809,7 +808,7 @@ html.izos .icon-btn {
 }
 
 html.izos .icon-btn.on {
-  box-shadow: 0 6px 18px rgba(var(--os-a), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 /* ---- the home: a halo with rings, not a smudge ------------------------- */
@@ -817,7 +816,7 @@ html.izos .icon-btn.on {
 html.izos .hero-orb::before {
   inset: -14%;
   background:
-    radial-gradient(circle, rgba(var(--os-a), 0.3), rgba(var(--os-b), 0.1) 44%, transparent 70%),
+    radial-gradient(circle, rgba(var(--os-a), 0.3), rgba(var(--os-a), 0.1) 44%, transparent 70%),
     radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.05), transparent 58%);
 }
 
@@ -930,7 +929,7 @@ html.izos .btn:not(.ghost):not(.danger) {
 }
 
 html.izos footer::after {
-  background: linear-gradient(90deg, transparent, rgba(var(--os-a), 0.55) 35%, rgba(var(--os-b), 0.55) 65%, transparent);
+  background: linear-gradient(90deg, transparent, rgba(var(--os-a), 0.55) 35%, rgba(var(--os-a), 0.55) 65%, transparent);
 }
 
 /* ---- sheets: a grabber that catches the light, a title with a rule ----- */
@@ -941,7 +940,7 @@ html.izos .panel::before {
 
 html.izos .panel h2 {
   padding-bottom: 10px;
-  background-image: linear-gradient(90deg, rgba(var(--os-b), 0.55), rgba(var(--os-a), 0.35) 40%, transparent 78%);
+  background-image: linear-gradient(90deg, rgba(var(--os-a), 0.55), rgba(var(--os-a), 0.35) 40%, transparent 78%);
   background-repeat: no-repeat;
   background-size: 100% 1px;
   background-position: 0 100%;
@@ -1034,7 +1033,7 @@ html.izos .tool-card:active {
 }
 
 html.izos .tool-card:nth-child(4n + 1) .tool-icon {
-  background: linear-gradient(150deg, rgba(var(--os-a), 0.42), rgba(var(--os-c), 0.18));
+  background: linear-gradient(150deg, rgba(var(--os-a), 0.42), rgba(var(--os-a), 0.18));
 }
 
 html.izos .tool-card:nth-child(4n + 2) .tool-icon {
@@ -1042,11 +1041,11 @@ html.izos .tool-card:nth-child(4n + 2) .tool-icon {
 }
 
 html.izos .tool-card:nth-child(4n + 3) .tool-icon {
-  background: linear-gradient(150deg, rgba(var(--os-b), 0.38), rgba(var(--os-a), 0.16));
+  background: linear-gradient(150deg, rgba(var(--os-a), 0.38), rgba(var(--os-a), 0.16));
 }
 
 html.izos .tool-card:nth-child(4n + 4) .tool-icon {
-  background: linear-gradient(150deg, rgba(var(--os-a), 0.30), rgba(var(--os-b), 0.22));
+  background: linear-gradient(150deg, rgba(var(--os-a), 0.30), rgba(var(--os-a), 0.22));
 }
 
 /* ---- a call: the rings sit still, the light does the moving ----------- */

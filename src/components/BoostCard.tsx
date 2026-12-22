@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BellRing, Check, CircleCheck, Gauge, Ghost, Loader2, RefreshCw, Rocket, ShieldCheck, Sparkles, Stethoscope, Trash2, TriangleAlert, Undo2, Wand2, Zap } from "lucide-react";
+import { BellRing, Check, CircleCheck, Gauge, Ghost, Loader2, RefreshCw, Rocket, ShieldCheck, Stethoscope, Trash2, TriangleAlert, Undo2, Zap, Wrench } from "lucide-react";
 import { Row, Section, Toggle } from "./ui";
 import { useIzuki } from "../lib/store";
 import { api, emit, EV, IS_TAURI, type BackgroundService, type BoostHealth, type CareCheck, type CareReport, type DeepReport } from "../lib/ipc";
@@ -320,7 +320,7 @@ export function BoostCard() {
           className="h-full rounded-full transition-all duration-700"
           style={{
             width: `${Math.max(2, value)}%`,
-            background: value >= 88 ? "#f87171" : value >= 70 ? "#fbbf24" : "linear-gradient(90deg,#7c5cff,#4ecdc4)",
+            background: value >= 88 ? "#f87171" : value >= 70 ? "#fbbf24" : "rgb(var(--izk-a))",
           }}
         />
       </div>
@@ -384,7 +384,7 @@ export function BoostCard() {
     ? {
         kind: "cause",
         label: fixing === causeFix.op ? "Fixing…" : causeFix.label,
-        icon: <Sparkles size={13} strokeWidth={2.4} />,
+        icon: <Wrench size={13} strokeWidth={2.4} />,
         spinning: fixing === causeFix.op,
         disabled: !!fixing || busy,
         run: () => runFix(causeFix.op),
@@ -402,7 +402,7 @@ export function BoostCard() {
         ? {
             kind: "care",
             label: fixing === "care" ? "Fixing…" : careFix.fix![0],
-            icon: <Sparkles size={13} strokeWidth={2.4} />,
+            icon: <Wrench size={13} strokeWidth={2.4} />,
             spinning: fixing === "care",
             disabled: !!fixing || busy,
             run: () => applyCareFix(careFix),
@@ -520,7 +520,7 @@ export function BoostCard() {
       <Row
         label="Look after my PC by itself"
         hint="Safe fixes on its own: closes a background updater that's hogging your PC, frees memory when it's short, and closes helpers left behind. Your own files are never deleted."
-        icon={<Wand2 size={14} strokeWidth={2.3} />}
+        icon={<ShieldCheck size={14} strokeWidth={2.3} />}
       >
         <Toggle checked={autoOn} label="Look after my PC by itself" onChange={setAuto} />
       </Row>

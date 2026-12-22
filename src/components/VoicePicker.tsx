@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AudioWaveform, Check, ExternalLink, Loader2, Orbit, Play, RotateCcw, Sparkles, Volume2 } from "lucide-react";
+import { AudioWaveform, Check, ExternalLink, Loader2, Orbit, Play, RotateCcw, Volume2, UserRound } from "lucide-react";
 import { Row, Segmented, Slider, Toggle, cx } from "./ui";
 import { useIzuki } from "../lib/store";
 import { api, IS_TAURI } from "../lib/ipc";
@@ -640,7 +640,7 @@ export function VoicePicker() {
 
       {/* ---------------------------------------------------------- characters */}
       <div className="mb-1.5 mt-1 flex items-center gap-2">
-        <Sparkles size={14} strokeWidth={2.3} className="text-izk-violet" />
+        <UserRound size={14} strokeWidth={2.3} className="text-izk-muted" />
         <span className="text-[12.5px] font-semibold text-izk-ink">Character</span>
         <span className="truncate text-[10.5px] text-izk-muted">
           — {current ? `${settings.persona_name.trim() || current.name}, ${current.blurb.toLowerCase()}` : "loading…"}

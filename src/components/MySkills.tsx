@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, Play, Search, Sparkles, Trash2, Undo2, X } from "lucide-react";
+import { Download, Play, Search, Trash2, Undo2, X, ListChecks } from "lucide-react";
 import { api, type Skill, type SkillReplay } from "../lib/ipc";
 import { timeAgo } from "../lib/chatHistory";
 import { TRUST, skillBroken as broken, skillRuns as runs, skillTrusted as trusted } from "../lib/skills";
@@ -94,7 +94,7 @@ export function MySkills() {
       className="izk-liquid"
       title="My Skills"
       hint="Learned on this PC. Fix one step, test it, undo or delete."
-      right={<Sparkles size={14} className="text-izk-muted" />}
+      right={<ListChecks size={14} className="text-izk-muted" />}
     >
       <div className="mb-3 grid grid-cols-3 gap-2">
         {[

@@ -18,8 +18,13 @@ import {
   Loader2,
   Power,
   ScanText,
-  Sparkles,
-  Wand2,
+  Settings2,
+  MessageSquare,
+  MousePointer2,
+  Save,
+  Layers,
+  LifeBuoy,
+  Search,
 } from "lucide-react";
 import pkg from "../../../package.json";
 import { PhoneCard } from "../PhoneCard";
@@ -201,7 +206,7 @@ export function SettingsTab() {
         onClick={() => setSetupOpen(true)}
         className="izk-no-drag flex items-center gap-3 rounded-[18px] border border-izk-violet/35 bg-izk-violet/10 p-3 text-left transition-colors hover:bg-izk-violet/16"
       >
-        <Sparkles size={18} className="shrink-0 text-izk-violet" />
+        <Settings2 size={18} className="shrink-0 text-izk-muted" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-semibold text-izk-ink">Quick setup</span>
           <span className="block text-[11px] leading-snug text-izk-muted">
@@ -379,7 +384,7 @@ export function SettingsTab() {
                         {probing === p.id ? (
                           <Loader2 size={12} className="animate-spin" />
                         ) : (
-                          <Wand2 size={12} strokeWidth={2.4} />
+                          <Search size={12} strokeWidth={2.4} />
                         )}
                         Test connection
                       </button>
@@ -506,7 +511,7 @@ export function SettingsTab() {
         <Row
           label="My ChatGPT answers first"
           hint="Your conversations go to the ChatGPT you're signed in to on this PC first: smarter, about 10 seconds slower, and it uses your ChatGPT plan. Your free brains answer when it can't. Even when this is off, Izuki asks it when every free brain is busy (after Connect all in Team)."
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<MessageSquare size={14} strokeWidth={2.3} />}
         >
           <Toggle checked={!!settings.chatgpt_first} onChange={(v) => patch({ chatgpt_first: v })} />
         </Row>
@@ -522,7 +527,7 @@ export function SettingsTab() {
                 ? "Steps in only when your brain errors or says nothing for 20 seconds."
                 : "Asked first when your brain is slow, busy or errors."
           }
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<LifeBuoy size={14} strokeWidth={2.3} />}
         >
           <select
             className="izk-field izk-no-drag h-[32px] w-[152px] py-0 text-[11.5px]"
@@ -689,7 +694,7 @@ export function SettingsTab() {
         <Row
           label="Cursor trail"
           hint="A glowing trail behind the hand. Zero turns it off."
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<MousePointer2 size={14} strokeWidth={2.3} />}
         >
           <Slider
             value={settings.trail_length}
@@ -721,7 +726,7 @@ export function SettingsTab() {
         <Row
           label="Auto-save flows"
           hint="Every committed chain lands in the library."
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<Save size={14} strokeWidth={2.3} />}
         >
           <Toggle checked={settings.autosave_flows} onChange={(v) => patch({ autosave_flows: v })} />
         </Row>
@@ -781,7 +786,7 @@ export function SettingsTab() {
         <Row
           label="Glass backdrop"
           hint="Acrylic blurs hardest; Mica is calmer and cheaper on battery."
-          icon={<Sparkles size={14} strokeWidth={2.3} />}
+          icon={<Layers size={14} strokeWidth={2.3} />}
         >
           <Segmented<BackdropMode>
             size="sm"

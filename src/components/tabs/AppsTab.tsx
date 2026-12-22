@@ -8,7 +8,7 @@ import { MoneyCard } from "../MoneyCard";
 import { QuietHoursRow } from "../QuietHoursRow";
 import { JumpBar } from "../JumpBar";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bell, CheckCircle2, Copy, Download, ExternalLink, Loader2, Plus, RefreshCw, Search, Sparkles, Trash2, Workflow, X } from "lucide-react";
+import { Bell, CheckCircle2, Copy, Download, ExternalLink, Loader2, Plus, RefreshCw, Search, Trash2, Workflow, X, Settings2, Send } from "lucide-react";
 import { AppsCard } from "../AppsCard";
 import { Row, Section, Toggle, cx } from "../ui";
 import { useIzuki } from "../../lib/store";
@@ -284,7 +284,7 @@ export function AppsTab() {
         { label: "🏢 Empire", id: "apps-empire" },
         { label: "💰 Money", id: "apps-money" },
         { label: "✍️ Writing style", id: "apps-style" },
-        { label: "✨ My Skills", id: "apps-skills" },
+        { label: "My Skills", id: "apps-skills" },
         { label: "🔔 Heads-ups", id: "apps-headsups" },
         { label: "⚡ Automations", id: "apps-n8n" },
       ]} />
@@ -293,7 +293,7 @@ export function AppsTab() {
         onClick={() => openSetup(true)}
         className="izk-no-drag flex items-center gap-3 rounded-[18px] border border-izk-violet/35 bg-izk-violet/10 p-3 text-left transition-colors hover:bg-izk-violet/16"
       >
-        <Sparkles size={18} className="shrink-0 text-izk-violet" />
+        <Settings2 size={18} className="shrink-0 text-izk-muted" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-semibold text-izk-ink">Quick setup</span>
           <span className="block text-[11px] leading-snug text-izk-muted">See what's connected and add the rest in a tap or two.</span>
@@ -604,7 +604,7 @@ export function AppsTab() {
             }}
             className="izk-pill izk-no-drag h-[28px] px-3 text-[11.5px]"
           >
-            <Sparkles size={12} strokeWidth={2.4} /> Send a test
+            <Send size={12} strokeWidth={2.4} /> Send a test
           </button>
           {tested && <span className="text-[11px] text-izk-teal">Sent — check your notifications.</span>}
         </div>

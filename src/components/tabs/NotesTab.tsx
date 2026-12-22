@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Brain, Check, CheckSquare, ChevronDown, ChevronRight, Copy, FolderTree, Loader2, MessageSquare, MoreHorizontal, Search, Sparkles, Square, Trash2, Wand2, X } from "lucide-react";
+import { BookOpen, Brain, Check, CheckSquare, ChevronDown, ChevronRight, Copy, FolderTree, Loader2, MessageSquare, MoreHorizontal, Search, Square, Trash2, X, ListOrdered, FileText, Layers, Camera } from "lucide-react";
 import { rank } from "../../lib/search";
 import { api, on } from "../../lib/ipc";
 import type { Note, NoteLink, NoteLinks } from "../../lib/types";
@@ -344,7 +344,7 @@ export function NotesTab() {
         hint="Study notes from any page, PDF or quiz — kept on this PC. Say “take notes on this” anywhere, or tap below."
       >
         <button type="button" disabled={!!busy} onClick={() => void capture()} className="izk-btn-primary flex w-full items-center justify-center gap-2 py-2.5 text-[13px] disabled:opacity-60">
-          {busy === "capture" ? <Loader2 size={15} className="animate-spin" /> : <Wand2 size={15} />}
+          {busy === "capture" ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
           {busy === "capture" ? "Reading your screen…" : "Take notes from my screen"}
         </button>
         <div className="mt-2">
@@ -432,7 +432,7 @@ export function NotesTab() {
                         onClick={() => void studySubject(g.subject, g.notes, "recap")}
                         className="izk-pill flex items-center gap-1 px-2 py-0.5 text-[11px]"
                       >
-                        <Sparkles size={11} /> Recap every chapter
+                        <ListOrdered size={11} /> Recap every chapter
                       </button>
                       <button
                         type="button"
@@ -483,9 +483,9 @@ export function NotesTab() {
                       onClose={() => setMenu(null)}
                       items={[
                         { icon: <BookOpen size={13} />, label: "Open", run: () => setOpen(n.id) },
-                        { icon: <Sparkles size={13} />, label: "Summarise", run: () => summarise([n]) },
+                        { icon: <FileText size={13} />, label: "Summarise", run: () => summarise([n]) },
                         { icon: <Brain size={13} />, label: "Quiz me", run: () => void api.notesFocus(n.id, true).then(() => sendChatCommand(`Quiz me on these notes — one question at a time, and tell me if I'm right:\n\n${bodyOf(n)}`)).catch((e) => setError(e instanceof Error ? e.message : String(e))) },
-                        { icon: <Sparkles size={13} />, label: "Explain in 60 seconds", run: () => void sendChatCommand(`Explain these notes in about 60 seconds of reading: simple words, the 3 ideas that matter most, and one real-life example. Say which parts come from the notes and which are your own examples.\n\n${bodyOf(n)}`) },
+                        { icon: <MessageSquare size={13} />, label: "Explain in 60 seconds", run: () => void sendChatCommand(`Explain these notes in about 60 seconds of reading: simple words, the 3 ideas that matter most, and one real-life example. Say which parts come from the notes and which are your own examples.\n\n${bodyOf(n)}`) },
                         { icon: <BookOpen size={13} />, label: "Teach me like a beginner", run: () => void sendChatCommand(`Teach me these notes like I'm a complete beginner, step by step (about 5 minutes): an everyday analogy for each idea, then a quick question to check I understood before moving on. Keep to what the notes say; label anything you add.\n\n${bodyOf(n)}`) },
                         { icon: <Copy size={13} />, label: "Copy text", run: () => copy([n]) },
                         { icon: <Check size={13} />, label: "Select…", run: () => setPicked(new Set([n.id])) },
@@ -614,7 +614,7 @@ function NoteView({ note, onBack, onChanged, onOpen, notes }: { note: Note; onBa
       )}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Tool icon={<Sparkles size={15} />} label={note.cards.length ? "New cards" : "Flashcards"} busy={busy} onClick={() => void makeCards()} />
+        <Tool icon={<Layers size={15} />} label={note.cards.length ? "New cards" : "Flashcards"} busy={busy} onClick={() => void makeCards()} />
         <Tool
           icon={<Brain size={15} />}
           label="Quiz me"
