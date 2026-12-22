@@ -5,3 +5,6 @@ words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
 
 - Edit your last message, like ChatGPT: the pencil next to it on the Talk tab (or More → Edit my question on the phone) puts your words back in the box and takes that question and its answer out, so you can fix it and send again. [Claude]
+
+- "What timers do I have?" and "what reminders do I have?" get the real list (PC, phone, Discord), instead of the chat guessing. [Claude]
+- In the Team room, Izuki can't claim it checked, tested or finished something it never ran ("I've finished the checks… no bugs"): a reply like that is rewritten honestly, or it says plainly it hasn't run it. [Claude]

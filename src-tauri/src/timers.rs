@@ -45,6 +45,8 @@ pub enum Ask {
     Start { secs: u64, label: String },
     Cancel(Option<String>),
     Left(Option<String>),
+    /// "What timers do I have?"
+    List,
 }
 
 /// What a timer request wants, or None when it isn't one.
@@ -58,6 +60,9 @@ pub fn parse(said: &str) -> Option<Ask> {
     let label = label_in(s);
     if ["cancel", "stop", "delete", "remove", "clear", "turn off"].iter().any(|w| s.starts_with(w) || s.contains(&format!(" {w} "))) {
         return Some(Ask::Cancel(label));
+    }
+    if ["what timer", "which timer", "my timers", "any timer", "list timer", "list my timer", "show my timer", "timers running", "timers do i have"].iter().any(|w| s.contains(w)) {
+        return Some(Ask::List);
     }
     if s.contains("how long") || s.contains("how much time") || s.contains("left on") || s.contains("time left") {
         return Some(Ask::Left(label));
@@ -210,6 +215,19 @@ pub fn run(app: &AppHandle, ask: Ask) -> String {
             }
             None => "There's no timer running.".into(),
         },
+        Ask::List => {
+            let now = Instant::now();
+            let mut running: Vec<Timer> = TIMERS.lock().iter().filter(|x| x.ends > now).cloned().collect();
+            running.sort_by_key(|x| x.ends);
+            if running.is_empty() {
+                return "There's no timer running.".into();
+            }
+            running
+                .iter()
+                .map(|t| format!("⏲️ {}: {} left", capital(t.label.trim_end_matches(" timer")), pretty(t.ends.saturating_duration_since(now).as_secs())))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
         Ask::Left(label) => match find(&label) {
             Some(t) => format!("{} left on the {}.", pretty(t.ends.saturating_duration_since(Instant::now()).as_secs()), t.label.trim_end_matches(" timer")),
             None => "There's no timer running.".into(),
@@ -236,6 +254,8 @@ mod tests {
         assert_eq!(parse("timer half an hour"), Some(Ask::Start { secs: 1800, label: "30 minutes timer".into() }));
         assert_eq!(parse("cancel the pasta timer"), Some(Ask::Cancel(Some("Pasta".into()))));
         assert_eq!(parse("how long is left on the timer"), Some(Ask::Left(None)));
+        assert_eq!(parse("what timers do i have"), Some(Ask::List));
+        assert_eq!(parse("any timers running?"), Some(Ask::List));
         assert_eq!(parse("open notepad"), None);
         assert_eq!(parse("what is a timer in electronics"), None);
         assert_eq!(pretty(750), "12 minutes 30 seconds");
