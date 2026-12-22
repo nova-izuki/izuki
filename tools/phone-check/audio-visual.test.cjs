@@ -68,7 +68,7 @@ check(/#live\[data-orb="listening"\] \.live-wave \{[^}]*height: clamp\(72px, 24v
 check(/#live\[data-orb="listening"\] \.live-wave \{ height: 38px; \}/.test(index), "the listening flow shrinks with the short-screen rule");
 check(/#live\[data-orb="listening"\] \.live-wave \{ width: min\(58vw, 320px\); height: 22px; margin: 0; \}/.test(index), "the listening flow fits a landscape or keyboard-up screen");
 check(/#live\[data-orb="listening"\] #live-orb \{ width: 46px; height: 46px; \}/.test(index), "the listening stop key shrinks on a very short screen");
-check(/live-wave"\)\.onclick = tapTalk/.test(index), "tapping the flow finishes the listen like the orb");
+check(/live-wave"\)\.onclick = \(\) => \{ if \(orbState === "listening"\) tapTalk\(\); \};/.test(index), "tapping the flow finishes the listen like the orb, and never starts the mic");
 check(/syncNativeLevelWatch/.test(index) && /!document\.hidden/.test(index), "the native meter is off while the page is hidden");
 check(/source === "mic" && orbState === "listening"/.test(index) && /source === "voice" && orbState === "speaking"/.test(index), "the page routes each source only to its state");
 check(/min\(84vw, 440px\)/.test(index) && /max-height: 680px/.test(index) && /max-width: 360px/.test(index), "the ribbon is responsive at narrow and short sizes");

@@ -4089,6 +4089,8 @@
     if (!turnOpen()) turnStart(turnSource);
     if (said && !audio) turnMark("words");
     if (busy || (!said && !audio && !files.length)) return;
+    // A new question is the person picking the call back up: a parked call listens again after the answer.
+    waitingForTap = false;
     if (said && !audio) {
       if (lastAsked && continuesPrevious(lastAsked, said, Date.now() - lastAskAt)) said = joinContinued(lastAsked, said);
       lastAsked = said;
@@ -4234,7 +4236,7 @@
         }
         return;
       }
-      if (!said) { setOrb(""); if (talking) listen(); return; }
+      if (!said) { setOrb(""); if (talking) listenOrPark(); return; }
       liveHeard(said);
       return ask(said);
     }
@@ -5665,7 +5667,26 @@
   /** What useRecorder was before a headset asked for recording (put back on the way out). */
   let recorderBefore = null;
   /** Anything heard in this listening session? A tap before words is "talk", not "done". */
-  let heardInListen = false, listenStartedAt = 0;
+  let heardInListen = false, listenStartedAt = 0, stopTapped = false;
+  // The call rests until a tap: the mic is put down (a recognizer that is
+  // stopped is detached first, so its late end can't touch the next one) and
+  // any native result still on its way is dropped. listen() won't run again
+  // until a tap clears waitingForTap.
+  function parkCall() {
+    earSeq++;
+    waitingForTap = true;
+    missed = 0;
+    if (window.IzukiNative?.canListen?.()) void window.IzukiNative.stopListening();
+    if (recog) { recog.onend = recog.onresult = recog.onerror = null; try { recog.abort(); } catch {} recog = null; }
+    liveHeard("");
+    setOrb("");
+    setStatus("Tap the orb when you want to talk.");
+  }
+  /** After a turn that heard nothing: the stop key's tap parks, otherwise listen on. */
+  function listenOrPark() {
+    if (stopTapped) { stopTapped = false; return parkCall(); }
+    listen();
+  }
 
   function stopTalking(message) {
     talking = false;
@@ -5689,10 +5710,10 @@
   }
 
   function listen() {
-    if (!talking || busy || manualPlayback) return;
+    if (!talking || busy || manualPlayback || waitingForTap) return;
     if (!turnOpen()) turnStart(turnSource);
     heardInListen = false;
-    waitingForTap = false;
+    stopTapped = false;
     listenStartedAt = Date.now();
     // A wake whose own audio was unavailable leaves a voice check pending.
     // Recognized text alone cannot prove the speaker, so force a recording
@@ -5727,7 +5748,7 @@
     recog.onerror = (e) => { failed = e.error; if (e.error !== "no-speech" && e.error !== "aborted") note("speech recognition: " + e.error); };
     recog.onend = () => {
       recog = null;
-      if (!talking || waitingForTap) return;
+      if (!talking) return;
       if (failed === "not-allowed") return stopTalking("Allow the microphone for Izuki, then tap Call again.");
       if (["service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(failed)) {
         if (canHear()) { useRecorder = true; return record(); }
@@ -6017,10 +6038,10 @@
       // Nobody spoke: just keep listening (a hands-free call, in a headset
       // above all, is mostly quiet; saying "I didn't catch that" every 15 s
       // was wrong). Words that came out as nothing are worth saying.
-      if (discard) return listen();
-      if (!chunks.length) { liveHeard("I didn't catch that — say it again."); return listen(); }
+      if (discard) return listenOrPark();
+      if (!chunks.length) { if (stopTapped) return listenOrPark(); liveHeard("I didn't catch that — say it again."); return listen(); }
       const blob = new Blob(chunks, { type: chunks[0].type || type || "audio/mp4" });
-      if (blob.size < 2500) { liveHeard("I didn't hear words — try again."); return listen(); } // a tap or a cough, not words
+      if (blob.size < 2500) { if (stopTapped) return listenOrPark(); liveHeard("I didn't hear words — try again."); return listen(); } // a tap or a cough, not words
       setOrb("thinking");
       const b64 = await blobToB64(blob);
       ask("", { type: (blob.type || "audio/mp4").split(";")[0], b64 });
@@ -6297,7 +6318,8 @@
   // off, or say you've finished talking.
   const tapTalk = () => {
     if (orbState === "speaking") { hush(); return; }
-    if (recorder) { try { recorder.stop(); } catch {} return; }
+    // Recording: a tap finishes the turn; if it held no words, the call parks.
+    if (recorder) { stopTapped = true; try { recorder.stop(); } catch {} return; }
     // A tap that lands just as listening starts is the person tapping to talk,
     // not to finish. After that the stop key in the orb's place ends the listen,
     // words or not.
@@ -6309,19 +6331,9 @@
     // The stop key before any words: put the mic down and wait for a tap, the
     // same rest a quiet call reaches. (Stopping the recognizer instead just
     // started it again on the web, and Android ignored an empty stop.)
-    if (talking && !busy && orbState === "listening" && !heardInListen) {
-      earSeq++; // a native result still on its way is dropped
-      waitingForTap = true;
-      missed = 0;
-      if (window.IzukiNative?.canListen?.()) void window.IzukiNative.stopListening();
-      try { recog?.abort(); } catch {}
-      liveHeard("");
-      setOrb("");
-      setStatus("Tap the orb when you want to talk.");
-      return;
-    }
-    // Parked (after a quiet spell or the stop key): a tap listens again.
-    if (talking && !busy && waitingForTap) { setStatus(""); turnSource = "tap"; listen(); return; }
+    if (talking && !busy && orbState === "listening" && !heardInListen) return parkCall();
+    // Parked (after a quiet spell or the stop key): a tap on the orb listens again.
+    if (talking && !busy && waitingForTap) { waitingForTap = false; setStatus(""); turnSource = "tap"; listen(); return; }
     if (window.IzukiNative?.canListen?.() && useNativeEars) {
       // Waiting after a quiet spell: listen now. Listening: "I'm done", the words so far count.
       if (talking && !busy && (waitingForTap || orbState !== "listening")) { setStatus(""); turnSource = "tap"; listen(); return; }
@@ -6331,7 +6343,8 @@
     try { recog?.stop(); } catch {}
   };
   $("live-orb").onclick = tapTalk;
-  $("live-wave").onclick = tapTalk;
+  // The flow only shows while listening: there it is the stop key, never a way to start the mic.
+  $("live-wave").onclick = () => { if (orbState === "listening") tapTalk(); };
   $("read-aloud").classList.toggle("on", readAloud);
   $("read-aloud").onclick = () => {
     readAloud = !readAloud;
