@@ -140,14 +140,31 @@ fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
         if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{} min", m.max(1)) }
     };
     // One thing asked about: "on YouTube".
-    if let Some((name, secs)) = totals.iter().find(|(k, _)| s.contains(&k.to_lowercase())) {
+    if let Some((name, secs)) = totals.iter().find(|(k, _)| mentions(s, k)) {
         return format!("You've spent {} on {name} {when}.", pretty(*secs));
+    }
+    // A known app or site was asked about, with no time counted for it.
+    if let Some(name) = SITES.iter().map(|(_, n)| *n).chain(APPS.iter().map(|(_, n)| *n)).find(|n| mentions(s, n)) {
+        return format!("You haven't spent any time on {name} {when}.");
     }
     let total: u64 = totals.values().sum();
     let mut v: Vec<(&String, &u64)> = totals.iter().collect();
     v.sort_by(|a, b| b.1.cmp(a.1));
     let top: Vec<String> = v.iter().take(3).map(|(k, secs)| format!("{k} {}", pretty(**secs))).collect();
     format!("{} on the PC {when} — most of it on {}.", pretty(total).replace("min", "minutes"), top.join(", "))
+}
+
+/// Does the question name this app or site as its own word, not inside
+/// another word? "X" must not match "texting"; "Word" must not match "wordle".
+fn mentions(s: &str, name: &str) -> bool {
+    let needle = name.to_lowercase();
+    if needle.is_empty() { return false; }
+    s.match_indices(&needle).any(|(at, m)| {
+        let before = s[..at].chars().next_back();
+        let after = s[at + m.len()..].chars().next();
+        let edge = |c: Option<char>| c.is_none_or(|ch| !ch.is_alphanumeric());
+        edge(before) && edge(after)
+    })
 }
 
 #[cfg(test)]
@@ -168,5 +185,20 @@ mod tests {
         t.insert("Word".to_string(), 1800);
         assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You've spent 1 h 30 min on YouTube today.");
         assert!(answer_from(&t, "screen time", "today").starts_with("2 h 0 minutes on the PC today — most of it on YouTube"));
+    }
+
+    #[test]
+    fn names_match_only_as_whole_words() {
+        let mut t = BTreeMap::new();
+        t.insert("X".to_string(), 600);
+        t.insert("Word".to_string(), 1800);
+        assert_eq!(answer_from(&t, "how long was i on x today", "today"), "You've spent 10 min on X today.");
+        let texting = answer_from(&t, "how long was i on texting today", "today");
+        assert!(texting.contains("on the PC today"), "{texting}");
+        assert!(!texting.starts_with("You've spent"), "{texting}");
+        let wordle = answer_from(&t, "how long did i spend on wordle today", "today");
+        assert!(wordle.contains("on the PC today"), "{wordle}");
+        assert!(!wordle.starts_with("You've spent"), "{wordle}");
+        assert_eq!(answer_from(&t, "how long was i on youtube today", "today"), "You haven't spent any time on YouTube today.");
     }
 }

@@ -1,4 +1,5 @@
 import { findFeatures, openFeature } from "./FeatureFinder";
+import { ForgetRecallButton } from "./ForgetRecallButton";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -374,10 +375,12 @@ export function TalkToIzuki() {
           <Toggle checked={settings.recall_enabled} onChange={(v) => patch({ recall_enabled: v })} />
         </Row>
         {settings.recall_enabled && (
-          <div className="-mt-1 flex justify-end">
-            <button type="button" className="izk-pill izk-no-drag px-2.5 py-1 text-[11px]" onClick={() => void api.recallForget()}>
-              Forget everything Recall noted
-            </button>
+          <div className="-mt-1 flex items-center justify-end gap-2">
+            <ForgetRecallButton
+              label="Forget everything Recall noted"
+              className="izk-pill izk-no-drag px-2.5 py-1 text-[11px] disabled:opacity-50"
+              noteBeside
+            />
           </div>
         )}
         <Group>Desktop chat and action hand</Group>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type AccountHealth, type ActionEntry, type MyDataSummary } from "../lib/ipc";
 import { useIzuki, type TabId } from "../lib/store";
 import { jumpTo } from "./JumpBar";
+import { ForgetRecallButton } from "./ForgetRecallButton";
 import { Badge, Section, Toggle, cx } from "./ui";
 import type { Settings } from "../lib/types";
 
@@ -26,6 +27,8 @@ type AccessRow = {
   /** …or a state to read, and where to change it. */
   status?: ReactNode;
   manage?: { id: string; tab?: TabId };
+  /** A small action or note under the detail ("Forget what Recall noted"). */
+  extra?: ReactNode;
 };
 
 /** How many keys are saved, by name (never the keys themselves). */
@@ -77,7 +80,13 @@ export function AccessCard() {
         { icon: "🎙️", label: "Listens for “Hey Izuki”", detail: "The wake word is heard on this PC. Nothing leaves it until you talk to Izuki; the talk key works either way.", on: settings.voice_wake_enabled, set: (v) => patch({ voice_wake_enabled: v }) },
         { icon: "☁️", label: "Sharper hearing", detail: "Sends what you say to Google Gemini or Groq to turn it into text. Off: understood on this PC only.", on: settings.cloud_ears, set: (v) => patch({ cloud_ears: v }) },
         { icon: "🖥️", label: "Your screen", detail: "A picture of your screen goes to the AI you chose, only when you ask Izuki to look or do something on it.", status: <Badge tone="good">Only when you ask</Badge>, manage: { id: "settings-brain" } },
-        { icon: "🕘", label: "Recall", detail: "Notes the titles of windows you had open, on this PC for a week, so “what was that site this morning?” works. Never private or sign-in windows.", on: settings.recall_enabled, set: (v) => patch({ recall_enabled: v }) },
+        { icon: "🕘", label: "Recall", detail: "Notes the titles of windows you had open, on this PC for a week, so “what was that site this morning?” works. Never private or sign-in windows.", on: settings.recall_enabled, set: (v) => patch({ recall_enabled: v }),
+          extra: settings.recall_enabled ? (
+            <ForgetRecallButton
+              label="Forget what Recall noted"
+              className="izk-no-drag mt-1 block text-[10.5px] font-medium text-izk-teal hover:underline disabled:opacity-50"
+            />
+          ) : undefined },
         { icon: "⏱️", label: "Screen time", detail: "Counts minutes per app and big site (names only, this PC, two weeks).", on: settings.screen_time_enabled, set: (v) => patch({ screen_time_enabled: v }) },
         { icon: "📷", label: "Camera (Hand and Eye control)", detail: "Your camera, on this PC only, while Hand or Eye control is on. No picture is saved or sent.", on: settings.air_enabled, set: (v) => (v ? void api.airArm().catch(() => undefined).finally(() => patch({ air_enabled: true })) : patch({ air_enabled: false })), manage: { id: "settings-air" } },
       ],
@@ -140,6 +149,7 @@ export function AccessCard() {
                         Change it →
                       </button>
                     )}
+                    {r.extra}
                   </span>
                   <span className="shrink-0 pt-0.5">{r.set ? <Toggle checked={!!r.on} onChange={r.set} label={r.label} /> : r.status}</span>
                 </li>
