@@ -80,6 +80,9 @@ const shot = async (name) => {
 
     // 1. Notch look: the small live card names the recording and its timer.
     await wait(`/Recording your screen/.test(document.querySelector('.izk-notch-mini')?.innerText || '')`);
+    const notch = await evaluate(`(() => { const m = document.querySelector('.izk-notch-mini'); return { ring: !!m.querySelector('.izk-notch-ring'), clock: !!m.querySelector('.izk-notch-mini-clock') }; })()`);
+    assert.equal(notch.ring, false, `the notch card shows the recording, not a fake task progress ring: ${JSON.stringify(notch)}`);
+    assert.equal(notch.clock, true, `the notch keeps the clock while recording: ${JSON.stringify(notch)}`);
     const mini = await evaluate(`({ text: document.querySelector('.izk-notch-mini').innerText, label: document.querySelector('.izk-notch-mini').getAttribute('aria-label') })`);
     assert.match(mini.text, /Recording your screen/, `the notch shows the recording: ${JSON.stringify(mini)}`);
     assert.match(mini.text, /Screen video · 42 s/, `the notch shows the timer: ${JSON.stringify(mini)}`);
@@ -92,6 +95,15 @@ const shot = async (name) => {
     assert.match(pill.text, /RECORDING YOUR SCREEN · 42 s/, `the pill shows the recording and timer: ${JSON.stringify(pill)}`);
     await pause(400);
     await shot('screen-recording-pill.jpg');
+
+    // 2b. Fullscreen (a video, game or slideshow) keeps the recording pill on screen.
+    await evaluate(`window.mockFullscreen = true`);
+    await pause(3200);
+    const full = await evaluate(`(() => { const el = [...document.querySelectorAll('.izk-island')].find((n) => /RECORDING YOUR SCREEN/.test(n.innerText || '')); if (!el) return null; const r = el.getBoundingClientRect(); return { text: el.innerText, inView: r.top >= 0 && r.bottom <= innerHeight && r.width > 0 }; })()`);
+    assert(full && full.inView, `the recording pill stays visible and in view in fullscreen: ${JSON.stringify(full)}`);
+    await shot('screen-recording-fullscreen.jpg');
+    await evaluate(`window.mockFullscreen = false`);
+    await pause(3200);
 
     // 3. Open the Island from the notch: Stop recording is the first quick tile.
     const quickLabels = `['Stop recording', 'Explain', 'Read this', '5 min', 'Focus', 'Brief me', 'Summarize', 'Translate', 'Later', 'Email', 'Screenshot', 'Boost', 'More', 'Less']`;

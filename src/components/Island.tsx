@@ -715,7 +715,9 @@ export function Island({
   const palAway = quiet || status.fullscreen || orb !== "hidden";
 
   const dancing = !!media?.playing;
-  if (status.fullscreen && !open) return null;
+  // Fullscreen hides the resting Island, but a running screen recording stays
+  // on screen so you can see it and stop it.
+  if (status.fullscreen && !open && status.recording == null) return null;
 
   const scale = islandScale(size);
   const fitted = fitIslandPosition(position, scale);
@@ -948,6 +950,9 @@ function readMiniStep(...parts: (string | null | undefined)[]): MiniStep | null 
 }
 
 /** The compact notch's one-line status, built only from real Island events. */
+/** "42 s" under a minute, "3 min" after (whole minutes). */
+const fmtLen = (secs: number) => (secs >= 60 ? Math.floor(secs / 60) + " min" : secs + " s");
+
 function notchMiniCopy(live: Live, doing: string | null, thinking: boolean): {
   line: string;
   meta: string;
@@ -994,7 +999,8 @@ function notchMiniCopy(live: Live, doing: string | null, thinking: boolean): {
     case "lecture":
       return { line: live.title, meta: `Recording · ${Math.floor(live.secs / 60)} min`, active: true, alert: false, done: false, step: null };
     case "recording":
-      return { line: "Recording your screen", meta: live.secs >= 60 ? "Screen video · " + Math.floor(live.secs / 60) + " min" : "Screen video · " + live.secs + " s", active: true, alert: false, done: false, step: null };
+      // The timer is on the card itself: no fake "Task in progress" ring; keep the clock.
+      return { line: "Recording your screen", meta: "Screen video · " + fmtLen(live.secs), active: false, alert: false, done: false, step: null };
     case "remote":
       return { line: live.device || "Your phone", meta: live.controlling ? "Controlling this PC" : "Viewing your screen", active: false, alert: false, done: false, step: null };
     case "suggest":
@@ -1192,7 +1198,7 @@ function Compact({ live, dancing, wave = "auto", calm = false, listen = false }:
             <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-black/60" />
           </span>
           <span className="max-w-[300px] truncate text-[13px] font-semibold tracking-wide text-white/95">
-            RECORDING YOUR SCREEN · {live.secs >= 60 ? Math.floor(live.secs / 60) + " min" : live.secs + " s"}
+            RECORDING YOUR SCREEN · {fmtLen(live.secs)}
           </span>
         </>
       );
@@ -2037,13 +2043,13 @@ function QuickGrid({ onDone, recording = false }: { onDone: () => void; recordin
               }}
               className={
                 tile +
-                (q.label === "Stop recording"
-                  ? "bg-rose-500/25 text-white ring-1 ring-rose-400/60 hover:bg-rose-500/35"
-                  : running
+                (running
                   ? "animate-pulse bg-cyan-400/25 text-white ring-1 ring-cyan-300/70"
                   : done
                     ? "bg-emerald-400/20 text-white ring-1 ring-emerald-300/50"
-                    : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12]")
+                    : q.label === "Stop recording"
+                      ? "bg-rose-500/25 text-white ring-1 ring-rose-400/60 hover:bg-rose-500/35"
+                      : "bg-white/[0.06] text-white/75 hover:bg-white/[0.12]")
               }
             >
               <span className="text-[16px] leading-none">{running ? "⏳" : done ? "✓" : q.icon}</span>

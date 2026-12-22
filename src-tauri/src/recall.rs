@@ -167,7 +167,11 @@ fn hour_asked(s: &str) -> Option<u64> {
     // Words lose punctuation ("at 3 am?" → "am") so am/pm is seen; 12 am is 0, 12 pm is 12.
     let words: Vec<String> = s
         .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| c.is_ascii_punctuation() && c != ':').to_lowercase())
+        .map(|w| {
+            // "a.m." / "p.m." keep an inner dot after trimming: drop it too ("a.m" → "am").
+            let t = w.trim_matches(|c: char| c.is_ascii_punctuation() && c != ':').to_lowercase();
+            if t == "a.m" || t == "p.m" || t.ends_with("a.m") || t.ends_with("p.m") { t.replace('.', "") } else { t }
+        })
         .collect();
     for (i, w) in words.iter().enumerate() {
         if w == "at" || w == "around" {
@@ -237,5 +241,7 @@ mod tests {
         assert_eq!(hour_asked("at 12 pm"), Some(12));
         assert_eq!(hour_asked("at 3 am?"), Some(3));
         assert_eq!(hour_asked("at 3 pm"), Some(15));
+        assert_eq!(hour_asked("at 12 a.m.?"), Some(0));
+        assert_eq!(hour_asked("at 3 p.m."), Some(15));
     }
 }
