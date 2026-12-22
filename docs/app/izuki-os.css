@@ -1219,6 +1219,11 @@ html.izos .update-bar {
   color: var(--os-on-grad);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
+/* Its buttons were white-on-colour; on the light key they take its dark ink. */
+html.izos .update-open,
+html.izos .update-close { color: var(--os-on-grad); }
+html.izos .update-open { border-color: rgba(11, 12, 16, 0.28); background: rgba(11, 12, 16, 0.06); }
+html.izos .update-close { background: rgba(11, 12, 16, 0.08); }
 
 html.izos:has(#sheet:not([hidden])) .update-bar,
 html.izos:has(.tools-sheet:not([hidden])) .update-bar,

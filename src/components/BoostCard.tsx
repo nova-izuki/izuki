@@ -320,7 +320,7 @@ export function BoostCard() {
           className="h-full rounded-full transition-all duration-700"
           style={{
             width: `${Math.max(2, value)}%`,
-            background: value >= 88 ? "#f87171" : value >= 70 ? "#fbbf24" : "rgb(var(--izk-a))",
+            background: value >= 88 ? "#f87171" : value >= 70 ? "#fbbf24" : "rgba(238, 240, 244, 0.86)",
           }}
         />
       </div>

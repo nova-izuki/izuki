@@ -8,7 +8,7 @@
   --nova-obsidian: #070b16;
   --nova-glass: #141d32;
   --nova-mint: rgb(var(--izk-c));
-  --nova-accent-ink: rgb(var(--izk-on-c, 8, 17, 31));
+  --nova-accent-ink: rgb(var(--izk-on-a, 8, 17, 31));
   --nova-aurora: #9d99f5;
   --nova-pearl: #eef3ff;
   --nova-warn: #ff8a7a;
