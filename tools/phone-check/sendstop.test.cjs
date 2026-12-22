@@ -1,5 +1,5 @@
 // What a press of the send button means while Izuki is still answering: Send
-// when something is typed (that message replaces the answer), Stop only when
+// when something is typed (that message waits its turn), Stop only when
 // the box and the attachments are empty. Pure rule from docs/app/index.html.
 // The bug this pins: the button was Stop whenever a request ran, so typing the
 // next message and pressing send stopped the reply, dropped the words and said
@@ -29,13 +29,13 @@ test("working and nothing typed: the button is Stop", () => {
   assert.equal(sendPress(true, false), "stop");
 });
 
-test("working with a message typed: send that message, never stop", () => {
-  assert.equal(sendPress(true, true), "replace");
+test("working with a message typed: it waits its turn, never stops the answer", () => {
+  assert.equal(sendPress(true, true), "queue");
   assert.notEqual(sendPress(true, true), "stop");
 });
 
 test("an attachment counts as something to send", () => {
-  assert.equal(sendPress(true, true), "replace");
+  assert.equal(sendPress(true, true), "queue");
 });
 
 console.log(`\nsendstop.test.cjs: ${passed} passed`);

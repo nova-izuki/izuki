@@ -740,7 +740,7 @@ export function ChatTab() {
   const [documents, setDocuments] = useState<ChatAttachment[]>([]);
   /** Typed while Izuki was working: it goes as soon as the work stops, so a
    *  second thought during a lab isn't silently dropped. */
-  const [queued, setQueued] = useState<{ text: string; pics: string[]; docs: ChatAttachment[] } | null>(null);
+  const [queued, setQueued] = useState<{ text: string; pics: string[]; docs: ChatAttachment[] }[]>([]);
   const [fileError, setFileError] = useState("");
   /** "Typed it" / "couldn't type" after the keyboard button under the composer. */
   const [typedNote, setTypedNote] = useState<{ text: string; ok: boolean } | null>(null);
@@ -1476,13 +1476,13 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
 
   const shownRecent = searchSessions(recent, recentQuery);
 
-  // Pressing Enter while it's working stops the work and sends what you typed
-  // (see the composer). Nothing you type during a lab is lost, and the app
-  // doesn't sit there deaf until the task ends on its own.
+  // Pressing Enter while it's working queues what you typed (see the
+  // composer): each message goes in turn when it's free, like ChatGPT, and
+  // "Send now" stops the running job to get to it sooner.
   useEffect(() => {
-    if (busy || !queued) return;
-    const q = queued;
-    setQueued(null);
+    if (busy || !queued.length) return;
+    const [q, ...rest] = queued;
+    setQueued(rest);
     void send(q.text, false, false, q.pics, q.docs);
   }, [busy, queued, send]);
 
@@ -2144,14 +2144,19 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
               {notKept}
             </p>
           )}
-          {queued && (
-            <p role="status" className="mb-2 flex items-center gap-2 text-[11px] text-izk-muted">
-              <span className="min-w-0 truncate">Stopping, then sending: “{queued.text || "your files"}”</span>
-              <button type="button" onClick={() => setQueued(null)} className="shrink-0 underline">
-                Cancel
+          {queued.map((q, i) => (
+            <p key={i} role="status" className="mb-2 flex items-center gap-2 text-[11px] text-izk-muted">
+              <span className="min-w-0 truncate">Next: “{q.text || "your files"}”</span>
+              {i === 0 && busy && (
+                <button type="button" onClick={stop} className="shrink-0 underline">
+                  Send now
+                </button>
+              )}
+              <button type="button" onClick={() => setQueued((all) => all.filter((_, j) => j !== i))} className="shrink-0 underline">
+                Remove
               </button>
             </p>
-          )}
+          ))}
           <input
             ref={picker}
             type="file"
@@ -2211,13 +2216,12 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                     e.preventDefault();
                     if (readingNow.current || readingFiles) return;
                     if (busy) {
-                      // Interrupt: keep the words, stop what's running, send
-                      // this as soon as the stop lands.
+                      // Queue: keep the words, let the running job finish,
+                      // send this when it's free.
                       if (!draft.trim() && !pics.length && !documents.length) return;
-                      setQueued({ text: draft, pics, docs: documents });
+                      setQueued((all) => [...all, { text: draft, pics, docs: documents }]);
                       setDraft("");
                       clearAttachments();
-                      stop();
                       return;
                     }
                     if (dictation.listening || dictation.transcribing) {
@@ -2230,7 +2234,7 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 placeholder={dictation.listening ? "Listening… speak, or type here" : deep ? "What should I research?" : "Message Izuki"}
                 className="izk-field izk-chat-input izk-no-drag"
               />
-              {busy ? (
+              {busy && !draft.trim() && !pics.length && !documents.length ? (
                 <button
                   type="button"
                   onClick={stop}
@@ -2244,6 +2248,13 @@ ${PROVIDER_REFUSAL_NOTE}` : shown });
                 <button
                   type="button"
                   onClick={() => {
+                    if (busy) {
+                      // Typed while it works: it waits its turn.
+                      setQueued((all) => [...all, { text: draft, pics, docs: documents }]);
+                      setDraft("");
+                      clearAttachments();
+                      return;
+                    }
                     // Sending ends a listen first, so late words cannot land in
                     // the empty box after the message is already gone.
                     if (dictation.listening || dictation.transcribing) {

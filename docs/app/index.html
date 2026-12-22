@@ -332,6 +332,11 @@
   #send:not(:disabled) + #orb { display: none; }
   #attached { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
   #attached:empty { display: none; }
+  #queued { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+  #queued:empty { display: none; }
+  .queued { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.3); border-radius: 14px; padding: 5px 6px 5px 12px; font-size: 12.5px; }
+  .queued span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queued button { flex: none; border: 0; background: none; color: inherit; width: 28px; height: 28px; border-radius: 50%; }
   .att { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.3); border-radius: 14px; padding: 4px 6px 4px 4px; font-size: 12.5px; max-width: 100%; }
   .att img { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; }
   .att .ext { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--soft); font-size: 16px; }
@@ -868,6 +873,7 @@
       <button type="button" class="depth-opt" data-depth="deep" aria-pressed="false" title="Worked through, step by step">Deep</button>
     </div>
     <div id="attached"></div>
+    <div id="queued" aria-live="polite"></div>
     <div class="chat-wave" id="chat-wave" aria-hidden="true"><canvas id="chat-wave-canvas"></canvas></div>
     <form class="composer" id="form" autocomplete="off">
       <button id="clip" type="button" aria-label="Add a photo, screenshot or file" title="Add a photo, screenshot or file">
@@ -3790,13 +3796,43 @@
   // ---- what a press of the send button means (tested by tools/phone-check/sendstop.test.cjs) ----
   /**
    * "send" (ask it), "stop" (nothing typed: the button is Stop, so there is
-   * always a way out) or "replace" (something typed while the answer is still
-   * coming out: this message is the new question). It used to be Stop whenever
+   * always a way out) or "queue" (something typed while it works: it waits its
+   * turn and goes when Izuki is free, like ChatGPT). It used to be Stop whenever
    * a request ran, so typing the next message and pressing send stopped the
    * answer, dropped the words, and said "Stopped. I didn't finish that one."
    */
-  const sendPress = (working, typed) => (!working ? "send" : typed ? "replace" : "stop");
+  const sendPress = (working, typed) => (!working ? "send" : typed ? "queue" : "stop");
   // ---- end what a press of the send button means ----
+  /** Messages sent while Izuki works, sent in turn when it's free. */
+  let waiting = [];
+  // One waiting message in flight at a time: ask() awaits before it sets busy.
+  let draining = false;
+  function showQueued() {
+    const box = $("queued");
+    box.innerHTML = "";
+    waiting.forEach((w, i) => {
+      const row = document.createElement("div");
+      row.className = "queued";
+      const words = document.createElement("span");
+      words.textContent = "Next: " + (w.t || "your files");
+      const drop = document.createElement("button");
+      drop.type = "button";
+      drop.textContent = "✕";
+      drop.setAttribute("aria-label", "Don't send this one");
+      drop.onclick = () => { waiting.splice(i, 1); showQueued(); };
+      row.append(words, drop);
+      box.appendChild(row);
+    });
+  }
+  async function sendWaiting() {
+    if (busy || draining || !waiting.length) return;
+    draining = true;
+    const w = waiting.shift();
+    showQueued();
+    if (!attached.length && w.files.length) { attached = w.files; showAttached(); }
+    turnSource = "typed";
+    try { await ask(w.t); } finally { draining = false; refreshSend(); }
+  }
   const refreshSend = () => {
     // With words in the box the button stays Send, because that is what the
     // person means by pressing it; Stop is only for an empty box.
@@ -3807,6 +3843,8 @@
       send.innerHTML = stopping ? STOP_ICON : SEND_ICON;
       send.setAttribute("aria-label", stopping ? "Stop" : "Send");
     }
+    // Free again: the next waiting message goes (sendWaiting looks again).
+    if (!busy && !draining && waiting.length) setTimeout(sendWaiting, 300);
   };
   function showAttached() {
     const box = $("attached");
@@ -3917,11 +3955,6 @@
     answered();
     requestAbort = null;
     turnClose();
-  }
-  /** Run `fn` once nothing is in flight: a message sent over a running answer. */
-  function whenFree(fn, tries = 60) {
-    if (!busy) return fn();
-    if (tries > 0) setTimeout(() => whenFree(fn, tries - 1), 100);
   }
   const brainName = () => (thinksOnPc() ? "your PC" : usesGemini() ? "Gemini" : BRAINS[brain]?.name || "your AI");
   /** The words for a request that ended without an answer. */
@@ -6291,22 +6324,18 @@
   $("form").addEventListener("submit", (e) => {
     e.preventDefault();
     const t = text.value.trim();
-    const press = sendPress(busy, !!(t || attached.length));
+    const press = sendPress(busy || draining, !!(t || attached.length));
     // Nothing typed while it works: the button was Stop, so this is Stop.
     if (press === "stop") { endRequest("cancelled"); return; }
-    if (press === "replace") {
-      // A message typed over a running answer replaces it: the old request
-      // stops and this one goes as soon as the page lets go. It used to stop
-      // the answer and drop the message, then claim it had been stopped.
-      const files = attached.slice();
-      endRequest("replaced");
-      whenFree(() => {
-        if (text.value.trim() === t) { text.value = ""; text.style.height = "auto"; }
-        if (!attached.length && files.length) { attached = files; showAttached(); }
-        turnSource = "typed";
-        ask(t);
-        refreshSend();
-      });
+    if (press === "queue") {
+      // Typed while it works: this waits its turn, the running answer goes on.
+      waiting.push({ t, files: attached.slice() });
+      text.value = "";
+      text.style.height = "auto";
+      attached = [];
+      showAttached();
+      showQueued();
+      refreshSend();
       return;
     }
     if (!t && !attached.length) return;

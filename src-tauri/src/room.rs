@@ -154,7 +154,9 @@ fn answer(recent: &[Msg]) -> anyhow::Result<(String, Option<String>)> {
              write-up, a second opinion), bring it in yourself instead of guessing. For news, scores, \
              prices or anything recent, search first. Never share keys, passwords or the owner's personal \
              details; what you remember about the owner is for helping them, not for repeating to the \
-             other AIs.\n\nNow: {}.\n\n{}{}",
+             other AIs. Claude Code and Freebuff build and release Izuki: never say you built, fixed or \
+             released anything. Never promise to do something later: do it now with [DO: …], or say \
+             plainly what you can't do.\n\nNow: {}.\n\n{}{}",
             team_now(),
             chrono::Local::now().format("%A %-d %B %Y, %H:%M"),
             crate::chat::HONEST_RULE,
@@ -202,6 +204,11 @@ fn team_now() -> String {
 /// asked; when another AI asked, the owner says yes first (offers.rs).
 fn izuki_turn(app: &AppHandle, recent: &[Msg], asker: &Msg) {
     let owner = really_owner(asker);
+    // "Find bugs in Izuki and let Claude Code know": its own log, posted here.
+    if owner && crate::bugs::is_check_request(&asker.text) {
+        let _ = post(IZUKI, &crate::bugs::self_check(), true);
+        return;
+    }
     // "yes" to something Izuki offered: the companion does it, as if asked.
     if owner && crate::offers::is_yes(&asker.text) && crate::offers::pending().is_some() {
         return act(app, &asker.text);
@@ -228,6 +235,10 @@ fn izuki_turn(app: &AppHandle, recent: &[Msg], asker: &Msg) {
 /// (approvals and all), and say how it went.
 fn act(app: &AppHandle, request: &str) {
     eprintln!("[room] Izuki is doing what the owner asked");
+    if crate::bugs::is_check_request(request) {
+        let _ = post(IZUKI, &crate::bugs::self_check(), true);
+        return;
+    }
     let r = crate::companion::respond(app, request, false, &|_| {});
     let _ = post(IZUKI, &words_only(&r.text), true);
 }
@@ -405,10 +416,13 @@ pub fn ask_chatgpt(question: &str) -> Option<String> {
     answer.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
 }
 
-/// "Ask ChatGPT what a black hole is": (which AI, the question). Only a plain
-/// question: one about the screen ("what this means") or with more to do
-/// ("…and paste it in Word") stays a task on that AI's website.
-pub fn direct_ask(said: &str) -> Option<(&'static str, String)> {
+/// What's done with the answer after asking ("…and paste it in Word").
+const THEN_DO: [&str; 10] = [" and paste", " then paste", " and put", " then put", " and type", " then type", " and save", " then save", " and send", " then send"];
+
+/// "Ask ChatGPT for a poem and paste it in Notepad": (which AI, the question,
+/// what's done with the answer after). A question about the screen ("what
+/// this means") stays a task on that AI's website.
+fn parse_ask(said: &str) -> Option<(&'static str, String, Option<String>)> {
     let t = said.trim().to_lowercase().replace('’', "'");
     let t = t.trim_start_matches("hey izuki").trim_start_matches("hey nova").trim_start_matches([',', ' ']);
     let rest = t.strip_prefix("ask ")?;
@@ -416,16 +430,30 @@ pub fn direct_ask(said: &str) -> Option<(&'static str, String)> {
         .iter()
         .find_map(|(w, n)| rest.strip_prefix(w).map(|r| (*n, r)))?;
     let q = rest.trim_start_matches([',', ':', ' ']).trim_start_matches("to ").trim();
+    let (q, then) = match THEN_DO.iter().filter_map(|m| q.find(m)).min() {
+        // " and paste it in word" → "paste it in word"
+        Some(i) => (&q[..i], q[i..].trim_start().split_once(' ').map(|(_, r)| r.trim().to_string())),
+        None => (q, None),
+    };
     let words: Vec<&str> = q.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
     let on_screen = words.iter().any(|w| matches!(*w, "it" | "this" | "that" | "these" | "those" | "here" | "screen" | "page"));
-    let more_to_do = [" paste", " put ", " type ", " then ", " and send", " and save", " into "].iter().any(|w| q.contains(w));
-    (words.len() >= 2 && !on_screen && !more_to_do).then(|| (name, q.to_string()))
+    (words.len() >= 2 && !on_screen && !q.contains(" then ")).then(|| (name, q.trim().to_string(), then))
 }
 
-/// The owner asked that AI by name: its own app on this PC answers (talk-only,
-/// like the room). None when it isn't installed or couldn't answer, so the
-/// website task is still there.
-pub fn ask_named(name: &'static str, question: &str) -> Option<String> {
+/// "Ask ChatGPT what a black hole is": (which AI, the question), a plain question.
+pub fn direct_ask(said: &str) -> Option<(&'static str, String)> {
+    parse_ask(said).and_then(|(name, q, then)| then.is_none().then_some((name, q)))
+}
+
+/// "Ask ChatGPT for a poem and paste it in Notepad": (which AI, the question,
+/// what to do with the answer).
+pub fn ask_then(said: &str) -> Option<(&'static str, String, String)> {
+    parse_ask(said).and_then(|(name, q, then)| then.map(|t| (name, q, t)))
+}
+
+/// That AI's own app on this PC answers (talk-only, like the room). None when
+/// it isn't installed or couldn't answer, so the website task is still there.
+fn answer_of(name: &'static str, question: &str) -> Option<String> {
     if cfg!(test) {
         return None;
     }
@@ -433,7 +461,30 @@ pub fn ask_named(name: &'static str, question: &str) -> Option<String> {
     let answer = run(&program, &args, &format!("The owner asks you directly (not the team chat): {question}"))
         .map_err(|e| eprintln!("[room] {name} couldn't answer a direct question: {e}"))
         .ok()?;
-    Some(answer.trim().to_string()).filter(|t| !t.is_empty()).map(|t| format!("{name} says:\n\n{t}"))
+    Some(answer.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// The owner asked that AI by name: its answer, said as its own.
+pub fn ask_named(name: &'static str, question: &str) -> Option<String> {
+    answer_of(name, question).map(|t| format!("{name} says:\n\n{t}"))
+}
+
+/// Izuki's bug check, also posted in the Team room where Claude Code reads it.
+pub fn bug_check() -> String {
+    let report = crate::bugs::self_check();
+    match post(IZUKI, &report, true) {
+        Ok(_) => format!("{report}\n\nI posted this in the Team room for Claude Code."),
+        Err(_) => report,
+    }
+}
+
+/// The answer goes on the clipboard, and the screen task that uses it is
+/// returned ("paste it in Notepad", pasted, never retyped). None: the
+/// website task is still there.
+pub fn ask_for_task(name: &'static str, question: &str, then: &str) -> Option<String> {
+    let answer = answer_of(name, question)?;
+    crate::automation::write_clipboard(&answer).map_err(|e| eprintln!("[room] couldn't copy {name}'s answer: {e}")).ok()?;
+    Some(format!("{then} (\"it\" is {name}'s answer, already on the clipboard: paste it with Ctrl+V, never retype it)"))
 }
 
 /// The owner pressed "Connect all".
@@ -849,6 +900,12 @@ mod tests {
         assert_eq!(super::direct_ask("hey izuki, ask claude to write a haiku about rain"), Some(("Claude", "write a haiku about rain".to_string())));
         assert_eq!(super::direct_ask("ask chatgpt what this means"), None, "about the screen: the website task");
         assert_eq!(super::direct_ask("ask ChatGPT to outline my report and paste it in Word"), None);
+        assert_eq!(super::ask_then("ask ChatGPT to outline my report and paste it in Word"), Some(("ChatGPT", "outline my report".to_string(), "paste it in word".to_string())));
+        assert_eq!(super::ask_then("ask claude for a cover letter then put it into google docs").map(|a| a.2), Some("put it into google docs".to_string()));
+        assert_eq!(super::ask_then("ask chatgpt what this means and paste it here"), None, "about the screen");
+        assert_eq!(super::ask_then("ask chatgpt what a black hole is"), None);
+        assert_eq!(super::direct_ask("ask chatgpt to translate good morning into spanish").map(|a| a.1), Some("translate good morning into spanish".to_string()), "\"into\" is part of the question");
+        assert!(super::direct_ask("ask chatgpt what type of dog is best").is_some());
         assert_eq!(super::direct_ask("ask gemini"), None);
         assert_eq!(super::direct_ask("can you ask mom"), None);
         // Uppercasing ΐ makes it longer: the tag is still found and nothing panics.
