@@ -506,6 +506,7 @@ const fixture = '<!doctype html><body><button id="target">Continue</button><form
     assert(live.ink > 200, 'chat waveform drew no ink at ' + width + ': ' + JSON.stringify(live));
     assert(live.level > 0.15 && live.events >= 8 && live.frames > 0, 'chat waveform does not follow measured events at ' + width + ': ' + JSON.stringify(live));
     assert(live.ribbons.some(r => r.w > 0 && r.h > 0 && r.dpr > 1), 'chat wave canvas is not DPR-sharp at ' + width + ': ' + JSON.stringify(live.ribbons));
+    assert(live.ribbons.some(r => r.look === 'flow'), 'chat waveform uses the voice flow at ' + width + ': ' + JSON.stringify(live.ribbons));
     assert(!live.overflow && live.aboveComposer, 'chat waveform breaks the phone layout at ' + width + ': ' + JSON.stringify(live));
     await evaluate(`(() => { const d=window.__izukiAudioDebug; for (let i=0;i<48;i++) d.level(0,'mic'); })()`);
     await pause(1400);

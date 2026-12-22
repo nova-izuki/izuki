@@ -28,3 +28,19 @@ export interface PillarOptions {
 }
 
 export declare function drawPillars(ctx: CanvasRenderingContext2D, options: PillarOptions): void;
+
+export interface FlowOptions {
+  width: number;
+  height: number;
+  /** Measured level at `age` (0 = newest, 1 = oldest in the window). */
+  sample?: (age: number) => number;
+  colors?: string[];
+  live?: boolean;
+  gain?: number;
+  muted?: boolean;
+  reduced?: boolean;
+  /** Seconds; moves the beads along the strands. */
+  time?: number;
+}
+
+export declare function drawFlow(ctx: CanvasRenderingContext2D, options: FlowOptions): void;

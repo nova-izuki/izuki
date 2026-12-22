@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useRef } from "react";
 import { EV, on } from "../lib/ipc";
 import { FRAME_MS, LevelHistory, clamp01, readMicLevel, smoothLevel } from "../lib/audioVisual";
-import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
+import { PILLAR_COLORS, drawFlow, drawPillars } from "../../docs/app/pillars.js";
 
 /**
  * Hold-to-talk, the HeyClicky way: while the talk key is held, a tiny live
@@ -10,10 +10,11 @@ import { PILLAR_COLORS, drawPillars } from "../../docs/app/pillars.js";
  * the character comes up, if it's on). Positioned by the overlay straight
  * from the cursor stream (no re-render per move).
  *
- * `inline` is the chat's listening strip: wider, themable and borderless, so
- * it sits inside the message box instead of floating over the desktop. Both
- * shapes read the real microphone level (same-window dictation first, then
- * EV.voiceLevel from the other window) and the app colours.
+ * `inline` is the chat's loading strip (three dots while words are written
+ * down). `VoiceFlow` below is the listening picture: strands of light and
+ * beads across the whole composer. All of them read the real microphone level
+ * (same-window dictation first, then EV.voiceLevel from the other window) and
+ * the app colours.
  */
 const CHIP = { bars: 11, width: 44, height: 16, barWidth: 3, gain: 1.5 };
 const STRIP = { minWidth: 88, maxWidth: 156, height: 24, barWidth: 3.2, gain: 1.35 };
@@ -151,3 +152,76 @@ export const CursorWave = forwardRef<
     </div>
   );
 });
+
+/**
+ * The composer's voice flow: strands of light and bright beads from the real
+ * microphone level, running across the box while the mic listens. It reads the
+ * same measured level as the strip (same-window dictation first, then
+ * EV.voiceLevel) and the app colours, and draws with the shared flow in
+ * docs/app/pillars.js so the phone's chat draws the very same picture.
+ */
+export function VoiceFlow() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    const ctx = element?.getContext("2d");
+    if (!element || !ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const history = new LevelHistory(36);
+    const colors = waveColors();
+    let width = 1;
+    let height = 1;
+    let raf = 0;
+    let last = 0;
+    let evTarget = 0;
+    let evAt = -Infinity;
+    let shown = 0;
+    const fit = () => {
+      width = Math.max(1, Math.round(element.clientWidth || element.parentElement?.clientWidth || 1));
+      height = Math.max(1, Math.round(element.clientHeight || 40));
+      element.width = Math.round(width * dpr);
+      element.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    fit();
+    const resizer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    resizer?.observe(element);
+    const off = on<number>(EV.voiceLevel, (value) => {
+      evTarget = clamp01(Number(value));
+      evAt = performance.now();
+    });
+    const draw = (now = 0) => {
+      raf = 0;
+      if (now - last < FRAME_MS) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      last = now;
+      const local = readMicLevel(now);
+      // Same-window speech first, then the cross-window level; both settle to
+      // silence in the pauses, so the flow moves with words, not a timer.
+      const heard = Math.max(now - evAt < 450 ? evTarget : 0, local.live ? local.level : 0);
+      shown = smoothLevel(shown, heard, FRAME_MS, 70, 240);
+      history.push(shown);
+      drawFlow(ctx, {
+        width,
+        height,
+        sample: (age) => history.sample(1 - clamp01(age)),
+        colors,
+        live: true,
+        gain: 1.2,
+        reduced: reduce,
+        time: now / 1000,
+      });
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      resizer?.disconnect();
+      void off.then((stop) => stop());
+    };
+  }, []);
+  return <canvas ref={canvas} className="izk-chat-flow-canvas" aria-hidden="true" />;
+}

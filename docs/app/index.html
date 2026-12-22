@@ -369,6 +369,13 @@
     mask-image: linear-gradient(90deg, transparent, #000 11%, #000 89%, transparent);
     filter: drop-shadow(0 0 9px rgba(63, 215, 201, .22)); }
   @media (max-height: 680px) { .chat-wave.live { height: 26px; margin: 0 0 4px; } }
+  /* While the mic listens in a call, the round orb steps aside for the voice
+     flow across the screen, with a small stop key in its place. Tapping the
+     flow does the same as tapping the orb. */
+  #live[data-orb="listening"] #live-orb { width: 56px; height: 56px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08); display: grid; place-items: center; }
+  #live[data-orb="listening"] #live-orb canvas { display: none; }
+  #live[data-orb="listening"] #live-orb::before { content: ""; width: 15px; height: 15px; border-radius: 4px; background: var(--ink); }
+  #live[data-orb="listening"] .live-wave { width: min(88vw, 520px); height: clamp(72px, 24vh, 140px); margin: 0; opacity: .98; cursor: pointer; }
   @media (max-height: 680px) { .live-wave { height: 38px; } #live-orb { width: min(72vw, 300px, 40vh); } .lines { min-height: 5.2em; gap: 7px; } }
   @media (max-width: 360px) { .live-wave { width: 92vw; height: 40px; } }
   .lines { width: 100%; max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 10px; min-height: 7em; }
@@ -998,7 +1005,7 @@
           <button type="button" class="accent" data-accent="ember" role="radio" aria-label="Ember"></button>
         </div>
       </div>
-      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses the bars while you talk and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. Bars move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
+      <div class="field"><label for="wave-look">Sound visualization</label><select id="wave-look"><option value="auto">Automatic</option><option value="bars">Vertical waveform</option><option value="current">Orb</option><option value="minimal">Minimal line</option><option value="off">Off</option></select><p class="note">Automatic uses flowing lines on the chat box and calls, rounded bars on small strips and the flowing current on big screens. Every surface follows this — chat, calls, the floating Island and any screen Izuki can hear on. They move only with measured sound: your microphone, Izuki's voice or PC audio.</p></div>
       <div class="field"><label for="orb-style">Voice companion style</label><select id="orb-style"><optgroup label="Orbs"><option value="liquid">Liquid glass</option><option value="ferrofluid">Clear water</option><option value="dew">Pure water</option><option value="ripple">Tidal pearl</option><option value="constellation">Star crystal</option><option value="particles">Stardust</option><option value="face">Hologram face</option><option value="ferro">Ferrofluid</option></optgroup><optgroup label="2D characters"><option value="toon">My character (follows the voice)</option></optgroup><optgroup label="3D faces" id="orb-faces"><option value="model:holo-female">Hologram woman</option><option value="model:holo-male">Hologram man</option><option value="model:lightskin-female">Woman</option><option value="model:black-male">Man</option></optgroup></select></div>
       <div class="row" style="align-items:center;gap:10px;margin:8px 0">
         <label class="swatch" title="One colour for the orb around Izuki and the orb that floats over your other apps">Orb colour <input type="color" id="orb-tint" value="#5ee7ff"></label>
@@ -1600,8 +1607,8 @@
   const log = $("log"), status = $("status"), orb = $("orb"), text = $("text"), send = $("send");
   IzukiOrb.add($("orb-canvas"));
   IzukiOrb.add($("live-canvas"));
-  IzukiOrb.wave($("live-wave"));
-  IzukiOrb.wave($("chat-wave-canvas"));
+  IzukiOrb.wave($("live-wave"), "flow");
+  IzukiOrb.wave($("chat-wave-canvas"), "flow");
   /** What Izuki is doing: "", "listening", "thinking" or "speaking". */
   let orbState = "";
   /**
@@ -1717,6 +1724,7 @@
     bargeWatch(orbState === "speaking");
     toViews("orb", orbState);
     orb.className = orbState;
+    $("live").dataset.orb = orbState;
     refreshIsland();
     IzukiOrb.mode(orbState || "idle");
     syncNativeLevelWatch();
@@ -6260,8 +6268,9 @@
     setTimeout(() => setStatus(""), 2000);
   };
   $("live-type").onclick = () => { endLive(); text.focus(); };
-  // Tap the orb: cut Izuki off, or say you've finished talking.
-  $("live-orb").onclick = () => {
+  // Tap the orb (or the voice flow where it shows while listening): cut Izuki
+  // off, or say you've finished talking.
+  const tapTalk = () => {
     if (orbState === "speaking") { hush(); return; }
     if (recorder) { try { recorder.stop(); } catch {} return; }
     // A tap that lands just as listening starts, or before a single word was
@@ -6280,6 +6289,8 @@
     }
     try { recog?.stop(); } catch {}
   };
+  $("live-orb").onclick = tapTalk;
+  $("live-wave").onclick = tapTalk;
   $("read-aloud").classList.toggle("on", readAloud);
   $("read-aloud").onclick = () => {
     readAloud = !readAloud;

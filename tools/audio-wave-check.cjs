@@ -123,4 +123,72 @@ for (const size of [{ width: 44, height: 16 }, { width: 156, height: 24 }]) {
   assert.ok(fills.every((f) => f === gradient), `pillars wear their gradient at ${size.width}×${size.height}, not black`);
 }
 
+
+// The voice flow: strands and beads across the width, in the app colours,
+// driven by measured levels only. Silent is dim and low; loud lifts the
+// strands and brightens the beads; reduced motion holds every bead still.
+function flowProbe() {
+  const arcs = [];
+  const strokes = [];
+  const stops = [];
+  let fills = 0;
+  const gradient = { addColorStop(at, col) { stops.push(col); } };
+  const fake = {
+    globalAlpha: 1,
+    fillStyle: "#000",
+    strokeStyle: "#000",
+    lineWidth: 1,
+    lineCap: "",
+    lineJoin: "",
+    clearRect() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc(x, y, r) { arcs.push({ x, y, r, alpha: fake.globalAlpha, fill: fake.fillStyle }); },
+    fill() { fills += 1; },
+    stroke() { strokes.push({ alpha: fake.globalAlpha, width: fake.lineWidth }); },
+    createLinearGradient() { return gradient; },
+    roundRect() {},
+  };
+  return { fake, arcs, strokes, stops, fills: () => fills };
+}
+assert.ok(!/Math\.random/.test(pillarsSource), "no random amplitude in the shared sound picture");
+assert.equal(typeof pillars.exports.drawFlow, "function", "the shared flow drawing is exported");
+const flowColors = pillars.exports.PILLAR_COLORS;
+const runFlow = (opts) => {
+  const probe = flowProbe();
+  pillars.exports.drawFlow(probe.fake, { width: 420, height: 46, live: true, sample: () => 0.9, colors: flowColors, ...opts });
+  return probe;
+};
+const spreadOf = (probe) => {
+  const ys = probe.arcs.map((a) => a.y);
+  return ys.length ? Math.max(...ys) - Math.min(...ys) : 0;
+};
+const loud = runFlow({ time: 2.5 });
+const quiet = runFlow({ time: 2.5, sample: () => 0 });
+assert.ok(loud.arcs.length >= 20, `beads are drawn across the flow (got ${loud.arcs.length})`);
+assert.ok(loud.strokes.length >= 5, `strands are drawn across the flow (got ${loud.strokes.length})`);
+assert.ok(loud.fills() >= 1, "the flow has a soft body behind the strands");
+assert.ok(flowColors.every((c) => loud.stops.includes(c)), "the flow gradient wears the app colours");
+assert.ok(loud.arcs.some((a) => flowColors.includes(a.fill)), "beads wear the app colours");
+assert.ok(loud.arcs.some((a) => a.fill === "rgba(255,255,255,0.94)"), "beads have a bright core");
+assert.ok(spreadOf(loud) > spreadOf(quiet) + 4, `a loud voice lifts the strands (${spreadOf(quiet).toFixed(1)} -> ${spreadOf(loud).toFixed(1)})`);
+const bigBeads = (probe) => probe.arcs.filter((a) => a.r > 4 && flowColors.includes(a.fill)).length;
+assert.ok(bigBeads(loud) >= bigBeads(quiet), "the beads swell with the voice");
+const flowA = runFlow({ time: 1 });
+const flowB = runFlow({ time: 2 });
+assert.notDeepEqual(flowA.arcs.map((a) => Math.round(a.x)), flowB.arcs.map((a) => Math.round(a.x)), "beads travel over time");
+const stillA = runFlow({ time: 1, reduced: true });
+const stillB = runFlow({ time: 2, reduced: true });
+assert.deepEqual(stillA.arcs.map((a) => [Math.round(a.x * 10), Math.round(a.y * 10)]), stillB.arcs.map((a) => [Math.round(a.x * 10), Math.round(a.y * 10)]), "reduced motion holds every bead still");
+assert.ok(spreadOf(stillA) > spreadOf(runFlow({ time: 1, reduced: true, sample: () => 0 })) + 4, "reduced motion keeps the measured shape");
+const mutedFlow = runFlow({ muted: true });
+assert.equal(mutedFlow.arcs.length, 0, "muted is one calm rule, not beads");
+assert.ok(mutedFlow.fills() >= 1, "muted still draws the rule");
+for (const size of [{ width: 320, height: 42 }, { width: 520, height: 140 }]) {
+  const probe = runFlow({ width: size.width, height: size.height });
+  assert.ok(probe.arcs.length >= 20 && probe.arcs.every((a) => a.x >= 0 && a.x <= size.width && a.y >= -1 && a.y <= size.height + 1), `beads stay inside the ${size.width}x${size.height} strip`);
+}
+
 console.log("audio-wave: all checks passed");

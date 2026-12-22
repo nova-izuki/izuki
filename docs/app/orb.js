@@ -110,6 +110,10 @@
   const visible = (o) => { const r=o.canvas.getBoundingClientRect();return o.canvas.isConnected && r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight; };
   /** Which picture a surface shows now. Nothing is drawn for "off". */
   const resolveLook = (r) => {
+    // A surface may ask for the voice flow (the chat and call composers do).
+    // The person's own look in Settings still wins once they pick one; Off
+    // silences every surface including the flow.
+    if (r?.look === "flow") return waveLook === "auto" ? "flow" : waveLook;
     if (r?.look && r.look !== "auto") return r.look;
     if (waveLook !== "auto") return waveLook;
     const h = r ? r.h || r.canvas.clientHeight || 0 : 0;
@@ -374,10 +378,39 @@
     ctx.globalAlpha = 1;
   }
 
+  /**
+   * The voice flow: strands of light and bright beads across the surface, from
+   * the same measured history as the bars. The chat and call composers use it,
+   * and the drawing is shared with the desktop chat (pillars.js).
+   */
+  function paintFlow(r, now) {
+    fitRibbon(r);
+    const { ctx, w, h } = r;
+    if (!w || !h) return;
+    if (!pillarsLib?.drawFlow) { ctx.clearRect(0, 0, w, h); return; }
+    const live = mode === "listening" || mode === "speaking";
+    pillarsLib.drawFlow(ctx, {
+      width: w,
+      height: h,
+      sample: (age) => {
+        const at = (historyAt - 1 - Math.round(age * history.length) + history.length * 2) % history.length;
+        const earlier = (at - 3 + history.length) % history.length;
+        return live ? Math.max(history[at], history[earlier] * 0.85) : 0;
+      },
+      colors: [mix[1], mix[0], mix[3], mix[2]].map((col) => rgba(col, 0.95)),
+      live,
+      muted: muted && mode === "speaking",
+      reduced,
+      gain: 1.05,
+      time: now / 1000,
+    });
+  }
+
   function paintWave(r, now) {
     const kind = resolveLook(r);
     if (kind === "bars") paintBars(r, now);
     else if (kind === "minimal") paintMinimal(r);
+    else if (kind === "flow") paintFlow(r, now);
     else paintRibbon(r, now);
   }
 
@@ -491,7 +524,7 @@
     wave(canvas, lookAt) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return canvas;
-      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0, look: LOOKS.includes(lookAt) ? lookAt : "auto" });
+      ribbons.add({ canvas, ctx, w: 0, h: 0, dpr: 0, look: lookAt === "flow" || LOOKS.includes(lookAt) ? lookAt : "auto" });
       wake();
       return canvas;
     },
