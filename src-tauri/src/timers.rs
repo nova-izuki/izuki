@@ -140,6 +140,12 @@ fn label_in(s: &str) -> Option<String> {
             .then(|| w[..1].to_uppercase() + &w[1..])
     };
     let words: Vec<&str> = s.split_whitespace().collect();
+    // "a timer for 2 minutes called tea"
+    if let Some(i) = words.iter().position(|w| ["called", "named", "labeled", "labelled"].contains(w)) {
+        if let Some(l) = words.get(i + 1).and_then(|w| clean(w)) {
+            return Some(l);
+        }
+    }
     let at = words.iter().position(|w| w.starts_with("timer"))?;
     // "pasta timer"
     if at > 0 {
@@ -178,6 +184,16 @@ pub fn pretty(secs: u64) -> String {
         parts.push(part(s, "second"));
     }
     if parts.is_empty() { "0 seconds".into() } else { parts.join(" ") }
+}
+
+/// No timer by that name: say which ones are running instead of "none".
+fn missing(label: &Option<String>) -> String {
+    let now = Instant::now();
+    let names: Vec<String> = TIMERS.lock().iter().filter(|x| x.ends > now).map(|x| capital(x.label.trim_end_matches(" timer"))).collect();
+    match label {
+        Some(l) if !names.is_empty() => format!("There's no {l} timer. Running now: {}.", names.join(", ")),
+        _ => "There's no timer running.".into(),
+    }
 }
 
 fn find(label: &Option<String>) -> Option<Timer> {
@@ -220,7 +236,7 @@ pub fn run(app: &AppHandle, ask: Ask) -> String {
                 TIMERS.lock().retain(|x| x.id != t.id);
                 format!("Cancelled the {} timer.", t.label.trim_end_matches(" timer"))
             }
-            None => "There's no timer running.".into(),
+            None => missing(&label),
         },
         Ask::List => {
             let now = Instant::now();
@@ -237,7 +253,7 @@ pub fn run(app: &AppHandle, ask: Ask) -> String {
         }
         Ask::Left(label) => match find(&label) {
             Some(t) => format!("{} left on the {}.", pretty(t.ends.saturating_duration_since(Instant::now()).as_secs()), t.label.trim_end_matches(" timer")),
-            None => "There's no timer running.".into(),
+            None => missing(&label),
         },
     }
 }
@@ -260,6 +276,8 @@ mod tests {
         assert_eq!(parse("set a 90 second timer"), Some(Ask::Start { secs: 90, label: "1 minute 30 seconds timer".into() }));
         assert_eq!(parse("timer half an hour"), Some(Ask::Start { secs: 1800, label: "30 minutes timer".into() }));
         assert_eq!(parse("cancel the pasta timer"), Some(Ask::Cancel(Some("Pasta".into()))));
+        assert_eq!(parse("set a timer for 2 minutes called tea"), Some(Ask::Start { secs: 120, label: "Tea".into() }));
+        assert_eq!(parse("stop the tea timer"), Some(Ask::Cancel(Some("Tea".into()))));
         assert_eq!(parse("how long is left on the timer"), Some(Ask::Left(None)));
         assert_eq!(parse("what timers do i have"), Some(Ask::List));
         assert_eq!(parse("any timers running?"), Some(Ask::List));

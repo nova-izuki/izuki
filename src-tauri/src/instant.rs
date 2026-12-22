@@ -48,6 +48,7 @@ pub enum Tell {
     Date,
     Day,
     Battery,
+    Memory,
 }
 
 /// The command in `said`, and the few words said back — or `None` when it's
@@ -157,15 +158,21 @@ pub fn parse(said: &str) -> Option<(Act, &'static str)> {
         "what time is it" | "what's the time" | "what is the time" | "the time" | "tell me the time"
         | "whats the time" | "what time is it now" | "time please" => (Act::Tell(Tell::Time), "One moment."),
         "what's the date" | "what is the date" | "whats the date" | "what's today's date"
-        | "what is today's date" | "whats todays date" | "today's date" | "the date" | "tell me the date" => {
+        | "what is today's date" | "whats todays date" | "today's date" | "the date" | "tell me the date"
+        | "what's the date today" | "what is the date today" | "whats the date today" => {
             (Act::Tell(Tell::Date), "One moment.")
         }
         "what day is it" | "what day is today" | "what's the day" | "what is the day" | "whats the day"
-        | "which day is it" | "tell me the day" => (Act::Tell(Tell::Day), "One moment."),
+        | "which day is it" | "tell me the day" | "what day is it today" => (Act::Tell(Tell::Day), "One moment."),
         "battery" | "battery level" | "battery status" | "my battery" | "how much battery"
         | "how much battery is left" | "how much battery do i have" | "what's my battery"
         | "whats my battery" | "am i charging" | "is it charging" | "battery percentage" => {
             (Act::Tell(Tell::Battery), "One moment.")
+        }
+        "how much ram am i using" | "how much memory am i using" | "how much ram is used" | "how much ram is free"
+        | "how much memory is used" | "how much memory is free" | "ram usage" | "memory usage" | "my ram usage"
+        | "what's my ram usage" | "whats my ram usage" | "what's my memory usage" | "how much ram" => {
+            (Act::Tell(Tell::Memory), "One moment.")
         }
         "full screen" | "fullscreen" | "make it full screen" | "go full screen" | "exit full screen"
         | "leave full screen" | "exit fullscreen" | "make it fullscreen" => (Act::FullScreen, "Full screen."),
@@ -386,6 +393,11 @@ pub fn spoken(act: Act) -> Option<String> {
         }
         Act::Tell(Tell::Day) => Some(format!("It's {}.", now.format("%A"))),
         Act::Tell(Tell::Battery) => Some(battery_line()),
+        Act::Tell(Tell::Memory) => Some(match crate::briefing::health_raw().0 {
+            Some(m) if m >= 85 => format!("{m}% of memory is in use: that's a lot. Say \"why is my PC slow\" and I'll show what's using it."),
+            Some(m) => format!("{m}% of memory is in use."),
+            None => "I can't read the memory on this PC.".into(),
+        }),
         _ => None,
     }
 }
@@ -622,6 +634,8 @@ mod tests {
         let date = spoken(Act::Tell(Tell::Date)).unwrap();
         assert!(date.starts_with("Today is "), "{date}");
         assert_eq!(act("how much battery is left"), Some(Act::Tell(Tell::Battery)));
+        assert_eq!(act("how much ram am i using"), Some(Act::Tell(Tell::Memory)));
+        assert_eq!(act("what's the date today"), Some(Act::Tell(Tell::Date)));
         // Always an answer, never silence — a desktop says it has no battery.
         assert!(!spoken(Act::Tell(Tell::Battery)).unwrap().is_empty());
     }
