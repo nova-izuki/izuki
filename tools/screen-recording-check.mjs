@@ -96,6 +96,10 @@ const shot = async (name) => {
     await pause(400);
     await shot('screen-recording-pill.jpg');
 
+    // 2a. The timer follows shots.rs while the Island is closed (1 s looks, not 2 s).
+    await evaluate(`window.mockRecording = 45`);
+    await wait(`[...document.querySelectorAll('.izk-island')].some((n) => /RECORDING YOUR SCREEN · 45 s/.test(n.innerText || ''))`, 10000);
+
     // 2b. Fullscreen (a video, game or slideshow) keeps the recording pill on screen.
     await evaluate(`window.mockFullscreen = true`);
     await pause(3200);

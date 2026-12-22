@@ -278,6 +278,8 @@ export function Island({
   const pill = useRef<HTMLDivElement>(null);
   const openRef = useRef(false);
   openRef.current = open;
+  // While a screen recording runs, look every second so the pill's timer ticks.
+  const recordingRef = useRef(false);
   // Opened by a task rather than by hovering: don't let the hover close timer
   // take it away while that task is still running. A deliberate close clears
   // this, so the person stays in charge.
@@ -386,12 +388,13 @@ export function Island({
       const s = await api.islandStatus().catch(() => null);
       if (alive && s && mine > shown) {
         shown = mine;
+        recordingRef.current = s.recording != null;
         setStatus((prev) => (same(prev, s) ? prev : s));
       }
     };
     const look = async () => {
       if (!document.hidden) await fetchStatus();
-      if (alive) timer = window.setTimeout(look, openRef.current ? 1000 : 2000);
+      if (alive) timer = window.setTimeout(look, openRef.current || recordingRef.current ? 1000 : 2000);
     };
     void look();
     // An approval asked or answered shows at once, not at the next look.
