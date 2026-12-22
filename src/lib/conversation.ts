@@ -24,8 +24,17 @@ let lastAt = 0;
 const FRESH_AFTER_MS = 15 * 60_000;
 
 /** Add a line to the conversation (both lanes do). */
+/**
+ * What the AI is shown of a reply. The open-apps list ("Open now (N):") is
+ * window titles, which web pages control, so the AI gets the same placeholder
+ * the phone keeps (companion.rs); the person still sees the list itself.
+ */
+export function forAi(content: string): string {
+  return content.startsWith("Open now (") ? "(I listed the apps open on the PC.)" : content;
+}
+
 export function remember(role: Turn["role"], content: string) {
-  const t = content.trim();
+  const t = forAi(content.trim());
   if (!t) return;
   if (Date.now() - lastAt > FRESH_AFTER_MS) history.length = 0;
   lastAt = Date.now();
@@ -67,7 +76,7 @@ const MAX_TURNS = 16;
 export function shareHistory(turns: Turn[], chat?: string): void {
   const incoming = turns
     .slice(-MAX_TURNS)
-    .map((t) => ({ role: t.role, content: (t.content ?? "").trim(), chat }))
+    .map((t) => ({ role: t.role, content: forAi((t.content ?? "").trim()), chat }))
     .filter((t) => t.content && (t.role === "user" || t.role === "assistant"));
   if (!incoming.length) return;
   // Per chat: the same line in two chats is two lines, so deleting one chat
