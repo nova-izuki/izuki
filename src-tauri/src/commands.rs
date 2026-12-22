@@ -937,6 +937,23 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if crate::readaloud::is_read_request(&said) {
         return blocking(crate::readaloud::start).await.ok();
     }
+    // "Find bugs in Izuki": its own log, also posted for Claude Code.
+    if crate::bugs::is_check_request(&said) {
+        return blocking(crate::room::bug_check).await.ok();
+    }
+    // "Ask ChatGPT for a poem and paste it in Notepad": the app answers, the
+    // screen task pastes it.
+    if let Some((name, q, then)) = crate::room::ask_then(&said) {
+        let a2 = app.clone();
+        let done = blocking(move || {
+            let goal = crate::room::ask_for_task(name, &q, &then)?;
+            let plan = brain::submit_voice_command_in(&a2, &state::store(), goal, &[]);
+            Some(format!("{name} answered, and I copied it. {}", plan.ask.unwrap_or(plan.summary)).trim().to_string())
+        });
+        if let Ok(Some(text)) = done.await {
+            return Some(text);
+        }
+    }
     // "Ask ChatGPT …": the owner's own signed-in app answers, no website to drive.
     if let Some((name, q)) = crate::room::direct_ask(&said) {
         if let Ok(Some(text)) = blocking(move || crate::room::ask_named(name, &q)).await {

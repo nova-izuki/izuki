@@ -157,20 +157,23 @@ let browser, ws, profile, server, cacheDir;
   await evaluate('window.holdDocument=false;window.finishDocument()');
   await wait(`document.querySelector('[aria-label="Remove pending.pdf"]')`);
   await evaluate(`document.querySelector('[aria-label="Remove pending.pdf"]').click();(()=>{const input=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-  // Correct a running answer with a fresh file; Enter must cancel the old job,
-  // start one replacement, retain the file, and ignore a late old answer.
+  // A message with a fresh file typed over a running answer waits its turn
+  // (like ChatGPT): Enter keeps the running job, the message keeps its file
+  // and goes once that job is done.
   await evaluate(`(()=>{const input=document.querySelector('input[type=file]'),files=new DataTransfer();files.items.add(new File(['Correction = 99;'],'correction.ts'));input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await wait(`document.querySelector('[aria-label="Remove correction.ts"]')`);
   await evaluate(`document.querySelector('textarea').focus()`);
-  await call('Input.insertText',{text:'Use this correction instead'});
+  await call('Input.insertText',{text:'Use this correction next'});
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13,text:String.fromCharCode(13)});
   await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13});
+  await pause(150);
+  assert.equal(await evaluate('window.fixtureCalls.chats.length'),3,'the queued message went over the running answer');
+  assert(!(await evaluate('window.fixtureCalls.cancels.includes(window.fixtureCalls.held[0].id)')),'Enter stopped the running answer');
+  assert(await evaluate(`document.body.textContent.includes('Next: “Use this correction next”')`),'the waiting message is not shown');
+  await evaluate('window.fixtureCalls.held[0].done()');
   await wait('window.fixtureCalls.held.length===2');
-  assert.equal(await evaluate('window.fixtureCalls.chats.length'),4,'correction sent more than once');
-  assert(await evaluate('window.fixtureCalls.cancels.includes(window.fixtureCalls.held[0].id)'),'old job was not cancelled');
-  assert(await evaluate(`window.fixtureCalls.chats.at(-1).at(-1).content.includes('Correction = 99;')`),'queued correction lost its file');
-  await evaluate('window.fixtureCalls.held[0].done()');await pause(100);
-  assert(await evaluate(`!!document.querySelector('[aria-label="Stop"]')`),'old job cleared the replacement busy state');
+  assert.equal(await evaluate('window.fixtureCalls.chats.length'),4,'queued message sent more than once');
+  assert(await evaluate(`window.fixtureCalls.chats.at(-1).at(-1).content.includes('Correction = 99;')`),'queued message lost its file');
   await evaluate('window.holdChat=false;window.fixtureCalls.held[1].done()');
   await wait('document.querySelector("[aria-label=Send]")');
   await evaluate(`(()=>{const input=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'continue');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);

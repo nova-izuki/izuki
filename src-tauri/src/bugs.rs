@@ -514,6 +514,54 @@ fn replace_ignoring_case(s: &str, find: &str, with: &str) -> String {
     out
 }
 
+/// "Find bugs in Izuki": asked of Izuki itself, not of the owner's code.
+pub fn is_check_request(said: &str) -> bool {
+    let t = said.to_lowercase();
+    let t = t.trim().trim_start_matches("hey ").trim_start_matches("izuki").trim_start_matches("nova");
+    let check = ["check on izuki", "check izuki", "test izuki", "check yourself", "test yourself"].iter().any(|w| t.contains(w));
+    check
+        || ["find bug", "check for bug", "any bug", "bug check", "look for bug", "scan for bug", "find any bug", "find some bug"].iter().any(|w| t.contains(w))
+            && ["izuki", "yourself", "your own", "your log", "nova", "the app"].iter().any(|w| t.contains(w))
+}
+
+/// Lines in Izuki's log that say something went wrong: the newest few, each
+/// once ("×3" when repeated), cleaned. Mail, chat, calls, links and the room
+/// never go: this is posted where the other AIs read.
+/// shortcut: a word list, not log levels; upgrade if the log gets levels.
+pub fn problems(log: &str) -> Vec<String> {
+    const PROBLEM: [&str; 7] = ["error", "failed", "panic", "couldn't", "could not", "none of the", "not responding"];
+    const NOT_A_BUG: [&str; 4] = [" 0 failed", "reconnect", "connection ended", "nothing failed"];
+    const PRIVATE: [&str; 8] = ["[mail]", "[headsup]", "[chat]", "[call]", "[link]", "[room]", "[report]", "[remember]"];
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    for line in log.lines() {
+        let l = line.to_lowercase();
+        if !PROBLEM.iter().any(|w| l.contains(w)) || NOT_A_BUG.iter().any(|w| l.contains(w)) || PRIVATE.iter().any(|w| l.contains(w)) {
+            continue;
+        }
+        // "2026-12-21 09:24:43.790 [brain] …" → "[brain] …"
+        let what = line.find(" [").map_or(line, |i| &line[i + 1..]);
+        let what: String = scrub(what).chars().take(160).collect();
+        match seen.iter_mut().find(|(w, _)| *w == what) {
+            Some((_, n)) => *n += 1,
+            None => seen.push((what, 1)),
+        }
+    }
+    let skip = seen.len().saturating_sub(8);
+    seen.into_iter().skip(skip).map(|(w, n)| if n > 1 { format!("{w} (×{n})") } else { w }).collect()
+}
+
+/// Izuki's own bug check: what went wrong lately, from its log.
+pub fn self_check() -> String {
+    let log = std::fs::read_to_string(log_path()).unwrap_or_default();
+    let mut tail: Vec<&str> = log.lines().rev().take(4000).collect();
+    tail.reverse();
+    let found = problems(&tail.join("\n"));
+    if found.is_empty() {
+        return "I checked my own log (the last 4000 lines): nothing failed and no errors.".into();
+    }
+    format!("Bug check of my own log (the last 4000 lines), {} problem(s), newest last:\n- {}", found.len(), found.join("\n- "))
+}
+
 /// The last lines of the log, cleaned — for "Copy a bug report".
 pub fn recent_log(lines: usize) -> String {
     let recent = RECENT.lock();
@@ -524,6 +572,22 @@ pub fn recent_log(lines: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bug_check_lists_real_problems_and_nothing_private() {
+        assert!(is_check_request("can u find bugs on izuki and let claude code know abt it"));
+        assert!(is_check_request("check yourself for bugs"));
+        assert!(is_check_request("chan u help me check on izuki tho"));
+        assert!(!is_check_request("izuki check my email"));
+        assert!(!is_check_request("izuki, find bugs in my website"), "the owner's code, not Izuki");
+        let log = "2026-12-21 09:00:00.000 [brain] Groq failed: 429\n\
+                   2026-12-21 09:01:00.000 [brain] Groq failed: 429\n\
+                   2026-12-21 09:02:00.000 [mail] searched 1 account(s), 0 failed\n\
+                   2026-12-21 09:03:00.000 [headsup] New email: error in your invoice\n\
+                   2026-12-21 09:04:00.000 [discord] connection ended: HTTP error: 503\n\
+                   2026-12-21 09:05:00.000 [webview] panel error: x is undefined";
+        assert_eq!(problems(log), ["[brain] Groq failed: 429 (×2)", "[webview] panel error: x is undefined"]);
+    }
 
     #[test]
     fn secrets_and_personal_details_never_leave() {

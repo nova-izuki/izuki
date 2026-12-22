@@ -54,6 +54,9 @@ export function FloatingChat() {
    *  which is the window that actually keeps the thread). */
   const [chips, setChips] = useState<string[]>([]);
   const live = useRef<object | null>(null);
+  /** Typed while Izuki works: sent in turn when it's free, like ChatGPT. */
+  const queue = useRef<string[]>([]);
+  const [, redraw] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const bubble = useFloating(
@@ -111,10 +114,15 @@ export function FloatingChat() {
 
   const submit = async (value?: string) => {
     const t = (value ?? text).trim();
-    // Busy doesn't block: a new message takes over from the one running, as a
-    // new spoken request does, so the box is never stuck waiting on a long job.
     if (!t) return;
     if (value === undefined) rememberPrompt(t);
+    // Typed while it works: it waits its turn, the running job goes on.
+    if (busy && value === undefined) {
+      queue.current.push(t);
+      setText("");
+      redraw((n) => n + 1);
+      return;
+    }
     setText("");
     setStuck("");
     setBusy(true);
@@ -137,7 +145,10 @@ export function FloatingChat() {
       if (live.current === mine) {
         live.current = null;
         setBusy(false);
-        focusInput();
+        const next = queue.current.shift();
+        redraw((n) => n + 1);
+        if (next) void submit(next);
+        else focusInput();
       }
     }
   };
@@ -149,6 +160,7 @@ export function FloatingChat() {
    */
   const closeChat = () => {
     live.current = null;
+    queue.current = [];
     setBusy(false);
     setStuck("");
     setChips([]);
@@ -226,7 +238,7 @@ export function FloatingChat() {
                   // stuck waiting can't trap you here.
                   if (e.key === "Escape") closeChat();
                 }}
-                placeholder="Tell Izuki what to do…"
+                placeholder={queue.current.length ? `Next: “${queue.current[0]}”${queue.current.length > 1 ? ` +${queue.current.length - 1}` : ""} — Esc drops it` : "Tell Izuki what to do…"}
                 className={cx(
                   "izk-tone-text min-w-0 flex-1 resize-none bg-transparent px-1 text-[13px] leading-snug text-izk-ink outline-none placeholder:text-izk-muted/55",
                   tall ? "h-full py-2" : "h-[34px] py-[8px]"

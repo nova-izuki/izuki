@@ -615,6 +615,25 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "Find bugs in Izuki", from the phone too.
+    if crate::bugs::is_check_request(said) {
+        push("user", said);
+        let text = crate::room::bug_check();
+        push("assistant", &text);
+        return Reply::text(text);
+    }
+    // "Ask ChatGPT for a poem and paste it in Notepad", from the phone too.
+    if let Some((name, q, then)) = crate::room::ask_then(said) {
+        if pc_allowed().is_none() {
+            status(&format!("Asking {name} on your PC…"));
+            if let Some(goal) = crate::room::ask_for_task(name, &q, &then) {
+                push("user", said);
+                let out = on_pc(app, &goal, status);
+                push("assistant", &out.text);
+                return out;
+            }
+        }
+    }
     // "Ask ChatGPT …" from the phone: the PC's signed-in app answers.
     if let Some((name, q)) = crate::room::direct_ask(said) {
         if pc_allowed().is_none() {
