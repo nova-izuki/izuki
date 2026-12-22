@@ -109,10 +109,22 @@ pub fn top_today(n: usize) -> Vec<(String, u64)> {
     })
 }
 
+/// The question is about time at the PC: an app or site ("on YouTube"), the
+/// PC or screen itself. "How long is a week" or "my commute yesterday" is not.
+fn on_screen(s: &str) -> bool {
+    on_screen_words(s) || with(|d| d.values().flat_map(|day| day.keys()).any(|k| mentions(s, k)))
+}
+
+/// The words alone (no counted apps): what the tests can check without data.
+fn on_screen_words(s: &str) -> bool {
+    let words = ["my pc", "my computer", "my laptop", "the pc", "the computer", "my screen", "on screen", "on the screen", "apps", "app ", "online", "on youtube", "on my phone", "playing", "gaming", "browsing", "on the internet", "on social media", "on the web"];
+    words.iter().any(|w| s.contains(w))
+}
+
 pub fn is_question(said: &str) -> bool {
     let s = said.to_lowercase();
     s.contains("screen time")
-        || (s.contains("how long") || s.contains("how much time")) && (s.contains(" on ") || s.contains("spent") || s.contains("today") || s.contains("yesterday") || s.contains("week")) && !s.contains("timer") && !s.contains("left")
+        || (s.contains("how long") || s.contains("how much time")) && on_screen(&s) && !s.contains("timer") && !s.contains("left")
         || s.contains("what did i spend") || s.contains("spend most time") || s.contains("spent most time")
 }
 
@@ -158,7 +170,7 @@ fn span(s: &str, now: chrono::NaiveDate) -> (Vec<String>, &'static str) {
 
 fn answer_from(totals: &BTreeMap<String, u64>, s: &str, when: &str) -> String {
     if totals.is_empty() {
-        return format!("I don't have any screen time counted for {when} yet.");
+        return format!("I don't have any screen time counted {when} yet.");
     }
     let pretty = |secs: u64| {
         let m = secs / 60;
@@ -205,6 +217,11 @@ mod tests {
         assert!(is_question("how long was I on youtube today"));
         assert!(is_question("what's my screen time"));
         assert!(!is_question("how long is left on the timer"));
+        // Time that isn't at the PC is not screen time (the app names come
+        // from the counted data, which unit tests never read).
+        assert!(!on_screen_words("how long is a week"));
+        assert!(!on_screen_words("how much time did i spend on my commute yesterday"));
+        assert!(on_screen_words("how long have i been on my pc today"));
         let mut t = BTreeMap::new();
         t.insert("YouTube".to_string(), 5400);
         t.insert("Word".to_string(), 1800);
