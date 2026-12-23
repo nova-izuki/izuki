@@ -327,6 +327,7 @@ async function integration() {
     const watched = (await A.ask([{ role: "user", text: "Tell me when Sam Lee emails me" }], async () => { throw new Error("the model isn't asked"); })).text;
     is("a watch is set without the model", watched.startsWith("Okay, I'll tell you when an email from sam lee comes in."), true);
     const w0 = JSON.parse(store.get("izuki.replyWaits"))[0];
+    is("asked again: how long is left, not a fresh two weeks", (await A.ask([{ role: "user", text: "Tell me when Sam Lee emails me" }], async () => { throw new Error("no"); })).text, "I'm already watching for an email from sam lee, for 14 days more.");
     is("it searches the name, quoted", T.waitQuery(w0).startsWith('from:"sam lee" after:'), true);
     is("it shows as watched, not as a reply owed", T.waitingLine(), "Watching for an email from sam lee.");
     store.delete("izuki.replyChecked");

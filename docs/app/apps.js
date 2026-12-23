@@ -673,9 +673,15 @@
     if (!who) return "Who should I watch for? Say their email address or name, like “tell me when sam@example.com emails me”. (Replies to emails I send for you are watched already.)";
     if (!configured()) return "I can watch your inbox once Gmail is linked: open Apps, connect Gmail, then ask me again.";
     const all = waits();
-    if (!all.some((w) => w.incoming && w.to === who && openWait(w, now))) {
-      write(WAITS, JSON.stringify([{ to: who, subject: "", sentAt: now, incoming: true }, ...all.filter((x) => now - x.sentAt < GIVE_UP_MS)].slice(0, 30)));
+    const day = 24 * 3600 * 1000;
+    const had = all.find((w) => w.incoming && w.to === who && openWait(w, now));
+    if (had) {
+      const n = Math.ceil((GIVE_UP_MS - (now - had.sentAt)) / day);
+      return `I'm already watching for an email from ${who}, for ${n === 1 ? "1 day" : `${n} days`} more.`;
     }
+    write(WAITS, JSON.stringify([{ to: who, subject: "", sentAt: now, incoming: true }, ...all.filter((x) => now - x.sentAt < GIVE_UP_MS)].slice(0, 30)));
+    // Confirmed only once it's really saved (a full or blocked storage drops it silently).
+    if (!waits().some((w) => w.incoming && w.to === who && w.sentAt === now)) return "I couldn't save that watch on this phone, so I'm not watching yet. Try again in a moment.";
     return `Okay, I'll tell you when an email from ${who} comes in. I look whenever Izuki is open on this phone, every ten minutes at most, for the next two weeks.`;
   }
   /** Three days and no answer: one nudge, with the words that get a follow-up drafted (replywatch.rs nudge). */
@@ -755,7 +761,7 @@
       if (x) Object.assign(x, { repliedAt: now, who });
       write(WAITS, JSON.stringify(all));
       // Two emails to the same person, one answer: told once.
-      const id = String(m.messageId || m.id || `${who}|${snippet}`);
+      const id = `${w.incoming ? "in" : "re"}|${m.messageId || m.id || `${who}|${snippet}`}`;
       if (told.has(id)) continue;
       told.add(id);
       came.push(w.incoming ? { who, subject: String(m.subject || "").trim(), snippet, incoming: true } : { who, subject: w.subject, snippet });

@@ -56,8 +56,8 @@ fn read() -> Vec<Waiting> {
     std::fs::read_to_string(file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-/// Whole or not at all, like missions.json.
-fn write(all: &[Waiting]) {
+/// Whole or not at all, like missions.json. False when it couldn't be saved.
+fn write(all: &[Waiting]) -> bool {
     let path = file();
     let tmp = path.with_extension("json.tmp");
     let saved = serde_json::to_string_pretty(all)
@@ -67,7 +67,9 @@ fn write(all: &[Waiting]) {
     if let Err(e) = saved {
         eprintln!("[replies] couldn't save the list: {e}");
         let _ = std::fs::remove_file(&tmp);
+        return false;
     }
+    true
 }
 
 fn now() -> i64 {
@@ -182,21 +184,30 @@ pub fn from_request(said: &str) -> Option<String> {
         return Some("I can watch your inbox once Gmail is linked: open Apps, connect Gmail, then ask me again.".into());
     }
     let at = now();
-    {
-        let _g = LOCK.lock();
-        let mut all = read();
-        if !all.iter().any(|w| w.incoming && w.to == who && open(w, at)) {
-            all.insert(0, Waiting { to: who.clone(), subject: String::new(), sent_at: at, replied_at: None, who: String::new(), nudged: false, incoming: true });
-            all.truncate(KEEP);
-            write(&all);
-        }
-    }
     let off = if crate::state::store().settings().heads_up_email { "" } else { " Email heads-ups are off in Settings: turn them on to hear about it." };
+    let _g = LOCK.lock();
+    let mut all = read();
+    // Already watching: say how long is left (the search still starts from the first ask).
+    if let Some(w) = all.iter().find(|w| w.incoming && w.to == who && open(w, at)) {
+        return Some(format!("I'm already watching for an email from {who}, for {} more.{off}", days_left(w, at)));
+    }
+    all.insert(0, Waiting { to: who.clone(), subject: String::new(), sent_at: at, replied_at: None, who: String::new(), nudged: false, incoming: true });
+    all.truncate(KEEP);
+    if !write(&all) {
+        return Some("I couldn't save that watch on this PC, so I'm not watching yet. Try again in a moment.".into());
+    }
     Some(format!("Okay, I'll tell you when an email from {who} comes in. I check every ten minutes, for the next two weeks.{off}"))
 }
 
 fn open(w: &Waiting, at: i64) -> bool {
     w.replied_at.is_none() && at - w.sent_at < GIVE_UP_MS
+}
+
+/// "3 days" / "1 day" until an open watch gives up (whole days, rounded up).
+fn days_left(w: &Waiting, at: i64) -> String {
+    let day = 24 * 3600 * 1000;
+    let n = ((GIVE_UP_MS - (at - w.sent_at)) + day - 1) / day;
+    if n == 1 { "1 day".into() } else { format!("{n} days") }
 }
 
 /// Three days and no answer (checked just now): the one nudge, as (title, body).
@@ -229,7 +240,7 @@ pub fn tick(app: &AppHandle) {
         let _g = LOCK.lock();
         read().into_iter().filter(|w| open(w, at)).collect()
     };
-    let mut told: Vec<String> = Vec::new();
+    let mut told: Vec<(bool, String)> = Vec::new();
     for w in pending {
         let found = match crate::mail::search(&query(&w), 3, None) {
             Ok(f) => f,
@@ -240,7 +251,9 @@ pub fn tick(app: &AppHandle) {
         };
         // The first answer, never one of your own sent copies.
         let Some(m) = found.mails.iter().filter(|m| !m.labels.iter().any(|l| l == "SENT")).min_by_key(|m| m.at) else {
-            if let Some((title, body)) = nudge(&w, at) {
+            // "Hasn't answered" only when every Gmail account was really searched.
+            let complete = found.failed.is_empty() && found.needs_sign_in == 0 && !found.checked.is_empty();
+            if let Some((title, body)) = nudge(&w, at).filter(|_| complete) {
                 let _g = LOCK.lock();
                 let mut all = read();
                 if let Some(x) = all.iter_mut().find(|x| x.to == w.to && x.sent_at == w.sent_at) {
@@ -262,10 +275,11 @@ pub fn tick(app: &AppHandle) {
             write(&all);
         }
         // Two emails to the same person, one answer: told once.
-        if told.contains(&m.id) {
+        let key = (w.incoming, m.id.clone());
+        if told.contains(&key) {
             continue;
         }
-        told.push(m.id.clone());
+        told.push(key);
         let snippet: String = m.snippet.chars().take(200).collect();
         // The name is in the body too: Telegram and Discord get only the body.
         if w.incoming {
@@ -287,9 +301,10 @@ fn named(w: &Waiting) -> String {
     if w.subject.is_empty() { w.to.clone() } else { format!("{} (“{}”)", w.to, w.subject) }
 }
 
-/// The morning brief's line: who you're still waiting on, if anyone.
+/// The morning brief's line: who you're still waiting on, if anyone. Not while
+/// email heads-ups are off: nothing is checked then, so it could be out of date.
 pub fn brief_line() -> Option<String> {
-    brief_of(&read(), now())
+    crate::state::store().settings().heads_up_email.then(|| brief_of(&read(), now())).flatten()
 }
 
 fn brief_of(all: &[Waiting], at: i64) -> Option<String> {
@@ -393,7 +408,10 @@ mod tests {
         assert_eq!(query(&w), "from:\"sam lee\" after:1700000000");
         assert_eq!(nudge(&w, w.sent_at + 4 * 24 * 3600 * 1000), None, "nothing was sent, so no follow-up nudge");
         assert_eq!(line(&[w.clone()], w.sent_at + 1), "Watching for an email from sam lee.");
-        assert_eq!(brief_of(&[w], 1_700_000_000_001), None, "not a reply being waited on");
+        assert_eq!(brief_of(&[w.clone()], 1_700_000_000_001), None, "not a reply being waited on");
+        let day = 24 * 3600 * 1000;
+        assert_eq!(days_left(&w, w.sent_at + 13 * day), "1 day", "asked again on day 13: one day left, not two weeks");
+        assert_eq!(days_left(&w, w.sent_at + 1), "14 days");
     }
 
     #[test]
