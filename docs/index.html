@@ -2506,6 +2506,327 @@
     .final-meta span { background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), rgba(8, 13, 26, 0.55) !important; border: 1px solid rgba(241, 245, 255, 0.12) !important; border-radius: 999px !important; color: #b9c8de !important;
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important; }
   </style>
+  <style id="space-atelier">
+    /* ============================================================
+       SPACE ATELIER — the site's night-sky layer (owner feedback,
+       2026-12-23). One deep sky, quiet pearl light, fine glass lines.
+       No neon gradients, no colored glows, no sparkle icons.
+       ============================================================ */
+    :root {
+      --ground: #04060c;
+      --ink: #f4f7fd;
+      --muted: #a8b4c8;
+      --faint: #7d899d;
+      --line: rgba(214, 228, 255, .12);
+      --glass: rgba(12, 19, 34, .55);
+      --cyan: #bcd8ff;
+      --live: #bcd8ff;
+      --grad: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%);
+    }
+    html, body { background: #04060c !important; }
+    body { color: var(--ink); }
+
+    /* one deep sky behind the page: a cool top light and fine static stars */
+    .studio-bg {
+      background:
+        radial-gradient(64% 48% at 78% -8%, rgba(104, 146, 224, .15) 0%, rgba(104, 146, 224, 0) 66%),
+        radial-gradient(46% 38% at 4% 12%, rgba(206, 220, 255, .055) 0%, rgba(206, 220, 255, 0) 70%),
+        radial-gradient(52% 44% at 88% 74%, rgba(150, 130, 210, .055) 0%, rgba(150, 130, 210, 0) 72%),
+        linear-gradient(180deg, #060a14 0%, #04060c 46%, #04060c 100%) !important;
+    }
+    .studio-bg i { display: none !important; }
+    .studio-bg::before { opacity: .36 !important; }
+    #stars { display: block !important; opacity: .42 !important; }
+    body::before {
+      display: block !important;
+      background-image:
+        linear-gradient(rgba(160, 190, 255, .03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(160, 190, 255, .03) 1px, transparent 1px) !important;
+      background-size: 92px 92px !important;
+      mask-image: radial-gradient(ellipse 92% 56% at 50% 0%, #000 8%, transparent 72%) !important;
+      -webkit-mask-image: radial-gradient(ellipse 92% 56% at 50% 0%, #000 8%, transparent 72%) !important;
+      z-index: 0 !important;
+    }
+    ::selection { background: rgba(188, 216, 255, .26); color: #fff; }
+
+    /* nav: a quiet glass capsule with a fine rim */
+    nav, html.intro nav { opacity: 1 !important; transform: none !important; }
+    .nav-in {
+      background: linear-gradient(180deg, rgba(16, 25, 44, .74), rgba(7, 11, 21, .84)) !important;
+      border: 1px solid rgba(214, 228, 255, .14) !important;
+      border-radius: 16px !important;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, .08) inset, 0 22px 48px -26px rgba(0, 0, 0, .85) !important;
+      backdrop-filter: blur(22px) saturate(130%) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(130%) !important;
+    }
+    .brand { letter-spacing: .22em; }
+    .brand img { border-radius: 9px !important; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16) !important; }
+    .nav-links a::after { background: #cfe0ff !important; }
+    .menu-sheet { background: linear-gradient(180deg, rgba(13, 20, 36, .97), rgba(6, 10, 19, .98)) !important; border: 1px solid var(--line) !important; box-shadow: 0 28px 70px rgba(0, 0, 0, .6) !important; }
+    .menu-grid a { background: rgba(255, 255, 255, .035) !important; border: 1px solid rgba(214, 228, 255, .07) !important; }
+    .menu-grid a:hover, .menu-grid a:active { border-color: rgba(188, 216, 255, .32) !important; background: rgba(188, 216, 255, .06) !important; }
+    #progress { background: linear-gradient(90deg, rgba(188, 216, 255, .15), #dbe9ff 65%, #ffffff) !important; box-shadow: none !important; }
+
+    /* type: one pearl ink on the night sky */
+    .kicker { color: #a9c6ef !important; letter-spacing: .2em !important; }
+    .kicker::before { background: linear-gradient(90deg, transparent, #bcd8ff) !important; }
+    .shine {
+      background: linear-gradient(100deg, #ffffff 0%, #e4eeff 46%, #b4d0ff 100%) !important;
+      background-size: 100% 100% !important;
+      -webkit-background-clip: text !important; background-clip: text !important;
+      color: transparent !important; -webkit-text-fill-color: transparent !important;
+      animation: none !important; filter: none !important;
+    }
+    .hero h1 { text-shadow: none !important; }
+    .show-word { -webkit-text-stroke-color: rgba(188, 216, 255, .14) !important; }
+    .show-dots i.on { background: #cfe0ff !important; box-shadow: none !important; }
+    .band-row span:nth-child(3n+1) { color: #1d2b42 !important; -webkit-text-fill-color: #1d2b42 !important; }
+    .tag, .show-copy .tag { color: var(--cyan) !important; }
+
+    /* buttons: pearl light for the first action, thin glass for the rest */
+    .btn { border-radius: 999px !important; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+    .btn .win-mark { flex: none; width: 15px; height: 15px; fill: currentColor; }
+    .btn.small .win-mark { width: 13px; height: 13px; }
+    .btn.primary, .btn.cash, .play-talk-btn {
+      color: #071120 !important;
+      background: linear-gradient(180deg, #f8fbff 0%, #dde8fb 100%) !important;
+      border: 1px solid rgba(255, 255, 255, .72) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 12px 30px -16px rgba(0, 0, 0, .75) !important;
+    }
+    .btn.primary:hover, .btn.primary:focus-visible, .btn.cash:hover, .play-talk-btn:hover, .play-talk-btn:focus-visible {
+      background: linear-gradient(180deg, #ffffff 0%, #e9f1fd 100%) !important;
+      filter: none !important;
+      box-shadow: inset 0 1px 0 #fff, 0 16px 36px -16px rgba(0, 0, 0, .8) !important;
+    }
+    .btn.primary::after { display: none !important; }
+    .btn.ghost {
+      background: rgba(255, 255, 255, .04) !important;
+      border: 1px solid rgba(214, 228, 255, .2) !important;
+      color: #eef3fc !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+      backdrop-filter: blur(12px) !important; -webkit-backdrop-filter: blur(12px) !important;
+    }
+    .btn.ghost:hover { background: rgba(255, 255, 255, .085) !important; border-color: rgba(214, 228, 255, .38) !important; }
+    .btn:hover { transform: none !important; }
+    .play-talk-btn { border-radius: 20px !important; }
+    .play-wave i { background: #071120 !important; }
+
+    /* ---------- the hero: a real night sky over a quiet planet limb ---------- */
+    .hero {
+      position: relative;
+      isolation: isolate;
+      display: grid !important;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr) !important;
+      align-items: center !important;
+      gap: clamp(24px, 4vw, 56px) !important;
+      min-height: clamp(640px, calc(100svh - 170px), 860px) !important;
+      max-height: none !important;
+      padding-block: clamp(56px, 8vh, 98px) clamp(58px, 8vh, 92px) !important;
+      z-index: 1;
+    }
+    .hero-space {
+      position: absolute; z-index: 0; left: 50%; top: -112px; width: 100vw; margin-left: -50vw; bottom: -30px;
+      overflow: hidden; pointer-events: none;
+      -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 82%, transparent 100%);
+      mask-image: linear-gradient(180deg, #000 0%, #000 82%, transparent 100%);
+    }
+    .hero-space canvas { display: block; width: 100%; height: 100%; }
+    .hero-space::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background:
+        linear-gradient(90deg, rgba(4, 6, 12, .84) 0%, rgba(4, 6, 12, .58) 32%, rgba(4, 6, 12, .1) 60%, transparent 78%),
+        linear-gradient(180deg, rgba(4, 6, 12, .58) 0%, transparent 20%);
+    }
+    .hero-copy {
+      position: relative; z-index: 3;
+      align-items: flex-start !important; text-align: left !important;
+      max-width: 640px !important; width: 100%; margin-inline: 0 !important;
+      transform: translateY(calc(var(--hp, 0) * -30px));
+      opacity: calc(1 - var(--hp, 0) * .85);
+    }
+    .hero h1 { max-width: 12.5ch !important; font-size: clamp(42px, min(5.9vw, 8.8vh), 88px) !important; letter-spacing: -.055em !important; line-height: .95 !important; text-wrap: balance; }
+    .hero .lede { color: #c2cee0; margin-inline: 0; max-width: 36em; font-size: clamp(16px, min(1.22vw, 2.05vh), 18px); line-height: 1.68; }
+    .hero .lede b { color: #f7faff; }
+    .hero .ctas { justify-content: flex-start !important; margin-top: clamp(20px, 3.2vh, 30px); }
+    .hero .rel { justify-content: flex-start !important; }
+    .hero .fine { color: #8d9bb0; margin-top: 16px; }
+    .hero .fine a { color: #cfe2ff !important; }
+    .hero .eyebrow {
+      border-radius: 999px !important;
+      background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .02)), rgba(8, 13, 25, .55) !important;
+      border: 1px solid rgba(214, 228, 255, .16) !important;
+      color: #c9d7ea !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1) !important;
+      backdrop-filter: blur(14px) !important; -webkit-backdrop-filter: blur(14px) !important;
+      font: 500 10.5px var(--mono); letter-spacing: .15em; padding: 8px 14px !important;
+    }
+    .hero .eyebrow b { width: 16px !important; height: 1px !important; border-radius: 0 !important; background: linear-gradient(90deg, rgba(188, 216, 255, 0), #cfe2ff) !important; box-shadow: none !important; animation: none !important; }
+    .hero .rel-chip, .hero .plats {
+      background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .015)), rgba(8, 13, 25, .55) !important;
+      border: 1px solid rgba(214, 228, 255, .13) !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+      backdrop-filter: blur(14px) !important; -webkit-backdrop-filter: blur(14px) !important;
+    }
+    .hero .rel-chip { border-radius: 12px !important; }
+    .hero .plats { border-radius: 999px !important; }
+    .hero .rel-line { background: linear-gradient(90deg, transparent, #cfe2ff) !important; box-shadow: none !important; }
+    .hero .rel-v { background: rgba(188, 216, 255, .12) !important; color: #eaf2ff !important; box-shadow: inset 0 0 0 1px rgba(188, 216, 255, .22) !important; }
+    .hero .rel-go { color: #dbe9ff; }
+    .hero .rv, .hero .rv.in, .hero-visual.rv { opacity: 1 !important; transform: none !important; filter: none !important; transition: none !important; }
+    html.js #hero-h1 .ch, html.js.ready #hero-h1 .ch { animation: none !important; opacity: 1 !important; filter: none !important; transform: none !important; }
+    html.js #hero-h1 .shine, html.js.ready #hero-h1 .shine { animation: none !important; opacity: 1 !important; filter: none !important; transform: none !important; color: transparent !important; -webkit-text-fill-color: transparent !important; }
+
+    /* the orb stage: fine orbit lines, a living glass core, quiet glass keys */
+    .hero-visual { position: relative; z-index: 2; min-width: 0; display: flex; align-items: center; justify-content: center; }
+    .hv-stage { position: relative; width: min(100%, 560px); aspect-ratio: 1 / 1.04; display: grid; place-items: center; isolation: isolate; }
+    .hv-halo, .hv-ring, .hv-floor { display: none !important; }
+    .hv-orbit { position: absolute; inset: -4%; z-index: 1; pointer-events: none; }
+    .hv-orbit svg { width: 100%; height: 100%; overflow: visible; display: block; }
+    .orb-line { fill: none; stroke: rgba(206, 226, 255, .26); stroke-width: 1; }
+    .orb-line.faint { stroke: rgba(206, 226, 255, .13); }
+    .orb-node { fill: #eaf2ff; }
+    .orb-node.dim { fill: #9fb6d8; }
+    .orb-dash { fill: none; stroke: rgba(206, 226, 255, .2); stroke-width: 1; stroke-dasharray: 1 7; stroke-linecap: round; }
+    .hv-ripple {
+      position: absolute; z-index: 1; left: 50%; top: 50%; width: 46%; aspect-ratio: 1; margin: -23% 0 0 -23%;
+      border-radius: 50%; border: 1px solid rgba(214, 232, 255, .6); opacity: 0; pointer-events: none;
+    }
+    .hv-ripple.go { animation: hvRipple 1.05s cubic-bezier(.16, 1, .3, 1) forwards; }
+    @keyframes hvRipple { 0% { opacity: .75; transform: scale(.72); } 100% { opacity: 0; transform: scale(1.42); } }
+    button.hv-orb {
+      position: relative; z-index: 2; width: 66%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%;
+      background: none; -webkit-appearance: none; appearance: none; cursor: pointer; color: inherit;
+    }
+    .hv-orb canvas { display: block; width: 100%; height: 100%; filter: hue-rotate(-44deg) saturate(.68) brightness(1.05); }
+    .hv-orb:focus-visible { outline: 2px solid rgba(207, 226, 255, .8); outline-offset: 10px; }
+    .hv-chip {
+      position: absolute; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px 13px 10px 10px;
+      border-radius: 16px; text-align: left; text-decoration: none; color: inherit; font: inherit;
+      background: linear-gradient(165deg, rgba(22, 32, 54, .84) 0%, rgba(10, 16, 30, .9) 100%) !important;
+      border: 1px solid rgba(214, 228, 255, .16) !important;
+      box-shadow: 0 22px 46px -24px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .1) !important;
+      backdrop-filter: blur(18px) saturate(135%) !important; -webkit-backdrop-filter: blur(18px) saturate(135%) !important;
+      animation: none !important;
+    }
+    a.hv-chip { cursor: pointer; transition: border-color .25s, background .25s; }
+    a.hv-chip:hover, a.hv-chip:focus-visible { border-color: rgba(204, 226, 255, .4) !important; outline: none; }
+    a.hv-chip:focus-visible { box-shadow: 0 0 0 2px rgba(188, 216, 255, .55) !important; }
+    .hv-chip .hv-text { display: grid; gap: 2px; line-height: 1.2; }
+    .hv-chip b { font: 700 13px/1.2 var(--display); letter-spacing: -.01em; color: #f5f8ff; }
+    .hv-chip small { font: 500 11px/1.25 var(--body); color: #9aabc4; letter-spacing: .01em; }
+    .hv-ico, .hv-tick {
+      display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 10px;
+      background: rgba(255, 255, 255, .055) !important; border: 1px solid rgba(214, 228, 255, .18) !important;
+      color: #d6e5ff; box-shadow: none !important;
+    }
+    .hv-tick { border-radius: 999px; color: #cfe6dc; }
+    .hv-ico svg, .hv-tick svg { width: 15px; height: 15px; display: block; }
+    .hv-voice { left: -3%; top: 5%; }
+    .hv-task { right: -4%; bottom: 5%; }
+    .hv-key { left: 2%; bottom: 1%; padding: 8px 12px; gap: 6px; border-radius: 999px; }
+    .hv-key kbd { font: 600 11px/1 var(--mono); padding: 5px 7px; border-radius: 7px; color: #e2ecfb; background: rgba(255, 255, 255, .06); border: 1px solid rgba(214, 228, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+    .hv-key i { font-style: normal; color: #6f82a3; font-size: 11px; }
+    .hv-key small { font: 500 11px/1 var(--body); color: #93a5c2; margin-left: 3px; }
+    .hv-eq { display: flex; align-items: center; gap: 2.5px; height: 18px; margin-left: 2px; }
+    .hv-eq i { width: 2.5px; border-radius: 2px; background: #bcd8ff; opacity: .8; box-shadow: none !important; animation: none !important; }
+    .hv-eq i:nth-child(1) { height: 5px; } .hv-eq i:nth-child(2) { height: 9px; } .hv-eq i:nth-child(3) { height: 14px; } .hv-eq i:nth-child(4) { height: 8px; } .hv-eq i:nth-child(5) { height: 6px; }
+
+    /* ---------- glass and depth across the page ---------- */
+    .card, .nw-card, .fx-card, .trust-card, .use-card, .task-shell, .dl-modal, .play, .play-talk, .screen, .film-sound, .say, .trust-links a, .totop, .panel3d, .phone3d, .callout, .faq-grid details, .faq details, .wake-demo, .way, .voice, .stat, .tip, .about, .reel {
+      background: linear-gradient(165deg, rgba(19, 29, 49, .66) 0%, rgba(10, 16, 30, .82) 55%, rgba(6, 10, 19, .9) 100%) !important;
+      border: 1px solid rgba(214, 228, 255, .12) !important;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, .07) inset, 0 30px 64px -38px rgba(0, 0, 0, .92) !important;
+      backdrop-filter: blur(16px) saturate(125%) !important; -webkit-backdrop-filter: blur(16px) saturate(125%) !important;
+    }
+    .card, .nw-card, .fx-card, .trust-card, .use-card, .task-shell, .dl-modal { border-radius: 18px !important; }
+    .card:hover, .fx-card:hover, .trust-card:hover, .use-card:hover {
+      border-color: rgba(196, 218, 255, .3) !important;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, .1) inset, 0 34px 70px -38px rgba(0, 0, 0, .95) !important;
+      transform: translateY(-3px) !important;
+    }
+    .card h3 { color: #f2f6fd; }
+    .card p, .fx-card p, .use-card p, .trust-card p { color: #a9b6c9; }
+    .play { border-radius: 22px !important; }
+    .play-talk { background: linear-gradient(165deg, rgba(15, 24, 42, .8), rgba(6, 10, 20, .9)) !important; border: 1px solid rgba(214, 228, 255, .1) !important; border-radius: 16px !important; }
+    .play-chat { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+    .panel3d { border-radius: 24px !important; box-shadow: 0 46px 110px -36px rgba(0, 0, 0, .95), inset 0 1px 0 rgba(255, 255, 255, .1) !important; }
+    .phone3d { border-radius: 28px !important; background: linear-gradient(165deg, #1a2640 0%, #070b14 100%) !important; }
+    .callout { border-radius: 16px !important; background: linear-gradient(165deg, rgba(22, 33, 56, .93), rgba(8, 13, 25, .95)) !important; }
+    .spec-strip {
+      background: linear-gradient(180deg, rgba(13, 21, 37, .56), rgba(6, 10, 19, .42)) !important;
+      border: 1px solid rgba(214, 228, 255, .11) !important; border-radius: 18px !important; margin-top: 10px !important;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06) !important;
+      backdrop-filter: blur(14px) !important; -webkit-backdrop-filter: blur(14px) !important;
+    }
+    .spec-strip > div { background: transparent !important; border-left-color: rgba(214, 228, 255, .09) !important; }
+    .spec-strip span { color: #8494aa !important; }
+    .spec-strip b { color: #eaf2fd !important; }
+    .ticker { background: rgba(6, 10, 18, .5) !important; border-block: 1px solid rgba(214, 228, 255, .09) !important; }
+    .say { background: rgba(10, 16, 28, .55) !important; border: 1px solid rgba(214, 228, 255, .11) !important; color: #a9b6c9 !important; border-radius: 999px !important; }
+    .say::before, .say::after { color: #9fb8de !important; }
+    .faq-grid summary, .faq summary { color: #eef4fd; }
+    .faq-grid p, .faq p { color: #a9b6c9; }
+    .final::before { background: radial-gradient(closest-side, rgba(170, 198, 255, .1) 0%, rgba(170, 198, 255, 0) 72%) !important; filter: none !important; }
+    .final-meta span { background: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .015)), rgba(8, 13, 25, .55) !important; border: 1px solid rgba(214, 228, 255, .12) !important; color: #bccadf !important; }
+    .totop { background: rgba(10, 16, 28, .82) !important; border: 1px solid rgba(214, 228, 255, .16) !important; box-shadow: 0 10px 30px -14px rgba(0, 0, 0, .8) !important; }
+    .totop circle { fill: rgba(10, 16, 28, .9) !important; stroke: rgba(188, 216, 255, .4) !important; }
+    .trust-links a, .film-sound { border-radius: 999px !important; }
+    .avatar { background: rgba(255, 255, 255, .08) !important; color: #e9f1ff !important; border: 1px solid rgba(214, 228, 255, .2) !important; }
+    .how-step .num { background: rgba(11, 18, 32, .85) !important; border: 1px solid rgba(188, 216, 255, .3) !important; color: #dbe9ff !important; box-shadow: none !important; }
+    .how::before { background: linear-gradient(90deg, transparent, rgba(188, 216, 255, .3), transparent) !important; }
+
+    /* the five clips: depth and one calm ink instead of flat black */
+    .reel .a-sees { background: radial-gradient(75% 50% at 50% 34%, rgba(160, 196, 255, .16), transparent 70%), linear-gradient(180deg, #081120, #04070d) !important; }
+    .reel .a-talks { background: radial-gradient(70% 46% at 50% 40%, rgba(196, 208, 255, .13), transparent 70%), linear-gradient(180deg, #0a0f1e, #04070d) !important; }
+    .reel .a-clicks { background: radial-gradient(72% 46% at 44% 44%, rgba(150, 186, 255, .14), transparent 70%), linear-gradient(180deg, #081226, #04070d) !important; }
+    .reel .a-teach { background: radial-gradient(72% 46% at 50% 46%, rgba(170, 220, 200, .12), transparent 70%), linear-gradient(180deg, #07130f, #04070d) !important; }
+    .reel .a-free { background: radial-gradient(70% 46% at 50% 44%, rgba(242, 234, 217, .12), transparent 70%), linear-gradient(180deg, #0c0a06, #050403) !important; }
+    .reel .a-free b { color: #f2ead9 !important; -webkit-text-fill-color: #f2ead9 !important; }
+    .reel .a-talks canvas { filter: saturate(.55) brightness(.96); }
+    .reel .a-talks .rip { border-color: rgba(188, 216, 255, .32) !important; }
+    .reel .a-clicks .fb.b3 { background: #dbe9ff !important; color: #071120 !important; }
+    .reel .a-sees .beam { background: linear-gradient(180deg, transparent, rgba(188, 216, 255, .2), transparent) !important; border-bottom-color: #bcd8ff !important; }
+    .reel .a-sees .eye { color: #bcd8ff !important; }
+
+    /* focus */
+    a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visible { outline: 2px solid rgba(188, 216, 255, .75); outline-offset: 3px; }
+
+    /* responsive hero */
+    @media (max-width: 1020px) {
+      .hv-voice { left: 0; top: 2%; }
+      .hv-key { left: auto; right: 0; top: 2%; bottom: auto; }
+      .hv-task { right: 0; bottom: 4px; }
+    }
+    @media (max-width: 980px) {
+      .hero { grid-template-columns: minmax(0, 1fr) !important; gap: 20px !important; min-height: 0 !important; padding-block: 40px 56px !important; }
+      .hero-copy { align-items: center !important; text-align: center !important; margin-inline: auto !important; }
+      .hero .ctas, .hero .rel { justify-content: center !important; }
+      .hero .lede { margin-inline: auto; }
+      .hero h1 { max-width: 14ch !important; }
+      .hero-visual { margin-top: 8px; }
+      .hv-stage { width: min(100%, 440px); }
+      .hero-space { top: -96px; }
+      .hero-space::after { background: linear-gradient(180deg, rgba(4, 6, 12, .62) 0%, rgba(4, 6, 12, .18) 42%, rgba(4, 6, 12, .1) 100%); }
+    }
+    @media (max-width: 600px) {
+      .hero { padding-block: 20px 42px !important; }
+      .hero h1 { font-size: clamp(38px, 11.6vw, 54px) !important; }
+      .hero .lede { font-size: 15.5px; line-height: 1.6; }
+      .hero .ctas { margin-top: 18px; gap: 10px; }
+      .hero .ctas .btn { padding-block: 11px; }
+      .hv-stage { width: min(100%, 350px); aspect-ratio: 1 / 1.1; }
+      .hv-orb { width: 62%; }
+      .hv-chip { padding: 8px 10px; gap: 8px; border-radius: 14px; }
+      .hv-ico, .hv-tick { width: 27px; height: 27px; border-radius: 9px; }
+      .hv-chip b { font-size: 12px; } .hv-chip small { font-size: 10px; }
+      .hv-voice { left: 0; top: 0; } .hv-task { right: 0; bottom: 4px; } .hv-key { display: none; }
+      .hero .plats { flex-wrap: wrap; justify-content: center; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .hv-ripple.go { animation: none !important; opacity: 0 !important; }
+      .hero-copy { transform: none; opacity: 1; }
+    }
+  </style>
 </head>
 <body>
   <div class="studio-bg" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -2568,14 +2889,8 @@
 
   <main id="top">
     <!-- ========== hero ========== -->
-    <header class="hero">
-      <div class="scene" aria-hidden="true">
-        <div class="grade"></div>
-        <div class="glass" aria-hidden="true"><i class="g1"></i><i class="g2"></i><i class="g3"></i><i class="g4"></i><i class="g5"></i></div>
-        <canvas id="scene"></canvas>
-        <div class="shade"></div>
-        <div class="grain"></div>
-      </div>
+                                    <header class="hero">
+      <div class="hero-space" aria-hidden="true"><canvas id="space-canvas"></canvas></div>
 
       <div class="hero-copy">
         <span class="eyebrow rv"><b></b>IZUKI · WINDOWS 10 &amp; 11 · FREE</span>
@@ -2598,23 +2913,34 @@
         <p class="fine rv" style="--d:.3s">Free forever · No account · Your own AI key · <a href="#try" style="color:var(--cyan)">Try it right here</a></p>
       </div>
 
-      <div class="hero-visual rv" style="--d:.15s" aria-hidden="true">
+      <div class="hero-visual rv" style="--d:.15s">
         <div class="hv-stage">
-          <div class="hv-halo"></div>
-          <div class="hv-ring r1"></div>
-          <div class="hv-ring r2"></div>
-          <div class="hv-floor"></div>
-          <div class="hv-orb"><canvas id="hero-orb" width="560" height="560"></canvas></div>
+          <div class="hv-orbit" aria-hidden="true">
+            <svg viewBox="0 0 560 560" fill="none">
+              <g transform="rotate(-19 280 280)"><ellipse class="orb-line" cx="280" cy="280" rx="268" ry="106"/></g>
+              <g transform="rotate(22 280 280)"><ellipse class="orb-line faint" cx="280" cy="280" rx="242" ry="92"/></g>
+              <g transform="rotate(-19 280 280)"><ellipse class="orb-dash" cx="280" cy="280" rx="268" ry="106"/></g>
+              <circle class="orb-node" cx="533.4" cy="192.8" r="2.4"/>
+              <circle class="orb-node dim" cx="30.1" cy="327.8" r="1.8"/>
+              <circle class="orb-node dim" cx="55.6" cy="189.4" r="1.8"/>
+              <circle class="orb-node" cx="479" cy="394.5" r="2"/>
+              <circle class="orb-node dim" cx="502.6" cy="336.1" r="1.5"/>
+            </svg>
+          </div>
+          <div class="hv-ripple" id="hv-ripple" aria-hidden="true"></div>
+          <button class="hv-orb" id="hv-orb-btn" type="button" aria-label="Ripple the sky" title="Ripple the sky">
+            <canvas id="hero-orb" width="560" height="560" aria-hidden="true"></canvas>
+          </button>
           <div class="hv-chip hv-voice">
-            <span class="hv-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
-            <span class="hv-text"><b>&ldquo;Hey Nova&rdquo;</b><small>Listening &middot; answers aloud</small></span>
-            <span class="hv-eq"><i></i><i></i><i></i><i></i><i></i></span>
+            <span class="hv-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+            <span class="hv-text"><b>&ldquo;Hey Nova&rdquo;</b><small>Wake word</small></span>
+            <span class="hv-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
-          <div class="hv-chip hv-task">
-            <span class="hv-tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
+          <a class="hv-chip hv-task" href="#stage">
+            <span class="hv-tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>
             <span class="hv-text"><b>Task Stage</b><small>Checks each step on your screen</small></span>
-          </div>
-          <div class="hv-chip hv-key"><kbd>Ctrl</kbd><i>+</i><kbd>Space</kbd><small>Ask anything</small></div>
+          </a>
+          <a class="hv-chip hv-key" href="#try"><kbd>Ctrl</kbd><i>+</i><kbd>Space</kbd><small>Ask anything</small></a>
         </div>
       </div>
     </header>
@@ -3610,162 +3936,6 @@
   wakeOrb.mode = "listening";
   makeOrb($("reel-orb")).mode = "speaking";
 
-  // ------------------------------------------------ the hero's world
-  // Dawn over a planet: nebula clouds far away, a few close bright stars,
-  // the planet's night side with city lights, and its atmosphere lit up by
-  // a sun that's about to rise. Each layer sits at its own depth, so the
-  // mouse (or a tilted phone) moves them at different speeds.
-  (function scene() {
-    const cv = $("scene");
-    if (!cv) return;
-    const g = cv.getContext("2d");
-    let W = 0, H = 0, dpr = 1, visible = true, lights = [], flares = [], shoot = null, nextShoot = 2500;
-    let mx = 0, my = 0, tx = 0, ty = 0;
-    const rnd = (a, b) => a + Math.random() * (b - a);
-    function size() {
-      dpr = Math.min(1.5, devicePixelRatio || 1);
-      W = cv.clientWidth; H = cv.clientHeight;
-      cv.width = W * dpr; cv.height = H * dpr;
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const R = planet().R;
-      lights = Array.from({ length: Math.round(W / 6) }, () => {
-        // Cities cluster along a few "coasts" near the lit edge.
-        const a = rnd(-0.55, 0.55), depth = Math.pow(Math.random(), 2.2) * R * 0.1;
-        return { a, depth, s: rnd(0.4, 1.3), tw: rnd(0, 6), warm: Math.random() < 0.8 };
-      });
-      flares = Array.from({ length: 6 }, () => ({ x: rnd(0.55, 0.97), y: rnd(0.04, 0.5), r: rnd(1, 2.2), tw: rnd(0, 6) }));
-    }
-    function planet() {
-      const R = Math.max(W * 1.25, H * 1.6);
-      return { R, cx: W * 0.5, cy: H * 0.82 + R };
-    }
-    new IntersectionObserver(([e]) => (visible = e.isIntersecting)).observe(cv);
-    addEventListener("resize", size);
-    addEventListener("pointermove", (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; }, { passive: true });
-    addEventListener("deviceorientation", (e) => { if (e.gamma != null) { tx = clamp(e.gamma / 60, -0.5, 0.5); ty = clamp((e.beta - 45) / 90, -0.5, 0.5); } }, { passive: true });
-    size();
-
-    function cloud(x, y, r, rgb, a) {
-      const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, `rgba(${rgb},${a})`);
-      gr.addColorStop(0.45, `rgba(${rgb},${a * 0.45})`);
-      gr.addColorStop(1, `rgba(${rgb},0)`);
-      g.fillStyle = gr;
-      g.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-
-    const sceneEl = cv.parentElement;
-
-    let lastSceneFrame = -Infinity;
-    function frame(now) {
-      requestAnimationFrame(frame);
-      if (!visible || document.hidden || now - lastSceneFrame < (reduce ? 150 : 33)) return;
-      lastSceneFrame = now;
-      mx += (tx - mx) * 0.05; my += (ty - my) * 0.05;
-      const t = reduce ? 0 : now / 1000;
-      const hp = Number(getComputedStyle(cv.parentElement).getPropertyValue("--hp")) || 0;
-      sceneEl.style.setProperty("--mx", mx.toFixed(3));
-      sceneEl.style.setProperty("--my", my.toFixed(3));
-      g.clearRect(0, 0, W, H);
-
-      // far: nebula, drifting
-      g.globalCompositeOperation = "screen";
-      const fx = mx * -18, fy = my * -12;
-      cloud(W * 0.18 + fx + Math.sin(t * 0.05) * 30, H * 0.28 + fy, W * 0.42, "124,58,237", 0.22);
-      cloud(W * 0.8 + fx + Math.cos(t * 0.04) * 40, H * 0.2 + fy, W * 0.36, "14,165,233", 0.16);
-      cloud(W * 0.6 + fx, H * 0.55 + fy + Math.sin(t * 0.07) * 20, W * 0.3, "219,39,119", 0.12);
-      cloud(W * 0.35 + fx + Math.sin(t * 0.03 + 2) * 50, H * 0.45 + fy, W * 0.25, "56,189,248", 0.07);
-
-      // near: a few bright stars with soft cross flares
-      const nx = mx * -40, ny = my * -26;
-      for (const f of flares) {
-        const x = f.x * W + nx, y = f.y * H + ny, a = 0.55 + 0.45 * Math.sin(t * 1.3 + f.tw);
-        cloud(x, y, f.r * 9, "220,225,255", 0.35 * a);
-        g.fillStyle = `rgba(255,255,255,${0.9 * a})`;
-        g.fillRect(x - f.r * 7, y - 0.5, f.r * 14, 1);
-        g.fillRect(x - 0.5, y - f.r * 7, 1, f.r * 14);
-      }
-
-      // a shooting star every few seconds
-      if (!reduce) {
-        nextShoot -= 16;
-        if (!shoot && nextShoot <= 0) {
-          shoot = { x: rnd(0.1, 0.7) * W, y: rnd(0.02, 0.3) * H, vx: rnd(9, 14), vy: rnd(2.5, 4.5), life: 0 };
-          nextShoot = rnd(4000, 9000);
-        }
-        if (shoot) {
-          shoot.life += 1;
-          shoot.x += shoot.vx; shoot.y += shoot.vy;
-          const a = Math.min(1, shoot.life / 8) * Math.max(0, 1 - shoot.life / 55);
-          const tail = g.createLinearGradient(shoot.x, shoot.y, shoot.x - shoot.vx * 14, shoot.y - shoot.vy * 14);
-          tail.addColorStop(0, `rgba(255,255,255,${a})`);
-          tail.addColorStop(1, "rgba(167,139,250,0)");
-          g.strokeStyle = tail; g.lineWidth = 1.6; g.lineCap = "round";
-          g.beginPath(); g.moveTo(shoot.x, shoot.y); g.lineTo(shoot.x - shoot.vx * 14, shoot.y - shoot.vy * 14); g.stroke();
-          if (shoot.life > 55) shoot = null;
-        }
-      }
-
-      // the planet, nearest of all
-      const P = planet();
-      const px = mx * -60, py = my * -20 + hp * H * 0.12;
-      const cx = P.cx + px, cy = P.cy + py, R = P.R;
-      // where the sun is about to rise along the edge — it drifts slowly
-      const sunA = -Math.PI / 2 + 0.16 * Math.sin(t * 0.06) + mx * 0.12;
-      const sx = cx + Math.cos(sunA) * R, sy = cy + Math.sin(sunA) * R;
-
-      // sunlight spilling into space above the horizon
-      g.globalCompositeOperation = "screen";
-      cloud(sx, sy, W * 0.55, "167,139,250", 0.28);
-      cloud(sx, sy, W * 0.28, "103,232,249", 0.25);
-      cloud(sx, sy, W * 0.09, "255,236,250", 0.55);
-      // a soft glow rising off the sunrise, fading fast
-      g.save();
-      g.translate(sx, sy);
-      g.scale(1, 3.2);
-      cloud(0, -H * 0.02, Math.min(W, H) * 0.08, "240,171,252", 0.22);
-      g.restore();
-
-      // the night side
-      g.globalCompositeOperation = "source-over";
-      g.save();
-      g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
-      const body = g.createRadialGradient(sx, sy, 0, sx, sy + R * 0.25, R * 0.6);
-      body.addColorStop(0, "rgba(58,48,110,1)");
-      body.addColorStop(0.08, "rgba(20,18,44,1)");
-      body.addColorStop(0.4, "rgba(6,7,16,1)");
-      body.addColorStop(1, "rgba(3,4,10,1)");
-      g.fillStyle = body;
-      g.fillRect(cx - R, cy - R, R * 2, R * 2);
-      // city lights, twinkling, fading with distance from the lit edge
-      g.globalCompositeOperation = "lighter";
-      for (const L of lights) {
-        const a = -Math.PI / 2 + L.a;
-        const r = R - 6 - L.depth;
-        const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-        if (y > H + 4 || x < -4 || x > W + 4) continue;
-        const fade = Math.max(0, 1 - Math.abs(L.a - (sunA + Math.PI / 2)) * 1.4);
-        const al = (0.25 + 0.5 * fade) * (0.75 + 0.25 * Math.sin(t * 2 + L.tw));
-        g.fillStyle = L.warm ? `rgba(255,196,120,${al})` : `rgba(160,220,255,${al})`;
-        g.fillRect(x, y, L.s, L.s);
-      }
-      g.restore();
-
-      // the atmosphere: a glowing rim, brightest near the sunrise
-      g.globalCompositeOperation = "screen";
-      for (const [w, a, col] of [[46, 0.1, "124,58,237"], [22, 0.2, "56,189,248"], [9, 0.45, "167,139,250"], [2.5, 0.95, "224,231,255"]]) {
-        const rim = g.createRadialGradient(sx, sy, 0, sx, sy, W * 0.9);
-        rim.addColorStop(0, `rgba(${col},${Math.min(1, a * 1.6)})`);
-        rim.addColorStop(0.5, `rgba(${col},${a * 0.5})`);
-        rim.addColorStop(1, `rgba(${col},${a * 0.12})`);
-        g.strokeStyle = rim; g.lineWidth = w;
-        g.beginPath(); g.arc(cx, cy, R + w * 0.25, Math.PI, Math.PI * 2); g.stroke();
-      }
-      g.globalCompositeOperation = "source-over";
-      if (reduce) return;
-    }
-    requestAnimationFrame(frame);
-  })();
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function type(el, text, speed, live) {
@@ -4646,11 +4816,15 @@ if (canvas) {
 }
 
 // The hero orb: the same real glass orb, in midnight studio colours.
+// Move near it and it leans toward the pointer; click it and it answers
+// with a pulse of light that also ripples the sky.
 const heroCanvas = $("hero-orb");
 if (heroCanvas) {
   const hctx = heroCanvas.getContext("2d");
   const heroMotion = createOrbMotion();
-  let HS = 0, hdpr = 1, hraf = 0, hseen = true, hlast = 0;
+  const stage = heroCanvas.closest(".hv-stage");
+  const orbBtn = $("hv-orb-btn"), rippleEl = $("hv-ripple");
+  let HS = 0, hdpr = 1, hraf = 0, hresize = 0, hseen = true, hlast = 0, boost = 0, lean = 0, leanT = 0;
   const heroSize = () => {
     const r = heroCanvas.getBoundingClientRect();
     HS = Math.max(220, Math.round(r.width || 360));
@@ -4663,20 +4837,30 @@ if (heroCanvas) {
     hctx.clearRect(0, 0, HS, HS);
     const r = HS * 0.32, cx = HS / 2, cy = HS / 2;
     const halo = hctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, HS * 0.5);
-    halo.addColorStop(0, "rgba(138,108,255,0.34)"); halo.addColorStop(1, "rgba(138,108,255,0)");
+    halo.addColorStop(0, "rgba(150,182,240,0.28)"); halo.addColorStop(1, "rgba(150,182,240,0)");
     hctx.fillStyle = halo; hctx.fillRect(0, 0, HS, HS);
     const body = hctx.createRadialGradient(cx - r * 0.4, cy - r * 0.45, r * 0.1, cx, cy, r);
-    body.addColorStop(0, "rgba(226,238,255,0.85)"); body.addColorStop(0.35, "rgba(120,146,224,0.72)"); body.addColorStop(0.8, "rgba(30,42,86,0.85)"); body.addColorStop(1, "rgba(9,14,32,0.9)");
+    body.addColorStop(0, "rgba(236,242,255,0.9)"); body.addColorStop(0.35, "rgba(126,150,214,0.75)"); body.addColorStop(0.8, "rgba(24,38,74,0.88)"); body.addColorStop(1, "rgba(6,11,24,0.94)");
     hctx.beginPath(); hctx.arc(cx, cy, r, 0, Math.PI * 2); hctx.fillStyle = body; hctx.fill();
     hctx.beginPath(); hctx.ellipse(cx - r * 0.35, cy - r * 0.42, r * 0.34, r * 0.18, -0.6, 0, Math.PI * 2); hctx.fillStyle = "rgba(255,255,255,0.55)"; hctx.fill();
   };
   const heroPaint = (now, dt) => {
     if (!HS) heroSize();
-    const idle = reduce ? 0 : 0.16 + Math.sin(now / 3400) * 0.05;
+    const step = dt || 1 / 60;
+    boost *= Math.pow(0.14, step);
+    lean += (leanT - lean) * Math.min(1, step * 4);
+    const idle = reduce ? 0 : Math.min(1.25, 0.16 + Math.sin(now / 3600) * 0.045 + boost);
     stepOrbMotion(heroMotion, reduce ? 0 : dt, idle, "idle", 1);
+    hctx.save();
     hctx.clearRect(0, 0, HS, HS);
-    const ok = drawGlassOrb(hctx, HS, "constellation", reduce ? 0 : heroMotion.time, heroMotion.energy, heroMotion.waiting, 0.1);
-    if (!ok) { heroFallback(); return false; }
+    if (!reduce) {
+      hctx.translate(HS / 2, HS / 2);
+      hctx.rotate(lean * 0.028);
+      hctx.translate(-HS / 2 + lean * 4, -HS / 2);
+    }
+    const ok = drawGlassOrb(hctx, HS, "constellation", reduce ? 0 : heroMotion.time, heroMotion.energy, heroMotion.waiting, 0.08 + boost * 0.22);
+    hctx.restore();
+    if (!ok) { hctx.clearRect(0, 0, HS, HS); heroFallback(); return false; }
     return true;
   };
   const heroDraw = (now) => {
@@ -4691,11 +4875,37 @@ if (heroCanvas) {
     if (reduce) { heroPaint(performance.now(), 0); return; }
     if (!hraf && hseen && !document.hidden) { hlast = performance.now(); hraf = requestAnimationFrame(heroDraw); }
   };
+  const pulse = () => {
+    boost = 1.05;
+    if (rippleEl && !reduce) {
+      rippleEl.classList.remove("go");
+      void rippleEl.offsetWidth;
+      rippleEl.classList.add("go");
+    }
+    const r = heroCanvas.getBoundingClientRect();
+    if (!reduce && r.width) {
+      document.dispatchEvent(new CustomEvent("izuki-space-ripple", { detail: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }));
+    }
+    if (reduce) heroPaint(performance.now(), 0);
+    heroWake();
+  };
   heroSize();
   heroPaint(performance.now(), 1 / 60);
   new IntersectionObserver(([e]) => { hseen = e.isIntersecting; heroWake(); }).observe(heroCanvas);
   document.addEventListener("visibilitychange", heroWake);
-  addEventListener("resize", () => { heroSize(); if (!hraf) heroPaint(performance.now(), 1 / 60); });
+  addEventListener("resize", () => {
+    if (hresize) return;
+    hresize = requestAnimationFrame(() => { hresize = 0; heroSize(); if (!hraf) heroPaint(performance.now(), 1 / 60); });
+  });
+  if (stage && !reduce) {
+    stage.addEventListener("pointermove", (e) => {
+      const r = stage.getBoundingClientRect();
+      if (!r.width) return;
+      leanT = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2)));
+    }, { passive: true });
+    stage.addEventListener("pointerleave", () => { leanT = 0; });
+  }
+  if (orbBtn) orbBtn.addEventListener("click", pulse);
   heroWake();
 }
 
@@ -5152,6 +5362,387 @@ if (hudBox && wakeBtn) {
     }, { threshold: .2 });
     observer.observe(scene);
   }
+})();
+</script>
+
+<script id="space-script">
+/* Space Atelier: the night sky behind the hero.
+   Layered stars, a quiet dawn over a planet's limb and rare shooting stars.
+   Move the pointer to shift the layers and bend nearby starlight; click or
+   tap the sky (or the orb) to send a ripple through it. Holds still for
+   anyone who prefers reduced motion. */
+(() => {
+  "use strict";
+  const cv = document.getElementById("space-canvas");
+  const hero = cv && cv.closest(".hero");
+  if (!cv || !hero) return;
+  const g = cv.getContext("2d");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const TAU = Math.PI * 2;
+  const SUN_A = -1.28;
+  let W = 0, H = 0, dpr = 1;
+  let stars = [], bg = null;
+  let px = 0, py = 0, tx = 0, ty = 0;
+  let mx = -9999, my = -9999;
+  let ripples = [], meteors = [], nextMeteor = 3200;
+  let visible = true, raf = 0, last = 0, clock = 0, resizeRaf = 0;
+  let seed = 0x1a2b3c4d;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  function planet() {
+    const narrow = W < 720;
+    const R = narrow ? Math.max(W * 0.9, H * 0.6) : Math.max(W * 0.52, H * 0.62);
+    if (narrow) return { R, cx: W * 0.78, cy: H * 0.9 + R * 0.52, sunA: -1.52 };
+    return { R, cx: W * 0.62, cy: H * 0.98 + R * 0.72, sunA: SUN_A };
+  }
+
+  function makeStars() {
+    const n = Math.round(Math.min(420, Math.max(170, (W * H) / 5200)));
+    stars = Array.from({ length: n }, () => {
+      const z = 0.25 + Math.pow(rnd(), 1.6) * 0.75;
+      const tone = rnd();
+      return {
+        x: rnd(), y: rnd(), z,
+        r: 0.35 + z * (rnd() < 0.08 ? 1.9 : 0.95),
+        a: 0.35 + z * 0.55,
+        tw: rnd() * TAU, ts: 0.35 + rnd() * 0.9,
+        col: tone < 0.62 ? "236,242,255" : tone < 0.84 ? "196,218,255" : "255,240,220",
+      };
+    });
+  }
+
+  function paintBackground() {
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(W * dpr));
+    c.height = Math.max(1, Math.round(H * dpr));
+    const x = c.getContext("2d");
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // deep sky
+    const sky = x.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, "#03050b");
+    sky.addColorStop(0.42, "#050a16");
+    sky.addColorStop(0.78, "#071022");
+    sky.addColorStop(1, "#040710");
+    x.fillStyle = sky;
+    x.fillRect(0, 0, W, H);
+
+    // a faint galactic band: wide, soft and desaturated, one quiet ink
+    x.save();
+    x.translate(W * 0.52, H * 0.3);
+    x.rotate(-0.48);
+    for (let i = 0; i < 7; i++) {
+      const t = i / 6;
+      const bx = (t - 0.5) * W * 0.95;
+      const by = Math.sin(t * Math.PI) * 40 - 40;
+      const r = W * (0.16 + 0.05 * Math.sin(i * 2.1 + 1));
+      const glow = x.createRadialGradient(bx, by, 0, bx, by, r);
+      const col = i % 3 === 0 ? "214,224,255" : i % 3 === 1 ? "148,176,236" : "244,232,212";
+      glow.addColorStop(0, "rgba(" + col + ",0.055)");
+      glow.addColorStop(0.5, "rgba(" + col + ",0.022)");
+      glow.addColorStop(1, "rgba(" + col + ",0)");
+      x.fillStyle = glow;
+      x.fillRect(bx - r, by - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4;
+      const bx = (t - 0.5) * W * 0.82;
+      const by = Math.sin(t * Math.PI) * 20 + 18;
+      const r = W * 0.13;
+      const dark = x.createRadialGradient(bx, by, 0, bx, by, r);
+      dark.addColorStop(0, "rgba(3,5,11,0.34)");
+      dark.addColorStop(1, "rgba(3,5,11,0)");
+      x.fillStyle = dark;
+      x.fillRect(bx - r, by - r, r * 2, r * 2);
+    }
+    x.restore();
+
+    // dense faint dust stars, fixed in the sky
+    const micro = Math.round(Math.min(700, (W * H) / 1900));
+    for (let i = 0; i < micro; i++) {
+      const a = rnd() * 0.42 + 0.06;
+      const r = rnd() < 0.9 ? 0.55 : 0.9;
+      x.fillStyle = "rgba(214,224,255," + a.toFixed(3) + ")";
+      x.beginPath();
+      x.arc(rnd() * W, rnd() * H * 0.88, r, 0, TAU);
+      x.fill();
+    }
+
+    // the planet: a quiet night side with one lit rim
+    const P = planet();
+    const SA = P.sunA;
+    const sunX = P.cx + Math.cos(SA) * P.R;
+    const sunY = P.cy + Math.sin(SA) * P.R;
+    x.save();
+    x.beginPath();
+    x.arc(P.cx, P.cy, P.R, 0, TAU);
+    x.clip();
+    const body = x.createRadialGradient(sunX, sunY, P.R * 0.02, P.cx, P.cy, P.R * 1.08);
+    body.addColorStop(0, "#1a2c4c");
+    body.addColorStop(0.16, "#101d35");
+    body.addColorStop(0.46, "#081122");
+    body.addColorStop(1, "#03060d");
+    x.fillStyle = body;
+    x.fillRect(0, 0, W, H);
+    // calm cloud bands sweeping across the dark side
+    for (let i = 0; i < 6; i++) {
+      const rr = P.R * (0.62 + i * 0.055);
+      x.strokeStyle = "rgba(150, 182, 236, " + (0.035 - i * 0.004).toFixed(3) + ")";
+      x.lineWidth = P.R * (0.018 + (i % 3) * 0.012);
+      x.beginPath();
+      x.arc(P.cx + P.R * (0.06 - i * 0.03), P.cy + P.R * 0.05, rr, Math.PI * 1.18, Math.PI * 1.82);
+      x.stroke();
+    }
+    // sunlit haze rolling over the limb
+    const lit = x.createRadialGradient(sunX, sunY, 0, sunX, sunY, P.R * 0.62);
+    lit.addColorStop(0, "rgba(255, 248, 232, 0.30)");
+    lit.addColorStop(0.24, "rgba(206, 226, 255, 0.14)");
+    lit.addColorStop(0.58, "rgba(150, 186, 240, 0.055)");
+    lit.addColorStop(1, "rgba(150, 186, 240, 0)");
+    x.fillStyle = lit;
+    x.fillRect(0, 0, W, H);
+    // city lights: small warm specks along the upper limb
+    const N = Math.round(Math.min(170, Math.max(80, W / 8)));
+    for (let i = 0; i < N; i++) {
+      const a = SA + (rnd() + rnd() - 1) * 1.05;
+      const depth = Math.pow(rnd(), 2.4) * P.R * 0.125;
+      const rr = P.R - depth;
+      const lx = P.cx + Math.cos(a) * rr;
+      const ly = P.cy + Math.sin(a) * rr;
+      const warm = rnd() < 0.72;
+      const alpha = 0.12 + rnd() * 0.42;
+      x.fillStyle = warm ? "rgba(255, 238, 206, " + alpha.toFixed(3) + ")" : "rgba(196, 222, 255, " + alpha.toFixed(3) + ")";
+      x.beginPath();
+      x.arc(lx, ly, 0.55 + rnd() * 1.05, 0, TAU);
+      x.fill();
+    }
+    x.restore();
+
+    // atmosphere: layered fine arcs, brighter toward the sun
+    const drawRim = (width, alpha, from, to, soft) => {
+      const seg = 88;
+      for (let i = 0; i < seg; i++) {
+        const a0 = from + (to - from) * (i / seg);
+        const a1 = from + (to - from) * ((i + 1) / seg) + 0.005;
+        const l = Math.max(0, Math.cos((a0 - SA) * 1.05));
+        const aa = alpha * (0.08 + 0.92 * Math.pow(l, 1.4));
+        x.strokeStyle = "rgba(" + (soft ? "168,200,255" : "228,240,255") + ", " + aa.toFixed(3) + ")";
+        x.lineWidth = width;
+        x.beginPath();
+        x.arc(P.cx, P.cy, P.R + (soft ? width * 0.2 : 0.8), a0, a1);
+        x.stroke();
+      }
+    };
+    drawRim(18, 0.085, -Math.PI * 1.02, -Math.PI * 0.02, true);
+    drawRim(6, 0.14, -Math.PI * 0.98, -Math.PI * 0.04, true);
+    drawRim(1.25, 0.95, -Math.PI * 0.97, -Math.PI * 0.05, false);
+
+    // the first light of sunrise, just over the edge: quiet, not a flare
+    const bloom = x.createRadialGradient(sunX, sunY, 0, sunX, sunY, W * 0.14);
+    bloom.addColorStop(0, "rgba(255, 248, 234, 0.30)");
+    bloom.addColorStop(0.18, "rgba(214, 230, 255, 0.16)");
+    bloom.addColorStop(0.52, "rgba(150, 186, 240, 0.045)");
+    bloom.addColorStop(1, "rgba(150, 186, 240, 0)");
+    x.fillStyle = bloom;
+    x.fillRect(sunX - W * 0.18, sunY - W * 0.18, W * 0.36, W * 0.36);
+    // a small, crisp star of light on the horizon
+    x.fillStyle = "rgba(255, 252, 244, 0.95)";
+    x.beginPath();
+    x.arc(sunX, sunY, 1.8, 0, TAU);
+    x.fill();
+    x.strokeStyle = "rgba(255, 250, 238, 0.34)";
+    x.lineWidth = 0.8;
+    x.beginPath();
+    x.moveTo(sunX - 14, sunY); x.lineTo(sunX + 14, sunY);
+    x.moveTo(sunX, sunY - 14); x.lineTo(sunX, sunY + 14);
+    x.stroke();
+
+    bg = c;
+  }
+
+  function size() {
+    const r = cv.getBoundingClientRect();
+    W = Math.max(1, Math.round(r.width));
+    H = Math.max(1, Math.round(r.height));
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    seed = 0x1a2b3c4d;
+    makeStars();
+    paintBackground();
+  }
+
+  function rippleAt(x, y, power) {
+    if (reduce) return;
+    ripples.push({ x, y, life: 0, max: 1.2, R: (150 + Math.random() * 80) * (power || 1) });
+    if (ripples.length > 6) ripples.shift();
+  }
+
+  // Paint the pre-rendered night sky onto the visible canvas (one still frame).
+  function paintStatic() {
+    if (!bg) paintBackground();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.drawImage(bg, 0, 0);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function frame(now) {
+    raf = 0;
+    if (!visible || document.hidden) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    clock += dt;
+    px += (tx - px) * Math.min(1, dt * 3.2);
+    py += (ty - py) * Math.min(1, dt * 3.2);
+
+    paintStatic();
+
+    const t = clock;
+    const ox = -px * 16, oy = -py * 10;
+    const lensOn = mx > -9000;
+    for (const s of stars) {
+      let x = s.x * W + ox * (0.4 + s.z * 0.9);
+      let y = s.y * H * 0.92 + oy * (0.4 + s.z * 0.9);
+      let boost = 0;
+      if (lensOn) {
+        const dx = x - mx, dy = y - my;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const reach = 150 + s.z * 70;
+        if (d < reach && d > 0.01) {
+          const f = 1 - d / reach;
+          const push = f * f * (9 + s.z * 15);
+          x += (dx / d) * push;
+          y += (dy / d) * push;
+          boost = f * 0.55;
+        }
+      }
+      const tw = 0.72 + 0.28 * Math.sin(t * s.ts + s.tw);
+      const a = Math.min(1, s.a * tw + boost);
+      const r = s.r * (1 + boost * 0.5);
+      g.fillStyle = "rgba(" + s.col + ", " + a.toFixed(3) + ")";
+      if (r < 1.1) {
+        g.fillRect(x, y, r * 1.7, r * 1.7);
+      } else {
+        g.beginPath();
+        g.arc(x, y, r, 0, TAU);
+        g.fill();
+      }
+      if (boost > 0.26) {
+        g.strokeStyle = "rgba(" + s.col + ", " + (boost * 0.34).toFixed(3) + ")";
+        g.lineWidth = 0.7;
+        const L = 3 + boost * 8;
+        g.beginPath();
+        g.moveTo(x - L, y); g.lineTo(x + L, y);
+        g.moveTo(x, y - L); g.lineTo(x, y + L);
+        g.stroke();
+      }
+    }
+
+    // rare shooting stars, quiet and short
+    nextMeteor -= dt * 1000;
+    if (nextMeteor <= 0) {
+      nextMeteor = 4600 + Math.random() * 5200;
+      meteors.push({ x: W * (0.35 + Math.random() * 0.55), y: H * (0.05 + Math.random() * 0.24), vx: -(300 + Math.random() * 120), vy: 130 + Math.random() * 60, life: 0, max: 0.95 });
+    }
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i];
+      m.life += dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      const k = m.life / m.max;
+      if (k >= 1) { meteors.splice(i, 1); continue; }
+      const a = Math.sin(Math.PI * k) * 0.8;
+      const tx2 = m.x - m.vx * 0.24, ty2 = m.y - m.vy * 0.24;
+      const tail = g.createLinearGradient(m.x, m.y, tx2, ty2);
+      tail.addColorStop(0, "rgba(255,255,255," + a.toFixed(3) + ")");
+      tail.addColorStop(0.4, "rgba(206,226,255," + (a * 0.45).toFixed(3) + ")");
+      tail.addColorStop(1, "rgba(206,226,255,0)");
+      g.strokeStyle = tail;
+      g.lineWidth = 1.4;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(m.x, m.y);
+      g.lineTo(tx2, ty2);
+      g.stroke();
+    }
+
+    // ripples from a tap or the orb
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i];
+      r.life += dt;
+      const k = r.life / r.max;
+      if (k >= 1) { ripples.splice(i, 1); continue; }
+      const ease = 1 - Math.pow(1 - k, 2.4);
+      const rad = r.R * ease;
+      const a = (1 - k) * 0.5;
+      g.strokeStyle = "rgba(208, 228, 255, " + a.toFixed(3) + ")";
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(r.x, r.y, rad, 0, TAU);
+      g.stroke();
+      g.strokeStyle = "rgba(208, 228, 255, " + (a * 0.4).toFixed(3) + ")";
+      g.lineWidth = 0.8;
+      g.beginPath();
+      g.arc(r.x, r.y, Math.max(0, rad - 14), 0, TAU);
+      g.stroke();
+    }
+
+    raf = requestAnimationFrame(frame);
+  }
+
+  function kick() {
+    if (reduce) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      paintStatic();
+      return;
+    }
+    if (!raf && visible && !document.hidden) {
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+  }
+
+  size();
+  paintStatic();
+
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) kick(); }, { rootMargin: "140px" }).observe(cv);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+  addEventListener("resize", () => {
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      size();
+      if (reduce) paintStatic();
+      if (!raf) kick();
+    });
+  });
+
+  if (!reduce) {
+    addEventListener("pointermove", (e) => {
+      const r = cv.getBoundingClientRect();
+      tx = Math.max(-0.5, Math.min(0.5, (e.clientX - (r.left + r.width / 2)) / Math.max(1, r.width)));
+      ty = Math.max(-0.5, Math.min(0.5, (e.clientY - (r.top + r.height / 2)) / Math.max(1, r.height)));
+      mx = e.clientX - r.left;
+      my = e.clientY - r.top;
+    }, { passive: true });
+    document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) { mx = -9999; my = -9999; tx = 0; ty = 0; } });
+    hero.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (e.target.closest && e.target.closest("a, button, input, textarea, select, summary, details, label")) return;
+      const r = cv.getBoundingClientRect();
+      rippleAt(e.clientX - r.left, e.clientY - r.top, 0.9);
+    }, { passive: true });
+    document.addEventListener("izuki-space-ripple", (e) => {
+      const r = cv.getBoundingClientRect();
+      const d = (e && e.detail) || {};
+      const cx = d.x != null ? d.x : r.left + r.width * 0.72;
+      const cy = d.y != null ? d.y : r.top + r.height * 0.45;
+      rippleAt(cx - r.left, cy - r.top, 0.75);
+    });
+  }
+  kick();
 })();
 </script>
 
