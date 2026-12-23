@@ -692,10 +692,10 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
                 Ok((_, hook)) => {
                     let args = json!({ "name": name, "data": step["n8n"]["data"].clone(), "hook": hook });
                     let key = action_key(N8N_TOOL, &args, None);
-                    if !(approved(history) && proposed_is(key)) {
+                    if !(approved(history) && proposed_is(key, history)) {
                         eprintln!("[apps] n8n \"{name}\" held for the user's yes");
-                        *PROPOSED.lock() = Some((key, std::time::Instant::now()));
                         let draft = n8n_draft(name, &args["data"]);
+                        *PROPOSED.lock() = Some((key, std::time::Instant::now(), draft.clone()));
                         crate::approvals::hold(N8N_TOOL, &args, None, "n8n", &draft);
                         return Ok(Answer { text: draft, links });
                     }
@@ -734,10 +734,10 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             let change_key = (needs_yes(tool) || moves_to_trash(&args)).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
             if let Some(key) = change_key {
                 // A yes approves only the exact draft that was shown.
-                if !(approved(history) && proposed_is(key)) {
+                if !(approved(history) && proposed_is(key, history)) {
                     eprintln!("[apps] {tool} held for the user's yes");
-                    *PROPOSED.lock() = Some((key, std::time::Instant::now()));
                     let draft = format!("{}{}{}", address_note(tool, &args, history), from_line(tool, step["run"]["account"].as_str()), draft_of(tool, &args));
+                    *PROPOSED.lock() = Some((key, std::time::Instant::now(), draft.clone()));
                     // Also approvable from the paired phone (Touch Grass).
                     crate::approvals::hold(tool, &args, step["run"]["account"].as_str(), &pretty(&app_of(tool)), &draft);
                     return Ok(Answer { text: draft, links });
@@ -1056,11 +1056,14 @@ pub(crate) fn action_key(tool: &str, args: &Value, account: Option<&str>) -> u64
     h.finish()
 }
 
-/// The draft the user was last shown (what a "yes" approves), and when.
-static PROPOSED: Mutex<Option<(u64, std::time::Instant)>> = Mutex::new(None);
+/// The draft the user was last shown (what a "yes" approves), when, and its text.
+static PROPOSED: Mutex<Option<(u64, std::time::Instant, String)>> = Mutex::new(None);
 
-fn proposed_is(key: u64) -> bool {
-    PROPOSED.lock().is_some_and(|(k, at)| k == key && at.elapsed() < crate::approvals::EXPIRES)
+/// This action is the draft just shown, and the yes answers that draft itself,
+/// not a question asked after it ("Anything else?" — "yes").
+fn proposed_is(key: u64, history: &[Turn]) -> bool {
+    let asked = history.iter().rev().filter(|t| t.role == "user" || t.role == "assistant").nth(1).map(|t| t.content.trim());
+    PROPOSED.lock().as_ref().is_some_and(|(k, at, draft)| *k == key && at.elapsed() < crate::approvals::EXPIRES && asked == Some(draft.trim()))
 }
 
 /// Done (or under way) in the last ten minutes: a retry or a repeated "yes"
@@ -1122,7 +1125,7 @@ fn release(key: u64) {
 pub fn forget_proposal(tool: &str, args: &Value, account: Option<&str>) {
     let key = action_key(tool, args, account);
     let mut p = PROPOSED.lock();
-    if p.is_some_and(|(k, _)| k == key) {
+    if p.as_ref().is_some_and(|(k, _, _)| *k == key) {
         *p = None;
     }
 }
@@ -1667,9 +1670,14 @@ late " }), None), "spacing and CRLF aside, the same draft");
         assert_ne!(k, action_key("GMAIL_SEND_EMAIL", &args, Some("work")));
         assert_ne!(k, action_key("GMAIL_SEND_EMAIL", &json!({ "to": "sam@x.com", "body": "early" }), None));
         // A yes approves only the draft that was shown.
-        *PROPOSED.lock() = Some((k, std::time::Instant::now()));
-        assert!(proposed_is(k));
-        assert!(!proposed_is(action_key("GMAIL_SEND_EMAIL", &json!({ "to": "boss@x.com", "body": "late" }), None)));
+        let draft = "Here's what I'd do in Gmail (gmail send email):\nTo: sam@x.com\n\nlate\n\nWant me to go ahead?";
+        *PROPOSED.lock() = Some((k, std::time::Instant::now(), draft.into()));
+        let said = [turn("user", "email Sam"), turn("assistant", draft), turn("user", "yes")];
+        assert!(proposed_is(k, &said));
+        assert!(!proposed_is(action_key("GMAIL_SEND_EMAIL", &json!({ "to": "boss@x.com", "body": "late" }), None), &said));
+        // A yes to a later question doesn't approve the older draft.
+        let later = [turn("user", "email Sam"), turn("assistant", draft), turn("user", "what time is it?"), turn("assistant", "It's 3pm. Anything else?"), turn("user", "yes")];
+        assert!(approved(&later) && !proposed_is(k, &later));
         let acct = |id: &str, a: &str| crate::mail::Account { id: id.into(), address: a.into(), state: "ok".into(), note: String::new() };
         assert_eq!(from_line_for(None, &[acct("ca_1", "a@x.com")]), "From: a@x.com\n");
         assert_eq!(from_line_for(Some("ca_2"), &[acct("ca_1", "a@x.com"), acct("ca_2", "b@x.com")]), "From: b@x.com\n");
