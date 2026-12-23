@@ -343,7 +343,8 @@ async function integration() {
     for (const said of ["what emails do I need to reply to?", "who's waiting on me", "did I forget to reply to anyone?", "which emails haven't I replied to",
       "Do I need to respond to anything?", "emails I haven’t answered", "who's waiting for me"]) is("asked: " + said, T.owedAsk(said), true);
     for (const said of ["who hasn't replied to me?", "any replies yet?", "remind me to reply to Sam tomorrow", "I need to reply to Sam, draft it", "who am i waiting on",
-      "reply to sam", "has anyone replied to my email"]) is("not this: " + said, T.owedAsk(said), false);
+      "reply to sam", "has anyone replied to my email", "I'm waiting for mechanic to call, which emails came",
+      "set a reminder: what emails should I answer?"]) is("not this: " + said, T.owedAsk(said), false);
     const at = (h) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
     const m = (thread, sender, subject, h, labelIds = ["INBOX"]) => ({ threadId: thread, sender, subject, messageTimestamp: at(h), labelIds });
     const mail = (list) => list.map((x) => ({ thread: x.threadId, from: x.sender, subject: x.subject, at: Date.parse(x.messageTimestamp), labels: x.labelIds }));
@@ -358,6 +359,8 @@ async function integration() {
     is("the answer starts plainly", line.startsWith("These 2 emails from the last two weeks may be waiting on a reply from you (checked the Gmail this phone uses at "), true);
     is("it names who and what", line.includes("• Sam Lee — “Invoice”"), true);
     is("nobody left", T.owedLine(inbox.slice(1, 2), sent, false, false).startsWith("Nobody's waiting on a reply"), true);
+    const partial = T.owedLine(mail([m("t1", "Sam <s@x.com>", "Old", 1)]), mail([m("t9", "me", "x", 5, ["SENT"])]), false, true);
+    is("some unchecked: never 'answered every'", partial.startsWith("I found nobody waiting on a reply among the emails I could check") && !partial.includes("answered every"), true);
     store.delete("izuki.replyChecked");
     let asked = [];
     sandbox.fetch = async (url, init) => {

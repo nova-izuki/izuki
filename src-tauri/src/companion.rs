@@ -523,6 +523,12 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("assistant", &text);
         return Reply::text(text);
     }
+    // "Who's waiting on my reply?" (owed.rs), before the general mail lane.
+    if let Some(text) = crate::owed::answer(said) {
+        push("user", said);
+        push("assistant", &text);
+        return Reply::text(text);
+    }
     // Study, school, money and the rest of Izuki's own data abilities —
     // from the phone, Discord and missions too (see `local_skill`).
     if let Some(text) = school_and_data(said) {

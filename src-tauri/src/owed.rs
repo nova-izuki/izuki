@@ -39,8 +39,10 @@ const NOT_THIS: &[&str] = &["remind", "draft", "write", "send", "compose", "forw
 /// replywatch's list) and not "remind me to reply to Sam".
 pub fn asked(said: &str) -> bool {
     let s = format!(" {} ", said.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'").replace(['?', '!', ',', '.'], " ").split_whitespace().collect::<Vec<_>>().join(" "));
-    let has = |ws: &[&str]| ws.iter().any(|w| s.contains(&format!(" {w} ")) || s.contains(&format!(" {w}")));
-    if has(NOT_THIS) {
+    // Whole phrases ("waiting for me", not "waiting for mechanic"); the
+    // job words are stems, so "reminder" and "drafting" still count.
+    let has = |ws: &[&str]| ws.iter().any(|w| s.contains(&format!(" {w} ")));
+    if NOT_THIS.iter().any(|w| s.contains(&format!(" {w}"))) {
         return false;
     }
     has(WAITING) || ((has(NEED) || has(NOT_DONE)) && has(WHICH))
@@ -55,15 +57,13 @@ fn automated(m: &Mail) -> bool {
 /// The newest email from a person in each thread you haven't written in
 /// since, newest first, and how many couldn't be checked (their account's
 /// sent mail wasn't read, or it's older than the sent mail that was read).
-pub fn owed<'a>(inbox: &'a [Mail], sent: &[Mail], sent_checked: &[String], sent_more: bool) -> (Vec<&'a Mail>, usize) {
-    // A search cut short (more sent mail than was read): only what's newer
-    // than the oldest sent email read can be judged.
+pub fn owed<'a>(inbox: &'a [Mail], sent: &[Mail], sent_checked: &[String], sent_more: &[String]) -> (Vec<&'a Mail>, usize) {
+    // An account whose sent search was cut short (more sent mail than was
+    // read): only what's newer than its oldest sent email read can be judged.
     let mut floor: HashMap<&str, i64> = HashMap::new();
-    if sent_more {
-        for s in sent {
-            let at = s.at.unwrap_or(i64::MAX);
-            floor.entry(s.account.as_str()).and_modify(|f| *f = (*f).min(at)).or_insert(at);
-        }
+    for s in sent.iter().filter(|s| sent_more.contains(&s.account)) {
+        let at = s.at.unwrap_or(i64::MAX);
+        floor.entry(s.account.as_str()).and_modify(|f| *f = (*f).min(at)).or_insert(at);
     }
     let mut seen: HashSet<(&str, &str)> = HashSet::new();
     let mut out = Vec::new();
@@ -111,11 +111,14 @@ pub fn say(inbox: &Found, sent: &Found) -> String {
     }
     let scope = if checked.len() == 1 { checked[0].clone() } else { format!("{} Gmail accounts", checked.len()) };
     let mails: Vec<Mail> = inbox.mails.iter().filter(|m| checked.contains(&m.account)).cloned().collect();
-    let (list, unsure) = owed(&mails, &sent.mails, &checked, sent.more);
+    let (list, unsure) = owed(&mails, &sent.mails, &checked, &sent.more_in);
     let people = mails.iter().filter(|m| !automated(m)).count();
     let mut out = if list.is_empty() {
         if people == 0 {
             format!("No emails from people in your inbox in the last two weeks, so nobody's waiting on you (checked {scope} at {}).", inbox.at)
+        } else if unsure > 0 {
+            // Some couldn't be checked, so "you've answered every email" isn't known.
+            format!("I found nobody waiting on a reply among the emails I could check (checked {scope} at {}).", inbox.at)
         } else {
             format!("Nobody's waiting on a reply: you've answered every email from a person in your inbox from the last two weeks (checked {scope} at {}).", inbox.at)
         }
@@ -152,9 +155,17 @@ pub fn answer(said: &str) -> Option<String> {
     if !crate::composio::configured() {
         return Some("I can check that once Gmail is linked: open Apps, connect Gmail, then ask me again.".into());
     }
+    // Both searches stay inside the asking task (its budget, journal and Stop).
+    let (ca, cb) = (crate::execution::current(), crate::execution::current());
     let (inbox, sent) = std::thread::scope(|sc| {
-        let a = sc.spawn(|| mail::search(INBOX_Q, INBOX_MAX, None));
-        let b = sc.spawn(|| mail::search(SENT_Q, SENT_MAX, None));
+        let a = sc.spawn(move || {
+            let _scope = crate::execution::attach(ca);
+            mail::search(INBOX_Q, INBOX_MAX, None)
+        });
+        let b = sc.spawn(move || {
+            let _scope = crate::execution::attach(cb);
+            mail::search(SENT_Q, SENT_MAX, None)
+        });
         (a.join().ok(), b.join().ok())
     });
     Some(match (inbox, sent) {
@@ -183,7 +194,8 @@ mod tests {
         }
     }
     fn found(account: &str, mails: Vec<Mail>, more: bool) -> Found {
-        Found { mails, checked: vec![account.into()], more, at: "9:00 AM".into(), ..Default::default() }
+        let more_in = if more { vec![account.into()] } else { vec![] };
+        Found { mails, checked: vec![account.into()], more, more_in, at: "9:00 AM".into(), ..Default::default() }
     }
 
     #[test]
@@ -198,6 +210,7 @@ mod tests {
         for s in [
             "who hasn't replied to me?", "any replies yet?", "remind me to reply to Sam tomorrow", "I need to reply to Sam, draft it", "who am i waiting on",
             "reply to sam", "write back to the landlord", "has anyone replied to my email", "what's the weather", "who hasn't replied",
+            "I'm waiting for mechanic to call, which emails came", "set a reminder: what emails should I answer?",
         ] {
             assert!(!asked(s), "{s}");
         }
@@ -215,13 +228,13 @@ mod tests {
         ];
         // Answered Ana; wrote in Kim's thread before Kim's email (still waiting); nothing to Sam.
         let sent = vec![m(a, "t2", "me", "Re: Lunch?", 250, &["SENT"]), m(a, "t5", "me", "notes", 40, &["SENT"])];
-        let (list, unsure) = owed(&inbox, &sent, &[a.into()], false);
+        let (list, unsure) = owed(&inbox, &sent, &[a.into()], &[]);
         let subjects: Vec<&str> = list.iter().map(|m| m.subject.as_str()).collect();
         assert_eq!(subjects, ["Invoice", "Draft notes"], "machines and promotions left out, answered thread dropped");
         assert_eq!(unsure, 0);
         // Your answer in another account's thread with the same id isn't an answer.
         let other = vec![m("other@x.com", "t1", "me", "Re", 150, &["SENT"])];
-        assert_eq!(owed(&inbox, &other, &[a.into(), "other@x.com".into()], false).0.len(), 3);
+        assert_eq!(owed(&inbox, &other, &[a.into(), "other@x.com".into()], &[]).0.len(), 3);
     }
 
     #[test]
@@ -230,11 +243,18 @@ mod tests {
         let inbox = vec![m(a, "t1", "Sam <sam@x.com>", "Old", 100, &["INBOX"]), m(a, "t2", "Ana <ana@x.com>", "New", 900, &["INBOX"])];
         // More sent mail than was read, the oldest read at 500: Sam's email (100) can't be judged.
         let sent = vec![m(a, "t9", "me", "x", 500, &["SENT"])];
-        let (list, unsure) = owed(&inbox, &sent, &[a.into()], true);
+        let (list, unsure) = owed(&inbox, &sent, &[a.into()], &[a.into()]);
         assert_eq!(list.iter().map(|m| m.subject.as_str()).collect::<Vec<_>>(), ["New"]);
         assert_eq!(unsure, 1);
+        // Another account cut short doesn't limit this one, whose sent mail was read in full.
+        let b = "b@x.com";
+        let both = [a.to_string(), b.to_string()];
+        let sent_b = vec![m(a, "t9", "me", "x", 500, &["SENT"]), m(b, "u9", "me", "y", 800, &["SENT"])];
+        let (list, unsure) = owed(&inbox, &sent_b, &both, &[b.into()]);
+        assert_eq!(list.len(), 2, "a@'s sent mail was complete, so Sam's old email is judged");
+        assert_eq!(unsure, 0);
         // The sent search failed for that account: nothing in it is judged.
-        let (none, unsure) = owed(&inbox, &[], &[], false);
+        let (none, unsure) = owed(&inbox, &[], &[], &[]);
         assert!(none.is_empty());
         assert_eq!(unsure, 2);
     }
@@ -250,6 +270,11 @@ mod tests {
         assert!(s.contains("check before it's sent"), "{s}");
         let none = say(&inbox, &found(a, vec![m(a, "t1", "me", "Re", 200, &["SENT"])], false));
         assert!(none.starts_with("Nobody's waiting on a reply"), "{none}");
+        // Nothing found but some couldn't be checked: never "you've answered every email".
+        let cut = found(a, vec![m(a, "t2", "me", "x", 900, &["SENT"])], true);
+        let partial = say(&inbox, &cut);
+        assert!(partial.starts_with("I found nobody waiting on a reply among the emails I could check"), "{partial}");
+        assert!(!partial.contains("answered every"), "{partial}");
         let empty = say(&found(a, vec![], false), &sent);
         assert!(empty.starts_with("No emails from people"), "{empty}");
         // The sent mail couldn't be read: no claim at all.

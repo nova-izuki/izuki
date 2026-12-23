@@ -812,8 +812,9 @@
   /** "What emails do I need to reply to?", "who's waiting on me?" (owed.rs asked). */
   function owedAsk(said) {
     const s = " " + String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[?!,.]/g, " ").split(/\s+/).filter(Boolean).join(" ") + " ";
-    const has = (ws) => ws.some((w) => s.includes(" " + w));
-    if (has(OWED_NOT_THIS)) return false;
+    // Whole phrases ("waiting for me", not "waiting for mechanic"); the job words are stems ("reminder").
+    const has = (ws) => ws.some((w) => s.includes(" " + w + " "));
+    if (OWED_NOT_THIS.some((w) => s.includes(" " + w))) return false;
     return has(OWED_WAITING) || ((has(OWED_NEED) || has(OWED_NOT_DONE)) && has(OWED_WHICH));
   }
   const owedMail = (m) => ({ thread: String(m.threadId || ""), from: String(m.sender || m.from || "").trim(), subject: String(m.subject || "").trim(),
@@ -848,7 +849,9 @@
     const scope = `checked the Gmail this phone uses at ${new Date(now).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
     let out;
     if (!list.length) {
-      out = inbox.some((m) => !owedMachine(m))
+      out = unsure && inbox.some((m) => !owedMachine(m))
+        ? `I found nobody waiting on a reply among the emails I could check (${scope}).`
+        : inbox.some((m) => !owedMachine(m))
         ? `Nobody's waiting on a reply: you've answered every email from a person in your inbox from the last two weeks (${scope}).`
         : `No emails from people in your inbox in the last two weeks, so nobody's waiting on you (${scope}).`;
     } else {
