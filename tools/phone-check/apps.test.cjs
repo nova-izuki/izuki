@@ -217,8 +217,8 @@ async function integration() {
     is("a yes never sends a draft it wasn't shown", executed, 1);
   }
   console.log("a yes is only a yes, and only to the draft just shown:");
-  for (const y of ["yes", "Yes please", "Go ahead", "yes, send it!", "please do", "ok send it now"]) is("yes: " + y, T.saidYes(y), true);
-  for (const n of ["send me the draft again first", "send, show me the draft first", "ok don\u2019t send it", "sure, wait, let me check", "yes but shorter", "it", "hold on"]) is("not a yes: " + n, T.saidYes(n), false);
+  for (const y of ["yes", "Yes please", "Go ahead", "yes, send it!", "please do", "ok send it now", "yes, thank you"]) is("yes: " + y, T.saidYes(y), true);
+  for (const n of ["send me the draft again first", "send, show me the draft first", "ok don\u2019t send it", "sure, wait, let me check", "yes but shorter", "it", "hold on", "do you send it?", "do you send it"]) is("not a yes: " + n, T.saidYes(n), false);
   is("labelling into Trash asks", T.needsYes("GMAIL_MODIFY_LABELS", { add_label_ids: ["TRASH"] }), true);
   is("a full stop after a typed address", T.addressNote("GMAIL_SEND_EMAIL", { recipient_email: "maya@example.com" }, [{ role: "user", content: "email maya@example.com." }]), "");
   {

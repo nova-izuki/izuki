@@ -508,12 +508,14 @@
   // do"): "send me the draft again first" or "ok don't send it" is not one.
   const YES_CORE = ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
     "good", "perfect", "approve", "approved", "allow", "fine", "great"];
-  const YES_FILL = ["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "you", "now", "that", "this", "right", "away"];
+  const YES_FILL = ["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this", "right", "away"];
   const YES_NO = ["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
   function saidYes(said) {
     const words = String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^a-z0-9']+/).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
-    if (!words.length || words.some((w) => YES_NO.includes(w))) return false;
-    return words.every((w) => YES_CORE.includes(w) || YES_FILL.includes(w)) && words.some((w) => YES_CORE.includes(w));
+    // A question ("do you send it?") is never a yes; "you" counts only in "thank you".
+    if (!words.length || said.includes("?") || words.some((w) => YES_NO.includes(w))) return false;
+    const fine = (w, i) => YES_CORE.includes(w) || YES_FILL.includes(w) || (w === "you" && words[i - 1] === "thank");
+    return words.every(fine) && words.some((w) => YES_CORE.includes(w));
   }
   /** Done (or maybe done) in the last ten minutes: a repeat is pointed out before another yes. */
   const recent = new Map();

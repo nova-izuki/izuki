@@ -1006,14 +1006,16 @@ fn approved(history: &[Turn]) -> bool {
 fn said_yes(said: &str) -> bool {
     const CORE: &[&str] = &["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
         "good", "perfect", "approve", "approved", "allow", "fine", "great"];
-    const FILL: &[&str] = &["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "you", "now", "that", "this", "right", "away"];
+    const FILL: &[&str] = &["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this", "right", "away"];
     const NO: &[&str] = &["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
     let t = said.to_lowercase().replace(['\u{2018}', '\u{2019}'], "'");
     let words: Vec<&str> = t.split(|c: char| !(c.is_alphanumeric() || c == '\'')).map(|w| w.trim_matches('\'')).filter(|w| !w.is_empty()).collect();
-    if words.is_empty() || words.iter().any(|w| NO.contains(w)) {
+    // A question ("do you send it?") is never a yes; "you" counts only in "thank you".
+    if words.is_empty() || said.contains('?') || words.iter().any(|w| NO.contains(w)) {
         return false;
     }
-    words.iter().all(|w| CORE.contains(w) || FILL.contains(w)) && words.iter().any(|w| CORE.contains(w))
+    let fine = |i: usize, w: &str| CORE.contains(&w) || FILL.contains(&w) || (w == "you" && i > 0 && words[i - 1] == "thank");
+    words.iter().enumerate().all(|(i, w)| fine(i, w)) && words.iter().any(|w| CORE.contains(w))
 }
 
 /// A label change that moves mail to Trash or Spam is a delete, whatever the tool is called.
@@ -1627,10 +1629,11 @@ mod tests {
         assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "no wait, change the time")]));
         assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes but make it shorter")]));
         assert!(!approved(&[turn("user", "email Sam"), turn("assistant", "Done."), turn("user", "yes")]));
-        for no in ["send me the draft again first", "send, show me the draft first", "ok don\u{2019}t send it", "sure, wait, let me check", "it"] {
+        for no in ["send me the draft again first", "send, show me the draft first", "ok don\u{2019}t send it", "sure, wait, let me check", "it", "do you send it?", "do you send it"] {
             assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", no)]), "{no}");
         }
         assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes please")]));
+        assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes, thank you")]));
         assert!(moves_to_trash(&json!({ "add_label_ids": ["TRASH"] })) && !moves_to_trash(&json!({ "add_label_ids": ["STARRED"] })));
         // The same send twice in a row: only once — unless the first failed.
         let args = json!({ "to": "sam@x.com", "body": "late" });
