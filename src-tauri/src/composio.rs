@@ -1000,13 +1000,13 @@ fn approved(history: &[Turn]) -> bool {
     latest.role == "user" && asked && said_yes(crate::attachments::typed_only(&latest.content))
 }
 
-/// A clear yes is made only of yes words ("yes, send it", "go ahead", "please
-/// do"): "send me the draft again first" or "ok don’t send it" is not one.
+/// A clear yes is made only of yes words with at least one that approves
+/// ("yes, send it", "go ahead", "please do"): "send me the draft again first",
+/// "ok don’t send it" or "ok thanks" is not one.
 /// Same words as the phone (docs/app/apps.js saidYes).
 fn said_yes(said: &str) -> bool {
-    const CORE: &[&str] = &["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
-        "good", "perfect", "approve", "approved", "allow", "fine", "great"];
-    const FILL: &[&str] = &["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this"];
+    const CORE: &[&str] = &["yes", "yeah", "yep", "yup", "sure", "send", "post", "do", "confirm", "confirmed", "approve", "approved", "allow"];
+    const FILL: &[&str] = &["ok", "okay", "good", "perfect", "fine", "great", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this"];
     const NO: &[&str] = &["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
     let t = said.to_lowercase().replace(['\u{2018}', '\u{2019}'], "'");
     let words: Vec<&str> = t.split(|c: char| !(c.is_alphanumeric() || c == '\'')).map(|w| w.trim_matches('\'')).filter(|w| !w.is_empty()).collect();
@@ -1014,11 +1014,13 @@ fn said_yes(said: &str) -> bool {
     if words.is_empty() || said.contains('?') || words.iter().any(|w| NO.contains(w)) {
         return false;
     }
-    // "you" counts only in "thank you", "right"/"away" only in "right away" ("go away" is no yes).
+    // "go" approves only as "go ahead" ("go away", "go right away" are no yes); "you" only in "thank you".
     let next = |i: usize| words.get(i + 1).copied();
-    let fine = |i: usize, w: &str| CORE.contains(&w) || FILL.contains(&w) || (w == "you" && i > 0 && words[i - 1] == "thank")
-        || (w == "right" && next(i) == Some("away")) || (w == "away" && i > 0 && words[i - 1] == "right");
-    words.iter().enumerate().all(|(i, w)| fine(i, w)) && words.iter().any(|w| CORE.contains(w))
+    let prev = |i: usize| i.checked_sub(1).map(|j| words[j]);
+    let go = |i: usize, w: &str| (w == "go" && next(i) == Some("ahead")) || (w == "ahead" && prev(i) == Some("go"));
+    let fine = |i: usize, w: &str| CORE.contains(&w) || FILL.contains(&w) || go(i, w) || (w == "you" && prev(i) == Some("thank"))
+        || (w == "right" && next(i) == Some("away")) || (w == "away" && prev(i) == Some("right"));
+    words.iter().enumerate().all(|(i, w)| fine(i, w)) && words.iter().enumerate().any(|(i, w)| CORE.contains(w) || go(i, w))
 }
 
 /// A label change that moves mail to Trash or Spam is a delete, whatever the tool is called.
@@ -1637,12 +1639,14 @@ mod tests {
         assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "no wait, change the time")]));
         assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes but make it shorter")]));
         assert!(!approved(&[turn("user", "email Sam"), turn("assistant", "Done."), turn("user", "yes")]));
-        for no in ["send me the draft again first", "send, show me the draft first", "ok don\u{2019}t send it", "sure, wait, let me check", "it", "do you send it?", "do you send it", "go away", "right", "oké, send it"] {
+        for no in ["send me the draft again first", "send, show me the draft first", "ok don\u{2019}t send it", "sure, wait, let me check", "it", "do you send it?", "do you send it", "go away", "right", "oké, send it", "go right away", "go", "ok thanks", "great, thanks", "ok"] {
             assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", no)]), "{no}");
         }
         assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes please")]));
         assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes, thank you")]));
-        assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "send it right away")]));
+        for yes in ["send it right away", "ok go ahead", "Go ahead", "sure, do it", "looks good, send it"] {
+            assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", yes)]), "{yes}");
+        }
         assert!(moves_to_trash(&json!({ "add_label_ids": ["TRASH"] })) && !moves_to_trash(&json!({ "add_label_ids": ["STARRED"] })));
         // The same send twice in a row: only once — unless the first failed.
         let args = json!({ "to": "sam@x.com", "body": "late" });

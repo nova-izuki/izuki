@@ -504,20 +504,21 @@
     const other = w.some((x) => !TIDY.includes(x) && !ALONGSIDE.includes(x) && DOES.includes(x));
     return !(tidies && !other);
   }
-  // A clear yes is made only of yes words ("yes, send it", "go ahead", "please
-  // do"): "send me the draft again first" or "ok don't send it" is not one.
-  const YES_CORE = ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
-    "good", "perfect", "approve", "approved", "allow", "fine", "great"];
-  const YES_FILL = ["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this"];
+  // A clear yes is made only of yes words with at least one that approves
+  // ("yes, send it", "go ahead", "please do"): "send me the draft again first",
+  // "ok don't send it" or "ok thanks" is not one.
+  const YES_CORE = ["yes", "yeah", "yep", "yup", "sure", "send", "post", "do", "confirm", "confirmed", "approve", "approved", "allow"];
+  const YES_FILL = ["ok", "okay", "good", "perfect", "fine", "great", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this"];
   const YES_NO = ["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
   function saidYes(said) {
     const words = String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
     // A question ("do you send it?") is never a yes.
     if (!words.length || said.includes("?") || words.some((w) => YES_NO.includes(w))) return false;
-    // "you" counts only in "thank you", "right"/"away" only in "right away" ("go away" is no yes).
-    const fine = (w, i) => YES_CORE.includes(w) || YES_FILL.includes(w) || (w === "you" && words[i - 1] === "thank")
+    // "go" approves only as "go ahead" ("go away", "go right away" are no yes); "you" only in "thank you".
+    const go = (w, i) => (w === "go" && words[i + 1] === "ahead") || (w === "ahead" && words[i - 1] === "go");
+    const fine = (w, i) => YES_CORE.includes(w) || YES_FILL.includes(w) || go(w, i) || (w === "you" && words[i - 1] === "thank")
       || (w === "right" && words[i + 1] === "away") || (w === "away" && words[i - 1] === "right");
-    return words.every(fine) && words.some((w) => YES_CORE.includes(w));
+    return words.every(fine) && words.some((w, i) => YES_CORE.includes(w) || go(w, i));
   }
   /** Done (or maybe done) in the last ten minutes: a repeat is pointed out before another yes. */
   const recent = new Map();
@@ -592,7 +593,8 @@
     }
     const body = pick(["body", "message_body", "message", "text", "content", "description", "comment"]);
     for (const k of Object.keys(args)) if (!used.has(k) && !empty(args[k])) lines.push(`${k}: ${text(args[k])}`);
-    const sends = /SEND|REPLY|FORWARD|POST/.test(String(tool).toUpperCase());
+    const tw = toolWords(tool);
+    const sends = tw.some((x) => ["SEND", "REPLY", "FORWARD", "POST"].includes(x)) && !tw.some((x) => ["UPDATE", "EDIT", "PATCH", "MODIFY", "SET", "DELETE", "REMOVE"].includes(x));
     if (!sends) for (const k of Object.keys(args)) if (!used.has(k) && empty(args[k])) lines.push(`${k}: (set to empty)`);
     return lines.join("\n") + (body ? `\n\n${body}` : "") + "\n\nWant me to go ahead? Say “yes, send it” — or tell me what to change.";
   }
@@ -661,15 +663,15 @@
       const acct = w.account || "";
       if (broken.has(acct)) continue;
       let v;
+      let failed = false;
       try {
         v = await router("execute", { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: waitQuery(w), max_results: 3, include_payload: false, verbose: false },
           ...(w.account ? { account: w.account } : {}) });
       } catch {
-        broken.add(acct);
-        continue;
+        failed = true;
       }
       if (gen !== replyGen) return [];
-      if (toolError(v)) {
+      if (failed || toolError(v)) {
         broken.add(acct);
         continue;
       }
