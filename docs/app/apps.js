@@ -508,13 +508,15 @@
   // do"): "send me the draft again first" or "ok don't send it" is not one.
   const YES_CORE = ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
     "good", "perfect", "approve", "approved", "allow", "fine", "great"];
-  const YES_FILL = ["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this", "right", "away"];
+  const YES_FILL = ["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "now", "that", "this"];
   const YES_NO = ["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
   function saidYes(said) {
-    const words = String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^a-z0-9']+/).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
-    // A question ("do you send it?") is never a yes; "you" counts only in "thank you".
+    const words = String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+    // A question ("do you send it?") is never a yes.
     if (!words.length || said.includes("?") || words.some((w) => YES_NO.includes(w))) return false;
-    const fine = (w, i) => YES_CORE.includes(w) || YES_FILL.includes(w) || (w === "you" && words[i - 1] === "thank");
+    // "you" counts only in "thank you", "right"/"away" only in "right away" ("go away" is no yes).
+    const fine = (w, i) => YES_CORE.includes(w) || YES_FILL.includes(w) || (w === "you" && words[i - 1] === "thank")
+      || (w === "right" && words[i + 1] === "away") || (w === "away" && words[i - 1] === "right");
     return words.every(fine) && words.some((w) => YES_CORE.includes(w));
   }
   /** Done (or maybe done) in the last ten minutes: a repeat is pointed out before another yes. */
@@ -527,6 +529,7 @@
     if (stopped()) return { text: "Stopped.", links: [], stopped: true };
     const verb = String(a.tool).toLowerCase().replace(/_/g, " ");
     recent.set(a.key, Date.now());
+    const gen = replyGen;
     try {
       const v = await router("execute", { tool_slug: a.tool, arguments: a.args,
         ...(typeof a.account === "string" ? { account: a.account } : {}) }, stopped);
@@ -535,7 +538,7 @@
         recent.delete(a.key);
         return { text: `That didn't go through (${verb}): ${failure}`, links: [] };
       }
-      watchReply(a.tool, a.args, Date.now(), a.account);
+      if (gen === replyGen) watchReply(a.tool, a.args, Date.now(), a.account);
       return { text: `Done: ${pretty(String(a.tool).split("_")[0].toLowerCase())} confirmed it (${verb}).`, links: [] };
     } catch (e) {
       if (e.message === STOPPED) { recent.delete(a.key); return { text: "Stopped.", links: [], stopped: true }; }
@@ -589,6 +592,8 @@
     }
     const body = pick(["body", "message_body", "message", "text", "content", "description", "comment"]);
     for (const k of Object.keys(args)) if (!used.has(k) && !empty(args[k])) lines.push(`${k}: ${text(args[k])}`);
+    const sends = /SEND|REPLY|FORWARD|POST/.test(String(tool).toUpperCase());
+    if (!sends) for (const k of Object.keys(args)) if (!used.has(k) && empty(args[k])) lines.push(`${k}: (set to empty)`);
     return lines.join("\n") + (body ? `\n\n${body}` : "") + "\n\nWant me to go ahead? Say “yes, send it” — or tell me what to change.";
   }
 
@@ -634,7 +639,9 @@
     return true;
   }
   /** "Forget everything" forgets these too. */
+  let replyGen = 0;
   function forgetReplies() {
+    replyGen++;
     forget(WAITS);
     forget(WAIT_CHECKED);
   }
@@ -648,15 +655,24 @@
     write(WAIT_CHECKED, String(now));
     const came = [];
     const told = new Set();
+    const gen = replyGen;
+    const broken = new Set();
     for (const w of pending) {
+      const acct = w.account || "";
+      if (broken.has(acct)) continue;
       let v;
       try {
         v = await router("execute", { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: waitQuery(w), max_results: 3, include_payload: false, verbose: false },
           ...(w.account ? { account: w.account } : {}) });
       } catch {
-        break;
+        broken.add(acct);
+        continue;
       }
-      if (toolError(v)) break;
+      if (gen !== replyGen) return [];
+      if (toolError(v)) {
+        broken.add(acct);
+        continue;
+      }
       const d = v?.data ?? v;
       const list = (d?.messages || d?.emails || []).filter((m) => !(m.labelIds || []).includes("SENT"));
       const m = list[list.length - 1];
@@ -674,6 +690,7 @@
       told.add(id);
       came.push({ who, subject: w.subject, snippet });
     }
+    if (came.length) shown = null;
     return came;
   }
 

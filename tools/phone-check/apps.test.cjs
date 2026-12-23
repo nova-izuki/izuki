@@ -217,12 +217,14 @@ async function integration() {
     is("a yes never sends a draft it wasn't shown", executed, 1);
   }
   console.log("a yes is only a yes, and only to the draft just shown:");
-  for (const y of ["yes", "Yes please", "Go ahead", "yes, send it!", "please do", "ok send it now", "yes, thank you"]) is("yes: " + y, T.saidYes(y), true);
-  for (const n of ["send me the draft again first", "send, show me the draft first", "ok don\u2019t send it", "sure, wait, let me check", "yes but shorter", "it", "hold on", "do you send it?", "do you send it"]) is("not a yes: " + n, T.saidYes(n), false);
+  for (const y of ["yes", "Yes please", "Go ahead", "yes, send it!", "please do", "ok send it now", "yes, thank you", "send it right away"]) is("yes: " + y, T.saidYes(y), true);
+  for (const n of ["send me the draft again first", "send, show me the draft first", "ok don\u2019t send it", "sure, wait, let me check", "yes but shorter", "it", "hold on", "do you send it?", "do you send it", "go away", "right", "oké, send it"]) is("not a yes: " + n, T.saidYes(n), false);
   is("labelling into Trash asks", T.needsYes("GMAIL_MODIFY_LABELS", { add_label_ids: ["TRASH"] }), true);
   is("a full stop after a typed address", T.addressNote("GMAIL_SEND_EMAIL", { recipient_email: "maya@example.com" }, [{ role: "user", content: "email maya@example.com." }]), "");
   {
     const d = T.draftOf("GMAIL_SEND_EMAIL", { recipient_email: "maya@example.com", cc: ["boss@example.com"], bcc: "x@example.com", subject: "Hi", body: "B".repeat(1500), is_html: true }, "ca_work");
+    is("a change that empties a field says so", T.draftOf("NOTION_UPDATE_PAGE", { page_id: "p1", title: "Plan", description: "" }).includes("description: (set to empty)"), true);
+    is("a send's empty Cc isn't listed", T.draftOf("GMAIL_SEND_EMAIL", { recipient_email: "a@example.com", body: "B", cc: [] }).includes("cc:"), false);
     is("the draft shows everything a yes would send", d.includes("From: ca_work") && d.includes("Cc: boss@example.com") && d.includes("Bcc: x@example.com") && d.includes("is_html: true") && d.includes("B".repeat(1500)), true);
   }
   {
@@ -251,6 +253,38 @@ async function integration() {
     is("a job that mentions replies still goes to the model", modelAsked, true);
     A.forgetReplies();
     is("forget everything forgets the watch list", store.has("izuki.replyWaits"), false);
+
+    // Forget everything while a send is still on its way: its answer doesn't bring the watch back.
+    const late = { run: { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "lee@example.com", subject: "Lunch", body: "Free?" } } };
+    const askLee = [{ role: "user", text: "email lee@example.com about lunch" }];
+    const leeDraft = (await A.ask(askLee, async () => JSON.stringify(late))).text;
+    sandbox.fetch = async (url) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_c" }) };
+      A.forgetReplies();
+      return { ok: true, json: async () => ({ data: { id: "m3" }, successful: true }) };
+    };
+    await A.ask([...askLee, { role: "model", text: leeDraft }, { role: "user", text: "yes" }], async () => { throw new Error("not asked"); });
+    is("a send that lands after forget-everything isn't watched", store.has("izuki.replyWaits"), false);
+
+    // One account that can't be searched doesn't stop the others.
+    const t0 = Date.now() - 60 * 60 * 1000;
+    store.set("izuki.replyWaits", JSON.stringify([{ to: "a@example.com", subject: "A", sentAt: t0, account: "ca_bad" },
+      { to: "b@example.com", subject: "B", sentAt: t0, account: "ca_ok" }]));
+    store.delete("izuki.replyChecked");
+    const searched = [];
+    sandbox.fetch = async (url, init) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_d" }) };
+      const b = JSON.parse(init.body);
+      searched.push(b.account);
+      if (b.account === "ca_bad") return { ok: false, status: 500, text: async () => "down", json: async () => ({}) };
+      return { ok: true, json: async () => ({ successful: true, data: { messages: [{ messageId: "r1", sender: "Bee <b@example.com>", preview: { body: "Sure!" } }] } }) };
+    };
+    const bDraft = (await A.ask(said, async () => JSON.stringify({ run: { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "sam@example.com", subject: "Other", body: "Hm" } } }))).text;
+    const came = await A.replies();
+    is("a broken account doesn't stop the check", searched.includes("ca_ok") && came.length === 1 && came[0].who === "Bee", true);
+    let redrafted = false;
+    await A.ask([...said, { role: "model", text: bDraft }, { role: "user", text: "yes" }], async () => { redrafted = true; return JSON.stringify({ reply: "Which one?" }); });
+    is("after a reply heads-up, a yes doesn't send the older draft", redrafted, true);
   }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;
