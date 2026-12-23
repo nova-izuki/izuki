@@ -180,6 +180,31 @@ fn matches_identity(expected: &ControlIdentity, runtime_id: &[i32], kind: &str, 
     !expected.runtime_id.is_empty() && expected.runtime_id == runtime_id && expected.kind == kind && expected.name == name
 }
 
+/// The step's own control, found at its spot, is there and greyed out. Not
+/// found (a title bar an app draws itself shows no buttons) is not "disabled".
+#[cfg(windows)]
+pub fn grounded_disabled(identity: &ControlIdentity) -> bool {
+    use uiautomation::{UIAutomation, types::Point};
+    let Ok(a) = UIAutomation::new().or_else(|_| UIAutomation::new_direct()) else { return false };
+    let Ok(walker) = a.get_control_view_walker() else { return false };
+    let (x, y) = identity.rect.center();
+    let mut current = a.element_from_point(Point::new(x, y)).ok();
+    for _ in 0..8 {
+        let Some(el) = current else { return false };
+        let kind = el.get_control_type().map(|c| format!("{c:?}")).unwrap_or_default();
+        if matches_identity(identity, &el.get_runtime_id().unwrap_or_default(), &kind, &el.get_name().unwrap_or_default()) {
+            return !el.is_enabled().unwrap_or(true);
+        }
+        current = walker.get_parent(&el).ok();
+    }
+    false
+}
+
+#[cfg(not(windows))]
+pub fn grounded_disabled(_identity: &ControlIdentity) -> bool {
+    false
+}
+
 /// Resolve the same control again, never a neighbouring control with the same
 /// label. Bound the relocation walk; failure asks the planner for a fresh look.
 #[cfg(windows)]

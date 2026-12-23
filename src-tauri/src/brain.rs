@@ -4157,7 +4157,13 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         let direct = (matches!(step.action, Intent::Click | Intent::Auto)
                             && !settings.dry_run
                             && (step.grounding.is_some() || settings.control_style != "precision"))
-                            .then(|| uia::press_window_button(step.x, step.y, which, planned_window, alive))
+                            .then(|| {
+                                // Greyed out in the app: refused like a click on it would be.
+                                if step.grounding.as_ref().is_some_and(uia::grounded_disabled) {
+                                    return Some(Err(format!("disabled: the window's {which} button is greyed out")));
+                                }
+                                uia::press_window_button(step.x, step.y, which, planned_window, alive)
+                            })
                             .flatten();
                         if let Some(Err(why)) = direct {
                             eprintln!("[agent] {why}");
