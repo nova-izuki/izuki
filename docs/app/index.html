@@ -3629,12 +3629,14 @@
   async function askPc(said, context) {
     const base = pc.endsWith("/") ? pc : pc + "/";
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), wantsWebRead(said) ? 90000 : 30000);
+    const waits = wantsWebRead(said) ? 90000 : 30000;
+    let late = false;
+    const timer = setTimeout(() => { late = true; controller.abort(); }, waits);
     const outer = requestAbort;
     const off = () => controller.abort();
     outer?.signal.addEventListener("abort", off, { once: true });
     try {
-      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(context?.length ? { text: said, context } : { text: said }), signal: controller.signal });
+      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(context?.length ? { text: said, context, waits } : { text: said, waits }), signal: controller.signal });
       if (!r.ok) throw new Error("pc");
       pcAway = 0;
       // Awaited here, so the deadline and Stop still cover reading the answer.
@@ -3643,6 +3645,8 @@
       // Never reached it at all (blocked, or no answer): not the PC's fault.
       // Stopped by the person or the deadline: that isn't the PC being away.
       if (outer?.signal.aborted) throw new Error("stopped");
+      // Out of time, but the PC still answers: it's working on it, not away.
+      if (late && await fetch(base + "health", { signal: AbortSignal.timeout(4000) }).then((h) => h.ok, () => false)) throw new Error("still");
       if (e instanceof TypeError || e?.name === "AbortError") { pcAway = Date.now() + 3 * 60_000; throw new Error("unreachable"); }
       throw e;
     } finally {
@@ -3800,6 +3804,13 @@
       return text;
     } catch (e) {
       if (e?.message === "stopped") { out.remove(); throw e; }
+      if (e?.message === "still") {
+        // Permission alone doesn't mean the PC has this phone's subscription: no promise.
+        const told = "Your PC is still working on that. With 🔔 notifications on for this phone, you'll get a buzz when it's done.";
+        out.remove();
+        bubble("izuki", told);
+        return told;
+      }
       const text = e?.message === "unreachable"
         ? "I can't reach your PC from this network — school and work Wi-Fi often block the link to it. Switch this phone to mobile data for PC tasks; everything else I can do right here."
         : "I couldn't reach your PC — is it on, with Izuki open? The link also changes when Izuki restarts, so paste the new one in Settings.";

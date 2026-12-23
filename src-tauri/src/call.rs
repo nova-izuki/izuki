@@ -718,6 +718,9 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             // screen while answering. Read before and after, so the receipt is a
             // capture (or none), never the words of a reply.
             let looks_before = crate::capture::looks_here();
+            let started = std::time::Instant::now();
+            // How long the phone waits for this answer (older phones: 30 s).
+            let waits = asked["waits"].as_u64().unwrap_or(30_000);
             let reply = if matches!(said.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()), "stop" | "stop it" | "cancel") {
                 crate::brain::cancel_task();
                 let _ = app.emit(crate::events::STOP_SPEAKING, ());
@@ -745,6 +748,12 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 None => (None, None),
             };
             let captured = crate::capture::looks_here() > looks_before;
+            // The phone stopped waiting: the answer reaches it as a notification instead.
+            if started.elapsed().as_millis() as u64 + 1_000 >= waits {
+                if let Some(title) = late_title(reply.outcome) {
+                    crate::webpush::send_all(title, &reply.text, "pc-job");
+                }
+            }
             json_reply(
                 req,
                 json!({
@@ -888,6 +897,18 @@ fn cors<R: std::io::Read>(r: &mut tiny_http::Response<R>) {
 /// system line first, then the last 24 turns, each cut to 8,000 characters.
 /// Only "user" and "assistant" (the phone says "model") survive, so a phone
 /// can't slip in a second system prompt halfway.
+/// The notification for a phone job that outlasted the phone's wait. A Stop
+/// needs none: the person pressed it.
+fn late_title(outcome: crate::model::TaskOutcome) -> Option<&'static str> {
+    use crate::model::TaskOutcome::*;
+    match outcome {
+        Cancelled => None,
+        NeedsUser | Blocked => Some("✋ Your PC needs you"),
+        Failed => Some("Your PC couldn't finish that"),
+        _ => Some("✅ Done on your PC"),
+    }
+}
+
 fn think_messages(asked: &Value) -> Vec<Value> {
     let cut = |s: &str| s.chars().take(8000).collect::<String>();
     let mut out = Vec::new();
@@ -911,8 +932,18 @@ fn think_messages(asked: &Value) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_tunnel_url, looks_like_a_complaint, think_messages};
+    use super::{find_tunnel_url, late_title, looks_like_a_complaint, think_messages};
+    use crate::model::TaskOutcome;
     use serde_json::json;
+
+    #[test]
+    fn a_late_phone_job_says_how_it_ended() {
+        assert_eq!(late_title(TaskOutcome::Cancelled), None);
+        assert_eq!(late_title(TaskOutcome::NeedsUser), Some("✋ Your PC needs you"));
+        assert_eq!(late_title(TaskOutcome::Blocked), Some("✋ Your PC needs you"));
+        assert_eq!(late_title(TaskOutcome::Failed), Some("Your PC couldn't finish that"));
+        assert_eq!(late_title(TaskOutcome::Verified), Some("✅ Done on your PC"));
+    }
 
     #[test]
     fn a_phone_question_reaches_the_brains_as_plain_turns() {
