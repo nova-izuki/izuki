@@ -151,6 +151,71 @@ async function integration() {
     is(phase + ": no POST starts after Stop during session resolution", postsAfterStop, 0);
     is(phase + ": the request ends stopped", result.stopped, true);
   }
+  console.log("waiting for a reply (an email this phone sent):");
+  is("address from a name", T.address("Maya Lee <Maya@Example.com>"), "maya@example.com");
+  is("no address, no watch", T.address("Maya"), null);
+  is("nothing rides into the search", T.address("a@b.com OR from:me"), null);
+  store.delete("izuki.replyWaits"); store.delete("izuki.replyChecked");
+  is("a draft is not watched", T.watchReply("GMAIL_CREATE_EMAIL_DRAFT", { recipient_email: "maya@example.com" }), false);
+  is("a sent email is watched", T.watchReply("GMAIL_SEND_EMAIL", { recipient_email: "maya@example.com", subject: "Table for 12" }, 1700000000000), true);
+  is("the search", T.waitQuery({ to: "maya@example.com", sentAt: 1700000000000 }), "from:maya@example.com after:1700000000");
+  is("still waiting", T.waitingLine(1700000000000 + 60000), "Still waiting on maya@example.com (“Table for 12”).");
+  is("two weeks on, it stops", T.waitingLine(1700000000000 + 15 * 86400000).startsWith("You're not waiting"), true);
+  {
+    const sent = Date.now() - 3600000;
+    store.set("izuki.replyWaits", JSON.stringify([{ to: "maya@example.com", subject: "Table for 12", sentAt: sent }]));
+    store.delete("izuki.replyChecked");
+    A.saveKey("ak_example_test_only");
+    let asked = "";
+    sandbox.fetch = async (url, init) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_r" }) };
+      asked = JSON.parse(init.body).arguments.query;
+      return { ok: true, json: async () => ({ data: { messages: [
+        { sender: "Maya Lee <maya@example.com>", labelIds: ["INBOX"], preview: { body: "Yes, 7pm works for 12." } },
+      ] } }) };
+    };
+    const came = await A.replies();
+    is("it searched for mail from them since the send", asked, `from:maya@example.com after:${Math.floor(sent / 1000)}`);
+    is("their answer came", came.length && came[0].who + " | " + came[0].snippet, "Maya Lee | Yes, 7pm works for 12.");
+    is("told once: the next look is later", (await A.replies()).length, 0);
+    is("the list says they replied", T.waitingLine().startsWith("Replied: Maya Lee: Yes, 7pm"), true);
+    is("'any replies?' is answered from the list", (await A.ask([{ role: "user", text: "any replies yet?" }], async () => { throw new Error("no AI needed"); })).text.startsWith("Replied:"), true);
+  }
+  console.log("nothing is sent without a yes to that exact draft:");
+  is("send needs a yes", T.needsYes("GMAIL_SEND_EMAIL"), true);
+  is("reading doesn't", T.needsYes("GMAIL_FETCH_EMAILS"), false);
+  is("saving a draft doesn't", T.needsYes("GMAIL_CREATE_EMAIL_DRAFT"), false);
+  is("starring doesn't", T.needsYes("GMAIL_ADD_LABEL_TO_EMAIL"), false);
+  is("trash does", T.needsYes("GMAIL_MOVE_TO_TRASH"), true);
+  is("yes", T.saidYes("Yes, send it!"), true);
+  is("yes but", T.saidYes("yes but change the time"), false);
+  is("a typed address isn't flagged", T.addressNote("GMAIL_SEND_EMAIL", { recipient_email: "Maya <maya@example.com>" }, [{ role: "user", content: "email maya@example.com" }]), "");
+  is("a picked one is", T.addressNote("GMAIL_SEND_EMAIL", { recipient_email: "a@example.com" }, [{ role: "user", content: "email maya@example.com" }]).startsWith("Check the address: you didn't type a@example.com"), true);
+  {
+    store.delete("izuki.replyWaits");
+    A.saveKey("ak_example_test_only");
+    let executed = 0;
+    sandbox.fetch = async (url) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_g" }) };
+      if (url.endsWith("/execute")) executed++;
+      return { ok: true, json: async () => ({ data: { id: "m1" }, successful: true }) };
+    };
+    const run = { run: { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "maya@example.com", subject: "Late", body: "Running 10 minutes late." } } };
+    const said = [{ role: "user", text: "email maya@example.com that I'm running 10 minutes late" }];
+    const first = await A.ask(said, async () => JSON.stringify(run));
+    is("first time: the draft, nothing sent", executed, 0);
+    is("the draft shows who and what", first.text.includes("To: maya@example.com") && first.text.includes("Running 10 minutes late.") && first.text.includes("?"), true);
+    const notYes = await A.ask([...said, { role: "model", text: first.text }, { role: "user", text: "make it 20 minutes" }], async () => JSON.stringify(run));
+    is("a change of mind doesn't send", executed, 0);
+    const yes = [...said, { role: "model", text: notYes.text }, { role: "user", text: "yes, send it" }];
+    let rounds = 0;
+    await A.ask(yes, async () => (rounds++ ? JSON.stringify({ reply: "Sent." }) : JSON.stringify(run)));
+    is("after a yes to that draft: sent once", executed, 1);
+    is("and its answer is watched for", T.waitingLine().includes("maya@example.com"), true);
+    const other = { run: { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "maya@example.com", subject: "Late", body: "Something else." } } };
+    await A.ask([...yes, { role: "model", text: "Sent." }, { role: "user", text: "yes" }], async () => JSON.stringify(other));
+    is("a yes never sends a draft it wasn't shown", executed, 1);
+  }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;
 }

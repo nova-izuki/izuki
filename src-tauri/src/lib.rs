@@ -145,6 +145,7 @@ pub mod watch;
 pub mod semester;
 pub mod ledger;
 pub mod reminders;
+pub mod replywatch;
 pub mod room;
 pub mod livechat;
 pub mod mcp;
