@@ -4072,9 +4072,8 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                     }
                     // The window a window-button step was planned on, kept from
                     // before the highlight delay (it may close or move behind).
-                    let planned_window = (matches!(step.action, Intent::Click | Intent::Auto) && uia::window_button_at(step.x, step.y).is_some())
-                        .then(|| step.grounding.as_ref().map(|g| g.window).or_else(uia::target_window))
-                        .flatten();
+                    let button_before = matches!(step.action, Intent::Click | Intent::Auto).then(|| uia::window_button_at(step.x, step.y)).flatten();
+                    let planned_window = button_before.and_then(|_| step.grounding.as_ref().map(|g| g.window).or_else(uia::target_window));
                     let highlight = settings.click_highlight
                         && matches!(step.action, Intent::Click | Intent::DoubleClick | Intent::RightClick | Intent::Auto | Intent::Type)
                         && (step.x != 0 || step.y != 0);
@@ -4128,6 +4127,14 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         },
                         _ => None,
                     };
+                    // Aimed at a window's button before the delay, but something else is
+                    // there now (that window closed or another came in front): look again.
+                    if let Some(why) = changed_under_button(button_before, slip) {
+                        if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
+                        *STEP_SNAG.lock() = Some(why);
+                        request_step_replan();
+                        return false;
+                    }
                     if let Some(which) = slip {
                         let task = WORK_TASK.lock().1.clone();
                         if !asked_for_window(&task, which) {
@@ -4930,6 +4937,16 @@ fn unique_named<'a>(wanted: &str, controls: &'a [uia::Control]) -> Option<&'a ui
     }
     let partial: Vec<_> = controls.iter().filter(|c| !c.name.is_empty() && norm(&c.name).contains(&w)).collect();
     (partial.len() == 1).then(|| partial[0])
+}
+
+/// A step aimed at a window's button before the highlight delay, and the
+/// point now shows another button or none (that window closed or another
+/// came in front): never clicked there, the step is looked at again.
+fn changed_under_button(before: Option<&str>, now: Option<&str>) -> Option<String> {
+    let was = before?;
+    (now != before).then(|| {
+        format!("Not done: the window's {was} button the step aimed at isn't under that spot any more (the window closed, moved or another is in front). Look again before clicking.")
+    })
 }
 
 /// The task asks for a window to be closed, minimised or maximised (`which`:
@@ -8970,7 +8987,7 @@ mod speed_tests {
 
 #[cfg(test)]
 mod window_tests {
-    use super::asked_for_window;
+    use super::{asked_for_window, changed_under_button};
 
     #[test]
     fn closing_or_hiding_a_window_only_when_asked() {
@@ -8981,6 +8998,10 @@ mod window_tests {
         assert!(asked_for_window("minimise everything", "minimise"));
         assert!(asked_for_window("make chrome full screen", "maximise"));
         assert!(asked_for_window("", "close"), "a replay does what was recorded");
+        assert!(changed_under_button(Some("maximise"), None).is_some(), "that window closed during the delay: another app's page is under the spot");
+        assert!(changed_under_button(Some("maximise"), Some("minimise")).is_some());
+        assert!(changed_under_button(Some("maximise"), Some("maximise")).is_none());
+        assert!(changed_under_button(None, Some("close")).is_none(), "not aimed at a button before: the slip check handles it");
         assert!(!asked_for_window("take a closer look at the mixer", "close"));
         assert!(!asked_for_window("don't close fl studio", "close"));
         assert!(!asked_for_window("never minimise my windows", "minimise"));
