@@ -198,7 +198,9 @@ pub fn parse(said: &str) -> Option<(Act, &'static str)> {
         "any replies" | "any replies yet" | "did anyone reply" | "did anybody reply" | "did they reply"
         | "did they answer" | "has anyone replied" | "have they replied" | "who hasn't replied" | "who hasnt replied"
         | "who replied" | "who's replied" | "whos replied" | "waiting for replies" | "who am i waiting on"
-        | "what am i waiting on" | "any answers to my emails" | "did anyone answer my email" => (Act::Tell(Tell::Replies), "One moment."),
+        | "what am i waiting on" | "any answers to my emails" | "did anyone answer my email" | "who has replied"
+        | "has anybody replied" | "did anyone answer" | "did anybody answer" | "has anyone answered" | "any replies to my emails"
+        | "any replies to my email" => (Act::Tell(Tell::Replies), "One moment."),
         "full screen" | "fullscreen" | "make it full screen" | "go full screen" | "exit full screen"
         | "leave full screen" | "exit fullscreen" | "make it fullscreen" => (Act::FullScreen, "Full screen."),
 
@@ -836,6 +838,8 @@ mod tests {
         assert_eq!(act("what graphics card do i have"), Some(Act::Tell(Tell::Specs)));
         assert_eq!(act("Any replies yet?"), Some(Act::Tell(Tell::Replies)));
         assert_eq!(act("who hasn't replied"), Some(Act::Tell(Tell::Replies)));
+        assert_eq!(act("Who has replied?"), Some(Act::Tell(Tell::Replies)));
+        assert_eq!(act("email Sam and ask who has replied"), None);
         assert_eq!(
             windows_specs(26100, "Professional", "24H2", "AMD Ryzen 7   5800X 8-Core Processor", 16, 31.9, "NVIDIA GeForce RTX 3060", 12.0),
             "Your PC: Windows 11 Pro (version 24H2, build 26100) · AMD Ryzen 7 5800X 8-Core Processor (16 threads) · 32 GB of memory · NVIDIA GeForce RTX 3060 (12 GB)."

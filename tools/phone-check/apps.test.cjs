@@ -178,7 +178,7 @@ async function integration() {
     is("it searched for mail from them since the send", asked, `from:maya@example.com after:${Math.floor(sent / 1000)}`);
     is("their answer came", came.length && came[0].who + " | " + came[0].snippet, "Maya Lee | Yes, 7pm works for 12.");
     is("told once: the next look is later", (await A.replies()).length, 0);
-    is("the list says they replied", T.waitingLine().startsWith("Replied: Maya Lee: Yes, 7pm"), true);
+    is("the list says they replied", T.waitingLine().startsWith("Replied: Maya Lee (“Table for 12”)."), true);
     is("'any replies?' is answered from the list", (await A.ask([{ role: "user", text: "any replies yet?" }], async () => { throw new Error("no AI needed"); })).text.startsWith("Replied:"), true);
   }
   console.log("nothing is sent without a yes to that exact draft:");
@@ -215,6 +215,42 @@ async function integration() {
     const other = { run: { tool: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "maya@example.com", subject: "Late", body: "Something else." } } };
     await A.ask([...yes, { role: "model", text: "Sent." }, { role: "user", text: "yes" }], async () => JSON.stringify(other));
     is("a yes never sends a draft it wasn't shown", executed, 1);
+  }
+  console.log("a yes is only a yes, and only to the draft just shown:");
+  for (const y of ["yes", "Yes please", "Go ahead", "yes, send it!", "please do", "ok send it now"]) is("yes: " + y, T.saidYes(y), true);
+  for (const n of ["send me the draft again first", "send, show me the draft first", "ok don\u2019t send it", "sure, wait, let me check", "yes but shorter", "it", "hold on"]) is("not a yes: " + n, T.saidYes(n), false);
+  is("labelling into Trash asks", T.needsYes("GMAIL_MODIFY_LABELS", { add_label_ids: ["TRASH"] }), true);
+  is("a full stop after a typed address", T.addressNote("GMAIL_SEND_EMAIL", { recipient_email: "maya@example.com" }, [{ role: "user", content: "email maya@example.com." }]), "");
+  {
+    const d = T.draftOf("GMAIL_SEND_EMAIL", { recipient_email: "maya@example.com", cc: ["boss@example.com"], bcc: "x@example.com", subject: "Hi", body: "B".repeat(1500), is_html: true }, "ca_work");
+    is("the draft shows everything a yes would send", d.includes("From: ca_work") && d.includes("Cc: boss@example.com") && d.includes("Bcc: x@example.com") && d.includes("is_html: true") && d.includes("B".repeat(1500)), true);
+  }
+  {
+    store.delete("izuki.replyWaits");
+    A.saveKey("ak_example_test_only");
+    const ran = [];
+    sandbox.fetch = async (url, init) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_b" }) };
+      if (url.endsWith("/execute")) ran.push(JSON.parse(init.body));
+      return { ok: true, json: async () => ({ data: { id: "m2" }, successful: true }) };
+    };
+    const send = { run: { tool: "GMAIL_SEND_EMAIL", account: "ca_work", arguments: { recipient_email: "sam@example.com", subject: "Invite", body: "Coming?" } } };
+    const said = [{ role: "user", text: "email sam@example.com about the invite" }];
+    const draft = (await A.ask(said, async () => JSON.stringify(send))).text;
+    const newer = [...said, { role: "model", text: draft }, { role: "user", text: "actually what time is it?" }, { role: "model", text: "It's 3pm. Anything else?" }, { role: "user", text: "yes" }];
+    await A.ask(newer, async () => JSON.stringify(send));
+    is("a yes to a newer question doesn't run the older draft", ran.length, 0);
+    const draft2 = (await A.ask(said, async () => JSON.stringify(send))).text;
+    await A.ask([...said, { role: "model", text: draft2 }, { role: "user", text: "yes, send it" }], async () => { throw new Error("the model isn't asked again"); });
+    is("the yes runs the stored action, not a rebuilt one", ran.length === 1 && ran[0].arguments.body === "Coming?" && ran[0].account === "ca_work", true);
+    is("its watch keeps the sending account", JSON.parse(store.get("izuki.replyWaits"))[0].account, "ca_work");
+    const again = (await A.ask(said, async () => JSON.stringify(send))).text;
+    is("doing it twice is pointed out", again.startsWith("Heads up: I did this exact thing"), true);
+    let modelAsked = false;
+    await A.ask([{ role: "user", text: "Email Sam and ask who has replied to the invite" }], async () => { modelAsked = true; return JSON.stringify({ reply: "ok" }); });
+    is("a job that mentions replies still goes to the model", modelAsked, true);
+    A.forgetReplies();
+    is("forget everything forgets the watch list", store.has("izuki.replyWaits"), false);
   }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;

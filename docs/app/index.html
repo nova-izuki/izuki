@@ -2995,6 +2995,8 @@
   }
   document.addEventListener("visibilitychange", lookForReplies);
   setTimeout(lookForReplies, 4000);
+  // Open for a while: look again (apps.js searches at most every ten minutes).
+  setInterval(lookForReplies, 10 * 60 * 1000);
 
   // ---- the screen assistant (Android) ------------------------------------
   // On any site or app: "explain this", "what does this mean", "help me with
@@ -8335,6 +8337,7 @@
   $("forget-all").onclick = () => {
     if ($("forget-all").dataset.sure !== "1") { $("forget-all").dataset.sure = "1"; $("forget-all").textContent = "Tap again to forget everything"; return; }
     history = []; memories = []; reminders = []; saveAll();
+    window.izukiApps?.forgetReplies?.();
     $("forget-all").dataset.sure = ""; $("forget-all").textContent = "Forget everything";
     renderMemories();
   };

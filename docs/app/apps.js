@@ -337,7 +337,16 @@
     })).filter((t) => t.content.trim());
     const last = [...turns].reverse().find((t) => t.role === "user")?.content || "";
     if (!last) return { text: "Tell me which app to check and what to look for.", links: [] };
-    if (REPLIES_ASK.test(last)) return { text: waitingLine(), links: [] };
+    // A yes right after the draft just shown runs exactly that action, as it
+    // was shown: stored here, never rebuilt by the model. Anything else drops it.
+    const pending = shown;
+    shown = null;
+    const [latestTurn, beforeTurn] = [...turns].reverse();
+    if (pending && Date.now() - pending.at < 10 * 60 * 1000 && latestTurn.role === "user" && beforeTurn?.role === "assistant"
+      && beforeTurn.content.trim() === pending.draft.trim() && saidYes(last)) {
+      return runApproved(pending, stopped);
+    }
+    if (ONLY_REPLIES_ASK.test(last)) return { text: waitingLine(), links: [] };
 
     const messages = [{ role: "system", content: PROMPT }];
     messages.push(...turns.slice(-10));
@@ -430,13 +439,12 @@
         executed = false;
         const tool = String(step.run.tool || "");
         const args = step.run.arguments && typeof step.run.arguments === "object" ? step.run.arguments : {};
-        if (needsYes(tool)) {
-          const k = actionKey(tool, args, step.run.account);
-          if (!(approvedNow(turns) && shown && shown.key === k && Date.now() - shown.at < 10 * 60 * 1000)) {
-            shown = { key: k, at: Date.now() };
-            return { text: addressNote(tool, args, turns) + draftOf(tool, args), links };
-          }
-          shown = null;
+        if (needsYes(tool, args)) {
+          // Shown, never run from here: only the yes path above runs a change.
+          const key = actionKey(tool, args, step.run.account);
+          const draft = recentNote(key) + addressNote(tool, args, turns) + draftOf(tool, args, step.run.account);
+          shown = { key, tool, args, account: step.run.account, at: Date.now(), draft };
+          return { text: draft, links };
         }
         try {
           const v = await router("execute", { tool_slug: tool, arguments: args,
@@ -446,7 +454,6 @@
             seen = `${tool} failed: ${failure}`;
           } else {
             executed = true;
-            watchReply(tool, args);
             readApp = String(tool).split("_")[0].toLowerCase();
             seen = `${tool} result: ${clip(JSON.stringify(v.data ?? v), 6000)}`;
           }
@@ -484,7 +491,9 @@
   const TIDY = ["STAR", "UNSTAR", "STARRED", "LABEL", "LABELS", "ARCHIVE", "UNARCHIVE", "MARK", "PIN", "UNPIN", "FLAG", "UNFLAG", "SNOOZE"];
   const ALONGSIDE = ["ADD", "REMOVE", "CREATE", "MODIFY", "UPDATE", "PATCH", "SET", "APPLY", "BATCH"];
   const toolWords = (tool) => String(tool || "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
-  function needsYes(tool) {
+  function needsYes(tool, args = {}) {
+    // A label change that moves mail to Trash is a delete, whatever the tool is called.
+    if (/"(?:TRASH|SPAM)"/i.test(JSON.stringify(args ?? {}))) return true;
     const w = toolWords(tool);
     const has = (x) => w.includes(x);
     // Only making or saving a draft is free.
@@ -495,18 +504,45 @@
     const other = w.some((x) => !TIDY.includes(x) && !ALONGSIDE.includes(x) && DOES.includes(x));
     return !(tidies && !other);
   }
-  const YES_WORDS = ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go ahead", "send it", "send", "post it", "do it", "please do",
-    "confirm", "confirmed", "sounds good", "looks good", "perfect", "approve", "approved", "allow", "yes please"];
+  // A clear yes is made only of yes words ("yes, send it", "go ahead", "please
+  // do"): "send me the draft again first" or "ok don't send it" is not one.
+  const YES_CORE = ["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
+    "good", "perfect", "approve", "approved", "allow", "fine", "great"];
+  const YES_FILL = ["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "you", "now", "that", "this", "right", "away"];
+  const YES_NO = ["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
   function saidYes(said) {
-    const s = String(said || "").trim().toLowerCase().replace(/^[^a-z0-9' ]+|[^a-z0-9' ]+$/g, "");
-    const no = ["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel"];
-    if (s.split(/\s+/).some((w) => no.includes(w)) || s.includes("hold on")) return false;
-    return YES_WORDS.some((y) => s === y || s.startsWith(y + " ") || s.startsWith(y + ","));
+    const words = String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").split(/[^a-z0-9']+/).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+    if (!words.length || words.some((w) => YES_NO.includes(w))) return false;
+    return words.every((w) => YES_CORE.includes(w) || YES_FILL.includes(w)) && words.some((w) => YES_CORE.includes(w));
   }
-  /** Izuki just asked, and their latest message is a clear yes. */
-  function approvedNow(turns) {
-    const [latest, before] = [...turns].reverse();
-    return !!latest && latest.role === "user" && !!before && before.role === "assistant" && before.content.includes("?") && saidYes(latest.content);
+  /** Done (or maybe done) in the last ten minutes: a repeat is pointed out before another yes. */
+  const recent = new Map();
+  const recentNote = (key) => (Date.now() - (recent.get(key) || 0) < 10 * 60 * 1000
+    ? "Heads up: I did this exact thing a few minutes ago (or may have). Check before you say yes again.\n" : "");
+
+  /** Run the action the person just approved, exactly as it was shown. */
+  async function runApproved(a, stopped) {
+    if (stopped()) return { text: "Stopped.", links: [], stopped: true };
+    const verb = String(a.tool).toLowerCase().replace(/_/g, " ");
+    recent.set(a.key, Date.now());
+    try {
+      const v = await router("execute", { tool_slug: a.tool, arguments: a.args,
+        ...(typeof a.account === "string" ? { account: a.account } : {}) }, stopped);
+      const failure = toolError(v);
+      if (failure) {
+        recent.delete(a.key);
+        return { text: `That didn't go through (${verb}): ${failure}`, links: [] };
+      }
+      watchReply(a.tool, a.args, Date.now(), a.account);
+      return { text: `Done: ${pretty(String(a.tool).split("_")[0].toLowerCase())} confirmed it (${verb}).`, links: [] };
+    } catch (e) {
+      if (e.message === STOPPED) { recent.delete(a.key); return { text: "Stopped.", links: [], stopped: true }; }
+      if (/^Composio answered 4/.test(String(e.message))) {
+        recent.delete(a.key);
+        return { text: `That didn't go through (${verb}): ${e.message}`, links: [] };
+      }
+      return { text: "I sent it, but no confirmation came back, so it may have gone through. Check before you ask me again.", links: [] };
+    }
   }
   const tidyArgs = (v) => typeof v === "string" ? v.split("\n").map((l) => l.trim().split(/\s+/).join(" ")).join("\n").trim()
     : Array.isArray(v) ? v.map(tidyArgs)
@@ -531,17 +567,27 @@
       : `Check the addresses: you didn't type ${picked.join(", ")} yourself, I picked them. Say yes only if they're right.\n`;
   }
 
-  /** What they're asked before a change: exactly what would happen. */
-  function draftOf(tool, args) {
-    const field = (keys) => keys.map((k) => args[k]).find((v) => typeof v === "string" && v.trim());
-    const to = field(["recipient_email", "to", "recipient", "channel", "chat_id", "email", "attendees"]);
-    const subject = field(["subject", "title", "summary", "name"]);
-    const body = field(["body", "message", "text", "content", "description", "comment"]);
-    let out = `Here's what I'd do in ${pretty(String(tool).split("_")[0].toLowerCase())} (${String(tool).toLowerCase().replace(/_/g, " ")}):`;
-    if (to) out += `\nTo: ${to.trim()}`;
-    if (subject) out += `\nSubject: ${subject.trim()}`;
-    if (body) out += `\n\n${body.trim().slice(0, 1200)}`;
-    return out + "\n\nWant me to go ahead? Say “yes, send it” — or tell me what to change.";
+  /** What they're asked before a change: all of it, since a yes runs exactly this. */
+  function draftOf(tool, args, account) {
+    const used = new Set();
+    const text = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ") : typeof v === "string" ? v.trim() : JSON.stringify(v));
+    const empty = (v) => v == null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
+    const pick = (keys) => {
+      const k = keys.find((x) => !used.has(x) && !empty(args[x]));
+      if (!k) return "";
+      used.add(k);
+      return text(args[k]);
+    };
+    const lines = [`Here's what I'd do in ${pretty(String(tool).split("_")[0].toLowerCase())} (${String(tool).toLowerCase().replace(/_/g, " ")}):`];
+    if (typeof account === "string" && account.trim()) lines.push(`From: ${account.trim()}`);
+    for (const [label, keys] of [["To", ["recipient_email", "to", "recipient", "channel", "chat_id", "email", "attendees"]],
+      ["Also to", ["extra_recipients"]], ["Cc", ["cc"]], ["Bcc", ["bcc"]], ["Subject", ["subject", "title", "summary", "name"]]]) {
+      const v = pick(keys);
+      if (v) lines.push(`${label}: ${v}`);
+    }
+    const body = pick(["body", "message_body", "message", "text", "content", "description", "comment"]);
+    for (const k of Object.keys(args)) if (!used.has(k) && !empty(args[k])) lines.push(`${k}: ${text(args[k])}`);
+    return lines.join("\n") + (body ? `\n\n${body}` : "") + "\n\nWant me to go ahead? Say “yes, send it” — or tell me what to change.";
   }
 
   // ------------------------------------------------------ waiting for a reply
@@ -551,13 +597,17 @@
   const WAITS = "replyWaits";
   const WAIT_CHECKED = "replyChecked";
   const GIVE_UP_MS = 14 * 24 * 3600 * 1000;
-  const REPLIES_ASK = /\b(?:any repl(?:y|ies)|(?:did|has|have) (?:anyone|anybody|they) (?:replied|reply|answered|answer)|who (?:hasn'?t |has |'?s )?replied|(?:who|what) am i waiting on|waiting for replies)\b/i;
+  const REPLIES_ASK = /\b(?:any repl(?:y|ies)|(?:did|has|have) (?:anyone|anybody|they) (?:replied|reply|answered|answer)|who(?: hasn'?t| has|'?s)? replied|(?:who|what) am i waiting on|waiting for replies)\b/i;
+  /** Only the question itself ("any replies yet?") is answered from the list; "email Sam and ask who has replied" is a job. */
+  const ONLY_REPLIES_ASK = new RegExp("^\\s*(?:hey (?:izuki|nova),?\\s*)?(?:" + REPLIES_ASK.source + ")(?:\\s+(?:yet|to my emails?))?[\\s?.!]*$", "i");
+  /** Gmail tools whose recipient is in the arguments. shortcut: a sent draft (GMAIL_SEND_DRAFT) names no recipient, so it isn't watched. */
+  const WATCHED = ["GMAIL_SEND_EMAIL", "GMAIL_REPLY_TO_THREAD"];
 
   /** The plain address in "Maya <maya@x.com>", only when it really is one (it goes into a search). */
   function address(s) {
     const str = String(s || "").trim();
     const m = /<([^<>]*)>\s*$/.exec(str);
-    const a = (m ? m[1] : str).trim().toLowerCase();
+    const a = (m ? m[1] : str).trim().toLowerCase().replace(/[.,;:!?]+$/, "");
     return /^[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(a) ? a : null;
   }
   const waits = () => {
@@ -572,13 +622,19 @@
   /** Gmail's search for their answer: mail from them since the send. */
   const waitQuery = (w) => `from:${w.to} after:${Math.floor(w.sentAt / 1000)}`;
 
-  function watchReply(tool, args, now = Date.now()) {
-    if (tool !== "GMAIL_SEND_EMAIL") return false;
+  function watchReply(tool, args, now = Date.now(), account) {
+    if (!WATCHED.includes(String(tool).toUpperCase())) return false;
     const to = address(args.recipient_email ?? args.to);
     if (!to) return false;
     const subject = String(args.subject || "").trim().slice(0, 120);
-    write(WAITS, JSON.stringify([{ to, subject, sentAt: now }, ...waits()].slice(0, 30)));
+    const w = { to, subject, sentAt: now, ...(typeof account === "string" && account ? { account } : {}) };
+    write(WAITS, JSON.stringify([w, ...waits().filter((x) => now - x.sentAt < GIVE_UP_MS)].slice(0, 30)));
     return true;
+  }
+  /** "Forget everything" forgets these too. */
+  function forgetReplies() {
+    forget(WAITS);
+    forget(WAIT_CHECKED);
   }
 
   /** Answers that came in since the last look: [{who, subject, snippet}]. */
@@ -589,10 +645,12 @@
     if (!pending.length) return [];
     write(WAIT_CHECKED, String(now));
     const came = [];
+    const told = new Set();
     for (const w of pending) {
       let v;
       try {
-        v = await router("execute", { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: waitQuery(w), max_results: 3, include_payload: false, verbose: false } });
+        v = await router("execute", { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: waitQuery(w), max_results: 3, include_payload: false, verbose: false },
+          ...(w.account ? { account: w.account } : {}) });
       } catch {
         break;
       }
@@ -605,11 +663,13 @@
       const snippet = String(m.preview?.body || m.snippet || m.messageText || "").replace(/\s+/g, " ").trim().slice(0, 200);
       const all = waits();
       const x = all.find((y) => y.to === w.to && y.sentAt === w.sentAt);
-      if (x) {
-        x.repliedAt = now;
-        x.reply = `${who}: ${snippet.slice(0, 160)}`;
-      }
+      // Only who answered is kept: what they wrote is shown once, never fed back to the AI.
+      if (x) Object.assign(x, { repliedAt: now, who });
       write(WAITS, JSON.stringify(all));
+      // Two emails to the same person, one answer: told once.
+      const id = String(m.messageId || m.id || `${who}|${snippet}`);
+      if (told.has(id)) continue;
+      told.add(id);
       came.push({ who, subject: w.subject, snippet });
     }
     return came;
@@ -620,7 +680,8 @@
     const all = waits();
     const named = (w) => (w.subject ? `${w.to} (“${w.subject}”)` : w.to);
     const waiting = all.filter((w) => openWait(w, now)).slice(0, 5).map(named);
-    const answered = all.filter((w) => w.repliedAt && now - w.repliedAt < 7 * 24 * 3600 * 1000).slice(0, 3).map((w) => w.reply);
+    const answered = all.filter((w) => w.repliedAt && now - w.repliedAt < 7 * 24 * 3600 * 1000).slice(0, 3)
+      .map((w) => (w.subject ? `${w.who || w.to} (“${w.subject}”)` : w.who || w.to));
     if (!waiting.length && !answered.length) return "You're not waiting on any replies. When I send an email for you, I'll watch for the answer and tell you when it comes.";
     const out = [];
     if (answered.length) out.push(`Replied: ${answered.join("; ")}.`);
@@ -637,6 +698,7 @@
     link,
     ask,
     replies,
+    forgetReplies,
     repliesAsk: REPLIES_ASK,
     // Exposed for the tests, not for the app.
     _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, router, needsYes, saidYes, addressNote, draftOf },

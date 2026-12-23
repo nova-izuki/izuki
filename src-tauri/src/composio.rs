@@ -731,7 +731,7 @@ pub fn ask(history: &[Turn]) -> Result<Answer> {
             // deletes, pays or changes runs only when Izuki has just shown the
             // draft and the user's latest message clearly says yes. Otherwise
             // the user sees exactly what would happen, and is asked.
-            let change_key = needs_yes(tool).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
+            let change_key = (needs_yes(tool) || moves_to_trash(&args)).then(|| action_key(tool, &args, step["run"]["account"].as_str()));
             if let Some(key) = change_key {
                 // A yes approves only the exact draft that was shown.
                 if !(approved(history) && proposed_is(key)) {
@@ -1000,18 +1000,30 @@ fn approved(history: &[Turn]) -> bool {
     latest.role == "user" && asked && said_yes(crate::attachments::typed_only(&latest.content))
 }
 
+/// A clear yes is made only of yes words ("yes, send it", "go ahead", "please
+/// do"): "send me the draft again first" or "ok don’t send it" is not one.
+/// Same words as the phone (docs/app/apps.js saidYes).
 fn said_yes(said: &str) -> bool {
-    let t = said.trim().to_lowercase();
-    let t = t.trim_matches(|c: char| !c.is_alphanumeric() && c != ' ' && c != '\'');
-    let no = ["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "hold on", "cancel"];
-    if t.split_whitespace().any(|w| no.contains(&w)) {
+    const CORE: &[&str] = &["yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "send", "post", "do", "confirm", "confirmed",
+        "good", "perfect", "approve", "approved", "allow", "fine", "great"];
+    const FILL: &[&str] = &["ahead", "it", "please", "sounds", "looks", "thanks", "thank", "you", "now", "that", "this", "right", "away"];
+    const NO: &[&str] = &["no", "not", "don't", "dont", "wait", "stop", "change", "instead", "but", "cancel", "hold", "never", "later"];
+    let t = said.to_lowercase().replace(['\u{2018}', '\u{2019}'], "'");
+    let words: Vec<&str> = t.split(|c: char| !(c.is_alphanumeric() || c == '\'')).map(|w| w.trim_matches('\'')).filter(|w| !w.is_empty()).collect();
+    if words.is_empty() || words.iter().any(|w| NO.contains(w)) {
         return false;
     }
-    const YES: &[&str] = &[
-        "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go ahead", "send it", "send", "post it", "do it", "please do",
-        "confirm", "confirmed", "sounds good", "looks good", "perfect", "approve", "approved", "allow", "yes please",
-    ];
-    YES.iter().any(|y| t == *y || t.starts_with(&format!("{y} ")) || t.starts_with(&format!("{y},")))
+    words.iter().all(|w| CORE.contains(w) || FILL.contains(w)) && words.iter().any(|w| CORE.contains(w))
+}
+
+/// A label change that moves mail to Trash or Spam is a delete, whatever the tool is called.
+fn moves_to_trash(args: &Value) -> bool {
+    match args {
+        Value::String(s) => s.eq_ignore_ascii_case("TRASH") || s.eq_ignore_ascii_case("SPAM"),
+        Value::Array(a) => a.iter().any(moves_to_trash),
+        Value::Object(o) => o.values().any(moves_to_trash),
+        _ => false,
+    }
 }
 
 /// One exact action: the tool, its arguments (spacing within a line tidied,
@@ -1185,8 +1197,9 @@ fn address_note(tool: &str, args: &Value, history: &[Turn]) -> String {
         return String::new();
     }
     // Whole addresses only: "a@x.com" isn't typed because "maya@x.com" was.
+    // Only what they typed, not what Izuki observed or read for them.
     let said: Vec<String> = history.iter().filter(|t| t.role == "user")
-        .flat_map(|t| t.content.split(|c: char| !(c.is_ascii_alphanumeric() || "._%+-@".contains(c))).filter_map(crate::replywatch::address).collect::<Vec<_>>())
+        .flat_map(|t| crate::attachments::typed_only(&t.content).split(|c: char| !(c.is_ascii_alphanumeric() || "._%+-@".contains(c))).filter_map(crate::replywatch::address).collect::<Vec<_>>())
         .collect();
     let mut picked: Vec<String> = Vec::new();
     for k in ["recipient_email", "to", "extra_recipients", "cc", "bcc"] {
@@ -1614,6 +1627,11 @@ mod tests {
         assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "no wait, change the time")]));
         assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes but make it shorter")]));
         assert!(!approved(&[turn("user", "email Sam"), turn("assistant", "Done."), turn("user", "yes")]));
+        for no in ["send me the draft again first", "send, show me the draft first", "ok don\u{2019}t send it", "sure, wait, let me check", "it"] {
+            assert!(!approved(&[turn("user", "email Sam"), asked.clone(), turn("user", no)]), "{no}");
+        }
+        assert!(approved(&[turn("user", "email Sam"), asked.clone(), turn("user", "yes please")]));
+        assert!(moves_to_trash(&json!({ "add_label_ids": ["TRASH"] })) && !moves_to_trash(&json!({ "add_label_ids": ["STARRED"] })));
         // The same send twice in a row: only once — unless the first failed.
         let args = json!({ "to": "sam@x.com", "body": "late" });
         let k = action_key("GMAIL_SEND_EMAIL", &args, None);

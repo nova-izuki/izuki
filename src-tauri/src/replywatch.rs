@@ -28,9 +28,10 @@ pub struct Waiting {
     pub sent_at: i64,
     #[serde(default)]
     pub replied_at: Option<i64>,
-    /// Who answered and the start of what they said.
+    /// Who answered. What they wrote is shown once in the heads-up and never
+    /// kept, so it can't reach the AI through "any replies?".
     #[serde(default)]
-    pub reply: String,
+    pub who: String,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -70,7 +71,7 @@ pub fn address(s: &str) -> Option<String> {
         (Some(a), Some(b)) if a < b => &s[a + 1..b],
         _ => s,
     };
-    let a = inner.trim().to_ascii_lowercase();
+    let a = inner.trim().trim_end_matches(['.', ',', ';', ':', '!', '?']).to_ascii_lowercase();
     let mut parts = a.split('@');
     let (user, host) = (parts.next()?, parts.next()?);
     let fine = parts.next().is_none()
@@ -83,14 +84,15 @@ pub fn address(s: &str) -> Option<String> {
 }
 
 /// The watch an email Izuki just sent starts, or `None` for anything else.
-/// shortcut: only the main recipient is watched, not Cc or extra ones; add them if people ask.
+/// shortcut: only the main recipient is watched, not Cc or extra ones, and a sent
+/// draft (GMAIL_SEND_DRAFT) names no recipient so it isn't watched; add them if people ask.
 pub fn watch_for(tool: &str, args: &Value, at: i64) -> Option<Waiting> {
-    if tool != "GMAIL_SEND_EMAIL" {
+    if !["GMAIL_SEND_EMAIL", "GMAIL_REPLY_TO_THREAD"].contains(&tool) {
         return None;
     }
     let to = ["recipient_email", "to"].iter().find_map(|k| args[*k].as_str()).and_then(address)?;
     let subject = args["subject"].as_str().unwrap_or("").trim().chars().take(120).collect();
-    Some(Waiting { to, subject, sent_at: at, replied_at: None, reply: String::new() })
+    Some(Waiting { to, subject, sent_at: at, replied_at: None, who: String::new() })
 }
 
 /// Remember an email Izuki really sent, to watch for the answer.
@@ -112,9 +114,10 @@ fn open(w: &Waiting, at: i64) -> bool {
     w.replied_at.is_none() && at - w.sent_at < GIVE_UP_MS
 }
 
-/// From the heads-up loop: look for answers, at most every ten minutes.
+/// From the heads-up loop: look for answers, at most every ten minutes. The
+/// same switch as the inbox heads-up: email heads-ups off, no looking.
 pub fn tick(app: &AppHandle) {
-    if !crate::composio::configured() {
+    if !crate::composio::configured() || !crate::state::store().settings().heads_up_email {
         return;
     }
     {
@@ -129,6 +132,7 @@ pub fn tick(app: &AppHandle) {
         let _g = LOCK.lock();
         read().into_iter().filter(|w| open(w, at)).collect()
     };
+    let mut told: Vec<String> = Vec::new();
     for w in pending {
         let found = match crate::mail::search(&query(&w), 3, None) {
             Ok(f) => f,
@@ -140,18 +144,23 @@ pub fn tick(app: &AppHandle) {
         // The first answer, never one of your own sent copies.
         let Some(m) = found.mails.iter().filter(|m| !m.labels.iter().any(|l| l == "SENT")).min_by_key(|m| m.at) else { continue };
         let who = if m.from.trim().is_empty() { w.to.clone() } else { m.from.clone() };
-        let reply = format!("{who}: {}", m.snippet.chars().take(160).collect::<String>());
         {
             let _g = LOCK.lock();
             let mut all = read();
             if let Some(x) = all.iter_mut().find(|x| x.to == w.to && x.sent_at == w.sent_at) {
                 x.replied_at = Some(m.at.unwrap_or(at));
-                x.reply = reply.clone();
+                x.who = who.clone();
             }
             write(&all);
         }
+        // Two emails to the same person, one answer: told once.
+        if told.contains(&m.id) {
+            continue;
+        }
+        told.push(m.id.clone());
         let about = if w.subject.is_empty() { String::new() } else { format!(" to “{}”", w.subject) };
-        crate::headsup::deliver(app, &format!("📬 {who} replied"), &format!("Their answer{about}: {}", m.snippet.chars().take(200).collect::<String>()));
+        // The name is in the body too: Telegram and Discord get only the body.
+        crate::headsup::deliver(app, &format!("📬 {who} replied"), &format!("{who} answered{about}: {}", m.snippet.chars().take(200).collect::<String>()));
     }
 }
 
@@ -163,7 +172,8 @@ pub fn spoken() -> String {
 fn line(all: &[Waiting], at: i64) -> String {
     let named = |w: &Waiting| if w.subject.is_empty() { w.to.clone() } else { format!("{} (“{}”)", w.to, w.subject) };
     let waiting: Vec<String> = all.iter().filter(|w| open(w, at)).take(5).map(named).collect();
-    let answered: Vec<String> = all.iter().filter(|w| w.replied_at.is_some_and(|r| at - r < 7 * 24 * 3600 * 1000)).take(3).map(|w| w.reply.clone()).collect();
+    let answered: Vec<String> = all.iter().filter(|w| w.replied_at.is_some_and(|r| at - r < 7 * 24 * 3600 * 1000)).take(3)
+        .map(|w| { let who = if w.who.is_empty() { &w.to } else { &w.who }; if w.subject.is_empty() { who.clone() } else { format!("{who} (“{}”)", w.subject) } }).collect();
     if waiting.is_empty() && answered.is_empty() {
         return "You're not waiting on any replies. When I send an email for you, I'll watch for the answer and tell you when it comes.".into();
     }
@@ -184,6 +194,7 @@ mod tests {
     fn only_a_real_address_is_watched() {
         assert_eq!(address("Maya Lee <Maya.Lee@Example.com>").as_deref(), Some("maya.lee@example.com"));
         assert_eq!(address("bob@shop.co.uk").as_deref(), Some("bob@shop.co.uk"));
+        assert_eq!(address("maya@example.com.").as_deref(), Some("maya@example.com"), "a full stop after it");
         for bad in ["", "maya", "maya@", "@x.com", "a@b", "a@b.com OR from:me", "a@b.com\"", "a@@b.com", "a@b.com)"] {
             assert_eq!(address(bad), None, "{bad}");
         }
@@ -193,6 +204,7 @@ mod tests {
     fn a_sent_email_starts_a_watch() {
         let w = watch_for("GMAIL_SEND_EMAIL", &json!({ "recipient_email": "maya@example.com", "subject": "Table for 12", "body": "Hi" }), 1_700_000_000_000).unwrap();
         assert_eq!(query(&w), "from:maya@example.com after:1700000000");
+        assert!(watch_for("GMAIL_REPLY_TO_THREAD", &json!({ "recipient_email": "maya@example.com", "thread_id": "t1" }), 0).is_some());
         assert!(watch_for("GMAIL_CREATE_EMAIL_DRAFT", &json!({ "recipient_email": "maya@example.com" }), 0).is_none());
         assert!(watch_for("SLACK_SEND_MESSAGE", &json!({ "channel": "x" }), 0).is_none());
         assert!(watch_for("GMAIL_SEND_EMAIL", &json!({ "recipient_email": "not an address" }), 0).is_none());
@@ -202,10 +214,10 @@ mod tests {
     fn the_list_says_who_answered_and_who_hasnt() {
         let day = 24 * 3600 * 1000;
         let now = 30 * day;
-        let w = |to: &str, sent: i64, replied: Option<i64>| Waiting { to: to.into(), subject: "Quote".into(), sent_at: sent, replied_at: replied, reply: format!("{to} said yes") };
+        let w = |to: &str, sent: i64, replied: Option<i64>| Waiting { to: to.into(), subject: "Quote".into(), sent_at: sent, replied_at: replied, who: if replied.is_some() { "Bob".into() } else { String::new() } };
         assert!(line(&[], now).starts_with("You're not waiting"));
         let s = line(&[w("a@x.com", now - day, None), w("b@x.com", now - 2 * day, Some(now - day)), w("old@x.com", now - 20 * day, None)], now);
-        assert!(s.contains("Replied: b@x.com said yes."), "{s}");
+        assert!(s.contains("Replied: Bob (“Quote”)."), "{s}");
         assert!(s.contains("Still waiting on a@x.com (“Quote”)."), "{s}");
         assert!(!s.contains("old@x.com"), "two weeks on, it stops waiting: {s}");
     }
