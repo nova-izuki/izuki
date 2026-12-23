@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.264", items: [
+    { icon: "📬", title: "Izuki watches for replies", how: "After Izuki sends an email for you, it tells you when they answer. Ask \"any replies yet?\" or \"who hasn't replied?\" on the PC or phone." },
+    { icon: "🔎", title: "A check on the address", how: "If an email is going to an address you never typed, the draft says so before you say yes." },
+    { icon: "✅", title: "Always asks first, on the phone too", how: "The phone shows the whole draft before it sends, and only a clear yes to that draft sends it, once." },
+  ] },
   { v: "1.0.263", items: [
     { icon: "🎙️", title: "Voice bars that follow you", how: "While the mic listens, thin bars flow across the Talk box, quick ask, the phone call and VR, each one a real moment of your voice. Silence is a still row of dots." },
     { icon: "🖤", title: "A calmer look", how: "Soft-white main buttons, quiet glass tabs and no neon glows or sparkles, on the PC and the phone. Your Island and orb looks are unchanged." },
