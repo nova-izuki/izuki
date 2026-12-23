@@ -3799,6 +3799,8 @@
         a.textContent = "Connect " + name;
         return a;
       });
+      // Stopped at a sign-in: you sign in from here, through the Remote, and it carries on.
+      if (v.sign_in === true || SIGN_IN_NEEDED.test(text)) chips.push(signInChip(said));
       out.remove();
       bubble("izuki", text, { chips, meta: opts.meta });
       return text;
@@ -3818,6 +3820,20 @@
       bubble("izuki", text, { error: true });
       return text;
     }
+  }
+
+  // The PC stopped at a sign-in (viaPc): you sign in from here, through the Remote.
+  const SIGN_IN_NEEDED = /\b(?:needs? (?:you to )?(?:sign|log) ?in|(?:sign|log) ?in first|(?:sign|log) in (?:there|yourself|on (?:the|your) PC)|your password|password box)\b/i;
+  function signInChip(said) {
+    const b = document.createElement("button");
+    b.className = "chip primary";
+    b.textContent = "🔑 Sign in from here";
+    b.onclick = () => window.IzukiRemote?.open(pc, {
+      pass: store.get("pcPass", ""),
+      savePass: (p) => store.set("pcPass", p),
+      signIn: () => ask(`I've signed in on my PC. Continue: ${said}`),
+    });
+    return b;
   }
 
   // ------------------------------------------------------------ attachments

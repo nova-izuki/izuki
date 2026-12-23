@@ -719,6 +719,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             // capture (or none), never the words of a reply.
             let looks_before = crate::capture::looks_here();
             let started = std::time::Instant::now();
+            let password_stops = crate::automation::password_stops();
             // How long the phone waits for this answer (older phones: 30 s).
             let waits = asked["waits"].as_u64().unwrap_or(30_000);
             let reply = if matches!(said.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()), "stop" | "stop it" | "cancel") {
@@ -748,9 +749,11 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 None => (None, None),
             };
             let captured = crate::capture::looks_here() > looks_before;
+            // It stopped at a password box: the phone offers to sign in from there (remote.js).
+            let sign_in = crate::automation::password_stops() > password_stops;
             // The phone stopped waiting: the answer reaches it as a notification instead.
             if started.elapsed().as_millis() as u64 + 1_000 >= waits {
-                if let Some(title) = late_title(reply.outcome) {
+                if let Some(title) = late_title(reply.outcome, sign_in) {
                     crate::webpush::send_all(title, &reply.text, "pc-job");
                 }
             }
@@ -764,6 +767,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                     // Older phones ignore it; a phone that reads it never has to
                     // guess whether the PC could see anything.
                     "screen": { "device": "pc", "captured": captured },
+                    "sign_in": sign_in,
                 }),
             )
         }
@@ -899,10 +903,11 @@ fn cors<R: std::io::Read>(r: &mut tiny_http::Response<R>) {
 /// can't slip in a second system prompt halfway.
 /// The notification for a phone job that outlasted the phone's wait. A Stop
 /// needs none: the person pressed it.
-fn late_title(outcome: crate::model::TaskOutcome) -> Option<&'static str> {
+fn late_title(outcome: crate::model::TaskOutcome, sign_in: bool) -> Option<&'static str> {
     use crate::model::TaskOutcome::*;
     match outcome {
         Cancelled => None,
+        _ if sign_in => Some("🔑 Your PC needs you to sign in"),
         NeedsUser | Blocked => Some("✋ Your PC needs you"),
         Failed => Some("Your PC couldn't finish that"),
         _ => Some("✅ Done on your PC"),
@@ -938,11 +943,13 @@ mod tests {
 
     #[test]
     fn a_late_phone_job_says_how_it_ended() {
-        assert_eq!(late_title(TaskOutcome::Cancelled), None);
-        assert_eq!(late_title(TaskOutcome::NeedsUser), Some("✋ Your PC needs you"));
-        assert_eq!(late_title(TaskOutcome::Blocked), Some("✋ Your PC needs you"));
-        assert_eq!(late_title(TaskOutcome::Failed), Some("Your PC couldn't finish that"));
-        assert_eq!(late_title(TaskOutcome::Verified), Some("✅ Done on your PC"));
+        assert_eq!(late_title(TaskOutcome::Cancelled, false), None);
+        assert_eq!(late_title(TaskOutcome::Cancelled, true), None, "a Stop is the person's own");
+        assert_eq!(late_title(TaskOutcome::NeedsUser, false), Some("✋ Your PC needs you"));
+        assert_eq!(late_title(TaskOutcome::Blocked, false), Some("✋ Your PC needs you"));
+        assert_eq!(late_title(TaskOutcome::Failed, false), Some("Your PC couldn't finish that"));
+        assert_eq!(late_title(TaskOutcome::Failed, true), Some("🔑 Your PC needs you to sign in"));
+        assert_eq!(late_title(TaskOutcome::Verified, false), Some("✅ Done on your PC"));
     }
 
     #[test]

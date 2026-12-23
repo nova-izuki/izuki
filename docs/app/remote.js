@@ -29,6 +29,8 @@
   const pcs = () => { try { return JSON.parse(localStorage.getItem("izuki.remotePcs") || "[]"); } catch { return []; } };
   const savePcs = (list) => { try { localStorage.setItem("izuki.remotePcs", JSON.stringify(list)); } catch {} };
   let tab = "screen", filePath = "";
+  // Opened for a sign-in: what "I'm signed in" does (the chat carries on).
+  let signedIn = null;
   let pend = { dx: 0, dy: 0 };
   /** A held button (press-and-hold drag): always let go of it, never leave it down on the PC. */
   let dragging = false;
@@ -58,6 +60,9 @@
   .izr .type{display:flex;gap:6px;padding:0 12px 6px}
   .izr .type input{flex:1;min-width:0;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:10px;font:inherit}
   .izr .safe{height:env(safe-area-inset-bottom)}
+  .izr .signin{margin:6px 12px 0;padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,.16);font-size:12.5px;display:flex;flex-direction:column;gap:8px}
+  .izr .signin[hidden]{display:none}
+  .izr .signin .type{padding:0}
   .izr header select{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px;font:inherit;font-size:12px}
   .izr .ai{margin:6px 12px 0;padding:8px 10px;border-radius:12px;background:rgba(94,231,255,.08);border:1px solid rgba(94,231,255,.2);font-size:12px;display:flex;flex-direction:column;gap:6px}
   .izr .ai .doing{color:#dff9ff}
@@ -85,6 +90,8 @@
   function open(pcLink, opts = {}) {
     base = pcLink.endsWith("/") ? pcLink : pcLink + "/";
     pass = opts.pass || "";
+    signedIn = opts.signIn || null;
+    if (signedIn) tab = "screen";
     // The phone's main PC is always in the list; others are added here.
     const list = pcs();
     const mine = list.find((p) => p.link === base);
@@ -98,6 +105,7 @@
     if (!root) build();
     fillPcs();
     root.hidden = false;
+    $(".signin").hidden = !signedIn;
     live = true;
     say("");
     if (!pass) return showPair();
@@ -456,6 +464,12 @@
       <div class="pane" data-pane="screen">
       <div class="shot"><span class="wait">Your PC's screen shows here</span><img alt="Your PC's screen — tap to click there"></div>
       <div class="note" aria-live="polite"></div>
+      <div class="signin" hidden>
+        <div>Tap the box on the screen above, then type here. It goes straight into that box on your PC: Izuki's AI never sees it, and Izuki doesn't keep it.</div>
+        <div class="type"><input type="text" data-user placeholder="Email or username" autocomplete="username" enterkeyhint="send" autocapitalize="off" spellcheck="false"><button data-usersend>Type</button></div>
+        <div class="type"><input type="password" data-secret placeholder="Password or code" autocomplete="current-password" enterkeyhint="send" autocapitalize="off" spellcheck="false"><button data-secretsend>Type</button></div>
+        <button data-signed>I'm signed in, carry on</button>
+      </div>
       <div class="ai">
         <div class="doing">🤖 …</div>
         <div class="askrow"><input type="text" data-ask placeholder="Ask Izuki to do something on your PC…" enterkeyhint="send" autocomplete="off"><button data-asksend>Ask</button><button class="stop" data-stop hidden>Stop Izuki</button></div>
@@ -463,7 +477,7 @@
       </div>
       <div class="pad">Slide to move · tap to click · two fingers: tap = right-click, slide = scroll · press and hold to drag</div>
       <div class="row"><button data-click="left">Click</button><button data-click="right">Right-click</button><button data-click="double">Double</button></div>
-      <div class="type"><input type="text" placeholder="Type on your PC…" enterkeyhint="send" autocomplete="off"><button data-send>Type</button></div>
+      <div class="type"><input type="text" data-typing placeholder="Type on your PC…" enterkeyhint="send" autocomplete="off"><button data-send>Type</button></div>
       <div class="row"><button data-key="enter">Enter</button><button data-key="backspace">⌫</button><button data-key="tab">Tab</button><button data-key="escape">Esc</button><button data-key="left">←</button><button data-key="up">↑</button><button data-key="down">↓</button><button data-key="right">→</button></div>
       <div class="row"><button data-key="ctrl+c">Copy</button><button data-key="ctrl+v">Paste</button><button data-key="ctrl+z">Undo</button><button data-key="alt+tab">Switch</button><button data-key="win">Start</button></div>
       <div class="row"><button data-key="prevtrack">⏮</button><button data-key="playpause">⏯</button><button data-key="nexttrack">⏭</button><button data-key="volumedown">🔉</button><button data-key="volumeup">🔊</button><button data-key="volumemute">🔇</button></div>
@@ -566,15 +580,25 @@
       void send({ op: "click", button: k === "right" ? "right" : "left", double: k === "double" });
     }));
     root.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => void send({ op: "key", combo: b.dataset.key })));
-    const input = $(".type input");
-    const typeIt = () => {
-      const text = input.value;
-      if (!text) return;
-      input.value = "";
-      void send({ op: "type", text });
+    // Each box types into whatever has the keyboard on the PC. (By its own mark:
+    // ".type input" alone found the Terminal's box first, so Type sent nothing.)
+    for (const [box, button] of [["[data-typing]", "[data-send]"], ["[data-user]", "[data-usersend]"], ["[data-secret]", "[data-secretsend]"]]) {
+      const input = $(box);
+      const typeIt = () => {
+        const text = input.value;
+        if (!text) return;
+        input.value = "";
+        void send({ op: "type", text });
+      };
+      $(button).onclick = typeIt;
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIt(); } });
+    }
+    $("[data-signed]").onclick = () => {
+      const done = signedIn;
+      signedIn = null;
+      close();
+      done?.();
     };
-    $("[data-send]").onclick = typeIt;
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIt(); } });
 
     // A tap on the screen view: the pointer goes there, and clicks.
     $(".shot img").addEventListener("click", (e) => {
