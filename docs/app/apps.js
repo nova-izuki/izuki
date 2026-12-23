@@ -349,6 +349,7 @@
     if (ONLY_REPLIES_ASK.test(last)) return { text: waitingLine(), links: [] };
     const from = askedFrom(last);
     if (from !== undefined) return { text: watchFrom(from), links: [] };
+    if (owedAsk(last)) return { text: await owedAnswer(stopped), links: [] };
 
     const messages = [{ role: "system", content: PROMPT }];
     messages.push(...turns.slice(-10));
@@ -790,6 +791,91 @@
     return out.join(" ");
   }
 
+  // ------------------------------------------------ emails waiting on you
+  // The phone's half of owed.rs: recent mail from people you haven't
+  // answered. Read-only. Gmail can't search "not replied", so the inbox's
+  // recent personal mail minus every thread you wrote in after it. It reads
+  // the Gmail account this phone's apps use.
+  const OWED_INBOX_Q = "in:inbox category:primary -from:me -unsubscribe -in:chats newer_than:14d";
+  const OWED_SENT_Q = "in:sent newer_than:15d";
+  const OWED_AUTOMATED = ["noreply", "no-reply", "no_reply", "donotreply", "do-not-reply", "notification", "mailer-daemon", "newsletter", "postmaster", "bounce"];
+  const OWED_SKIP = ["SENT", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_UPDATES", "CATEGORY_FORUMS"];
+  const OWED_NEED = ["need to reply", "need to respond", "need to answer", "have to reply", "have to respond", "have to answer", "should reply", "should respond",
+    "should answer", "owe a reply", "owe an answer", "owe replies", "owe a response"];
+  const OWED_NOT_DONE = ["haven't replied", "haven't answered", "haven't responded", "haven't i replied", "haven't i answered", "haven't i responded", "didn't reply",
+    "didn't answer", "didn't respond", "didn't i reply", "didn't i answer", "forgot to reply", "forgot to answer", "forget to reply", "not replied to",
+    "not answered", "still need a reply", "still need an answer"];
+  const OWED_WAITING = ["waiting on me", "waiting for me", "waiting on my reply", "waiting for my reply", "waiting on my answer", "waiting for my answer",
+    "waiting for a reply from me", "waiting on a reply from me", "waiting to hear back from me", "waiting to hear from me"];
+  const OWED_WHICH = ["what", "which", "who", "anyone", "anybody", "anything", "any email", "any emails", "any mail", "do i", "did i", "have i", "emails", "list"];
+  const OWED_NOT_THIS = ["remind", "draft", "write", "send", "compose", "forward", "to me", "to my email", "to my emails"];
+  /** "What emails do I need to reply to?", "who's waiting on me?" (owed.rs asked). */
+  function owedAsk(said) {
+    const s = " " + String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[?!,.]/g, " ").split(/\s+/).filter(Boolean).join(" ") + " ";
+    const has = (ws) => ws.some((w) => s.includes(" " + w));
+    if (has(OWED_NOT_THIS)) return false;
+    return has(OWED_WAITING) || ((has(OWED_NEED) || has(OWED_NOT_DONE)) && has(OWED_WHICH));
+  }
+  const owedMail = (m) => ({ thread: String(m.threadId || ""), from: String(m.sender || m.from || "").trim(), subject: String(m.subject || "").trim(),
+    at: Date.parse(m.messageTimestamp || ""), labels: m.labelIds || [] });
+  const owedMachine = (m) => OWED_AUTOMATED.some((w) => m.from.toLowerCase().includes(w)) || m.labels.some((l) => OWED_SKIP.includes(l));
+  /** The newest email from a person in each thread you haven't written in since, and how many couldn't be judged. */
+  function owedFrom(inbox, sent, sentMore) {
+    // More sent mail than was read: only what's newer than the oldest one read can be judged.
+    let floor = -Infinity;
+    if (sentMore && sent.length) floor = Math.min(...sent.map((s) => (Number.isFinite(s.at) ? s.at : Infinity)));
+    const seen = new Set();
+    const list = [];
+    let unsure = 0;
+    for (const m of [...inbox].sort((a, b) => (b.at || 0) - (a.at || 0))) {
+      if (owedMachine(m) || seen.has(m.thread)) continue;
+      seen.add(m.thread);
+      if (!m.thread || !Number.isFinite(m.at) || m.at < floor) { unsure++; continue; }
+      if (!sent.some((s) => s.thread === m.thread && (!Number.isFinite(s.at) || s.at >= m.at))) list.push(m);
+    }
+    return { list, unsure };
+  }
+  function owedWhen(at, now) {
+    const d = new Date(at), n = new Date(now);
+    const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (d.toDateString() === n.toDateString()) return `today ${time}`;
+    if (new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1).toDateString() === d.toDateString()) return `yesterday ${time}`;
+    return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+  /** What to say (owed.rs say). */
+  function owedLine(inbox, sent, inboxMore, sentMore, now = Date.now()) {
+    const { list, unsure } = owedFrom(inbox, sent, sentMore);
+    const scope = `checked the Gmail this phone uses at ${new Date(now).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+    let out;
+    if (!list.length) {
+      out = inbox.some((m) => !owedMachine(m))
+        ? `Nobody's waiting on a reply: you've answered every email from a person in your inbox from the last two weeks (${scope}).`
+        : `No emails from people in your inbox in the last two weeks, so nobody's waiting on you (${scope}).`;
+    } else {
+      const head = list.length === 1 ? "This email" : `These ${list.length} emails`;
+      const lines = list.slice(0, 5).map((m) => `• ${m.from.replace(/\s*<[^>]*>\s*$/, "").replace(/"/g, "").trim() || m.from} — “${m.subject || "(no subject)"}” · ${owedWhen(m.at, now)}`);
+      if (list.length > 5) lines.push(`…and ${list.length - 5} more.`);
+      out = `${head} from the last two weeks may be waiting on a reply from you (${scope}):\n${lines.join("\n")}\nI can draft an answer to any of them for you to check before it's sent.`;
+    }
+    if (unsure) out += ` (${unsure} older one${unsure === 1 ? "" : "s"} I couldn't check against everything you sent.)`;
+    if (inboxMore) out += " (I read the newest 15 emails from people in your inbox.)";
+    return out;
+  }
+  async function owedAnswer(stopped) {
+    const get = (query, max) => router("execute", { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query, max_results: max, include_payload: false, verbose: false } }, stopped);
+    let a, b;
+    try {
+      [a, b] = await Promise.all([get(OWED_INBOX_Q, 15), get(OWED_SENT_Q, 50)]);
+    } catch (e) {
+      if (stopped()) throw e;
+      return "I couldn't reach your email just now, so I can't say who's waiting on you.";
+    }
+    if (toolError(a) || toolError(b)) return "I couldn't check your email just now, so I can't say who's waiting on you.";
+    const mails = (v) => { const d = v?.data ?? v; return (d?.messages || d?.emails || []).map(owedMail); };
+    const more = (v) => !!(v?.data ?? v)?.nextPageToken;
+    return owedLine(mails(a), mails(b), more(a), more(b));
+  }
+
   window.izukiApps = {
     configured,
     key,
@@ -803,7 +889,8 @@
     waitingFor,
     repliesAsk: REPLIES_ASK,
     fromAsk: (said) => askedFrom(said) !== undefined,
+    owedAsk,
     // Exposed for the tests, not for the app.
-    _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, askedFrom, router, needsYes, saidYes, addressNote, draftOf },
+    _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, askedFrom, owedAsk, owedFrom, owedLine, router, needsYes, saidYes, addressNote, draftOf },
   };
 })();

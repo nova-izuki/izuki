@@ -241,6 +241,10 @@ pub fn local_skill(request: &str) -> Option<String> {
     if let Some(text) = crate::replywatch::from_request(request) {
         return Some(text);
     }
+    // "Who's waiting on my reply?" (owed.rs).
+    if let Some(text) = crate::owed::answer(request) {
+        return Some(text);
+    }
     if let Some(text) = school_and_data(request) {
         return Some(text);
     }

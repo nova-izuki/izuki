@@ -338,6 +338,39 @@ async function integration() {
     const arrived = await A.replies();
     is("their email is told as an email, with its subject", arrived.length === 1 && arrived[0].incoming === true && arrived[0].who === "Sam Lee" && arrived[0].subject === "Dinner", true);
   }
+  {
+    console.log("emails waiting on your reply (owed.rs on the phone):");
+    for (const said of ["what emails do I need to reply to?", "who's waiting on me", "did I forget to reply to anyone?", "which emails haven't I replied to",
+      "Do I need to respond to anything?", "emails I haven’t answered", "who's waiting for me"]) is("asked: " + said, T.owedAsk(said), true);
+    for (const said of ["who hasn't replied to me?", "any replies yet?", "remind me to reply to Sam tomorrow", "I need to reply to Sam, draft it", "who am i waiting on",
+      "reply to sam", "has anyone replied to my email"]) is("not this: " + said, T.owedAsk(said), false);
+    const at = (h) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
+    const m = (thread, sender, subject, h, labelIds = ["INBOX"]) => ({ threadId: thread, sender, subject, messageTimestamp: at(h), labelIds });
+    const mail = (list) => list.map((x) => ({ thread: x.threadId, from: x.sender, subject: x.subject, at: Date.parse(x.messageTimestamp), labels: x.labelIds }));
+    const inbox = mail([m("t1", "Sam Lee <sam@x.com>", "Invoice", 1), m("t2", "Ana <ana@x.com>", "Lunch?", 2), m("t3", "Shop <no-reply@shop.com>", "Order", 3),
+      m("t4", "Deals <d@shop.com>", "Sale", 4, ["INBOX", "CATEGORY_PROMOTIONS"]), m("t5", "Kim <kim@x.com>", "Notes", 0)]);
+    const sent = mail([m("t2", "me", "Re: Lunch?", 3, ["SENT"]), { ...m("t5", "me", "x", 0, ["SENT"]), messageTimestamp: new Date(Date.UTC(2026, 11, 19, 23)).toISOString() }]);
+    const got = T.owedFrom(inbox, sent, false);
+    is("answered and machine mail left out", got.list.map((x) => x.subject).join(","), "Invoice,Notes");
+    const cut = T.owedFrom(mail([m("t1", "Sam <s@x.com>", "Old", 1), m("t2", "Ana <a@x.com>", "New", 9)]), mail([m("t9", "me", "x", 5, ["SENT"])]), true);
+    is("older than the sent mail read: not called waiting", cut.list.map((x) => x.subject).join(",") + "|" + cut.unsure, "New|1");
+    const line = T.owedLine(inbox, sent, false, false, Date.UTC(2026, 11, 22, 12));
+    is("the answer starts plainly", line.startsWith("These 2 emails from the last two weeks may be waiting on a reply from you (checked the Gmail this phone uses at "), true);
+    is("it names who and what", line.includes("• Sam Lee — “Invoice”"), true);
+    is("nobody left", T.owedLine(inbox.slice(1, 2), sent, false, false).startsWith("Nobody's waiting on a reply"), true);
+    store.delete("izuki.replyChecked");
+    let asked = [];
+    sandbox.fetch = async (url, init) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_o" }) };
+      const q = JSON.parse(init.body).arguments.query;
+      asked.push(q);
+      const messages = q.startsWith("in:sent") ? [] : [{ messageId: "o1", threadId: "t1", sender: "Sam Lee <sam@example.com>", subject: "Invoice", messageTimestamp: at(1), labelIds: ["INBOX"] }];
+      return { ok: true, json: async () => ({ successful: true, data: { messages } }) };
+    };
+    const reply = (await A.ask([{ role: "user", text: "What emails do I need to reply to?" }], async () => { throw new Error("no AI for this"); })).text;
+    is("asked on the phone: answered from Gmail, no AI", reply.startsWith("This email from the last two weeks may be waiting on a reply from you"), true);
+    is("it read the inbox and the sent mail, nothing else", asked.length === 2 && asked.some((q) => q.startsWith("in:inbox")) && asked.some((q) => q.startsWith("in:sent")), true);
+  }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;
 }
