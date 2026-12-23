@@ -70,6 +70,12 @@ globalThis.izukiApps = { fromAsk: (s) => /^tell me when .+ emails me$/i.test(s) 
 is("a watch request goes to the apps lane", wantsAccount("Tell me when Sam Lee emails me"), true);
 delete globalThis.izukiApps;
 
+console.log("\"do it on my PC\" goes to the PC, with the chat before it:");
+for (const s of ["Do it for me on my pc", "do it on my pc", "can you do that on my computer", "do this for me on my pc pls", "set it up on my pc", "go ahead on my pc",
+  "take care of it on my laptop"]) is(JSON.stringify(s), requestLane(s, true, true), "pc");
+is("no PC linked: it stays a chat", requestLane("do it on my pc", true, false), "chat");
+is("on my phone stays the phone", requestLane("do it on my phone", true, true), "phone");
+
 console.log("ordinary chat stays on the phone:");
 for (const s of [
   "how are you", "what's the weather", "tell me a joke", "play some music",

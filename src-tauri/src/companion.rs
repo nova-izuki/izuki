@@ -87,6 +87,28 @@ fn push_with(role: &str, content: &str, images: Vec<String>) {
     h.drain(..excess);
 }
 
+/// The phone's own chat just before a message it sends this PC: what the
+/// phone's brain answered there never came through here, so "do it on my
+/// PC" had no "it". The last six (role, text) turns, each kept short, and
+/// only the ones this conversation doesn't already have.
+pub fn add_phone_chat(turns: &[(String, String)]) {
+    let mut h = talk();
+    merge_phone_chat(&mut h, turns);
+}
+
+fn merge_phone_chat(h: &mut Vec<Turn>, turns: &[(String, String)]) {
+    for (role, text) in turns.iter().skip(turns.len().saturating_sub(6)) {
+        let role = if role == "user" { "user" } else { "assistant" };
+        let text: String = text.trim().chars().take(1500).collect();
+        if text.is_empty() || h.iter().rev().take(16).any(|t| t.role == role && t.content == text) {
+            continue;
+        }
+        h.push(Turn { role: role.into(), content: crate::instant::hide_wifi_name(&text).into_owned(), images: Vec::new() });
+    }
+    let excess = h.len().saturating_sub(KEEP);
+    h.drain(..excess);
+}
+
 /// Pictures are big: only the last two turns that had any keep them.
 fn forget_old_pictures() {
     let mut h = talk();
@@ -946,6 +968,24 @@ pub fn asks_to_learn(said: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_phone_chat_comes_along_once() {
+        use super::merge_phone_chat;
+        let mut h = vec![crate::chat::Turn { role: "user".into(), content: "hi".into(), images: Vec::new() }];
+        let phone: Vec<(String, String)> = [("user", "what does this tax page mean?"), ("model", "Pick Yes for electronic W-2 and 1095, then save."), ("user", "hi")]
+            .iter()
+            .map(|(r, t)| (r.to_string(), t.to_string()))
+            .collect();
+        merge_phone_chat(&mut h, &phone);
+        assert_eq!(h.len(), 3, "the turn it already had isn't added twice");
+        assert_eq!(h[2].role, "assistant", "the phone's model turn is an assistant turn here");
+        merge_phone_chat(&mut h, &phone);
+        assert_eq!(h.len(), 3, "sent again with the next message: nothing doubles");
+        let long = vec![("user".to_string(), "x".repeat(5000))];
+        merge_phone_chat(&mut h, &long);
+        assert_eq!(h.last().unwrap().content.chars().count(), 1500);
+    }
+
     #[test]
     fn the_pc_browser_only_when_named_and_not_the_phone() {
         use super::{pc_browser, PcBrowser};

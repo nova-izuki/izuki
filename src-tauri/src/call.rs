@@ -706,6 +706,14 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 return json_reply(req, json!({ "text": "", "links": [] }));
             }
             eprintln!("[call] heard: {}", said.chars().take(80).collect::<String>());
+            // The phone's chat just before this, so "do it on my PC" knows what "it" is.
+            if let Some(ctx) = asked["context"].as_array() {
+                let turns: Vec<(String, String)> = ctx
+                    .iter()
+                    .filter_map(|t| Some((t["role"].as_str()?.to_string(), t["text"].as_str()?.to_string())))
+                    .collect();
+                crate::companion::add_phone_chat(&turns);
+            }
             // The phone may only call this a look if this PC really captured its
             // screen while answering. Read before and after, so the receipt is a
             // capture (or none), never the words of a reply.

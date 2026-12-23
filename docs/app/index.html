@@ -3624,7 +3624,9 @@
    * questions are handled here, and only an "on my PC" request tries again. */
   let pcAway = 0;
   /** Ask the linked PC (its Call Izuki page) — never waiting forever. */
-  async function askPc(said) {
+  /** The phone chat before the newest message, for the PC (call.rs /talk "context"): "do it on my PC" then knows what "it" is. */
+  const chatBefore = (h) => h.slice(0, -1).slice(-6).map((t) => ({ role: t.role === "user" ? "user" : "model", text: String(t.text || "").slice(0, 1500) }));
+  async function askPc(said, context) {
     const base = pc.endsWith("/") ? pc : pc + "/";
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), wantsWebRead(said) ? 90000 : 30000);
@@ -3632,7 +3634,7 @@
     const off = () => controller.abort();
     outer?.signal.addEventListener("abort", off, { once: true });
     try {
-      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: said }), signal: controller.signal });
+      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(context?.length ? { text: said, context } : { text: said }), signal: controller.signal });
       if (!r.ok) throw new Error("pc");
       pcAway = 0;
       // Awaited here, so the deadline and Stop still cover reading the answer.
@@ -3749,6 +3751,8 @@
     if (wantsReminder(said) || wantsWebRead(said) || wantsAccount(said) || wantsPcStyle(said)) return false;
     return wantsPhoneJob(said);
   }
+  // "Do it for me on my PC", "set it up on my computer": a job for the PC, never left to the model's tag.
+  const PC_DO_IT = /\b(?:do|handle|finish|fill|take care of|go ahead|work on|continue|try|set (?:it|that|this|them|everything) up|sort (?:it|that|this) out)\b/i;
   const requestLane = (said, haveApps, havePc) => {
     // A web read uses the backend, with no mouse/device-control ambiguity.
     if (wantsWebRead(said)) return havePc ? "pc" : "web-unavailable";
@@ -3758,6 +3762,7 @@
     // PC's screen, not the Discord account: it goes to the PC first.
     if (havePc && wantsPcStyle(said)) return "pc";
     if (wantsAccount(said)) return haveApps ? "apps" : havePc ? "pc" : "chat";
+    if (havePc && pcTarget(said) && PC_DO_IT.test(said)) return "pc";
     return havePc && wantsPc(said) ? pcTarget(said) ? "pc" : "clarify" : "chat";
   };
 
@@ -3770,7 +3775,7 @@
    */
   async function viaPc(said, out, opts = {}) {
     try {
-      const v = await askPc(said);
+      const v = await askPc(said, opts.context);
       const text = String(v?.text || "").trim();
       if (!text) {
         // Never dress an empty answer up as "Done." — nothing happened.
@@ -4460,7 +4465,7 @@
           out.remove();
           bubble("izuki", reply, { chips });
         } else {
-          reply = await viaPc(said, out);
+          reply = await viaPc(said, out, { context: chatBefore(history) });
         }
         history.push({ role: "model", text: reply });
         saveAll();
@@ -4496,7 +4501,7 @@
         if (pcTarget(said) && !phoneTarget(said) && pc) {
           out.textContent = "On it — asking your PC…";
           stage("Working on your PC…");
-          reply = await viaPc(said, out);
+          reply = await viaPc(said, out, { context: chatBefore(history) });
         } else {
           reply = "Which device should I use — your phone or your PC? Please include the device with your request.";
           out.textContent = reply;
