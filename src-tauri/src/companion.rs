@@ -237,6 +237,10 @@ fn school_and_data(said: &str) -> Option<String> {
 /// and it lands here — so a new way of asking still reaches the ability
 /// instead of a lane that doesn't have it. `None`: no built-in ability fits.
 pub fn local_skill(request: &str) -> Option<String> {
+    // "Tell me when Sam emails me": a watch on the inbox (replywatch.rs).
+    if let Some(text) = crate::replywatch::from_request(request) {
+        return Some(text);
+    }
     if let Some(text) = school_and_data(request) {
         return Some(text);
     }
