@@ -1851,6 +1851,12 @@ pub fn window_button_at(x: i32, y: i32) -> Option<&'static str> {
     window_button_hit(x, y).map(|(which, _)| which)
 }
 
+/// That button and the window it belongs to (its top-level window's handle).
+#[cfg(windows)]
+pub fn window_button_root(x: i32, y: i32) -> Option<(&'static str, isize)> {
+    window_button_hit(x, y).map(|(which, root)| (which, root.0 as isize))
+}
+
 /// The maximise or minimise button at x,y, pressed the way Windows itself does
 /// it (on that window, not by a click). An app that draws its own title bar
 /// (Electron, Windows Terminal) shows UI Automation only the title bar there,
@@ -1878,6 +1884,9 @@ pub fn press_window_button(x: i32, y: i32, approved: &str, planned: Option<isize
             return moved();
         }
         let (how, said) = button_press(which, IsZoomed(root).as_bool())?;
+        if !alive() {
+            return Some(Err("Stopped before pressing the window's button.".into()));
+        }
         let _ = ShowWindowAsync(root, how);
         let unconfirmed = |why: &str| Some(Err(format!("{}{said} was asked for, but {why}", crate::ext::UNCONFIRMED)));
         for _ in 0..15 {
@@ -1964,6 +1973,11 @@ fn window_button_hit(x: i32, y: i32) -> Option<(&'static str, windows::Win32::Fo
 
 #[cfg(not(windows))]
 pub fn window_button_at(_x: i32, _y: i32) -> Option<&'static str> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn window_button_root(_x: i32, _y: i32) -> Option<(&'static str, isize)> {
     None
 }
 
