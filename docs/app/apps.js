@@ -714,6 +714,9 @@
     return came;
   }
 
+  /** For the morning brief: who this phone is still waiting on (names and subjects only). */
+  const waitingFor = (now = Date.now()) => waits().filter((w) => openWait(w, now)).map((w) => (w.subject ? `${w.to} (“${w.subject}”)` : w.to));
+
   /** "Any replies?" — what's still waiting, and who answered this week. */
   function waitingLine(now = Date.now()) {
     const all = waits();
@@ -738,6 +741,7 @@
     ask,
     replies,
     forgetReplies,
+    waitingFor,
     repliesAsk: REPLIES_ASK,
     // Exposed for the tests, not for the app.
     _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, router, needsYes, saidYes, addressNote, draftOf },

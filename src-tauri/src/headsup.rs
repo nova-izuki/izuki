@@ -635,6 +635,7 @@ fn morning_brief(gmail: bool, calendar: bool, school: &[Due]) -> String {
             Err(e) => parts.push(format!("📧 I couldn't check your email this morning ({e}).")),
         }
     }
+    parts.extend(crate::replywatch::brief_line());
     let now = Local::now();
     let soon: Vec<&Due> = school
         .iter()

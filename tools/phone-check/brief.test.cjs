@@ -67,4 +67,10 @@ test("a busy day is cut to four, and says how many more", () => {
   assert.ok(!text.includes("Task 12"));
 });
 
+test("who you're still waiting on, when anyone", () => {
+  const text = briefText({ now, items: [], laterList: [], name: "", waiting: ["sam@example.com (“Invite”)"] });
+  assert.equal(text, "Good morning. Nothing else is set for today. Still waiting for a reply from sam@example.com (“Invite”).");
+  assert.ok(!briefText({ now, items: [], laterList: [], name: "" }).includes("waiting"), "nobody to wait for, no line");
+});
+
 console.log(`brief: ${passed} tests passed`);

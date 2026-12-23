@@ -198,8 +198,22 @@ pub fn spoken() -> String {
     line(&read(), now())
 }
 
+fn named(w: &Waiting) -> String {
+    if w.subject.is_empty() { w.to.clone() } else { format!("{} (“{}”)", w.to, w.subject) }
+}
+
+/// The morning brief's line: who you're still waiting on, if anyone.
+pub fn brief_line() -> Option<String> {
+    brief_of(&read(), now())
+}
+
+fn brief_of(all: &[Waiting], at: i64) -> Option<String> {
+    let left: Vec<&Waiting> = all.iter().filter(|w| open(w, at)).collect();
+    let more = if left.len() > 4 { format!(", and {} more", left.len() - 4) } else { String::new() };
+    (!left.is_empty()).then(|| format!("📬 Still waiting for a reply from {}{more}.", left.iter().take(4).map(|w| named(w)).collect::<Vec<_>>().join(", ")))
+}
+
 fn line(all: &[Waiting], at: i64) -> String {
-    let named = |w: &Waiting| if w.subject.is_empty() { w.to.clone() } else { format!("{} (“{}”)", w.to, w.subject) };
     let waiting: Vec<String> = all.iter().filter(|w| open(w, at)).take(5).map(named).collect();
     let answered: Vec<String> = all.iter().filter(|w| w.replied_at.is_some_and(|r| at - r < 7 * 24 * 3600 * 1000)).take(3)
         .map(|w| { let who = if w.who.is_empty() { &w.to } else { &w.who }; if w.subject.is_empty() { who.clone() } else { format!("{who} (“{}”)", w.subject) } }).collect();
@@ -266,5 +280,16 @@ mod tests {
         assert_eq!(nudge(&w, 4 * day), None, "they answered");
         w.replied_at = None;
         assert_eq!(nudge(&w, 15 * day), None, "past two weeks it stopped waiting");
+    }
+
+    #[test]
+    fn the_morning_brief_names_who_hasnt_answered() {
+        let day = 24 * 3600 * 1000;
+        let mut a = watch_for("GMAIL_SEND_EMAIL", &json!({ "recipient_email": "sam@example.com", "subject": "Invite" }), 0).unwrap();
+        assert_eq!(brief_of(&[a.clone()], day).as_deref(), Some("📬 Still waiting for a reply from sam@example.com (“Invite”)."));
+        a.replied_at = Some(day);
+        assert_eq!(brief_of(&[a], 2 * day), None, "nothing to wait for, no line");
+        let many: Vec<Waiting> = (0..6).map(|i| watch_for("GMAIL_SEND_EMAIL", &json!({ "recipient_email": format!("p{i}@example.com") }), 0).unwrap()).collect();
+        assert!(brief_of(&many, day).unwrap().ends_with("p3@example.com, and 2 more."));
     }
 }

@@ -2326,7 +2326,7 @@
    * today (reminders and alarms) and the Later list. `now`, `weather` and the
    * lists are passed in so the test can pin it.
    */
-  function briefText({ now = new Date(), weather = null, items = reminders, laterList = later, name = userName() } = {}) {
+  function briefText({ now = new Date(), weather = null, items = reminders, laterList = later, name = userName(), waiting = globalThis.izukiApps?.waitingFor?.(now.getTime()) ?? [] } = {}) {
     const h = now.getHours();
     const hello = (h < 5 ? "You're up late" : h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening") + (name ? `, ${name}` : "") + ".";
     const lines = [hello];
@@ -2344,6 +2344,7 @@
     } else lines.push("Nothing else is set for today.");
     const open = laterList.filter((l) => !l.done);
     if (open.length) lines.push(`On your Later list: ${open.slice(0, 3).map((l) => l.text).join(", ")}${open.length > 3 ? ", and more" : ""}.`);
+    if (waiting.length) lines.push(`Still waiting for a reply from ${waiting.slice(0, 3).join(", ")}${waiting.length > 3 ? `, and ${waiting.length - 3} more` : ""}.`);
     return lines.join(" ");
   }
   async function morningBrief() {
