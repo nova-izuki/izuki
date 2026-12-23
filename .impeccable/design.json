@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T17:23:07+00:00",
+  "title": "Design System: Izuki phone app",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "#131210",
+        "tonalRamp": [
+          "#2a2723",
+          "#49453e",
+          "#696358",
+          "#888173",
+          "#a39e92",
+          "#bebab2",
+          "#d9d6d2",
+          "#f3f3f1"
+        ]
+      },
+      "body": {
+        "role": "neutral",
+        "displayName": "Body",
+        "canonical": "#1b1a17",
+        "tonalRamp": [
+          "#292823",
+          "#49463e",
+          "#686459",
+          "#888374",
+          "#a39f93",
+          "#bebbb2",
+          "#d8d7d2",
+          "#f3f3f1"
+        ]
+      },
+      "press": {
+        "role": "neutral",
+        "displayName": "Press",
+        "canonical": "#252320",
+        "tonalRamp": [
+          "#292723",
+          "#48443f",
+          "#68625a",
+          "#878075",
+          "#a29c94",
+          "#bdb9b3",
+          "#d8d6d2",
+          "#f3f2f1"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#ece8e0",
+        "tonalRamp": [
+          "#2f291d",
+          "#544933",
+          "#786849",
+          "#9c8860",
+          "#b3a383",
+          "#c9bea7",
+          "#dfd8cb",
+          "#f5f3ef"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#a39e94",
+        "tonalRamp": [
+          "#292723",
+          "#48453e",
+          "#686359",
+          "#878174",
+          "#a29d93",
+          "#bdbab3",
+          "#d8d6d2",
+          "#f3f3f1"
+        ]
+      },
+      "key": {
+        "role": "primary",
+        "displayName": "Key",
+        "canonical": "#ece8e0",
+        "tonalRamp": [
+          "#2f291d",
+          "#544933",
+          "#786849",
+          "#9c8860",
+          "#b3a383",
+          "#c9bea7",
+          "#dfd8cb",
+          "#f5f3ef"
+        ]
+      },
+      "on-key": {
+        "role": "neutral",
+        "displayName": "On-key",
+        "canonical": "#151412",
+        "tonalRamp": [
+          "#292723",
+          "#49453e",
+          "#686359",
+          "#878174",
+          "#a39d93",
+          "#bdbab3",
+          "#d8d6d2",
+          "#f3f3f1"
+        ]
+      },
+      "signal": {
+        "role": "secondary",
+        "displayName": "Signal",
+        "canonical": "#ff6b2c",
+        "tonalRamp": [
+          "#4c1700",
+          "#872800",
+          "#c13a00",
+          "#fb4b00",
+          "#ff7237",
+          "#ff9b71",
+          "#ffc4ab",
+          "#ffede6"
+        ]
+      },
+      "lamp": {
+        "role": "tertiary",
+        "displayName": "Lamp",
+        "canonical": "#6cc98f",
+        "tonalRamp": [
+          "#153822",
+          "#24633c",
+          "#348d55",
+          "#44b86f",
+          "#6cc98f",
+          "#97d9b0",
+          "#c2e8d0",
+          "#ecf8f1"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "rgba(236, 232, 224, 0.1)"
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Line strong",
+        "canonical": "rgba(236, 232, 224, 0.2)"
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "The home heading; greeting as a muted first line."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Chat, tile names, settings rows."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "State changes on keys and tiles; off under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow",
+        "value": "349px"
+      },
+      {
+        "name": "phone",
+        "value": "390px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary key",
+      "kind": "button",
+      "refersTo": "key-primary",
+      "description": "The one main action on a screen: send, call, the mic at rest.",
+      "html": "<button class=\"ds-key\" aria-label=\"Send\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-key{width:44px;height:44px;border-radius:50%;border:0;background:var(--key);color:var(--on-key);display:grid;place-items:center;cursor:pointer;transition:background .2s cubic-bezier(.16,1,.3,1)}.ds-key:hover{background:#fff}.ds-key:active{background:#d9d4ca}.ds-key:focus-visible{outline:2px solid var(--key);outline-offset:2px}"
+    },
+    {
+      "name": "Quiet key",
+      "kind": "button",
+      "refersTo": "key-quiet",
+      "description": "Header buttons and secondary actions.",
+      "html": "<button class=\"ds-quiet\" aria-label=\"Settings\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3\"/></svg></button>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-quiet{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--body);color:var(--ink);display:grid;place-items:center;cursor:pointer}.ds-quiet:hover{border-color:var(--line-strong)}.ds-quiet:active{background:var(--press)}.ds-quiet:focus-visible{outline:2px solid var(--key);outline-offset:2px}"
+    },
+    {
+      "name": "Home tile",
+      "kind": "card",
+      "refersTo": "tile",
+      "description": "A compact row: icon, name over hint. The lamp shows only when a PC is linked.",
+      "html": "<button class=\"ds-tile\" data-linked><span class=\"ds-ic\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M8 20h8M12 16v4\"/></svg></span><b>Use my PC</b><small>Its screen and files</small></button>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-tile{position:relative;display:grid;grid-template-columns:28px 1fr;column-gap:10px;row-gap:1px;align-items:center;text-align:left;padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--body);color:var(--ink);font-family:'Segoe UI Variable Text',system-ui,-apple-system,Roboto,sans-serif;width:200px;cursor:pointer}.ds-tile .ds-ic{grid-row:span 2;display:grid;place-items:center;color:var(--ink)}.ds-tile b{font-size:14px;font-weight:600}.ds-tile small{font-size:11.5px;color:var(--muted)}.ds-tile:hover{border-color:var(--line-strong)}.ds-tile:active{background:var(--press)}.ds-tile:focus-visible{outline:2px solid var(--key);outline-offset:2px}.ds-tile[data-linked]::after{content:'';position:absolute;top:10px;right:10px;width:6px;height:6px;border-radius:50%;background:var(--lamp)}"
+    },
+    {
+      "name": "Typing box",
+      "kind": "input",
+      "refersTo": "command",
+      "description": "Flat, hairline edge; the line strengthens while you type.",
+      "html": "<label class=\"ds-composer\"><input placeholder=\"Message Nova...\"><button class=\"ds-send\" aria-label=\"Send\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></button></label>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-composer{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:14px;border:1px solid var(--line);background:var(--body);width:320px}.ds-composer:focus-within{border-color:var(--line-strong)}.ds-composer input{flex:1;border:0;background:none;color:var(--ink);font-size:16px;font-family:'Segoe UI Variable Text',system-ui,-apple-system,Roboto,sans-serif;caret-color:var(--signal);outline:none}.ds-composer input::placeholder{color:var(--muted)}.ds-send{width:40px;height:40px;border-radius:50%;border:0;background:var(--key);color:var(--on-key);display:grid;place-items:center}"
+    },
+    {
+      "name": "Chat bubbles",
+      "kind": "custom",
+      "refersTo": "bubble-mine",
+      "description": "Yours: off-white key. Izuki's: body colour with a hairline.",
+      "html": "<div class=\"ds-chat\"><p class=\"ds-me\">Open my notes</p><p class=\"ds-iz\">Opened Notes on your PC.</p></div>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-chat{display:flex;flex-direction:column;gap:8px;width:300px;font-family:'Segoe UI Variable Text',system-ui,-apple-system,Roboto,sans-serif;font-size:16px}.ds-chat p{margin:0;padding:10px 14px;border-radius:14px;max-width:80%}.ds-me{align-self:flex-end;background:var(--key);color:var(--on-key)}.ds-iz{align-self:flex-start;background:var(--body);color:var(--ink);border:1px solid var(--line)}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "key-quiet",
+      "description": "Depth picker and reply tools; selected uses the body colour.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\">Quick</button><button class=\"ds-chip\" aria-pressed=\"true\">Normal</button><button class=\"ds-chip\">Deep</button></div>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-chips{display:flex;gap:6px}.ds-chip{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font-family:'Segoe UI Variable Text',system-ui,-apple-system,Roboto,sans-serif;font-size:13px;cursor:pointer}.ds-chip[aria-pressed=true]{background:var(--body);color:var(--ink);border-color:var(--line-strong)}.ds-chip:hover{color:var(--ink)}.ds-chip:focus-visible{outline:2px solid var(--key);outline-offset:2px}"
+    },
+    {
+      "name": "Mic",
+      "kind": "button",
+      "refersTo": "mic-live",
+      "description": "Off-white at rest, orange while listening or speaking, an orange inner ring while thinking.",
+      "html": "<div class=\"ds-mics\"><span class=\"ds-mic\"></span><span class=\"ds-mic live\"></span><span class=\"ds-mic think\"></span></div>",
+      "css": ":host{--ground:#131210;--body:#1b1a17;--press:#252320;--line:rgba(236,232,224,.1);--line-strong:rgba(236,232,224,.2);--ink:#ece8e0;--muted:#a39e94;--key:#ece8e0;--on-key:#151412;--signal:#ff6b2c;--lamp:#6cc98f}.ds-mics{display:flex;gap:12px}.ds-mic{width:44px;height:44px;border-radius:50%;background:var(--key)}.ds-mic.live{background:var(--signal)}.ds-mic.think{background:var(--body);box-shadow:inset 0 0 0 2px var(--signal)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The pocket recorder",
+    "overview": "Izuki on the phone should feel like a well-made field recorder: a warm graphite body, keys one step lighter with a one-pixel edge, off-white labels, and one orange light that comes on only when something is really happening. The owner asked for \"premium and classy\" and \"never AI-made\" (AGENTS.md, Look and feel, 2026-12-22). So there's no aurora, no frosted glass, no glow and no gloss.\n\nThe app is a tool you use many times a day. Calm and readable beat showy. The brand shows in small exact things: the hairline edges, the single signal colour, the green lamp that says your PC is linked.",
+    "keyCharacteristics": [
+      "Warm graphite ground, flat keys, one-pixel lines.",
+      "Off-white ink. Off-white is also the colour of the main key on each screen.",
+      "Orange appears only for live states: listening, speaking, working.",
+      "Green appears only as the small \"PC linked\" lamp.",
+      "System sans throughout. Weight and size carry the hierarchy."
+    ],
+    "rules": [
+      {
+        "name": "The Real Signal Rule",
+        "body": "Orange means something is happening right now. Never use it for decoration, a brand accent or an idle state.",
+        "section": "colors"
+      },
+      {
+        "name": "The User's Orb Rule",
+        "body": "The colours picked in Settings → Your orb still colour the orb itself. This system doesn't override the user's choice.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Heading Rule",
+        "body": "No gradient word, no emoji in the greeting. One heading, two lines, ink and muted.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Body Rule",
+        "body": "`box-shadow`, `backdrop-filter: blur`, `text-shadow` and `drop-shadow` are all off. The one exception is the thin inset ring on the thinking mic, which is a line, not a shadow. A sheet is the ground colour with body-coloured sections, not frosted glass.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use one off-white key per screen for the main action.",
+      "Do light orange only from a real state.",
+      "Do keep every edge a one-pixel line in ink at 10% or 20%.",
+      "Do show the green lamp only when a PC is really linked."
+    ],
+    "donts": [
+      "Don't use neon cyan, violet or magenta gradients.",
+      "Don't add glows, blooms, drop-shadow halos, frosted glass or glossy orbs.",
+      "Don't use sparkle icons (✨) or \"magic\" wording.",
+      "Don't animate anything without a real signal: no idle wiggle, no pretend audio.",
+      "Don't add a second mic look."
+    ]
+  }
+}

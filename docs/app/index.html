@@ -747,7 +747,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4.1 9.2A8.3 8.3 0 0 1 19.9 10"/>
           <path d="M19.9 14.8A8.3 8.3 0 0 1 4.1 14"/>
-          <path d="m12 7.2 1.2 3.4 3.4 1.2-3.4 1.2L12 16.4l-1.2-3.4L7.4 11.8l3.4-1.2Z" fill="currentColor" stroke="none"/>
+          <path d="M12 8.5V12l2.4 1.6"/>
         </svg>
       </button>
       <button class="icon-btn" id="more-tools" type="button" aria-label="More tools" title="More tools" aria-haspopup="dialog" aria-controls="tools-sheet">
@@ -776,7 +776,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4.1 9.2A8.3 8.3 0 0 1 19.9 10"/>
             <path d="M19.9 14.8A8.3 8.3 0 0 1 4.1 14"/>
-            <path d="m12 7.2 1.2 3.4 3.4 1.2-3.4 1.2L12 16.4l-1.2-3.4L7.4 11.8l3.4-1.2Z" fill="currentColor" stroke="none"/>
+            <path d="M12 8.5V12l2.4 1.6"/>
           </svg>
         </span>
         <div class="history-heading"><span class="eyebrow">YOUR SPACE</span><h2 id="history-title">Chats</h2></div>
@@ -1829,7 +1829,7 @@
 
   function greeting() {
     const hr = new Date().getHours();
-    return (hr < 5 ? "Up late" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : hr < 22 ? "Good evening" : "Good night") + (userName() ? `, ${userName()}` : "") + " 👋";
+    return (hr < 5 ? "Up late" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : hr < 22 ? "Good evening" : "Good night") + (userName() ? `, ${userName()}` : "");
   }
 
   function welcome() {
@@ -1854,9 +1854,10 @@
     commandGo.innerHTML = guideSvg("<path d='M5 12h14M13 6l6 6-6 6'/>");
     command.append(commandIcon, el("span", "fh-command-text", "Just tell IZUKI…"), commandGo);
     command.onclick = talk;
-    const title = el("h1", "fh-title", "What should we ");
-    title.append(el("em", "", "do?"));
-    w.append(el("p", "fh-hi", greeting()), title, command);
+    // One heading: the greeting in the quiet ink, the question in the bright one.
+    const title = el("h1", "fh-title");
+    title.append(el("span", "fh-hi", greeting() + "."), "What should we do?");
+    w.append(title, command);
     // No key yet: the free-key prompt is above the starts, not behind them.
     // It opens the same real Google page as the first setup step.
     if (!ownKey()) {
@@ -1901,6 +1902,8 @@
       tile("pc", "Use my PC", "Its screen and files", () => $("go-remote")?.click());
     }
     w.appendChild(tiles);
+    // The PC start is always last; its lamp is lit only when a PC is linked.
+    if (pc) { const last = tiles.lastElementChild; last.dataset.linked = ""; last.title = "Linked to your PC"; }
     log.appendChild(w);
     // No key yet: Izuki works on the free starter brain. Say so, kindly, with
     // the one-minute way to make it fast.

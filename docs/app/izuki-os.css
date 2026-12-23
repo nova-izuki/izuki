@@ -1380,3 +1380,247 @@ html.izos .accent[aria-checked="true"] {
     color: CanvasText;
   }
 }
+
+/* ===== Recorder (2026-12-23) ==============================================
+ * The owner asked for premium and classy, never AI-made. This closes the
+ * skin and wins over everything above it: a warm graphite body like a
+ * well-made pocket recorder, keys one step lighter with a one-pixel line,
+ * off-white ink, and one signal colour lit only by real states (listening,
+ * speaking, working, needs you). No aurora, no frosted glass, no glows, no
+ * gloss. The app colours (Settings → Your orb) still colour the orb itself.
+ * ========================================================================== */
+
+html.izos {
+  --rc-ground: #131210;
+  --rc-body: #1b1a17;
+  --rc-press: #252320;
+  --rc-line: rgba(236, 232, 224, 0.1);
+  --rc-line-strong: rgba(236, 232, 224, 0.2);
+  --rc-ink: #ece8e0;
+  --rc-muted: #a39e94;
+  --rc-key: #ece8e0;
+  --rc-on-key: #151412;
+  --rc-signal: #ff6b2c;
+  --rc-lamp: #6cc98f;
+  --os-ground: var(--rc-ground);
+  --os-surface: var(--rc-body);
+  --os-surface-solid: var(--rc-body);
+  --os-raise: var(--rc-press);
+  --os-rim: var(--rc-line);
+  --os-rim-hot: var(--rc-line-strong);
+  --os-ink: var(--rc-ink);
+  --os-muted: var(--rc-muted);
+  --os-grad: linear-gradient(var(--rc-key), var(--rc-key));
+  --os-grad-soft: none;
+  --os-glass-fill: none;
+  --os-glass-rim: var(--rc-line);
+  --os-glass-shadow: none;
+  --os-on-grad: var(--rc-on-key);
+  --os-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  accent-color: var(--rc-signal);
+  caret-color: var(--rc-signal);
+}
+html.izos ::selection { background: rgba(255, 107, 44, 0.32); color: var(--rc-ink); }
+html.izos :focus-visible { outline: 2px solid var(--rc-key); outline-offset: 2px; }
+
+html.izos body {
+  background-color: var(--rc-ground);
+  background-image: none;
+  color: var(--rc-ink);
+  font-family: "Segoe UI Variable Text", system-ui, -apple-system, "SF Pro Text", Roboto, sans-serif;
+}
+
+/* The bar: flat keys on the body, no capsule of light. */
+html.izos .app > header {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.izos .app > header::before,
+html.izos .app > header::after { display: none; }
+html.izos header .who { background: transparent; border: 0; box-shadow: none; }
+html.izos header .icon-btn {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos header .icon-btn:active { background: var(--rc-press); }
+html.izos header .avatar,
+html.izos #who-face {
+  background: var(--rc-key);
+  color: var(--rc-on-key);
+  box-shadow: none;
+}
+html.izos .call-btn,
+html.izos #go-live {
+  background: var(--rc-key);
+  color: var(--rc-on-key);
+  border: 0;
+  box-shadow: none;
+  text-shadow: none;
+}
+html.izos .call-btn:active { background: #d6d1c7; }
+
+/* The home: one heading, then the line to type on owns the field. */
+html.izos .welcome .fh-title {
+  margin: 10px 0 18px;
+  font-family: "Segoe UI Variable Display", system-ui, -apple-system, "SF Pro Display", Roboto, sans-serif;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+  color: var(--rc-ink);
+}
+html.izos .welcome .fh-title .fh-hi {
+  display: block;
+  margin: 0 0 2px;
+  font: inherit;
+  color: var(--rc-muted);
+}
+html.izos .welcome .fh-title .fh-hi::before { display: none; }
+html.izos :is(.fh-command, .fh-key, .fh-tile, .step) {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  border-radius: 14px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--rc-ink);
+}
+html.izos :is(.fh-command, .fh-key, .fh-tile, .step):active {
+  background: var(--rc-press);
+  border-color: var(--rc-line-strong);
+  transform: none;
+}
+html.izos .fh-command { height: 58px; }
+html.izos :is(.fh-command-ico, .fh-key-ico, .fh-tile-ico) {
+  background: none;
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos :is(.fh-command-ico, .fh-key-ico, .fh-tile-ico) svg { filter: none; }
+html.izos .fh-command-go {
+  background: var(--rc-key);
+  color: var(--rc-on-key);
+  box-shadow: none;
+}
+html.izos .fh-key-go { color: var(--rc-muted); text-shadow: none; }
+/* The starts are compact keys in a row, not icon-over-title cards. */
+html.izos .fh-tiles { gap: 8px; }
+html.izos .fh-tile {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  column-gap: 10px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 12px;
+}
+html.izos .fh-tile-ico { grid-row: 1 / span 2; }
+html.izos .fh-tile-label { margin: 0; }
+html.izos .fh-tile-rule { display: none; }
+/* The lamp: lit only when this phone really has a PC linked. */
+html.izos .fh-tile[data-linked]::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--rc-lamp);
+}
+html.izos .step .n {
+  background: var(--rc-key);
+  color: var(--rc-on-key);
+  box-shadow: none;
+}
+
+/* The conversation: what you sent on an off-white key, the answer on the body. */
+html.izos .msg.me {
+  background: var(--rc-key);
+  color: var(--rc-on-key);
+  box-shadow: none;
+  border: 0;
+}
+html.izos .msg.izuki {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--rc-ink);
+}
+html.izos :is(.reply-tools button, .chip, .depth button) {
+  background: transparent;
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  color: var(--rc-muted);
+}
+html.izos :is(.chip.primary, .depth button[aria-pressed="true"]) {
+  background: var(--rc-body);
+  border-color: var(--rc-line-strong);
+  color: var(--rc-ink);
+}
+
+/* Typing: a flat key; the line brightens when it has the keyboard. */
+html.izos .composer {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.izos .composer:focus-within { border-color: var(--rc-line-strong); box-shadow: none; }
+html.izos .composer::before,
+html.izos .composer::after { display: none; }
+html.izos #text::placeholder { color: var(--rc-muted); opacity: 1; }
+html.izos #clip { background: transparent; border: 0; box-shadow: none; color: var(--rc-ink); }
+html.izos #send:not(:disabled) { background: var(--rc-key); color: var(--rc-on-key); box-shadow: none; }
+
+/* The mic is a key, not an orb: off-white at rest, the signal colour only
+   while it listens or speaks. The voice itself shows as the bars above. */
+html.izos #orb,
+html.izos[data-os] #orb {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--rc-key);
+  color: var(--rc-on-key);
+  box-shadow: none;
+  overflow: hidden;
+}
+html.izos #orb canvas { display: none; }
+html.izos #orb svg { filter: none; }
+html.izos #orb:is(.listening, .speaking) { background: var(--rc-signal); }
+html.izos #orb.thinking { background: var(--rc-body); color: var(--rc-signal); box-shadow: inset 0 0 0 1px var(--rc-signal); }
+
+/* Sheets (Settings and the rest): the same body and keys, no violet wash.
+   A fuller pass on the sheets' own rows comes later. */
+html.izos .sheet .panel {
+  background: var(--rc-ground);
+  border-color: var(--rc-line);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.izos .sheet .panel > section {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+}
+html.izos .sheet .panel > .row:first-child { background: var(--rc-ground); box-shadow: inset 0 -1px 0 var(--rc-line); }
+html.izos .sheet .panel > section > .fold-head { color: var(--rc-ink); box-shadow: none; }
+html.izos .sheet .panel > section.open > .fold-head { box-shadow: inset 0 -1px 0 var(--rc-line); }
+
+/* The home indicator line: no violet light under the dock. */
+html.izos footer::after { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  html.izos :is(.fh-command, .fh-key, .fh-tile, .step, .composer) { transition: none; }
+}
