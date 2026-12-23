@@ -4145,7 +4145,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         // clicking a button some apps draw themselves (uia::press_window_button).
                         // Only on the window the step was planned on.
                         let direct = (matches!(step.action, Intent::Click | Intent::Auto) && !settings.dry_run)
-                            .then(|| uia::press_window_button(step.x, step.y, planned_window, alive))
+                            .then(|| uia::press_window_button(step.x, step.y, which, planned_window, alive))
                             .flatten();
                         if let Some(Err(why)) = direct {
                             eprintln!("[agent] {why}");
