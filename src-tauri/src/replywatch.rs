@@ -3,6 +3,8 @@
 //! your linked Gmail accounts for mail from that person since the send, and
 //! when one arrives you get a heads-up (on the PC and the phone, the way
 //! you set heads-ups). It stops after two weeks, or once they've answered.
+//! No answer after three days: one nudge, with the words that get a
+//! follow-up drafted (which, like any email, waits for your yes).
 //!
 //! Read-only: it never answers anyone by itself. "Any replies?" / "who
 //! hasn't replied?" read the list straight off this PC (instant.rs).
@@ -18,6 +20,7 @@ use tauri::AppHandle;
 const EVERY: Duration = Duration::from_secs(10 * 60);
 const GIVE_UP_MS: i64 = 14 * 24 * 3600 * 1000;
 const KEEP: usize = 30;
+const NUDGE_MS: i64 = 3 * 24 * 3600 * 1000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Waiting {
@@ -32,6 +35,9 @@ pub struct Waiting {
     /// kept, so it can't reach the AI through "any replies?".
     #[serde(default)]
     pub who: String,
+    /// Told once that they haven't answered.
+    #[serde(default)]
+    pub nudged: bool,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -92,7 +98,7 @@ pub fn watch_for(tool: &str, args: &Value, at: i64) -> Option<Waiting> {
     }
     let to = ["recipient_email", "to"].iter().find_map(|k| args[*k].as_str()).and_then(address)?;
     let subject = args["subject"].as_str().unwrap_or("").trim().chars().take(120).collect();
-    Some(Waiting { to, subject, sent_at: at, replied_at: None, who: String::new() })
+    Some(Waiting { to, subject, sent_at: at, replied_at: None, who: String::new(), nudged: false })
 }
 
 /// Remember an email Izuki really sent, to watch for the answer.
@@ -112,6 +118,18 @@ pub fn query(w: &Waiting) -> String {
 
 fn open(w: &Waiting, at: i64) -> bool {
     w.replied_at.is_none() && at - w.sent_at < GIVE_UP_MS
+}
+
+/// Three days and no answer (checked just now): the one nudge, as (title, body).
+/// The words it offers name the address, so the draft's address check sees it typed.
+pub fn nudge(w: &Waiting, at: i64) -> Option<(String, String)> {
+    if w.nudged || !open(w, at) || at - w.sent_at < NUDGE_MS {
+        return None;
+    }
+    let days = (at - w.sent_at) / (24 * 3600 * 1000);
+    let (what, about) = if w.subject.is_empty() { ("your email".to_string(), String::new()) } else { (format!("“{}”", w.subject), format!(" about {}", w.subject)) };
+    Some((format!("⏳ No reply from {} yet", w.to),
+        format!("{} hasn't answered {what} in {days} days. Say “email {} a follow-up{about}” and I'll draft one for you to check.", w.to, w.to)))
 }
 
 /// From the heads-up loop: look for answers, at most every ten minutes. The
@@ -142,7 +160,18 @@ pub fn tick(app: &AppHandle) {
             }
         };
         // The first answer, never one of your own sent copies.
-        let Some(m) = found.mails.iter().filter(|m| !m.labels.iter().any(|l| l == "SENT")).min_by_key(|m| m.at) else { continue };
+        let Some(m) = found.mails.iter().filter(|m| !m.labels.iter().any(|l| l == "SENT")).min_by_key(|m| m.at) else {
+            if let Some((title, body)) = nudge(&w, at) {
+                let _g = LOCK.lock();
+                let mut all = read();
+                if let Some(x) = all.iter_mut().find(|x| x.to == w.to && x.sent_at == w.sent_at) {
+                    x.nudged = true;
+                }
+                write(&all);
+                crate::headsup::deliver(app, &title, &body);
+            }
+            continue;
+        };
         let who = if m.from.trim().is_empty() { w.to.clone() } else { m.from.clone() };
         {
             let _g = LOCK.lock();
@@ -214,11 +243,28 @@ mod tests {
     fn the_list_says_who_answered_and_who_hasnt() {
         let day = 24 * 3600 * 1000;
         let now = 30 * day;
-        let w = |to: &str, sent: i64, replied: Option<i64>| Waiting { to: to.into(), subject: "Quote".into(), sent_at: sent, replied_at: replied, who: if replied.is_some() { "Bob".into() } else { String::new() } };
+        let w = |to: &str, sent: i64, replied: Option<i64>| Waiting { to: to.into(), subject: "Quote".into(), sent_at: sent, replied_at: replied, who: if replied.is_some() { "Bob".into() } else { String::new() }, nudged: false };
         assert!(line(&[], now).starts_with("You're not waiting"));
         let s = line(&[w("a@x.com", now - day, None), w("b@x.com", now - 2 * day, Some(now - day)), w("old@x.com", now - 20 * day, None)], now);
         assert!(s.contains("Replied: Bob (“Quote”)."), "{s}");
         assert!(s.contains("Still waiting on a@x.com (“Quote”)."), "{s}");
         assert!(!s.contains("old@x.com"), "two weeks on, it stops waiting: {s}");
+    }
+
+    #[test]
+    fn three_quiet_days_bring_one_nudge() {
+        let day = 24 * 3600 * 1000;
+        let mut w = watch_for("GMAIL_SEND_EMAIL", &json!({ "recipient_email": "sam@example.com", "subject": "Invite" }), 0).unwrap();
+        assert_eq!(nudge(&w, 2 * day), None, "too soon");
+        let (title, body) = nudge(&w, 3 * day + 5).unwrap();
+        assert_eq!(title, "⏳ No reply from sam@example.com yet");
+        assert!(body.contains("hasn't answered “Invite” in 3 days") && body.contains("“email sam@example.com a follow-up about Invite”"), "{body}");
+        w.nudged = true;
+        assert_eq!(nudge(&w, 4 * day), None, "only once");
+        w.nudged = false;
+        w.replied_at = Some(day);
+        assert_eq!(nudge(&w, 4 * day), None, "they answered");
+        w.replied_at = None;
+        assert_eq!(nudge(&w, 15 * day), None, "past two weeks it stopped waiting");
     }
 }

@@ -628,6 +628,14 @@
     }
   };
   const openWait = (w, now) => !w.repliedAt && now - w.sentAt < GIVE_UP_MS;
+  /** Three days and no answer: one nudge, with the words that get a follow-up drafted (replywatch.rs nudge). */
+  const NUDGE_MS = 3 * 24 * 3600 * 1000;
+  function nudgeLine(w, now) {
+    if (w.nudged || !openWait(w, now) || now - w.sentAt < NUDGE_MS) return "";
+    const days = Math.floor((now - w.sentAt) / (24 * 3600 * 1000));
+    const what = w.subject ? `“${w.subject}”` : "your email";
+    return `⏳ ${w.to} hasn't answered ${what} in ${days} days. Say “email ${w.to} a follow-up${w.subject ? ` about ${w.subject}` : ""}” and I'll draft one for you to check.`;
+  }
   /** Gmail's search for their answer: mail from them since the send. */
   const waitQuery = (w) => `from:${w.to} after:${Math.floor(w.sentAt / 1000)}`;
 
@@ -648,7 +656,7 @@
     forget(WAIT_CHECKED);
   }
 
-  /** Answers that came in since the last look: [{who, subject, snippet}]. */
+  /** Answers that came in since the last look: [{who, subject, snippet}], and nudges: [{nudge}]. */
   async function replies(now = Date.now()) {
     if (!configured()) return [];
     if (now - Number(read(WAIT_CHECKED) || 0) < 10 * 60 * 1000) return [];
@@ -678,7 +686,17 @@
       const d = v?.data ?? v;
       const list = (d?.messages || d?.emails || []).filter((m) => !(m.labelIds || []).includes("SENT"));
       const m = list[list.length - 1];
-      if (!m) continue;
+      if (!m) {
+        const nudge = nudgeLine(w, now);
+        if (nudge) {
+          const all = waits();
+          const x = all.find((y) => y.to === w.to && y.sentAt === w.sentAt);
+          if (x) x.nudged = true;
+          write(WAITS, JSON.stringify(all));
+          came.push({ nudge });
+        }
+        continue;
+      }
       const who = String(m.sender || m.from || w.to).replace(/\s*<[^>]*>\s*$/, "").replace(/"/g, "").trim() || w.to;
       const snippet = String(m.preview?.body || m.snippet || m.messageText || "").replace(/\s+/g, " ").trim().slice(0, 200);
       const all = waits();

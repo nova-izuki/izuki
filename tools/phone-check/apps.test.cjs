@@ -301,6 +301,18 @@ async function integration() {
     };
     const afterForget = await A.replies();
     is("a failed lookup after forget-everything stops the check", afterForget.length === 0 && !searched.includes("ca_ok") && !store.has("izuki.replyWaits"), true);
+    // Three quiet days: one nudge that names the address, then none.
+    const day = 24 * 3600 * 1000;
+    store.set("izuki.replyWaits", JSON.stringify([{ to: "sam@example.com", subject: "Invite", sentAt: Date.now() - 3 * day - 60000, account: "ca_ok" }]));
+    store.delete("izuki.replyChecked");
+    sandbox.fetch = async (url) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_f" }) };
+      return { ok: true, json: async () => ({ successful: true, data: { messages: [] } }) };
+    };
+    const quiet = await A.replies();
+    is("three quiet days bring a nudge", quiet.length === 1 && quiet[0].nudge.includes("hasn't answered “Invite” in 3 days") && quiet[0].nudge.includes("“email sam@example.com a follow-up about Invite”"), true);
+    store.delete("izuki.replyChecked");
+    is("the nudge comes once", (await A.replies()).length, 0);
   }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;

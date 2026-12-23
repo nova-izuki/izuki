@@ -2991,7 +2991,7 @@
     if (document.hidden || !window.izukiApps?.replies) return;
     let came = [];
     try { came = await window.izukiApps.replies(); } catch { return; }
-    for (const r of came) bubble("izuki", `📬 ${r.who} replied${r.subject ? ` to “${r.subject}”` : ""}: ${r.snippet}`);
+    for (const r of came) bubble("izuki", r.nudge || `📬 ${r.who} replied${r.subject ? ` to “${r.subject}”` : ""}: ${r.snippet}`);
   }
   document.addEventListener("visibilitychange", lookForReplies);
   setTimeout(lookForReplies, 4000);

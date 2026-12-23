@@ -64,6 +64,7 @@ for (const s of [
   "what's on my calendar", "add it to my calendar", "open my drive", "find my notes in notion",
   "what's in my slack", "check my github", "log into blackboard", "open canvas for my assignment",
   "what's my schedule today", "show my tasks", "check my notebooklm",
+  "email sam@example.com a follow-up about Invite",
 ]) is(JSON.stringify(s), wantsAccount(s), true);
 
 console.log("ordinary chat stays on the phone:");
