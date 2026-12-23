@@ -4070,6 +4070,12 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             return false;
                         }
                     }
+                    // The window a window-button step was planned on, kept from
+                    // before the highlight delay (it may close or move behind).
+                    let button_before = matches!(step.action, Intent::Click | Intent::DoubleClick | Intent::Auto | Intent::Drag)
+                        .then(|| uia::window_button_root(step.x, step.y))
+                        .flatten();
+                    let planned_window = button_before.filter(|_| matches!(step.action, Intent::Click | Intent::Auto)).and_then(|_| step.grounding.as_ref().map(|g| g.window).or_else(uia::target_window));
                     let highlight = settings.click_highlight
                         && matches!(step.action, Intent::Click | Intent::DoubleClick | Intent::RightClick | Intent::Auto | Intent::Type)
                         && (step.x != 0 || step.y != 0);
@@ -4123,6 +4129,14 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         },
                         _ => None,
                     };
+                    // Aimed at a window's button before the delay, but something else is
+                    // there now (that window closed or another came in front): look again.
+                    if let Some(why) = button_before.and_then(|before| changed_under_button(before, uia::window_button_root(step.x, step.y))) {
+                        if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
+                        *STEP_SNAG.lock() = Some(why);
+                        request_step_replan();
+                        return false;
+                    }
                     if let Some(which) = slip {
                         let task = WORK_TASK.lock().1.clone();
                         if !asked_for_window(&task, which) {
@@ -4135,6 +4149,50 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             ));
                             request_step_replan();
                             return false;
+                        }
+                        // Asked for: maximise or minimise that window directly, not by
+                        // clicking a button some apps draw themselves (uia::press_window_button).
+                        // Only on the window the step was planned on.
+                        // Precision still wants a numbered target: a guessed spot goes the normal way (and is refused there).
+                        let direct = (matches!(step.action, Intent::Click | Intent::Auto)
+                            && !settings.dry_run
+                            && (step.grounding.is_some() || settings.control_style != "precision"))
+                            .then(|| {
+                                // Greyed out in the app: refused like a click on it would be.
+                                if step.grounding.as_ref().is_some_and(uia::grounded_disabled) {
+                                    return Some(Err(format!("disabled: the window's {which} button is greyed out")));
+                                }
+                                uia::press_window_button(step.x, step.y, which, planned_window, alive)
+                            })
+                            .flatten();
+                        if let Some(Err(why)) = direct {
+                            eprintln!("[agent] {why}");
+                            if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
+                            if !alive() {
+                                let _ = app.emit(events::STATUS, StatusEvent::info("Stopped."));
+                                return false;
+                            }
+                            *STEP_SNAG.lock() = Some(why);
+                            request_step_replan();
+                            return false;
+                        }
+                        if let Some(Ok(done)) = direct {
+                            eprintln!("[agent] {done} directly, instead of clicking its {which} button");
+                            executed.set(i + 1);
+                            crate::practical::record(crate::practical::Hands::Izuki, "");
+                            crate::actlog::record("screen", &done);
+                            if let Some(evidence) = evidence {
+                                if evidence.finish(crate::mission_journal::EvidenceOutcome::Returned).is_err() { return false; }
+                            }
+                            let _ = app.emit(
+                                events::STATUS,
+                                StatusEvent {
+                                    kind: if i + 1 == steps.len() { "success" } else { "working" },
+                                    message: format!("Step {}/{}", i + 1, steps.len()),
+                                    detail: Some(done),
+                                },
+                            );
+                            continue;
                         }
                     }
                     let final_attempt = note_final_tried(step);
@@ -4890,6 +4948,16 @@ fn unique_named<'a>(wanted: &str, controls: &'a [uia::Control]) -> Option<&'a ui
     }
     let partial: Vec<_> = controls.iter().filter(|c| !c.name.is_empty() && norm(&c.name).contains(&w)).collect();
     (partial.len() == 1).then(|| partial[0])
+}
+
+/// A step aimed at a window's button before the highlight delay (`before`:
+/// the button and its window), and the point now shows another button, none,
+/// or the same button of another window (that window closed or another came
+/// in front): never clicked there, the step is looked at again.
+fn changed_under_button(before: (&str, isize), now: Option<(&str, isize)>) -> Option<String> {
+    (now != Some(before)).then(|| {
+        format!("Not done: the {} button the step aimed at isn't under that spot any more (that window closed, moved or another is in front). Look again before clicking.", before.0)
+    })
 }
 
 /// The task asks for a window to be closed, minimised or maximised (`which`:
@@ -8930,7 +8998,7 @@ mod speed_tests {
 
 #[cfg(test)]
 mod window_tests {
-    use super::asked_for_window;
+    use super::{asked_for_window, changed_under_button};
 
     #[test]
     fn closing_or_hiding_a_window_only_when_asked() {
@@ -8941,6 +9009,10 @@ mod window_tests {
         assert!(asked_for_window("minimise everything", "minimise"));
         assert!(asked_for_window("make chrome full screen", "maximise"));
         assert!(asked_for_window("", "close"), "a replay does what was recorded");
+        assert!(changed_under_button(("maximise", 7), None).is_some(), "that window closed during the delay: another app's page is under the spot");
+        assert!(changed_under_button(("maximise", 7), Some(("minimise", 7))).is_some());
+        assert!(changed_under_button(("close", 7), Some(("close", 9))).is_some(), "another window's close button: never clicked");
+        assert!(changed_under_button(("maximise", 7), Some(("maximise", 7))).is_none());
         assert!(!asked_for_window("take a closer look at the mixer", "close"));
         assert!(!asked_for_window("don't close fl studio", "close"));
         assert!(!asked_for_window("never minimise my windows", "minimise"));
