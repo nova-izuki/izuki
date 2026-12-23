@@ -2986,6 +2986,18 @@
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) warmBrain(); });
 
+  // An answer to an email this phone sent (apps.js, waiting for a reply).
+  async function lookForReplies() {
+    if (document.hidden || !window.izukiApps?.replies) return;
+    let came = [];
+    try { came = await window.izukiApps.replies(); } catch { return; }
+    for (const r of came) bubble("izuki", `📬 ${r.who} replied${r.subject ? ` to “${r.subject}”` : ""}: ${r.snippet}`);
+  }
+  document.addEventListener("visibilitychange", lookForReplies);
+  setTimeout(lookForReplies, 4000);
+  // Open for a while: look again (apps.js searches at most every ten minutes).
+  setInterval(lookForReplies, 10 * 60 * 1000);
+
   // ---- the screen assistant (Android) ------------------------------------
   // On any site or app: "explain this", "what does this mean", "help me with
   // this page", "summarize this". Izuki reads the screen (its text, and a
@@ -3668,7 +3680,7 @@
     const s = String(said || "");
     if (WRITE_RE.test(s)) return false;
     const t = " " + s.toLowerCase() + " ";
-    return ACCOUNT_NOUNS.some((k) => new RegExp("\\b" + k + "\\b").test(t)) || ACCOUNT_ACTIONS.some((k) => t.includes(k));
+    return ACCOUNT_NOUNS.some((k) => new RegExp("\\b" + k + "\\b").test(t)) || ACCOUNT_ACTIONS.some((k) => t.includes(k)) || !!globalThis.izukiApps?.repliesAsk?.test(s);
   };
 
   /**
@@ -8325,6 +8337,7 @@
   $("forget-all").onclick = () => {
     if ($("forget-all").dataset.sure !== "1") { $("forget-all").dataset.sure = "1"; $("forget-all").textContent = "Tap again to forget everything"; return; }
     history = []; memories = []; reminders = []; saveAll();
+    window.izukiApps?.forgetReplies?.();
     $("forget-all").dataset.sure = ""; $("forget-all").textContent = "Forget everything";
     renderMemories();
   };

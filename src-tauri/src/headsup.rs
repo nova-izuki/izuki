@@ -132,6 +132,7 @@ fn set_reason(app: &AppHandle, st: &mut State, why: &str) {
 
 fn tick(app: &AppHandle) {
     release_held(app);
+    crate::replywatch::tick(app);
     let settings = crate::state::store().settings();
     let mut guard = STATE.lock();
     let st = guard.get_or_insert_with(State::default);
