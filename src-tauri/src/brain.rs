@@ -4136,6 +4136,27 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             request_step_replan();
                             return false;
                         }
+                        // Asked for: maximise or minimise that window directly, not by
+                        // clicking a button some apps draw themselves (uia::press_window_button).
+                        if matches!(step.action, Intent::Click | Intent::Auto) && !settings.dry_run {
+                            if let Some(done) = uia::press_window_button(step.x, step.y) {
+                                eprintln!("[agent] {done} directly, instead of clicking its {which} button");
+                                executed.set(i + 1);
+                                crate::practical::record(crate::practical::Hands::Izuki, "");
+                                if let Some(evidence) = evidence {
+                                    if evidence.finish(crate::mission_journal::EvidenceOutcome::Returned).is_err() { return false; }
+                                }
+                                let _ = app.emit(
+                                    events::STATUS,
+                                    StatusEvent {
+                                        kind: if i + 1 == steps.len() { "success" } else { "working" },
+                                        message: format!("Step {}/{}", i + 1, steps.len()),
+                                        detail: Some(done),
+                                    },
+                                );
+                                continue;
+                            }
+                        }
                     }
                     let final_attempt = note_final_tried(step);
                     // Clicking the taskbar button of the window that's already in

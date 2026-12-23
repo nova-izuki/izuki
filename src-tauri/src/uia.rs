@@ -1848,6 +1848,44 @@ pub fn raise_window(_raw: isize) -> bool {
 /// so it holds for apps that draw their own title bar too (FL Studio).
 #[cfg(windows)]
 pub fn window_button_at(x: i32, y: i32) -> Option<&'static str> {
+    window_button_hit(x, y).map(|(which, _)| which)
+}
+
+/// The maximise or minimise button at x,y, pressed the way Windows itself does
+/// it (on that window, not by a click). An app that draws its own title bar
+/// (Electron, Windows Terminal) shows UI Automation only the title bar there,
+/// so a click's "is this really the button" check refused it again and again.
+/// `None` for the close button or anything else: that stays a click.
+#[cfg(windows)]
+pub fn press_window_button(x: i32, y: i32) -> Option<String> {
+    use windows::Win32::UI::WindowsAndMessaging::{IsZoomed, ShowWindow};
+    let (which, root) = window_button_hit(x, y)?;
+    unsafe {
+        let (how, said) = button_press(which, IsZoomed(root).as_bool())?;
+        let _ = ShowWindow(root, how);
+        Some(said.to_string())
+    }
+}
+
+/// What pressing that button does: maximise toggles back on a maximised window, as the button does.
+#[cfg(windows)]
+fn button_press(which: &str, zoomed: bool) -> Option<(windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD, &'static str)> {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE};
+    match which {
+        "maximise" if zoomed => Some((SW_RESTORE, "Restored the window to its size")),
+        "maximise" => Some((SW_MAXIMIZE, "Maximised the window")),
+        "minimise" => Some((SW_MINIMIZE, "Minimised the window")),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn press_window_button(_x: i32, _y: i32) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+fn window_button_hit(x: i32, y: i32) -> Option<(&'static str, windows::Win32::Foundation::HWND)> {
     use windows::Win32::Foundation::{POINT, RECT};
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowRect, GetWindowThreadProcessId, IsZoomed, WindowFromPoint, GA_ROOT};
@@ -1878,11 +1916,11 @@ pub fn window_button_at(x: i32, y: i32) -> Option<&'static str> {
         if y < top || y >= top + caption || x > right || x <= right - 3 * button {
             return None;
         }
-        Some(match (right - x) / button {
+        Some((match (right - x) / button {
             0 => "close",
             1 => "maximise",
             _ => "minimise",
-        })
+        }, root))
     }
 }
 
@@ -2573,6 +2611,16 @@ pub fn invalidate_controls() { PREFETCH.lock().take(); }
 #[cfg(test)]
 mod direct_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_window_button_is_pressed_the_way_windows_does_it() {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE};
+        assert_eq!(button_press("maximise", false).map(|(h, _)| h), Some(SW_MAXIMIZE));
+        assert_eq!(button_press("maximise", true).map(|(h, _)| h), Some(SW_RESTORE), "a maximised window goes back to its size");
+        assert_eq!(button_press("minimise", false).map(|(h, _)| h), Some(SW_MINIMIZE));
+        assert!(button_press("close", false).is_none(), "close stays a real click");
+    }
 
     #[test]
     fn open_apps_is_this_pcs_windows_now() {
