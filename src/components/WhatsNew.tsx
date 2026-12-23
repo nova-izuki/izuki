@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.265", items: [
+    { icon: "📧", title: "Tell me when someone emails you", how: "Say \"tell me when Sam emails me\" or \"let me know if Amazon writes back\". Izuki watches your inbox for two weeks and tells you when their email comes in, on the PC or phone." },
+    { icon: "⏳", title: "Follow-up nudges", how: "If nobody answers an email Izuki sent for you in three days, you get one heads-up with the words to say for a follow-up. It's drafted first and only sent on your yes." },
+    { icon: "☀️", title: "Who you're waiting on, each morning", how: "The morning brief on the PC and \"good morning\" on the phone say who still hasn't replied." },
+  ] },
   { v: "1.0.264", items: [
     { icon: "📬", title: "Izuki watches for replies", how: "After Izuki sends an email for you, it tells you when they answer. Ask \"any replies yet?\" or \"who hasn't replied?\" on the PC or phone." },
     { icon: "🔎", title: "A check on the address", how: "If an email is going to an address you never typed, the draft says so before you say yes." },
