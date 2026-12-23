@@ -4070,6 +4070,11 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             return false;
                         }
                     }
+                    // The window a window-button step was planned on, kept from
+                    // before the highlight delay (it may close or move behind).
+                    let planned_window = (matches!(step.action, Intent::Click | Intent::Auto) && uia::window_button_at(step.x, step.y).is_some())
+                        .then(|| step.grounding.as_ref().map(|g| g.window).or_else(uia::target_window))
+                        .flatten();
                     let highlight = settings.click_highlight
                         && matches!(step.action, Intent::Click | Intent::DoubleClick | Intent::RightClick | Intent::Auto | Intent::Type)
                         && (step.x != 0 || step.y != 0);
@@ -4139,13 +4144,16 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         // Asked for: maximise or minimise that window directly, not by
                         // clicking a button some apps draw themselves (uia::press_window_button).
                         // Only on the window the step was planned on.
-                        let planned = step.grounding.as_ref().map(|g| g.window).or_else(uia::target_window);
                         let direct = (matches!(step.action, Intent::Click | Intent::Auto) && !settings.dry_run)
-                            .then(|| uia::press_window_button(step.x, step.y, planned))
+                            .then(|| uia::press_window_button(step.x, step.y, planned_window, alive))
                             .flatten();
                         if let Some(Err(why)) = direct {
                             eprintln!("[agent] {why}");
                             if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
+                            if !alive() {
+                                let _ = app.emit(events::STATUS, StatusEvent::info("Stopped."));
+                                return false;
+                            }
                             *STEP_SNAG.lock() = Some(why);
                             request_step_replan();
                             return false;

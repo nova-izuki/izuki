@@ -1856,35 +1856,44 @@ pub fn window_button_at(x: i32, y: i32) -> Option<&'static str> {
 /// (Electron, Windows Terminal) shows UI Automation only the title bar there,
 /// so a click's "is this really the button" check refused it again and again.
 /// `None` for the close button, anything else, or a window other than
-/// `planned` (the one the step was planned on): those stay a click. Asked
-/// without waiting on the app (a hung app can't stall Izuki), then `Ok` only
-/// once the window really changed; `Err` when it didn't within a moment.
+/// `planned` (the one the step was planned on; none known, or since closed):
+/// those stay a click. Asked without waiting on the app (a hung app can't
+/// stall Izuki), then `Ok` only once the window really changed; `Err` when it
+/// didn't within a moment, it closed, or `alive` turned false (Stop).
 #[cfg(windows)]
-pub fn press_window_button(x: i32, y: i32, planned: Option<isize>) -> Option<Result<String, String>> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, IsIconic, IsZoomed, ShowWindowAsync, GA_ROOT, SW_MAXIMIZE, SW_MINIMIZE};
+pub fn press_window_button(x: i32, y: i32, planned: Option<isize>, alive: &dyn Fn() -> bool) -> Option<Result<String, String>> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, IsIconic, IsWindow, IsZoomed, ShowWindowAsync, GA_ROOT};
     let (which, root) = window_button_hit(x, y)?;
     unsafe {
-        if let Some(p) = planned {
-            let h = windows::Win32::Foundation::HWND(p as *mut core::ffi::c_void);
-            let p_root = GetAncestor(h, GA_ROOT);
-            let p_root = if p_root.0.is_null() { h } else { p_root };
-            if p_root != root {
-                return None;
-            }
+        let h = windows::Win32::Foundation::HWND(planned? as *mut core::ffi::c_void);
+        let p_root = GetAncestor(h, GA_ROOT);
+        if !IsWindow(Some(h)).as_bool() || (if p_root.0.is_null() { h } else { p_root }) != root {
+            return None;
         }
         let (how, said) = button_press(which, IsZoomed(root).as_bool())?;
-        let reached = || {
-            if how == SW_MAXIMIZE { IsZoomed(root).as_bool() } else if how == SW_MINIMIZE { IsIconic(root).as_bool() } else { !IsZoomed(root).as_bool() && !IsIconic(root).as_bool() }
-        };
         let _ = ShowWindowAsync(root, how);
+        let unconfirmed = |why: &str| Some(Err(format!("{}{said} was asked for, but {why}", crate::ext::UNCONFIRMED)));
         for _ in 0..15 {
             std::thread::sleep(std::time::Duration::from_millis(100));
-            if reached() {
-                return Some(Ok(said.to_string()));
+            if !alive() {
+                return unconfirmed("Izuki was stopped before the window was seen to change");
+            }
+            match window_reached(how, IsWindow(Some(root)).as_bool(), IsZoomed(root).as_bool(), IsIconic(root).as_bool()) {
+                Some(true) => return Some(Ok(said.to_string())),
+                None => return unconfirmed("the window closed"),
+                Some(false) => {}
             }
         }
-        Some(Err(format!("{}{said} was asked for, but the window didn't change (the app may be busy or running as administrator)", crate::ext::UNCONFIRMED)))
+        unconfirmed("the window didn't change (the app may be busy or running as administrator)")
     }
+}
+
+/// Whether the window is in the state `how` asked for; `None` once it's gone
+/// (a closed window's handle answers no state that can be trusted).
+#[cfg(windows)]
+fn window_reached(how: windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD, exists: bool, zoomed: bool, iconic: bool) -> Option<bool> {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_MAXIMIZE, SW_MINIMIZE};
+    exists.then_some(if how == SW_MAXIMIZE { zoomed } else if how == SW_MINIMIZE { iconic } else { !zoomed && !iconic })
 }
 
 /// What pressing that button does: maximise toggles back on a maximised window, as the button does.
@@ -1900,7 +1909,7 @@ fn button_press(which: &str, zoomed: bool) -> Option<(windows::Win32::UI::Window
 }
 
 #[cfg(not(windows))]
-pub fn press_window_button(_x: i32, _y: i32, _planned: Option<isize>) -> Option<Result<String, String>> {
+pub fn press_window_button(_x: i32, _y: i32, _planned: Option<isize>, _alive: &dyn Fn() -> bool) -> Option<Result<String, String>> {
     None
 }
 
@@ -2632,7 +2641,8 @@ pub fn invalidate_controls() { PREFETCH.lock().take(); }
 mod direct_tests {
     use super::*;
 
-    /// Live: IZUKI_TEST_HWND names a window of another app (a test Notepad).
+    /// Live: IZUKI_TEST_HWND names a window of another app that draws its own title bar
+    /// (a test Calculator frame; Notepad brings back old windows at the same spot).
     /// Its maximise button is pressed the new way, then pressed again to restore.
     #[cfg(windows)]
     #[test]
@@ -2643,6 +2653,11 @@ mod direct_tests {
         use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsZoomed};
         let raw: isize = std::env::var("IZUKI_TEST_HWND").expect("IZUKI_TEST_HWND").parse().unwrap();
         let h = HWND(raw as *mut core::ffi::c_void);
+        // On top, so no other window covers its buttons (it's the test's own window).
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+            SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).unwrap();
+        }
         let at = || unsafe {
             let mut r = RECT::default();
             GetWindowRect(h, &mut r).unwrap();
@@ -2652,11 +2667,13 @@ mod direct_tests {
         };
         let (x, y) = at();
         assert_eq!(window_button_at(x, y), Some("maximise"));
-        assert_eq!(press_window_button(x, y, Some(raw)), Some(Ok("Maximised the window".into())));
+        let on = || true;
+        assert_eq!(press_window_button(x, y, None, &on), None, "no planned window: not pressed directly");
+        assert_eq!(press_window_button(x, y, Some(raw), &on), Some(Ok("Maximised the window".into())));
         assert!(unsafe { IsZoomed(h).as_bool() });
-        assert_eq!(press_window_button(x, y, Some(12345)), None, "another window planned: not this one");
+        assert_eq!(press_window_button(x, y, Some(12345), &on), None, "another window planned: not this one");
         let (x, y) = at();
-        assert_eq!(press_window_button(x, y, Some(raw)), Some(Ok("Restored the window to its size".into())));
+        assert_eq!(press_window_button(x, y, Some(raw), &on), Some(Ok("Restored the window to its size".into())));
         assert!(!unsafe { IsZoomed(h).as_bool() });
     }
 
@@ -2668,6 +2685,11 @@ mod direct_tests {
         assert_eq!(button_press("maximise", true).map(|(h, _)| h), Some(SW_RESTORE), "a maximised window goes back to its size");
         assert_eq!(button_press("minimise", false).map(|(h, _)| h), Some(SW_MINIMIZE));
         assert!(button_press("close", false).is_none(), "close stays a real click");
+        assert_eq!(window_reached(SW_MAXIMIZE, true, true, false), Some(true));
+        assert_eq!(window_reached(SW_RESTORE, true, false, false), Some(true));
+        assert_eq!(window_reached(SW_RESTORE, true, true, false), Some(false));
+        assert_eq!(window_reached(SW_RESTORE, false, false, false), None, "a closed window is never a restore");
+        assert_eq!(window_reached(SW_MINIMIZE, false, false, true), None);
     }
 
     #[test]
