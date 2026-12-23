@@ -2992,7 +2992,10 @@
     if (document.hidden || !window.izukiApps?.replies) return;
     let came = [];
     try { came = await window.izukiApps.replies(); } catch { return; }
-    for (const r of came) bubble("izuki", r.nudge || `📬 ${r.who} replied${r.subject ? ` to “${r.subject}”` : ""}: ${r.snippet}`);
+    for (const r of came) {
+      const about = r.subject ? (r.incoming ? ` “${r.subject}”` : ` to “${r.subject}”`) : "";
+      bubble("izuki", r.nudge || (r.incoming ? `📧 ${r.who} emailed you${about}: ${r.snippet}` : `📬 ${r.who} replied${about}: ${r.snippet}`));
+    }
   }
   document.addEventListener("visibilitychange", lookForReplies);
   setTimeout(lookForReplies, 4000);
@@ -3681,7 +3684,7 @@
     const s = String(said || "");
     if (WRITE_RE.test(s)) return false;
     const t = " " + s.toLowerCase() + " ";
-    return ACCOUNT_NOUNS.some((k) => new RegExp("\\b" + k + "\\b").test(t)) || ACCOUNT_ACTIONS.some((k) => t.includes(k)) || !!globalThis.izukiApps?.repliesAsk?.test(s);
+    return ACCOUNT_NOUNS.some((k) => new RegExp("\\b" + k + "\\b").test(t)) || ACCOUNT_ACTIONS.some((k) => t.includes(k)) || !!globalThis.izukiApps?.repliesAsk?.test(s) || !!globalThis.izukiApps?.fromAsk?.(s);
   };
 
   /**

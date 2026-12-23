@@ -620,6 +620,14 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
     if forced_do(&said) {
         return None;
     }
+    // "Tell me when Sam emails me": a watch on the inbox, before the mail search
+    // below reads it as a question about Sam's emails (replywatch.rs).
+    if !crate::routines::scheduled(&said) {
+        let s2 = said.clone();
+        if let Ok(Some(text)) = blocking(move || crate::replywatch::from_request(&s2)).await {
+            return Some(text);
+        }
+    }
     // "Save the whole book to my notes": every page, in the background (bookcapture.rs). Asked in a long
     // breath too, so before the short-command limit; parse() has its own.
     // "Every day at 8, save the whole book" is a routine (below), not now.

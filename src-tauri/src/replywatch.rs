@@ -5,6 +5,8 @@
 //! you set heads-ups). It stops after two weeks, or once they've answered.
 //! No answer after three days: one nudge, with the words that get a
 //! follow-up drafted (which, like any email, waits for your yes).
+//! "Tell me when sam@x.com emails me" watches for their next email the
+//! same way, without anything sent first.
 //!
 //! Read-only: it never answers anyone by itself. "Any replies?" / "who
 //! hasn't replied?" read the list straight off this PC (instant.rs).
@@ -38,6 +40,9 @@ pub struct Waiting {
     /// Told once that they haven't answered.
     #[serde(default)]
     pub nudged: bool,
+    /// Asked for ("tell me when Sam emails me"), not an answer to something sent.
+    #[serde(default)]
+    pub incoming: bool,
 }
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -98,7 +103,7 @@ pub fn watch_for(tool: &str, args: &Value, at: i64) -> Option<Waiting> {
     }
     let to = ["recipient_email", "to"].iter().find_map(|k| args[*k].as_str()).and_then(address)?;
     let subject = args["subject"].as_str().unwrap_or("").trim().chars().take(120).collect();
-    Some(Waiting { to, subject, sent_at: at, replied_at: None, who: String::new(), nudged: false })
+    Some(Waiting { to, subject, sent_at: at, replied_at: None, who: String::new(), nudged: false, incoming: false })
 }
 
 /// Remember an email Izuki really sent, to watch for the answer.
@@ -113,7 +118,81 @@ pub fn sent(tool: &str, args: &Value) {
 
 /// The Gmail search for their answer: mail from them since the send.
 pub fn query(w: &Waiting) -> String {
-    format!("from:{} after:{}", w.to, w.sent_at / 1000)
+    if w.to.contains(' ') {
+        format!("from:\"{}\" after:{}", w.to, w.sent_at / 1000)
+    } else {
+        format!("from:{} after:{}", w.to, w.sent_at / 1000)
+    }
+}
+
+/// Who "tell me when … emails me" names: an address, or a name or domain
+/// ("sam", "sam lee", "amazon.com") that Gmail's from: finds. Never "my boss"
+/// or "anyone" — those aren't a sender Gmail can search for. Letters, digits
+/// and . - _ ' only: it goes into a search.
+pub fn sender(s: &str) -> Option<String> {
+    if let Some(a) = address(s) {
+        return Some(a);
+    }
+    let s = s.trim().trim_matches(['"', '“', '”']).to_lowercase();
+    let words: Vec<&str> = s.split_whitespace().collect();
+    const NOT: &[&str] = &["my", "the", "a", "an", "some", "any", "someone", "somebody", "anyone", "anybody", "everyone", "everybody",
+        "they", "them", "he", "she", "him", "her", "it", "this", "that", "people", "who", "me", "i", "you", "we", "our", "your"];
+    let fine = !words.is_empty()
+        && words.len() <= 3
+        && !NOT.contains(&words[0])
+        && words.iter().all(|w| w.chars().count() >= 2 && w.chars().all(|c| c.is_ascii_alphanumeric() || ".-_'".contains(c)));
+    fine.then(|| words.join(" "))
+}
+
+/// The words of "tell me when Sam emails me": `Some(Some(who))`, `Some(None)`
+/// when it's that request but names nobody Gmail can find, `None` otherwise.
+fn asked_from(said: &str) -> Option<Option<String>> {
+    let t = said.trim().trim_end_matches(['.', '!', '?']).to_lowercase().replace('\u{2019}', "'");
+    const ASK: &[&str] = &["tell me when ", "let me know when ", "notify me when ", "alert me when ", "ping me when ", "tell me if ", "let me know if ", "notify me if "];
+    const LEAD: &[&str] = &["hey", "izuki", "nova", "please", "can", "could", "would", "you", "ok", "okay", "and"];
+    let (i, a) = ASK.iter().find_map(|a| t.find(*a).map(|i| (i, a)))?;
+    if !t[..i].split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).all(|w| LEAD.contains(&w)) {
+        return None;
+    }
+    let rest = t[i + a.len()..].trim();
+    const FROM: &[&str] = &["i get an email from ", "i get a email from ", "i get email from ", "i get an e-mail from ", "i receive an email from ",
+        "i get mail from ", "i get a reply from ", "there's an email from ", "there is an email from ", "an email from ", "an email comes in from ", "email from "];
+    const ARRIVES: &[&str] = &[" comes in", " arrives", " comes", " gets here", " lands"];
+    const BY: &[&str] = &[" emails me", " e-mails me", " emails me back", " emails back", " emails", " email me", " mails me", " writes to me", " writes me",
+        " writes back", " replies to me", " replies", " gets back to me", " answers my email", " answers me"];
+    let who = if let Some(f) = FROM.iter().find(|f| rest.starts_with(**f)) {
+        let x = &rest[f.len()..];
+        ARRIVES.iter().find_map(|s| x.strip_suffix(*s)).unwrap_or(x)
+    } else if let Some(b) = BY.iter().find(|b| rest.ends_with(**b)) {
+        &rest[..rest.len() - b.len()]
+    } else {
+        return None;
+    };
+    Some(sender(who))
+}
+
+/// "Tell me when sam@x.com emails me", "let me know when I get an email from
+/// Amazon": watch for their next email (read-only), and say so. `None` when
+/// the words aren't that request.
+pub fn from_request(said: &str) -> Option<String> {
+    let Some(who) = asked_from(said)? else {
+        return Some("Who should I watch for? Say their email address or name, like “tell me when sam@example.com emails me”. (Replies to emails I send for you are watched already.)".into());
+    };
+    if !crate::composio::configured() {
+        return Some("I can watch your inbox once Gmail is linked: open Apps, connect Gmail, then ask me again.".into());
+    }
+    let at = now();
+    {
+        let _g = LOCK.lock();
+        let mut all = read();
+        if !all.iter().any(|w| w.incoming && w.to == who && open(w, at)) {
+            all.insert(0, Waiting { to: who.clone(), subject: String::new(), sent_at: at, replied_at: None, who: String::new(), nudged: false, incoming: true });
+            all.truncate(KEEP);
+            write(&all);
+        }
+    }
+    let off = if crate::state::store().settings().heads_up_email { "" } else { " Email heads-ups are off in Settings: turn them on to hear about it." };
+    Some(format!("Okay, I'll tell you when an email from {who} comes in. I check every ten minutes, for the next two weeks.{off}"))
 }
 
 fn open(w: &Waiting, at: i64) -> bool {
@@ -123,7 +202,7 @@ fn open(w: &Waiting, at: i64) -> bool {
 /// Three days and no answer (checked just now): the one nudge, as (title, body).
 /// The words it offers name the address, so the draft's address check sees it typed.
 pub fn nudge(w: &Waiting, at: i64) -> Option<(String, String)> {
-    if w.nudged || !open(w, at) || at - w.sent_at < NUDGE_MS {
+    if w.incoming || w.nudged || !open(w, at) || at - w.sent_at < NUDGE_MS {
         return None;
     }
     let days = (at - w.sent_at) / (24 * 3600 * 1000);
@@ -187,9 +266,15 @@ pub fn tick(app: &AppHandle) {
             continue;
         }
         told.push(m.id.clone());
-        let about = if w.subject.is_empty() { String::new() } else { format!(" to “{}”", w.subject) };
+        let snippet: String = m.snippet.chars().take(200).collect();
         // The name is in the body too: Telegram and Discord get only the body.
-        crate::headsup::deliver(app, &format!("📬 {who} replied"), &format!("{who} answered{about}: {}", m.snippet.chars().take(200).collect::<String>()));
+        if w.incoming {
+            let about = if m.subject.trim().is_empty() { String::new() } else { format!(" “{}”", m.subject.trim()) };
+            crate::headsup::deliver(app, &format!("📧 Email from {who}"), &format!("{who} emailed you{about}: {snippet}"));
+        } else {
+            let about = if w.subject.is_empty() { String::new() } else { format!(" to “{}”", w.subject) };
+            crate::headsup::deliver(app, &format!("📬 {who} replied"), &format!("{who} answered{about}: {snippet}"));
+        }
     }
 }
 
@@ -208,23 +293,26 @@ pub fn brief_line() -> Option<String> {
 }
 
 fn brief_of(all: &[Waiting], at: i64) -> Option<String> {
-    let left: Vec<&Waiting> = all.iter().filter(|w| open(w, at)).collect();
+    let left: Vec<&Waiting> = all.iter().filter(|w| !w.incoming && open(w, at)).collect();
     let more = if left.len() > 4 { format!(", and {} more", left.len() - 4) } else { String::new() };
     (!left.is_empty()).then(|| format!("📬 Still waiting for a reply from {}{more}.", left.iter().take(4).map(|w| named(w)).collect::<Vec<_>>().join(", ")))
 }
 
 fn line(all: &[Waiting], at: i64) -> String {
-    let waiting: Vec<String> = all.iter().filter(|w| open(w, at)).take(5).map(named).collect();
-    let answered: Vec<String> = all.iter().filter(|w| w.replied_at.is_some_and(|r| at - r < 7 * 24 * 3600 * 1000)).take(3)
+    let waiting: Vec<String> = all.iter().filter(|w| !w.incoming && open(w, at)).take(5).map(named).collect();
+    let watching: Vec<String> = all.iter().filter(|w| w.incoming && open(w, at)).take(5).map(|w| w.to.clone()).collect();
+    let answered: Vec<String> = all.iter().filter(|w| !w.incoming && w.replied_at.is_some_and(|r| at - r < 7 * 24 * 3600 * 1000)).take(3)
         .map(|w| { let who = if w.who.is_empty() { &w.to } else { &w.who }; if w.subject.is_empty() { who.clone() } else { format!("{who} (“{}”)", w.subject) } }).collect();
+    let watch = (!watching.is_empty()).then(|| format!("Watching for an email from {}.", watching.join(", ")));
     if waiting.is_empty() && answered.is_empty() {
-        return "You're not waiting on any replies. When I send an email for you, I'll watch for the answer and tell you when it comes.".into();
+        return watch.unwrap_or_else(|| "You're not waiting on any replies. When I send an email for you, I'll watch for the answer and tell you when it comes.".into());
     }
     let mut out = Vec::new();
     if !answered.is_empty() {
         out.push(format!("Replied: {}.", answered.join("; ")));
     }
     out.push(if waiting.is_empty() { "Nobody else to wait for.".into() } else { format!("Still waiting on {}.", waiting.join(", ")) });
+    out.extend(watch);
     out.join(" ")
 }
 
@@ -257,7 +345,7 @@ mod tests {
     fn the_list_says_who_answered_and_who_hasnt() {
         let day = 24 * 3600 * 1000;
         let now = 30 * day;
-        let w = |to: &str, sent: i64, replied: Option<i64>| Waiting { to: to.into(), subject: "Quote".into(), sent_at: sent, replied_at: replied, who: if replied.is_some() { "Bob".into() } else { String::new() }, nudged: false };
+        let w = |to: &str, sent: i64, replied: Option<i64>| Waiting { to: to.into(), subject: "Quote".into(), sent_at: sent, replied_at: replied, who: if replied.is_some() { "Bob".into() } else { String::new() }, nudged: false, incoming: false };
         assert!(line(&[], now).starts_with("You're not waiting"));
         let s = line(&[w("a@x.com", now - day, None), w("b@x.com", now - 2 * day, Some(now - day)), w("old@x.com", now - 20 * day, None)], now);
         assert!(s.contains("Replied: Bob (“Quote”)."), "{s}");
@@ -280,6 +368,32 @@ mod tests {
         assert_eq!(nudge(&w, 4 * day), None, "they answered");
         w.replied_at = None;
         assert_eq!(nudge(&w, 15 * day), None, "past two weeks it stopped waiting");
+    }
+
+    #[test]
+    fn tell_me_when_someone_emails_me() {
+        let from = |s: &str| asked_from(s);
+        for (said, who) in [
+            ("Tell me when sam@example.com emails me", "sam@example.com"),
+            ("hey izuki, let me know when I get an email from Amazon.", "amazon"),
+            ("notify me when an email from Sam Lee comes in", "sam lee"),
+            ("let me know when amazon.com emails me", "amazon.com"),
+            ("tell me if Professor Okafor replies", "professor okafor"),
+        ] {
+            assert_eq!(from(said), Some(Some(who.to_string())), "{said}");
+        }
+        for vague in ["tell me when my boss emails me", "let me know if anyone replies", "tell me when they email me"] {
+            assert_eq!(from(vague), Some(None), "{vague}");
+        }
+        for other in ["tell me when it's 5pm", "can you email Sam and tell me when he replies to the invite thread", "remind me to email Sam", "what did Sam email me"] {
+            assert_eq!(from(other), None, "{other}");
+        }
+        assert_eq!(sender("sam OR from:me"), None, "nothing else rides into the search");
+        let w = Waiting { to: "sam lee".into(), subject: String::new(), sent_at: 1_700_000_000_000, replied_at: None, who: String::new(), nudged: false, incoming: true };
+        assert_eq!(query(&w), "from:\"sam lee\" after:1700000000");
+        assert_eq!(nudge(&w, w.sent_at + 4 * 24 * 3600 * 1000), None, "nothing was sent, so no follow-up nudge");
+        assert_eq!(line(&[w.clone()], w.sent_at + 1), "Watching for an email from sam lee.");
+        assert_eq!(brief_of(&[w], 1_700_000_000_001), None, "not a reply being waited on");
     }
 
     #[test]

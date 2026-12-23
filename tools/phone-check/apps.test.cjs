@@ -313,6 +313,29 @@ async function integration() {
     is("three quiet days bring a nudge", quiet.length === 1 && quiet[0].nudge.includes("hasn't answered “Invite” in 3 days") && quiet[0].nudge.includes("“email sam@example.com a follow-up about Invite”"), true);
     store.delete("izuki.replyChecked");
     is("the nudge comes once", (await A.replies()).length, 0);
+
+    // "Tell me when Sam emails me": the same sender rules as the PC (replywatch.rs asked_from).
+    for (const [said, who] of [["Tell me when sam@example.com emails me", "sam@example.com"], ["hey izuki, let me know when I get an email from Amazon.", "amazon"],
+      ["notify me when an email from Sam Lee comes in", "sam lee"], ["let me know when amazon.com emails me", "amazon.com"], ["tell me if Professor Okafor replies", "professor okafor"]]) {
+      is("watch for: " + said, T.askedFrom(said), who);
+    }
+    for (const vague of ["tell me when my boss emails me", "let me know if anyone replies", "tell me when they email me"]) is("ask who: " + vague, T.askedFrom(vague), null);
+    for (const other of ["tell me when it's 5pm", "can you email Sam and tell me when he replies to the invite thread", "remind me to email Sam", "what did Sam email me"]) {
+      is("not a watch: " + other, T.askedFrom(other), undefined);
+    }
+    store.delete("izuki.replyWaits");
+    const watched = (await A.ask([{ role: "user", text: "Tell me when Sam Lee emails me" }], async () => { throw new Error("the model isn't asked"); })).text;
+    is("a watch is set without the model", watched.startsWith("Okay, I'll tell you when an email from sam lee comes in."), true);
+    const w0 = JSON.parse(store.get("izuki.replyWaits"))[0];
+    is("it searches the name, quoted", T.waitQuery(w0).startsWith('from:"sam lee" after:'), true);
+    is("it shows as watched, not as a reply owed", T.waitingLine(), "Watching for an email from sam lee.");
+    store.delete("izuki.replyChecked");
+    sandbox.fetch = async (url) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_g" }) };
+      return { ok: true, json: async () => ({ successful: true, data: { messages: [{ messageId: "i1", sender: "Sam Lee <sam@example.com>", subject: "Dinner", preview: { body: "Friday?" } }] } }) };
+    };
+    const arrived = await A.replies();
+    is("their email is told as an email, with its subject", arrived.length === 1 && arrived[0].incoming === true && arrived[0].who === "Sam Lee" && arrived[0].subject === "Dinner", true);
   }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;

@@ -66,6 +66,9 @@ for (const s of [
   "what's my schedule today", "show my tasks", "check my notebooklm",
   "email sam@example.com a follow-up about Invite",
 ]) is(JSON.stringify(s), wantsAccount(s), true);
+globalThis.izukiApps = { fromAsk: (s) => /^tell me when .+ emails me$/i.test(s) };
+is("a watch request goes to the apps lane", wantsAccount("Tell me when Sam Lee emails me"), true);
+delete globalThis.izukiApps;
 
 console.log("ordinary chat stays on the phone:");
 for (const s of [

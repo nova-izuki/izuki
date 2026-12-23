@@ -347,6 +347,8 @@
       return runApproved(pending, stopped);
     }
     if (ONLY_REPLIES_ASK.test(last)) return { text: waitingLine(), links: [] };
+    const from = askedFrom(last);
+    if (from !== undefined) return { text: watchFrom(from), links: [] };
 
     const messages = [{ role: "system", content: PROMPT }];
     messages.push(...turns.slice(-10));
@@ -628,16 +630,64 @@
     }
   };
   const openWait = (w, now) => !w.repliedAt && now - w.sentAt < GIVE_UP_MS;
+
+  // "Tell me when sam@x.com emails me" (replywatch.rs from_request): a watch
+  // for their next email, with nothing sent first.
+  const FROM_NOT = ["my", "the", "a", "an", "some", "any", "someone", "somebody", "anyone", "anybody", "everyone", "everybody",
+    "they", "them", "he", "she", "him", "her", "it", "this", "that", "people", "who", "me", "i", "you", "we", "our", "your"];
+  /** An address, or a name or domain Gmail's from: finds — letters, digits and . - _ ' only (it goes into a search). */
+  function sender(s) {
+    const a = address(s);
+    if (a) return a;
+    const words = String(s || "").trim().replace(/^["“”]+|["“”]+$/g, "").toLowerCase().split(/\s+/).filter(Boolean);
+    return words.length && words.length <= 3 && !FROM_NOT.includes(words[0]) && words.every((w) => w.length >= 2 && /^[a-z0-9.\-_']+$/.test(w)) ? words.join(" ") : null;
+  }
+  const ASK_WHEN = ["tell me when ", "let me know when ", "notify me when ", "alert me when ", "ping me when ", "tell me if ", "let me know if ", "notify me if "];
+  const ASK_LEAD = ["hey", "izuki", "nova", "please", "can", "could", "would", "you", "ok", "okay", "and"];
+  const MAIL_FROM = ["i get an email from ", "i get a email from ", "i get email from ", "i get an e-mail from ", "i receive an email from ",
+    "i get mail from ", "i get a reply from ", "there's an email from ", "there is an email from ", "an email from ", "an email comes in from ", "email from "];
+  const MAIL_ARRIVES = [" comes in", " arrives", " comes", " gets here", " lands"];
+  const MAIL_BY = [" emails me", " e-mails me", " emails me back", " emails back", " emails", " email me", " mails me", " writes to me", " writes me",
+    " writes back", " replies to me", " replies", " gets back to me", " answers my email", " answers me"];
+  /** The sender in "tell me when Sam emails me": who, null when it names nobody Gmail can find, undefined when it isn't that request. */
+  function askedFrom(said) {
+    const t = String(said || "").trim().replace(/[.!?]+$/, "").toLowerCase().replace(/\u2019/g, "'");
+    let at = -1, ask = "";
+    for (const a of ASK_WHEN) { const i = t.indexOf(a); if (i >= 0) { at = i; ask = a; break; } }
+    if (at < 0 || !t.slice(0, at).split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((w) => ASK_LEAD.includes(w))) return undefined;
+    const rest = t.slice(at + ask.length).trim();
+    const f = MAIL_FROM.find((x) => rest.startsWith(x));
+    let who;
+    if (f) {
+      const x = rest.slice(f.length);
+      const end = MAIL_ARRIVES.find((s) => x.endsWith(s));
+      who = end ? x.slice(0, -end.length) : x;
+    } else {
+      const b = MAIL_BY.find((x) => rest.endsWith(x));
+      if (!b) return undefined;
+      who = rest.slice(0, -b.length);
+    }
+    return sender(who);
+  }
+  function watchFrom(who, now = Date.now()) {
+    if (!who) return "Who should I watch for? Say their email address or name, like “tell me when sam@example.com emails me”. (Replies to emails I send for you are watched already.)";
+    if (!configured()) return "I can watch your inbox once Gmail is linked: open Apps, connect Gmail, then ask me again.";
+    const all = waits();
+    if (!all.some((w) => w.incoming && w.to === who && openWait(w, now))) {
+      write(WAITS, JSON.stringify([{ to: who, subject: "", sentAt: now, incoming: true }, ...all.filter((x) => now - x.sentAt < GIVE_UP_MS)].slice(0, 30)));
+    }
+    return `Okay, I'll tell you when an email from ${who} comes in. I look whenever Izuki is open on this phone, every ten minutes at most, for the next two weeks.`;
+  }
   /** Three days and no answer: one nudge, with the words that get a follow-up drafted (replywatch.rs nudge). */
   const NUDGE_MS = 3 * 24 * 3600 * 1000;
   function nudgeLine(w, now) {
-    if (w.nudged || !openWait(w, now) || now - w.sentAt < NUDGE_MS) return "";
+    if (w.incoming || w.nudged || !openWait(w, now) || now - w.sentAt < NUDGE_MS) return "";
     const days = Math.floor((now - w.sentAt) / (24 * 3600 * 1000));
     const what = w.subject ? `“${w.subject}”` : "your email";
     return `⏳ ${w.to} hasn't answered ${what} in ${days} days. Say “email ${w.to} a follow-up${w.subject ? ` about ${w.subject}` : ""}” and I'll draft one for you to check.`;
   }
   /** Gmail's search for their answer: mail from them since the send. */
-  const waitQuery = (w) => `from:${w.to} after:${Math.floor(w.sentAt / 1000)}`;
+  const waitQuery = (w) => `from:${w.to.includes(" ") ? `"${w.to}"` : w.to} after:${Math.floor(w.sentAt / 1000)}`;
 
   function watchReply(tool, args, now = Date.now(), account) {
     if (!WATCHED.includes(String(tool).toUpperCase())) return false;
@@ -708,26 +758,29 @@
       const id = String(m.messageId || m.id || `${who}|${snippet}`);
       if (told.has(id)) continue;
       told.add(id);
-      came.push({ who, subject: w.subject, snippet });
+      came.push(w.incoming ? { who, subject: String(m.subject || "").trim(), snippet, incoming: true } : { who, subject: w.subject, snippet });
     }
     if (came.length) shown = null;
     return came;
   }
 
   /** For the morning brief: who this phone is still waiting on (names and subjects only). */
-  const waitingFor = (now = Date.now()) => waits().filter((w) => openWait(w, now)).map((w) => (w.subject ? `${w.to} (“${w.subject}”)` : w.to));
+  const waitingFor = (now = Date.now()) => waits().filter((w) => !w.incoming && openWait(w, now)).map((w) => (w.subject ? `${w.to} (“${w.subject}”)` : w.to));
 
   /** "Any replies?" — what's still waiting, and who answered this week. */
   function waitingLine(now = Date.now()) {
     const all = waits();
     const named = (w) => (w.subject ? `${w.to} (“${w.subject}”)` : w.to);
-    const waiting = all.filter((w) => openWait(w, now)).slice(0, 5).map(named);
-    const answered = all.filter((w) => w.repliedAt && now - w.repliedAt < 7 * 24 * 3600 * 1000).slice(0, 3)
+    const waiting = all.filter((w) => !w.incoming && openWait(w, now)).slice(0, 5).map(named);
+    const watching = all.filter((w) => w.incoming && openWait(w, now)).slice(0, 5).map((w) => w.to);
+    const watch = watching.length ? `Watching for an email from ${watching.join(", ")}.` : "";
+    const answered = all.filter((w) => !w.incoming && w.repliedAt && now - w.repliedAt < 7 * 24 * 3600 * 1000).slice(0, 3)
       .map((w) => (w.subject ? `${w.who || w.to} (“${w.subject}”)` : w.who || w.to));
-    if (!waiting.length && !answered.length) return "You're not waiting on any replies. When I send an email for you, I'll watch for the answer and tell you when it comes.";
+    if (!waiting.length && !answered.length) return watch || "You're not waiting on any replies. When I send an email for you, I'll watch for the answer and tell you when it comes.";
     const out = [];
     if (answered.length) out.push(`Replied: ${answered.join("; ")}.`);
     out.push(waiting.length ? `Still waiting on ${waiting.join(", ")}.` : "Nobody else to wait for.");
+    if (watch) out.push(watch);
     return out.join(" ");
   }
 
@@ -743,7 +796,8 @@
     forgetReplies,
     waitingFor,
     repliesAsk: REPLIES_ASK,
+    fromAsk: (said) => askedFrom(said) !== undefined,
     // Exposed for the tests, not for the app.
-    _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, router, needsYes, saidYes, addressNote, draftOf },
+    _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, askedFrom, router, needsYes, saidYes, addressNote, draftOf },
   };
 })();
