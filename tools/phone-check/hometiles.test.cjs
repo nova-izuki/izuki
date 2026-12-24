@@ -50,4 +50,13 @@ assert.match(rec, /--os-glass-shadow: none;/, "no glow shadows");
 assert.match(rec, /html\.izos body \{[^}]*background-image: none;/, "the ground is flat, no aurora");
 assert.ok(!/backdrop-filter: blur/.test(rec) && !/text-shadow: (?!none)/.test(rec) && !/drop-shadow\(/.test(rec), "nothing blurred or glowing");
 assert.ok(css.includes("--os-grad: linear-gradient(#eef0f4, #eef0f4);"), "the phone primary key matches the PC's soft-white key");
+// Drawn icons, not emoji: the Settings rows, the key steps, the remote.
+const EMOJI = /\p{Extended_Pictographic}/u;
+const look = html.slice(html.indexOf("const SETTINGS_LOOK = ["), html.indexOf("const SETTINGS_GROUPS"));
+assert.ok(look.includes("ICON.") && !EMOJI.test(look), "Settings rows use drawn icons");
+assert.ok(!/el\("span", "go", "/.test(html), "the key steps use drawn icons");
+assert.ok(!/eyebrow">(COMMAND CENTRE|YOUR SPACE)/.test(html), "no small label above the sheet headings");
+const remote = fs.readFileSync(path.resolve(__dirname, "../../docs/app/remote.js"), "utf8");
+assert.ok(!/linear-gradient/.test(remote) && !EMOJI.test(remote.replace(/⌫/g, "")), "the remote: no gradient pad, no emoji");
+assert.match(rec, /html\.izos\[data-os\] #live \{[^}]*background: var\(--rc-ground\)/, "a call sits on the plain ground");
 console.log("home tiles: web 2, Android 6, iPhone 5 ✓");

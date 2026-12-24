@@ -1402,6 +1402,7 @@ html.izos {
   --rc-on-key: #151412;
   --rc-signal: #ff6b2c;
   --rc-lamp: #6cc98f;
+  --rc-stop: #e5484d;
   --os-ground: var(--rc-ground);
   --os-surface: var(--rc-body);
   --os-surface-solid: var(--rc-body);
@@ -1620,6 +1621,88 @@ html.izos .sheet .panel > section.open > .fold-head { box-shadow: inset 0 -1px 0
 
 /* The home indicator line: no violet light under the dock. */
 html.izos footer::after { display: none; }
+
+/* Sheets (tools, chats): the same ground, flat rows, a plain dim behind. */
+html.izos :is(.tools-sheet, .history-sheet) {
+  background: rgba(10, 9, 8, 0.72);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.izos :is(.tools-panel, .history-panel) {
+  background: var(--rc-ground);
+  border-color: var(--rc-line);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.izos .tools-panel { border-radius: 14px 14px 0 0; }
+html.izos .history-panel { border-right: 1px solid var(--rc-line); }
+html.izos :is(.tools-head h2, .history-heading h2) { color: var(--rc-ink); }
+html.izos :is(.tools-close, .history-close) {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos .tools-quick button {
+  background: transparent;
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos :is(.tools-quick button, .tool-card, .tools-advanced button, .history-open, .history-new):active { background: var(--rc-press); }
+html.izos :is(.tool-card, .tools-advanced button) {
+  border-radius: 14px;
+  border: 1px solid var(--rc-line);
+  background: var(--rc-body);
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos :is(.tool-card .tool-icon, .tools-advanced .adv-icon, .panel > section > .fold-head .fold-icon) {
+  background: none;
+  border: 1px solid var(--rc-line);
+  border-radius: 10px;
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos :is(.tool-card small, .tools-advanced small, .history-copy small, .history-foot) { color: var(--rc-muted); }
+html.izos .history-mark { background: var(--rc-key); color: var(--rc-on-key); box-shadow: none; }
+html.izos .history-new {
+  border: 1px solid var(--rc-line);
+  border-radius: 14px;
+  background: var(--rc-body);
+  color: var(--rc-ink);
+}
+html.izos .history-new svg { width: 18px; height: 18px; flex: none; }
+html.izos .history-find { background: var(--rc-body); border-color: var(--rc-line); border-radius: 14px; }
+html.izos .history-open { background: transparent; border-color: var(--rc-line); border-radius: 14px; }
+html.izos .history-current .history-open { background: var(--rc-body); border-color: var(--rc-line-strong); }
+html.izos .history-current .history-dot { background: var(--rc-key); box-shadow: none; }
+
+/* Settings rows: drawn icons, quiet group headings. */
+html.izos .panel > section > .fold-head .fold-icon svg { width: 18px; height: 18px; }
+html.izos .panel > section > .fold-head::before { background: var(--rc-muted); box-shadow: none; }
+html.izos .settings-group { color: var(--rc-muted); }
+html.izos .step .go svg { width: 18px; height: 18px; display: block; }
+
+/* A call: the ground, your orb, and plain round keys. Red only to hang up. */
+html.izos #live,
+html.izos[data-os] #live {
+  background: var(--rc-ground);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.izos .round i,
+html.izos[data-os] .round i {
+  background: var(--rc-body);
+  border: 1px solid var(--rc-line);
+  box-shadow: none;
+  color: var(--rc-ink);
+}
+html.izos .round[aria-pressed="true"] i,
+html.izos[data-os] .round[aria-pressed="true"] i { background: var(--rc-key); color: var(--rc-on-key); }
+html.izos .round.end i,
+html.izos[data-os] .round.end i { background: var(--rc-stop); border-color: transparent; color: #fff; box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) {
   html.izos :is(.fh-command, .fh-key, .fh-tile, .step, .composer) { transition: none; }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-23T17:23:07+00:00",
+  "generatedAt": "2026-12-24T07:00:00+00:00",
   "title": "Design System: Izuki phone app",
   "extensions": {
     "colorMeta": {
@@ -148,6 +148,21 @@
         "role": "neutral",
         "displayName": "Line strong",
         "canonical": "rgba(236, 232, 224, 0.2)"
+      },
+      "stop": {
+        "role": "secondary",
+        "displayName": "Stop",
+        "canonical": "#e5484d",
+        "tonalRamp": [
+          "#3d0b0c",
+          "#66121a",
+          "#8f1a23",
+          "#b8222d",
+          "#e5484d",
+          "#ec7377",
+          "#f29da0",
+          "#f8c8ca"
+        ]
       }
     },
     "typographyMeta": {

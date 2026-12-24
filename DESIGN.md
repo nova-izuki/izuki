@@ -13,6 +13,7 @@ colors:
   on-key: "#151412"
   signal: "#ff6b2c"
   lamp: "#6cc98f"
+  stop: "#e5484d"
 typography:
   title:
     fontFamily: "Segoe UI Variable Text, system-ui, -apple-system, SF Pro Text, Roboto, sans-serif"
@@ -95,6 +96,7 @@ The app is a tool you use many times a day. Calm and readable beat showy. The br
 ### Secondary
 - **Signal** (`#ff6b2c`): live states only. The mic while listening or speaking, the ring while thinking, text selection, the caret.
 - **Lamp** (`#6cc98f`): a 6px dot on the "Use my PC" tile, shown only when a PC is linked.
+- **Stop** (`#e5484d`): the hang-up key on a call and "Stop Izuki" on the remote. Nothing else.
 
 ### Neutral
 - **Ground** (`#131210`): the page.
@@ -153,6 +155,17 @@ Flat. Nothing on the phone app casts a shadow, blurs what's behind it or glows. 
 ### Navigation
 - **Top bar:** transparent, no capsule. Round quiet keys, with the call key as the off-white primary.
 
+### Sheets (tools, chats, Settings)
+- The ground colour with flat body-coloured rows and a plain dim behind; no navy, no blur.
+- The heading stands alone: no small label above it.
+- Every row icon is a drawn line icon in one stroke (1.8), inside a hairline square. No emoji stands in for an icon.
+
+### The call screen
+- The plain ground with your orb (its colours are yours). Round keys are body colour with a hairline; a pressed one turns off-white; hang-up is Stop red.
+
+### The remote
+- The same palette in literal values (`docs/app/remote.js` styles itself). The trackpad is a flat body-coloured pad; the chosen tab is off-white. Arrow and backspace keys keep their key legends.
+
 ### The mic
 - At rest: a 44px off-white circle.
 - Listening or speaking: orange.
@@ -174,4 +187,4 @@ Flat. Nothing on the phone app casts a shadow, blurs what's behind it or glows. 
 - Don't animate anything without a real signal: no idle wiggle, no pretend audio.
 - Don't add a second mic look.
 
-Not canonized (defects the build still carries, not rules): the emoji icons on Settings rows and the paste step, the older side-tab border, the low-contrast placeholder and the undersized text the detector found in `index.html`'s inline styles, and the desktop header that wraps the buttons under the name (`platform.css:316-317`).
+Not canonized (defects the build still carries, not rules): the older side-tab border, the low-contrast placeholder and the undersized text the detector found in `index.html`'s inline styles, and the desktop header that wraps the buttons under the name (`platform.css:316-317`).
