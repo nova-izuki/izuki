@@ -2751,6 +2751,7 @@ pub(crate) fn stream_one(cfg: &ProviderConfig, messages: &[Value], stop: &dyn Fn
     }
     // A key never crosses the network unencrypted (transport.rs).
     crate::transport::check_key_route(cfg)?;
+    crate::settings::check_open(cfg)?;
     let deep = DEEP_HERE.with(|d| d.get());
     // Plain conversation on Groq: its fast text model first (its own allowance).
     // (Not when you've said to use exactly your brain: that's your model.)

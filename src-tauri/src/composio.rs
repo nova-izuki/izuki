@@ -49,6 +49,7 @@ fn client() -> Result<reqwest::blocking::Client> {
     static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
     if let Some(client) = CLIENT.get() { return Ok(client.clone()); }
     let client = reqwest::blocking::Client::builder()
+        .redirect(crate::transport::redirects())
         .timeout(Duration::from_secs(20))
         .connect_timeout(Duration::from_secs(8))
         .build()?;
