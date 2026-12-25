@@ -920,6 +920,11 @@ enum Pressed {
     Legacy,
 }
 
+/// The pattern a press goes through, first that the control offers. A switch
+/// is flipped through its own Toggle even when it also offers Invoke, so its
+/// state can show the press worked (through Invoke nothing could).
+const PRESS_ORDER: [Pressed; 5] = [Pressed::Toggle, Pressed::Invoke, Pressed::Select, Pressed::Expand, Pressed::Legacy];
+
 /// The press shows it worked on the control itself, read through the same
 /// pattern before and after: a switch moved to another state, an option now
 /// chosen, a list opened when it was shut (or shut when it was open). A state
@@ -929,7 +934,8 @@ enum Pressed {
 fn press_confirmed(how: Pressed, before: Option<&str>, after: Option<&str>) -> bool {
     match (how, before, after) {
         (Pressed::Toggle, Some(b), Some(a)) => a != b,
-        (Pressed::Select, _, Some(a)) => a == "true",
+        // Chosen only by this press: it read "not chosen" before.
+        (Pressed::Select, Some("false"), Some("true")) => true,
         (Pressed::Expand, Some(b), Some(a)) => a == if b == "Expanded" { "Collapsed" } else { "Expanded" },
         _ => false,
     }
@@ -1048,19 +1054,14 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             let unsure = |e: uiautomation::Error| anyhow::anyhow!("{}pressing \"{label}\" in the background may have worked ({e}) — take a fresh look before trying it again", crate::ext::UNCONFIRMED);
             // How it's pressed, and that pattern's own state, read before and
             // after through the same pattern (None: it couldn't be read).
-            let how = if el.get_pattern::<UIInvokePattern>().is_ok() {
-                Pressed::Invoke
-            } else if el.get_pattern::<UITogglePattern>().is_ok() {
-                Pressed::Toggle
-            } else if el.get_pattern::<UISelectionItemPattern>().is_ok() {
-                Pressed::Select
-            } else if el.get_pattern::<UIExpandCollapsePattern>().is_ok() {
-                Pressed::Expand
-            } else if el.get_pattern::<UILegacyIAccessiblePattern>().is_ok() {
-                Pressed::Legacy
-            } else {
-                return Ok(None);
+            let offers = |how: &Pressed| match how {
+                Pressed::Toggle => el.get_pattern::<UITogglePattern>().is_ok(),
+                Pressed::Invoke => el.get_pattern::<UIInvokePattern>().is_ok(),
+                Pressed::Select => el.get_pattern::<UISelectionItemPattern>().is_ok(),
+                Pressed::Expand => el.get_pattern::<UIExpandCollapsePattern>().is_ok(),
+                Pressed::Legacy => el.get_pattern::<UILegacyIAccessiblePattern>().is_ok(),
             };
+            let Some(how) = PRESS_ORDER.into_iter().find(offers) else { return Ok(None) };
             let state_of = |el: &uiautomation::UIElement| -> Option<String> {
                 match how {
                     Pressed::Toggle => el.get_pattern::<UITogglePattern>().ok()?.get_toggle_state().ok().map(|s| format!("{s:?}")),
@@ -3573,7 +3574,7 @@ mod follow_tests {
 
 #[cfg(test)]
 mod press_outcome_tests {
-    use super::{press_confirmed, press_unconfirmed, scroll_outcome, shows_exactly, Pressed};
+    use super::{press_confirmed, press_unconfirmed, scroll_outcome, shows_exactly, Pressed, PRESS_ORDER};
 
     /// A background press is "done" only when the control itself shows it:
     /// a window that changed somewhere else proves nothing.
@@ -3590,9 +3591,18 @@ mod press_outcome_tests {
         assert!(press_confirmed(Pressed::Select, Some("false"), Some("true")));
         assert!(!press_confirmed(Pressed::Select, Some("false"), Some("false")), "something else changed, but it isn't chosen");
         assert!(!press_confirmed(Pressed::Select, Some("false"), None));
+        assert!(!press_confirmed(Pressed::Select, None, Some("true")), "unreadable before: maybe chosen already, not by this press");
+        assert!(!press_confirmed(Pressed::Select, Some("true"), Some("true")), "already chosen: the press showed nothing");
         for how in [Pressed::Invoke, Pressed::Legacy] {
             assert!(!press_confirmed(how, Some("x"), Some("y")), "{how:?}: a button shows nothing of its own");
         }
+        // A switch that also offers Invoke is flipped through Toggle, so its
+        // own state can confirm it; a menu button keeps Invoke over Expand.
+        let pick = |offers: &[Pressed]| PRESS_ORDER.into_iter().find(|h| offers.contains(h));
+        assert_eq!(pick(&[Pressed::Invoke, Pressed::Toggle]), Some(Pressed::Toggle));
+        assert_eq!(pick(&[Pressed::Expand, Pressed::Invoke]), Some(Pressed::Invoke));
+        assert_eq!(pick(&[Pressed::Legacy]), Some(Pressed::Legacy));
+        assert_eq!(pick(&[]), None);
         assert!(press_unconfirmed("Send", true).contains("nothing shows it was this press"));
         assert!(press_unconfirmed("Send", false).contains("nothing in the app changed"));
     }

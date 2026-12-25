@@ -3595,6 +3595,38 @@ thread_local! {
     /// until the next fresh look (two "Send" steps in one plan must not both
     /// press), then forgotten so the next item's Delete can be pressed.
     static FINAL_CONFIRMED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Steps in this task that were sent but whose result wasn't confirmed
+    /// (`unsure_key`). Any later round, whatever the model says, refuses to
+    /// send the same step again: it may already have happened.
+    static UNSURE_TRIED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How a refused repeat of an unconfirmed step starts.
+const UNSURE_REPEAT: &str = "unsure_repeat:";
+
+/// What makes two steps "the same" for that refusal: the kind of step, the
+/// control it was meant for and what it carried. A step with no named
+/// control matches any other unnamed one of its kind and text, so when Izuki
+/// can't tell, it stops and asks. `None` for looking, scrolling and going
+/// somewhere, which change nothing if done twice.
+fn unsure_key(step: &ActionStep) -> Option<String> {
+    if !matches!(step.action, Intent::Auto | Intent::Click | Intent::DoubleClick | Intent::RightClick | Intent::Type | Intent::Drag | Intent::Key | Intent::Do) {
+        return None;
+    }
+    let norm = |s: Option<&str>| s.unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    Some(format!("{:?}|{}|{}|{}", step.action, norm(step.snapped_to.as_deref()), norm(step.text_to_type.as_deref()), norm(step.key.as_deref())))
+}
+
+/// Remember a step that was sent but not confirmed.
+fn note_unsure(step: &ActionStep) {
+    if let Some(key) = unsure_key(step) {
+        UNSURE_TRIED.with(|u| if !u.borrow().contains(&key) { u.borrow_mut().push(key) });
+    }
+}
+
+/// This step was already sent once in this task without being confirmed.
+fn unsure_already(step: &ActionStep) -> bool {
+    unsure_key(step).is_some_and(|key| UNSURE_TRIED.with(|u| u.borrow().contains(&key)))
 }
 
 /// Start a new task with no stale re-plan signal or final-action memory.
@@ -3603,6 +3635,7 @@ fn clear_replan_state() {
     STEP_REPLAN.with(|f| f.set(false));
     FINAL_TRIED.with(|f| f.borrow_mut().clear());
     FINAL_CONFIRMED.with(|f| f.borrow_mut().clear());
+    UNSURE_TRIED.with(|u| u.borrow_mut().clear());
 }
 
 /// Ask the task loop for a fresh look after a failed step.
@@ -4082,6 +4115,12 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         request_step_replan();
                         return false;
                     }
+                    // Sent once already and never confirmed: it may have
+                    // happened, so it isn't sent again in this task.
+                    if unsure_already(step) {
+                        *STEP_SNAG.lock() = Some(format!("{UNSURE_REPEAT} {} may already have happened; it is not being done a second time", describe_step(step)));
+                        return false;
+                    }
                     // A double-click on Send, Pay or Delete is two presses.
                     if step.action == Intent::DoubleClick {
                         if let Some(attempt) = final_tried_key(step) {
@@ -4255,6 +4294,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             // nothing new came up is still a failed step, and the
                             // next look must re-plan instead of claiming success.
                             if detail.contains("nothing new came to the front") {
+                                note_unsure(step);
                                 if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
                                 *STEP_SNAG.lock() = Some(format!("{}{}", crate::ext::UNCONFIRMED, detail));
                                 request_step_replan();
@@ -4388,6 +4428,9 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         }
                         Err(e) => {
                             let why = e.to_string();
+                            if why.starts_with(crate::ext::UNCONFIRMED) {
+                                note_unsure(step);
+                            }
                             if pre_action_failure(&why) {
                                 if let Some(attempt) = &final_attempt {
                                     forget_final_tried(attempt);
@@ -6434,11 +6477,16 @@ fn run_task(
             eprintln!("[agent] a step failed — {why}");
             // After a failure, look at the real screen, not just the page's list.
             PICTURE_NEXT.store(true, std::sync::atomic::Ordering::SeqCst);
-            if why.starts_with("final_repeat:") {
+            if why.starts_with("final_repeat:") || why.starts_with(UNSURE_REPEAT) {
                 remember_final_warning(&mut done_so_far);
                 set_unfinished((prompt.clone(), done_so_far.clone()));
                 let mut plan = last_plan.take().unwrap_or_default();
-                plan.summary = "I was about to press a Send/Pay/Delete-style button again, but I already tried it once. I've stopped so it can't happen twice. Check whether the first attempt went through, then tell me how to continue.".into();
+                plan.summary = if why.starts_with(UNSURE_REPEAT) {
+                    "I was about to do a step again that I'd already done once without being able to confirm it worked. I've stopped so it can't happen twice. Check whether it went through, then tell me how to continue."
+                } else {
+                    "I was about to press a Send/Pay/Delete-style button again, but I already tried it once. I've stopped so it can't happen twice. Check whether the first attempt went through, then tell me how to continue."
+                }
+                .into();
                 plan.mood = Some("careful".into());
                 final_word = Some(plan.summary.clone());
                 last_plan = Some(plan);
@@ -6457,7 +6505,7 @@ fn run_task(
                  carry on from where you were. Do not redo steps already done."
                     .to_string()
             } else if why.starts_with(crate::ext::UNCONFIRMED) {
-                format!("Your last action may already have happened, but it wasn't confirmed — {why}. Check this fresh screenshot for whether it did (a new page, a ticked box, the typed text) before anything else, and do NOT repeat it if it did.")
+                format!("Your last action may already have happened, but it wasn't confirmed — {why}. Check this fresh screenshot for whether it did (a new page, a ticked box, the typed text) before anything else. Izuki will refuse to do that same step again in this task: if it hasn't happened, say so and ask the person instead of repeating it.")
             } else if why.starts_with("typed_mismatch:") {
                 format!("Your typing didn't land as intended — {why}. Look at the field in this fresh screenshot: if it holds wrong or extra text, select it all and type the intended text again (once). Make sure the right field is focused first; never type into a different box.")
             } else if why.starts_with("play_not_started:") {
@@ -7142,6 +7190,35 @@ mod step_snag_tests {
         assert!(!recoverable_step_snag("password_box: never type there"));
         assert!(!recoverable_step_snag("Izuki never types into password boxes"));
         assert!(!recoverable_step_snag("your PC is locked"));
+    }
+
+    /// A step sent but not confirmed is never sent again in the same task,
+    /// in any later round and whatever the model plans; a new task starts clear.
+    #[test]
+    fn an_unconfirmed_step_is_never_sent_twice_in_a_task() {
+        let step = |v: serde_json::Value| serde_json::from_value::<ActionStep>(v).unwrap();
+        let press = |name: Option<&str>, x: i32| {
+            let mut s = step(serde_json::json!({ "action": "click", "x": x, "y": 10 }));
+            s.snapped_to = name.map(str::to_string);
+            s
+        };
+        let typed = |text: &str| step(serde_json::json!({ "action": "type", "text_to_type": text }));
+        clear_replan_state();
+        note_unsure(&press(Some("Continue"), 10));
+        assert!(unsure_already(&press(Some("Continue"), 400)), "the same control, planned at another spot or ID");
+        assert!(unsure_already(&press(Some("  continue "), 10)), "the same label, spelled loosely");
+        assert!(!unsure_already(&press(Some("Back"), 10)), "another control is fine");
+        note_unsure(&press(None, 10));
+        assert!(unsure_already(&press(None, 300)), "unnamed: Izuki can't tell them apart, so it stops and asks");
+        note_unsure(&typed("hello"));
+        assert!(unsure_already(&typed("hello")));
+        assert!(!unsure_already(&typed("goodbye")));
+        let scroll = step(serde_json::json!({ "action": "scroll", "scroll_amount": 3 }));
+        note_unsure(&scroll);
+        assert!(!unsure_already(&scroll), "scrolling again changes nothing that matters");
+        clear_replan_state();
+        assert!(!unsure_already(&press(Some("Continue"), 10)), "a new task starts clear");
+        assert!(recoverable_step_snag(&format!("{UNSURE_REPEAT} x")), "it stops the task, it isn't a hard error");
     }
 
     #[test]
