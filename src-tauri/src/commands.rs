@@ -627,6 +627,11 @@ pub async fn instant_command(app: AppHandle, said: String) -> Option<String> {
         if let Ok(Some(text)) = blocking(move || crate::replywatch::from_request(&s2)).await {
             return Some(text);
         }
+        // "Who's waiting on my reply?": read-only, every Gmail account (owed.rs).
+        let s3 = said.clone();
+        if let Ok(Some(text)) = blocking(move || crate::owed::answer(&s3)).await {
+            return Some(text);
+        }
     }
     // "Save the whole book to my notes": every page, in the background (bookcapture.rs). Asked in a long
     // breath too, so before the short-command limit; parse() has its own.

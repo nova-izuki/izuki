@@ -77,6 +77,8 @@ pub struct Found {
     pub duplicates: usize,
     /// Some account had more results than were read.
     pub more: bool,
+    /// The accounts that had more results than were read.
+    pub more_in: Vec<String>,
     /// Gmail sign-ins that were started and never finished (not accounts yet).
     pub unfinished: usize,
     /// When the search ran (live, never cached).
@@ -213,6 +215,7 @@ pub fn search_in(src: &dyn Source, accounts: &[Account], dupes: usize, query: &s
                 found.checked.push(addr.clone());
                 if v["nextPageToken"].as_str().is_some_and(|t| !t.is_empty()) {
                     found.more = true;
+                    found.more_in.push(addr.clone());
                 }
                 for m in parse(&v, &addr) {
                     if ids.insert((m.account.clone(), m.id.clone())) {
