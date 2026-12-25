@@ -338,6 +338,61 @@ async function integration() {
     const arrived = await A.replies();
     is("their email is told as an email, with its subject", arrived.length === 1 && arrived[0].incoming === true && arrived[0].who === "Sam Lee" && arrived[0].subject === "Dinner", true);
   }
+  {
+    console.log("emails waiting on your reply (owed.rs on the phone):");
+    for (const said of ["what emails do I need to reply to?", "who's waiting on me", "did I forget to reply to anyone?", "which emails haven't I replied to",
+      "Do I need to respond to anything?", "emails I haven’t answered", "who's waiting for me"]) is("asked: " + said, T.owedAsk(said), true);
+    for (const said of ["who hasn't replied to me?", "any replies yet?", "remind me to reply to Sam tomorrow", "I need to reply to Sam, draft it", "who am i waiting on",
+      "reply to sam", "has anyone replied to my email", "I'm waiting for mechanic to call, which emails came",
+      "set a reminder: what emails should I answer?", "every morning check who's waiting on me"]) is("not this: " + said, T.owedAsk(said), false);
+    for (const said of ["every morning check who's waiting on me", "every hour check who's waiting on me", "hourly check who's waiting on me",
+      "on weekdays at 8 check who's waiting on me", "every weekday at 8am tell me who I need to reply to", "every friday tell me who I need to reply to",
+      "every  hour check who's waiting on me", "every mondays at 9 tell me who I need to reply to", "on weekdays at 8 a.m. check who's waiting on me"]) {
+      is("a routine to set up: " + said, T.owedLater(said), true);
+      is("not asked for now: " + said, T.owedAsk(said), false);
+    }
+    for (const said of ["who's waiting on me", "who's waiting on me on weekdays", "on weekdays at noon check who's waiting on me"]) {
+      is("asked for now: " + said, T.owedAsk(said), true);
+      is("not a routine: " + said, T.owedLater(said), false);
+    }
+    is("every morning, but not this question", T.owedLater("every morning play my playlist"), false);
+    // No date to go on: never called answered or complete.
+    const undated = { thread: "t9", from: "me", subject: "x", at: NaN, labels: ["SENT"] };
+    const old = [{ thread: "t1", from: "Sam <s@x.com>", subject: "Old", at: 100, labels: ["INBOX"] }];
+    is("cut-short sent, none dated: unsure", JSON.stringify(T.owedFrom(old, [undated], true)), JSON.stringify({ list: [], unsure: 1 }));
+    is("cut-short sent, no rows: unsure", JSON.stringify(T.owedFrom(old, [], true)), JSON.stringify({ list: [], unsure: 1 }));
+    is("an undated reply in the thread: unsure", JSON.stringify(T.owedFrom(old, [{ ...undated, thread: "t1" }], false)), JSON.stringify({ list: [], unsure: 1 }));
+    const cutInbox = T.owedLine(old, [{ thread: "t1", from: "me", subject: "Re", at: 200, labels: ["SENT"] }], true, false);
+    is("more inbox than was read: no 'answered every'", cutInbox.startsWith("I found nobody waiting on a reply among the emails I could check") && !cutInbox.includes("answered every"), true);
+    const at = (h) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
+    const m = (thread, sender, subject, h, labelIds = ["INBOX"]) => ({ threadId: thread, sender, subject, messageTimestamp: at(h), labelIds });
+    const mail = (list) => list.map((x) => ({ thread: x.threadId, from: x.sender, subject: x.subject, at: Date.parse(x.messageTimestamp), labels: x.labelIds }));
+    const inbox = mail([m("t1", "Sam Lee <sam@x.com>", "Invoice", 1), m("t2", "Ana <ana@x.com>", "Lunch?", 2), m("t3", "Shop <no-reply@shop.com>", "Order", 3),
+      m("t4", "Deals <d@shop.com>", "Sale", 4, ["INBOX", "CATEGORY_PROMOTIONS"]), m("t5", "Kim <kim@x.com>", "Notes", 0)]);
+    const sent = mail([m("t2", "me", "Re: Lunch?", 3, ["SENT"]), { ...m("t5", "me", "x", 0, ["SENT"]), messageTimestamp: new Date(Date.UTC(2026, 11, 19, 23)).toISOString() }]);
+    const got = T.owedFrom(inbox, sent, false);
+    is("answered and machine mail left out", got.list.map((x) => x.subject).join(","), "Invoice,Notes");
+    const cut = T.owedFrom(mail([m("t1", "Sam <s@x.com>", "Old", 1), m("t2", "Ana <a@x.com>", "New", 9)]), mail([m("t9", "me", "x", 5, ["SENT"])]), true);
+    is("older than the sent mail read: not called waiting", cut.list.map((x) => x.subject).join(",") + "|" + cut.unsure, "New|1");
+    const line = T.owedLine(inbox, sent, false, false, Date.UTC(2026, 11, 22, 12));
+    is("the answer starts plainly", line.startsWith("These 2 emails from the last two weeks may be waiting on a reply from you (checked the Gmail this phone uses at "), true);
+    is("it names who and what", line.includes("• Sam Lee — “Invoice”"), true);
+    is("nobody left", T.owedLine(inbox.slice(1, 2), sent, false, false).startsWith("Nobody's waiting on a reply"), true);
+    const partial = T.owedLine(mail([m("t1", "Sam <s@x.com>", "Old", 1)]), mail([m("t9", "me", "x", 5, ["SENT"])]), false, true);
+    is("some unchecked: never 'answered every'", partial.startsWith("I found nobody waiting on a reply among the emails I could check") && !partial.includes("answered every"), true);
+    store.delete("izuki.replyChecked");
+    let asked = [];
+    sandbox.fetch = async (url, init) => {
+      if (url.endsWith("/session")) return { ok: true, json: async () => ({ session_id: "trs_o" }) };
+      const q = JSON.parse(init.body).arguments.query;
+      asked.push(q);
+      const messages = q.startsWith("in:sent") ? [] : [{ messageId: "o1", threadId: "t1", sender: "Sam Lee <sam@example.com>", subject: "Invoice", messageTimestamp: at(1), labelIds: ["INBOX"] }];
+      return { ok: true, json: async () => ({ successful: true, data: { messages } }) };
+    };
+    const reply = (await A.ask([{ role: "user", text: "What emails do I need to reply to?" }], async () => { throw new Error("no AI for this"); })).text;
+    is("asked on the phone: answered from Gmail, no AI", reply.startsWith("This email from the last two weeks may be waiting on a reply from you"), true);
+    is("it read the inbox and the sent mail, nothing else", asked.length === 2 && asked.some((q) => q.startsWith("in:inbox")) && asked.some((q) => q.startsWith("in:sent")), true);
+  }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;
 }
