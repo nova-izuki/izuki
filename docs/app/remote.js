@@ -69,7 +69,7 @@
   .izr .ai .askrow{display:flex;gap:6px}
   .izr .ai input{flex:1;min-width:0;background:#131210;color:#ece8e0;caret-color:#ff6b2c;border:1px solid rgba(236,232,224,.2);border-radius:10px;padding:8px;font:inherit;font-size:12px}
   .izr .ai button{padding:8px 10px;font-size:12px}
-  .izr .ai .stop{background:#e5484d;border-color:transparent;color:#fff}
+  .izr .ai .stop{background:#d13a40;border-color:transparent;color:#fff}
   .izr .pair{margin:6px 12px 0;padding:10px;border-radius:12px;background:rgba(255,210,122,.1);border:1px solid rgba(255,210,122,.35);font-size:12.5px;display:flex;flex-direction:column;gap:8px}
   .izr .pair .code{font-size:26px;font-weight:800;letter-spacing:4px;text-align:center}
   .izr .pair[hidden],.izr .ai[hidden]{display:none}

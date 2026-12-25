@@ -59,4 +59,16 @@ assert.ok(!/eyebrow">(COMMAND CENTRE|YOUR SPACE)/.test(html), "no small label ab
 const remote = fs.readFileSync(path.resolve(__dirname, "../../docs/app/remote.js"), "utf8");
 assert.ok(!/linear-gradient/.test(remote) && !EMOJI.test(remote.replace(/⌫/g, "")), "the remote: no gradient pad, no emoji");
 assert.match(rec, /html\.izos\[data-os\] #live \{[^}]*background: var\(--rc-ground\)/, "a call sits on the plain ground");
+// Contrast (WCAG): white on the stop red is small text ("Stop Izuki", 12px), so 4.5:1.
+const lum = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const stop = rec.match(/--rc-stop: (#[0-9a-f]{6});/i)[1];
+const stopRemote = remote.match(/\.izr \.ai \.stop\{background:(#[0-9a-f]{6});[^}]*color:#fff/i)[1];
+assert.equal(stopRemote, stop, "the remote's Stop uses the same red as the app");
+assert.ok(ratio("#ffffff", stop) >= 4.5, `white on the stop red is ${ratio("#ffffff", stop).toFixed(2)}:1, under 4.5:1`);
+assert.ok(ratio(stop, rec.match(/--rc-ground: (#[0-9a-f]{6});/i)[1]) >= 3, "the stop key stands out from the ground (3:1)");
+for (const [ink, bg, what] of [["--rc-ink", "--rc-ground", "text"], ["--rc-muted", "--rc-ground", "muted text"], ["--rc-muted", "--rc-body", "muted text on keys"], ["--rc-on-key", "--rc-key", "key labels"]]) {
+  const v = (n) => rec.match(new RegExp(n + ": (#[0-9a-f]{6});", "i"))[1];
+  assert.ok(ratio(v(ink), v(bg)) >= 4.5, `${what}: ${ratio(v(ink), v(bg)).toFixed(2)}:1`);
+}
 console.log("home tiles: web 2, Android 6, iPhone 5 ✓");

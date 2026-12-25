@@ -152,13 +152,13 @@
       "stop": {
         "role": "secondary",
         "displayName": "Stop",
-        "canonical": "#e5484d",
+        "canonical": "#d13a40",
         "tonalRamp": [
           "#3d0b0c",
           "#66121a",
           "#8f1a23",
           "#b8222d",
-          "#e5484d",
+          "#d13a40",
           "#ec7377",
           "#f29da0",
           "#f8c8ca"

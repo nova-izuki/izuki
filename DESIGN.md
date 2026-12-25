@@ -13,7 +13,7 @@ colors:
   on-key: "#151412"
   signal: "#ff6b2c"
   lamp: "#6cc98f"
-  stop: "#e5484d"
+  stop: "#d13a40"
 typography:
   title:
     fontFamily: "Segoe UI Variable Text, system-ui, -apple-system, SF Pro Text, Roboto, sans-serif"
@@ -96,7 +96,7 @@ The app is a tool you use many times a day. Calm and readable beat showy. The br
 ### Secondary
 - **Signal** (`#ff6b2c`): live states only. The mic while listening or speaking, the ring while thinking, text selection, the caret.
 - **Lamp** (`#6cc98f`): a 6px dot on the "Use my PC" tile, shown only when a PC is linked.
-- **Stop** (`#e5484d`): the hang-up key on a call and "Stop Izuki" on the remote. Nothing else.
+- **Stop** (`#d13a40`): the hang-up key on a call and "Stop Izuki" on the remote. Nothing else.
 
 ### Neutral
 - **Ground** (`#131210`): the page.
