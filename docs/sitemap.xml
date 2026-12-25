@@ -84,4 +84,10 @@
     <image:image><image:loc>https://izukinova.ai/og.jpg</image:loc><image:title>Izuki website artwork</image:title></image:image>
     <lastmod>2026-12-04</lastmod>
   </url>
+  <url>
+    <loc>https://izukinova.ai/focus-lock/</loc>
+    <lastmod>2026-12-25</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
 </urlset>
