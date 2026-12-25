@@ -3607,6 +3607,9 @@ thread_local! {
 /// How a step held back by an unknown earlier result starts.
 const UNSURE_REPEAT: &str = "unsure_repeat:";
 
+/// Izuki's last word when a task ends with such a step unresolved.
+const UNSURE_STOPPED: &str = "I did a step but couldn't tell what it did, so I've stopped before doing anything else that could repeat or undo it. Check whether it went through, then tell me in your own words what to do next (for example \"it went through, now …\" or \"it didn't, try it again\").";
+
 /// Steps that change something in an app or on the PC. Looking, scrolling
 /// and Izuki's own on-screen pointing and drawing don't.
 fn changes_things(action: Intent) -> bool {
@@ -5449,7 +5452,7 @@ fn run_task(
     // control, so a skill learned here can later be replayed with no AI.
     let mut learned: Vec<String> = done_so_far.clone();
     *PENDING_UNCONFIRMED.lock() = None;
-    let _ledger = RunLedger::new(my_task);
+    let _ledger = RunLedger::new(my_task, &prompt);
     // Steps that brought up windows the task never mentioned.
     let mut detours = 0u32;
     // When a progress line was last said (they're spaced out).
@@ -5551,6 +5554,11 @@ fn run_task(
     // Picked up after a step whose result is unknown: a bare "keep going"
     // doesn't say what happened, so nothing that changes things is sent.
     hold_after_unsure(&done_so_far);
+    // Taking the checkpoint removed it from disk: put the held task back at
+    // once, so however this run ends it can't lose the mark.
+    if unsure_sent().is_some() {
+        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
+    }
     // "Delete these three files": the same Delete may be pressed again for
     // the next file, a fresh look later. Otherwise never twice in a task.
     let several = asks_for_several(&prompt);
@@ -6242,7 +6250,7 @@ fn run_task(
             idle_rounds = 0;
             held_back = None;
         }
-        if round == 0 && steps.is_empty() && gate.is_none() && !wants_action {
+        if round == 0 && steps.is_empty() && gate.is_none() && !wants_action && unsure_sent().is_none() {
             // A question, or nothing to do: answered in the summary.
             if focus && !teaching {
                 let _ = overlay::hide_overlay(app);
@@ -6505,7 +6513,7 @@ fn run_task(
                 set_unfinished((prompt.clone(), done_so_far.clone()));
                 let mut plan = last_plan.take().unwrap_or_default();
                 plan.summary = if why.starts_with(UNSURE_REPEAT) {
-                    "I did a step but couldn't tell what it did, so I've stopped before doing anything else that could repeat or undo it. Check whether it went through, then tell me in your own words what to do next (for example \"it went through, now …\" or \"it didn't, try it again\")."
+                    UNSURE_STOPPED
                 } else {
                     "I was about to press a Send/Pay/Delete-style button again, but I already tried it once. I've stopped so it can't happen twice. Check whether the first attempt went through, then tell me how to continue."
                 }
@@ -6678,6 +6686,13 @@ fn run_task(
     // It worked and was checked (its own list finished too): keep how, for
     // next time. Not checked: the skills it used get the failure, and where
     // (a person's Stop counts as stepping in; a newer task replacing it, neither).
+    // A step whose result is still unknown: never done, whatever the model
+    // said, nothing learned from the run either way, and the last word says so.
+    let unresolved = unsure_sent().is_some() || snag_unsure().is_some();
+    if unresolved {
+        completed = false;
+        final_word.get_or_insert_with(|| UNSURE_STOPPED.into());
+    }
     let checked = completed && alive() && todo.iter().all(|(_, d)| *d);
     // Only a skill the run actually followed counts. A skill recalled for a
     // near request that the run did not take was offered, not used; and a run
@@ -6685,7 +6700,7 @@ fn run_task(
     // blames none. A lock screen ends the task too, but it is nobody's Stop.
     let stopped = automation::stopped_by_person();
     let followed: Vec<i64> = skills.iter().filter(|r| crate::recipes::followed(r, &done_so_far) || crate::recipes::followed(r, &learned)).map(|r| r.id).collect();
-    if !checked && !followed.is_empty() && (alive() || stopped) {
+    if !checked && !unresolved && !followed.is_empty() && (alive() || stopped) {
         let at = done_so_far.last().map(|l| format!("after step {}: {}", done_so_far.len(), l)).unwrap_or_else(|| "before its first step".into());
         crate::recipes::failed(&followed, stopped, &at);
     }
@@ -6773,6 +6788,7 @@ fn run_task(
             plan.summary = format!("{} {line}", plan.summary.trim_end());
         }
     }
+    if unresolved { plan.outcome = crate::model::TaskOutcome::NeedsUser; }
     if !alive() { plan.outcome = crate::model::TaskOutcome::Cancelled; }
     // The task is over: the chips its last look pointed at come down, so a
     // stale “Save button” never outlives the conversation.
@@ -7836,16 +7852,19 @@ fn checkpoint_running(dir: &std::path::Path, objective: &str, done: &[String], a
 }
 
 /// Removes the running checkpoint when its task ends normally. Kept when the
-/// task stopped and saved its own, when a newer task owns the file, or when
-/// the run panicked (that is what it is for).
+/// task stopped and saved its own, when a newer task owns the file, when the
+/// run panicked (that is what it is for), and when a step's result is still
+/// unknown: then it becomes the task waiting for the person, however the run
+/// returned.
 struct RunLedger {
     task: u64,
     stop_saves: u64,
+    objective: String,
 }
 
 impl RunLedger {
-    fn new(task: u64) -> Self {
-        Self { task, stop_saves: STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst) }
+    fn new(task: u64, objective: &str) -> Self {
+        Self { task, stop_saves: STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst), objective: objective.to_string() }
     }
 }
 
@@ -7855,10 +7874,29 @@ impl Drop for RunLedger {
         if !ledger_ended_normally(self, std::thread::panicking(), stop_saves, task_now) {
             return;
         }
+        if let Some(task) = keep_if_unresolved(&crate::store::data_dir(), &self.objective) {
+            hold_unfinished(task);
+            return;
+        }
         if let Err(error) = crate::resume::clear(&crate::store::data_dir()) {
             eprintln!("[agent] couldn't remove the running checkpoint: {error}");
         }
     }
+}
+
+/// A run ending with a step whose result is unknown saves itself as stopped,
+/// with every mark, and returns that task; otherwise `None` and nothing is
+/// written.
+fn keep_if_unresolved(dir: &std::path::Path, objective: &str) -> Option<(String, Vec<String>)> {
+    if unsure_sent().is_none() && snag_unsure().is_none() {
+        return None;
+    }
+    let done = crate::resume::load(dir).map(|t| t.done).unwrap_or_default();
+    let task = (objective.to_string(), stop_save(done));
+    if let Err(error) = crate::resume::save(dir, &task.0, &task.1) {
+        eprintln!("[agent] couldn't save the unresolved task: {error}");
+    }
+    Some(task)
 }
 
 fn ledger_ended_normally(ledger: &RunLedger, panicking: bool, stop_saves: u64, task_now: u64) -> bool {
@@ -7872,6 +7910,11 @@ fn set_unfinished(task: (String, Vec<String>)) {
     if let Err(error) = crate::resume::save(&crate::store::data_dir(), &task.0, &task.1) {
         eprintln!("[agent] couldn't save the keep-going checkpoint: {error}");
     }
+    hold_unfinished(task);
+}
+
+/// The stopped task, in memory, for "keep going".
+fn hold_unfinished(task: (String, Vec<String>)) {
     *UNFINISHED.lock() = Some(task);
     *UNFINISHED_AT.lock() = Some(std::time::Instant::now());
     UNFINISHED_FROM_DISK.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -10010,9 +10053,62 @@ mod ledger_tests {
         assert!(held.is_some(), "the next process starts held");
     }
 
+    /// The model says "done" (or plans nothing) after a step whose result is
+    /// unknown and the run returns normally: the end keeps the task, marked,
+    /// as one waiting for the person, and a fresh resume of it starts held.
+    /// Without an unknown step, the same end keeps nothing.
+    #[test]
+    fn an_unknown_result_outlives_a_normal_end_and_a_fresh_resume() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-normal-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dir_a, dir_b) = (dir.clone(), dir.clone());
+        // Run 1: Send's result is unknown, a later round only looked, then the
+        // model returned done with no steps.
+        let kept = std::thread::spawn(move || {
+            super::clear_replan_state();
+            super::note_unsure(&unknown_send());
+            super::checkpoint_running(&dir_a, "Email Sam the report", &["Opened Gmail".into()], None, &|| true);
+            super::keep_if_unresolved(&dir_a, "Email Sam the report")
+        })
+        .join()
+        .unwrap()
+        .expect("an unresolved run is kept");
+        assert!(kept.1.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")), "{:?}", kept.1);
+        let saved = crate::resume::load(&dir).expect("still on disk after the normal end");
+        assert_eq!(saved.done, kept.1);
+        // Run 2, as after a restart: "keep going" takes the file (removing it),
+        // the run starts held and saves it back, then returns normally again
+        // with nothing done (an empty plan, an answer, a model error).
+        let again = std::thread::spawn(move || {
+            let taken = crate::resume::load(&dir_b).unwrap();
+            crate::resume::clear(&dir_b).unwrap();
+            super::clear_replan_state();
+            super::hold_after_unsure(&taken.done);
+            let held = super::held_by_unsure(crate::model::Intent::Click).is_some();
+            super::checkpoint_running(&dir_b, &taken.objective, &taken.done, None, &|| true);
+            (held, super::keep_if_unresolved(&dir_b, &taken.objective))
+        })
+        .join()
+        .unwrap();
+        assert!(again.0, "the resumed run is held");
+        let resaved = crate::resume::load(&dir).expect("kept through the second normal end");
+        assert_eq!(resaved.done.iter().filter(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")).count(), 1, "{:?}", resaved.done);
+        assert!(again.1.is_some());
+        // A run with nothing unknown ends without keeping anything.
+        let clean = std::env::temp_dir().join(format!("izuki-ledger-normal-clean-{}", std::process::id()));
+        let none = std::thread::spawn(move || {
+            super::clear_replan_state();
+            super::keep_if_unresolved(&clean, "Open Gmail")
+        })
+        .join()
+        .unwrap();
+        assert!(none.is_none(), "a resolved run leaves its checkpoint to be removed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_a_normal_end_removes_the_running_checkpoint() {
-        let ledger = super::RunLedger { task: 7, stop_saves: 2 };
+        let ledger = super::RunLedger { task: 7, stop_saves: 2, objective: String::new() };
         assert!(super::ledger_ended_normally(&ledger, false, 2, 7));
         assert!(!super::ledger_ended_normally(&ledger, true, 2, 7), "a crash keeps it");
         assert!(!super::ledger_ended_normally(&ledger, false, 3, 7), "a stop saved its own");
