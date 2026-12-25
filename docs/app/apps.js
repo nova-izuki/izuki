@@ -809,8 +809,12 @@
     "waiting for a reply from me", "waiting on a reply from me", "waiting to hear back from me", "waiting to hear from me"];
   const OWED_WHICH = ["what", "which", "who", "anyone", "anybody", "anything", "any email", "any emails", "any mail", "do i", "did i", "have i", "emails", "list"];
   const OWED_NOT_THIS = ["remind", "draft", "write", "send", "compose", "forward", "to me", "to my email", "to my emails"];
+  /** "Every morning check who's waiting on me": a routine for the PC to set up, not a question for now. */
+  const OWED_LATER = /\b(?:every|each)\s+(?:morning|evening|night|day|weekday|weekend|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:daily|weekly|every \d+)\b/i;
+  const owedLater = (said) => OWED_LATER.test(String(said || "")) && owedAsk(String(said).replace(OWED_LATER, " "));
   /** "What emails do I need to reply to?", "who's waiting on me?" (owed.rs asked). */
   function owedAsk(said) {
+    if (OWED_LATER.test(String(said || ""))) return false;
     const s = " " + String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[?!,.]/g, " ").split(/\s+/).filter(Boolean).join(" ") + " ";
     // Whole phrases ("waiting for me", not "waiting for mechanic"); the job words are stems ("reminder").
     const has = (ws) => ws.some((w) => s.includes(" " + w + " "));
@@ -893,7 +897,8 @@
     repliesAsk: REPLIES_ASK,
     fromAsk: (said) => askedFrom(said) !== undefined,
     owedAsk,
+    owedLater,
     // Exposed for the tests, not for the app.
-    _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, askedFrom, owedAsk, owedFrom, owedLine, router, needsYes, saidYes, addressNote, draftOf },
+    _test: { parseStep, askedApp, isReadQuestion, snapAnswer, snapPut, describeSearch, unconnected, pretty, toolError, address, watchReply, waitQuery, waitingLine, askedFrom, owedAsk, owedLater, owedFrom, owedLine, router, needsYes, saidYes, addressNote, draftOf },
   };
 })();

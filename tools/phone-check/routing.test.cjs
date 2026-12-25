@@ -68,7 +68,8 @@ for (const s of [
 ]) is(JSON.stringify(s), wantsAccount(s), true);
 globalThis.izukiApps = { fromAsk: (s) => /^tell me when .+ emails me$/i.test(s) };
 is("a watch request goes to the apps lane", wantsAccount("Tell me when Sam Lee emails me"), true);
-globalThis.izukiApps = { owedAsk: (s) => /waiting on me/i.test(s) };
+globalThis.izukiApps = { owedAsk: (s) => /waiting on me/i.test(s) && !/every morning/i.test(s), owedLater: (s) => /every morning/i.test(s) && /waiting on me/i.test(s) };
+is("a routine for the reply check goes to the PC, apps linked or not", requestLane("every morning check who's waiting on me", true, true), "pc");
 is("who's waiting on my reply goes to the apps lane", wantsAccount("who's waiting on me?"), true);
 delete globalThis.izukiApps;
 

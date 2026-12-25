@@ -344,7 +344,10 @@ async function integration() {
       "Do I need to respond to anything?", "emails I haven’t answered", "who's waiting for me"]) is("asked: " + said, T.owedAsk(said), true);
     for (const said of ["who hasn't replied to me?", "any replies yet?", "remind me to reply to Sam tomorrow", "I need to reply to Sam, draft it", "who am i waiting on",
       "reply to sam", "has anyone replied to my email", "I'm waiting for mechanic to call, which emails came",
-      "set a reminder: what emails should I answer?"]) is("not this: " + said, T.owedAsk(said), false);
+      "set a reminder: what emails should I answer?", "every morning check who's waiting on me"]) is("not this: " + said, T.owedAsk(said), false);
+    is("a routine to set up", T.owedLater("every morning check who's waiting on me"), true);
+    is("not a routine", T.owedLater("who's waiting on me"), false);
+    is("every morning, but not this question", T.owedLater("every morning play my playlist"), false);
     const at = (h) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
     const m = (thread, sender, subject, h, labelIds = ["INBOX"]) => ({ threadId: thread, sender, subject, messageTimestamp: at(h), labelIds });
     const mail = (list) => list.map((x) => ({ thread: x.threadId, from: x.sender, subject: x.subject, at: Date.parse(x.messageTimestamp), labels: x.labelIds }));

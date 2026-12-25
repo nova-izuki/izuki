@@ -3754,6 +3754,8 @@
     if (wantsWebRead(said)) return havePc ? "pc" : "web-unavailable";
     if (phoneTarget(said)) return pcTarget(said) ? "clarify" : "phone";
     if (wantsReminder(said)) return havePc ? "pc" : "chat";
+    // "Every morning check who's waiting on me" is a routine: the PC sets those up.
+    if (globalThis.izukiApps?.owedLater?.(said)) return havePc ? "pc" : "chat";
     // A window placement names an app ("maximize Discord") but is about the
     // PC's screen, not the Discord account: it goes to the PC first.
     if (havePc && wantsPcStyle(said)) return "pc";

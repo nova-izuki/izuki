@@ -93,8 +93,10 @@ pub fn say(inbox: &Found, sent: &Found) -> String {
     let checked: Vec<String> = inbox.checked.iter().filter(|a| sent.checked.contains(a)).cloned().collect();
     let mut notes: Vec<String> = Vec::new();
     let mut failed: Vec<&(String, String)> = inbox.failed.iter().collect();
+    // Same label and reason only: two Gmail links that failed for different
+    // reasons both say "a Gmail account", and each reason is still said.
     for f in &sent.failed {
-        if !failed.iter().any(|g| g.0 == f.0) {
+        if !failed.iter().any(|g| g.0 == f.0 && g.1 == f.1) {
             failed.push(f);
         }
     }
@@ -147,9 +149,10 @@ pub fn say(inbox: &Found, sent: &Found) -> String {
     out + &tail
 }
 
-/// The answer, or `None` when that isn't the question.
+/// The answer, or `None` when that isn't the question. "Every morning check
+/// who's waiting on me" is a routine to set up, not a question for now.
 pub fn answer(said: &str) -> Option<String> {
-    if !asked(said) {
+    if !asked(said) || crate::routines::scheduled(said) {
         return None;
     }
     if !crate::composio::configured() {
@@ -284,5 +287,22 @@ mod tests {
         let s = say(&inbox, &broken);
         assert!(s.starts_with("I couldn't check your email just now"), "{s}");
         assert!(s.contains("Couldn't check me@x.com: timed out"), "{s}");
+        // Two links that failed for different reasons: both reasons are said, the same one once.
+        let mut a1 = found(a, vec![], false);
+        a1.failed.push(("a Gmail account".into(), "expired".into()));
+        let mut b1 = found(a, vec![], false);
+        b1.failed.push(("a Gmail account".into(), "expired".into()));
+        b1.failed.push(("a Gmail account".into(), "no permission".into()));
+        let s = say(&a1, &b1);
+        assert_eq!(s.matches("Couldn't check a Gmail account: expired").count(), 1, "{s}");
+        assert!(s.contains("Couldn't check a Gmail account: no permission"), "{s}");
+    }
+
+    #[test]
+    fn a_routine_to_set_up_is_not_answered_now() {
+        // Every chat path (PC, phone, Discord) asks owed::answer before the routines lane.
+        assert!(asked("every morning check who's waiting on me"));
+        assert_eq!(answer("every morning check who's waiting on me"), None);
+        assert_eq!(answer("every weekday at 8am tell me who I need to reply to"), None);
     }
 }
