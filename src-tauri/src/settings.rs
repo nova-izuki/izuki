@@ -73,6 +73,9 @@ impl ProviderId {
     }
 }
 
+/// Meta retired its Llama API public preview on 2026-07-06.
+pub const META_CLOSED: &str = "Meta Llama API (closed by Meta in July 2026)";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderConfig {
     pub id: ProviderId,
@@ -1120,6 +1123,12 @@ impl Settings {
             if p.id == ProviderId::Gemini {
                 p.model = crate::vision::gemini_current(&p.model);
             }
+            // Meta closed its Llama API preview on 2026-07-06: every call now
+            // fails, which only slows the fallback. Off, and said so (the key stays).
+            if p.id == ProviderId::Meta {
+                p.label = META_CLOSED.into();
+                p.enabled = false;
+            }
         }
         self.groq_api_key = clean_key(&self.groq_api_key);
         self.azure_speech_key = clean_key(&self.azure_speech_key);
@@ -1352,7 +1361,7 @@ impl Default for Settings {
                 },
                 ProviderConfig {
                     id: ProviderId::Meta,
-                    label: "Meta Llama (free preview)".into(),
+                    label: META_CLOSED.into(),
                     base_url: "https://api.llama.com/compat/v1".into(),
                     // Meta's Llama 4: reads images, so it does screen tasks too.
                     model: "Llama-4-Maverick-17B-128E-Instruct-FP8".into(),
@@ -1561,6 +1570,20 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_closed_meta_api_is_switched_off_but_its_key_kept() {
+        let mut s = Settings::default();
+        let meta = s.providers.iter_mut().find(|p| p.id == ProviderId::Meta).expect("meta slot");
+        meta.enabled = true;
+        meta.label = "Meta Llama (free preview)".into();
+        meta.api_key = "LLM|fake".into();
+        s.heal();
+        let meta = s.providers.iter().find(|p| p.id == ProviderId::Meta).unwrap();
+        assert!(!meta.enabled);
+        assert_eq!(meta.label, META_CLOSED);
+        assert_eq!(meta.api_key, "LLM|fake", "the key stays");
+    }
 
     #[test]
     fn a_custom_brain_on_the_internet_is_a_cloud_brain() {

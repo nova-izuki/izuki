@@ -127,8 +127,10 @@ fn discover(providers: &[ProviderConfig]) -> HashMap<String, Vec<String>> {
         match p.id {
             ProviderId::Gemini => {
                 let root = base.split("/v1").next().unwrap_or(base).trim_end_matches('/');
-                let url = format!("{root}/v1beta/models?key={}&pageSize=200", p.api_key.trim());
-                if let Ok(v) = client.get(url).send().and_then(|r| r.json::<serde_json::Value>()) {
+                // The key in a header, never the address: an address turns up
+                // in error messages, logs and proxies.
+                let url = format!("{root}/v1beta/models?pageSize=200");
+                if let Ok(v) = client.get(url).header("x-goog-api-key", p.api_key.trim()).send().and_then(|r| r.json::<serde_json::Value>()) {
                     for m in v["models"].as_array().into_iter().flatten() {
                         let methods = m["supportedGenerationMethods"].as_array().map(|a| a.iter().any(|x| x == "generateContent")).unwrap_or(false);
                         let name = m["name"].as_str().unwrap_or("").trim_start_matches("models/").to_string();
@@ -483,6 +485,24 @@ fn short(m: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Listing Gemini's free models sends the key as a header, never in the address.
+    #[test]
+    fn the_gemini_key_never_goes_in_the_address() {
+        let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = srv.server_addr().to_ip().unwrap().port();
+        let seen = std::thread::spawn(move || {
+            let rq = srv.recv().unwrap();
+            let got = (rq.url().to_string(), rq.headers().iter().find(|h| h.field.equiv("x-goog-api-key")).map(|h| h.value.to_string()));
+            let _ = rq.respond(tiny_http::Response::from_string(r#"{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}]}"#));
+            got
+        });
+        let p = ProviderConfig { id: ProviderId::Gemini, label: "t".into(), base_url: format!("http://127.0.0.1:{port}/v1beta"), model: String::new(), api_key: "AIzaFAKEFAKEFAKE".into(), enabled: true };
+        let _ = discover(&[p]);
+        let (url, header) = seen.join().unwrap();
+        assert!(!url.contains("key=") && !url.contains("AIza"), "{url}");
+        assert_eq!(header.as_deref(), Some("AIzaFAKEFAKEFAKE"));
+    }
 
     #[test]
     fn two_busy_free_openrouter_models_mean_the_free_tier_is_swamped() {
