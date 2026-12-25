@@ -920,15 +920,18 @@ enum Pressed {
     Legacy,
 }
 
-/// The press shows it worked on the control itself: a switch flipped, an
-/// option chosen, a list opened or closed. A button or default action has
-/// nothing of its own to show, so it's never confirmed here.
+/// The press shows it worked on the control itself, read through the same
+/// pattern before and after: a switch moved to another state, an option now
+/// chosen, a list opened when it was shut (or shut when it was open). A state
+/// that couldn't be read either time confirms nothing. A button or default
+/// action has nothing of its own to show, so it's never confirmed here.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn press_confirmed(how: Pressed, own_changed: bool, now_selected: bool) -> bool {
-    match how {
-        Pressed::Toggle | Pressed::Expand => own_changed,
-        Pressed::Select => now_selected,
-        Pressed::Invoke | Pressed::Legacy => false,
+fn press_confirmed(how: Pressed, before: Option<&str>, after: Option<&str>) -> bool {
+    match (how, before, after) {
+        (Pressed::Toggle, Some(b), Some(a)) => a != b,
+        (Pressed::Select, _, Some(a)) => a == "true",
+        (Pressed::Expand, Some(b), Some(a)) => a == if b == "Expanded" { "Collapsed" } else { "Expanded" },
+        _ => false,
     }
 }
 
@@ -938,6 +941,20 @@ fn press_unconfirmed(label: &str, something_changed: bool) -> String {
         format!("pressed \"{label}\" in the background and the window changed, but nothing shows it was this press — take a fresh look to check before going on")
     } else {
         format!("pressed \"{label}\" in the background, but nothing in the app changed, so it may not have worked — take a fresh look before trying it again")
+    }
+}
+
+/// Said done only once the scroll position moved and every step went
+/// through; moved but a later step failed is part way, not done.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn scroll_outcome(before: Option<f64>, after: Option<f64>, failed: Option<String>) -> Result<&'static str, String> {
+    let moved = matches!((before, after), (Some(b), Some(a)) if (a - b).abs() > f64::EPSILON);
+    match (moved, failed) {
+        (true, None) => Ok("scrolled in the background, and it moved"),
+        (true, Some(e)) => Err(format!("scrolled part of the way in the background, then a step failed ({e}) — take a fresh look")),
+        (false, Some(e)) => Err(format!("scrolling in the background didn't go through ({e}) — take a fresh look")),
+        (false, None) if before.is_none() || after.is_none() => Err("scrolled in the background, but its position couldn't be read — take a fresh look".into()),
+        (false, None) => Err("scrolled in the background, but it didn't move (it may be at the end) — take a fresh look".into()),
     }
 }
 
@@ -955,7 +972,7 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
         UIExpandCollapsePattern, UIInvokePattern, UILegacyIAccessiblePattern, UIScrollPattern, UISelectionItemPattern,
         UITogglePattern, UIValuePattern,
     };
-    use uiautomation::types::{ExpandCollapseState, ScrollAmount};
+    use uiautomation::types::ScrollAmount;
     use uiautomation::UIAutomation;
     let a = UIAutomation::new().or_else(|_| UIAutomation::new_direct())?;
     let walker = a.get_control_view_walker()?;
@@ -1029,57 +1046,57 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             // as untouched (the brain keeps a Send remembered, and nothing
             // presses it again another way).
             let unsure = |e: uiautomation::Error| anyhow::anyhow!("{}pressing \"{label}\" in the background may have worked ({e}) — take a fresh look before trying it again", crate::ext::UNCONFIRMED);
-            // What the press should change: the control's own state (on/off,
-            // chosen, open), or something in its window or a new window of
-            // the same app (a dialog). Read before, compared after.
-            let own_state = |el: &uiautomation::UIElement| {
-                let toggle = el.get_pattern::<UITogglePattern>().ok().and_then(|p| p.get_toggle_state().ok()).map(|s| format!("{s:?}"));
-                let chosen = el.get_pattern::<UISelectionItemPattern>().ok().and_then(|p| p.is_selected().ok());
-                let open = el.get_pattern::<UIExpandCollapsePattern>().ok().and_then(|p| p.get_state().ok()).map(|s| format!("{s:?}"));
-                format!("{toggle:?}{chosen:?}{open:?}")
-            };
-            let pid = el.get_process_id().unwrap_or(0);
-            let print = || window_print(&a, &walker, &root, pid);
-            let (state_before, before) = (own_state(&el), print());
-            // Every press that errors may still have acted (`unsure`): never
-            // tried again another way. Only a control with none of these
-            // patterns comes back for the mouse.
-            let how = if let Ok(p) = el.get_pattern::<UIInvokePattern>() {
-                p.invoke().map_err(unsure)?;
+            // How it's pressed, and that pattern's own state, read before and
+            // after through the same pattern (None: it couldn't be read).
+            let how = if el.get_pattern::<UIInvokePattern>().is_ok() {
                 Pressed::Invoke
-            } else if let Ok(p) = el.get_pattern::<UITogglePattern>() {
-                p.toggle().map_err(unsure)?;
+            } else if el.get_pattern::<UITogglePattern>().is_ok() {
                 Pressed::Toggle
-            } else if let Ok(p) = el.get_pattern::<UISelectionItemPattern>() {
-                p.select().map_err(unsure)?;
+            } else if el.get_pattern::<UISelectionItemPattern>().is_ok() {
                 Pressed::Select
-            } else if let Ok(p) = el.get_pattern::<UIExpandCollapsePattern>() {
-                match p.get_state() {
-                    Ok(ExpandCollapseState::Expanded) => p.collapse(),
-                    _ => p.expand(),
-                }
-                .map_err(unsure)?;
+            } else if el.get_pattern::<UIExpandCollapsePattern>().is_ok() {
                 Pressed::Expand
-            } else if let Ok(p) = el.get_pattern::<UILegacyIAccessiblePattern>() {
-                p.do_default_action().map_err(unsure)?;
+            } else if el.get_pattern::<UILegacyIAccessiblePattern>().is_ok() {
                 Pressed::Legacy
             } else {
                 return Ok(None);
             };
-            let selected = || el.get_pattern::<UISelectionItemPattern>().ok().and_then(|p| p.is_selected().ok()).unwrap_or(false);
-            let (mut own_changed, mut app_changed) = (false, false);
+            let state_of = |el: &uiautomation::UIElement| -> Option<String> {
+                match how {
+                    Pressed::Toggle => el.get_pattern::<UITogglePattern>().ok()?.get_toggle_state().ok().map(|s| format!("{s:?}")),
+                    Pressed::Select => el.get_pattern::<UISelectionItemPattern>().ok()?.is_selected().ok().map(|s| s.to_string()),
+                    Pressed::Expand => el.get_pattern::<UIExpandCollapsePattern>().ok()?.get_state().ok().map(|s| format!("{s:?}")),
+                    Pressed::Invoke | Pressed::Legacy => None,
+                }
+            };
+            let pid = el.get_process_id().unwrap_or(0);
+            let print = || window_print(&a, &walker, &root, pid);
+            let (state_before, before) = (state_of(&el), print());
+            // Every press that errors may still have acted (`unsure`): never
+            // tried again another way.
+            match how {
+                Pressed::Invoke => el.get_pattern::<UIInvokePattern>().map_err(unsure)?.invoke().map_err(unsure)?,
+                Pressed::Toggle => el.get_pattern::<UITogglePattern>().map_err(unsure)?.toggle().map_err(unsure)?,
+                Pressed::Select => el.get_pattern::<UISelectionItemPattern>().map_err(unsure)?.select().map_err(unsure)?,
+                Pressed::Expand => {
+                    let p = el.get_pattern::<UIExpandCollapsePattern>().map_err(unsure)?;
+                    (if state_before.as_deref() == Some("Expanded") { p.collapse() } else { p.expand() }).map_err(unsure)?
+                }
+                Pressed::Legacy => el.get_pattern::<UILegacyIAccessiblePattern>().map_err(unsure)?.do_default_action().map_err(unsure)?,
+            }
+            let mut app_changed = false;
             for ms in [300u64, 700, 1500] {
                 std::thread::sleep(std::time::Duration::from_millis(ms));
-                own_changed = own_state(&el) != state_before;
                 app_changed = app_changed || print() != before;
-                if press_confirmed(how, own_changed, selected()) {
+                if press_confirmed(how, state_before.as_deref(), state_of(&el).as_deref()) {
                     return Ok(Some(format!("pressed \"{label}\" in the background, and it shows the change")));
                 }
             }
             // A button (Invoke) or a default action says nothing of its own;
             // something else in the window changing (a clock, a feed) proves
-            // nothing either. The next look decides, and it's never pressed twice.
-            Err(anyhow::anyhow!("{}{}", crate::ext::UNCONFIRMED, press_unconfirmed(&label, app_changed || own_changed)))
+            // nothing either, nor does a state that can't be read. The next
+            // look decides, and it's never pressed twice.
+            Err(anyhow::anyhow!("{}{}", crate::ext::UNCONFIRMED, press_unconfirmed(&label, app_changed)))
         }
         Behind::Type { name, identity, x, y, text } => {
             let takes_text = |el: &uiautomation::UIElement| el.get_pattern::<UIValuePattern>().is_ok_and(|p| !p.is_readonly().unwrap_or(true));
@@ -1091,10 +1108,14 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             if p.is_readonly().unwrap_or(true) {
                 return Ok(None);
             }
-            p.set_value(text)?;
+            // It may have gone in even when it errors: never typed again another way.
+            let into = el.get_name().unwrap_or_default();
+            p.set_value(text).map_err(|e| anyhow::anyhow!("{}setting \"{into}\" in the background may have worked ({e}) — take a fresh look", crate::ext::UNCONFIRMED))?;
             // Read back: the box itself says what it holds now, and it must be
-            // exactly that (set_value replaces the whole box).
-            let shown = p.get_value().unwrap_or_default();
+            // exactly that (set_value replaces the whole box). Unreadable is unknown.
+            let shown = p
+                .get_value()
+                .map_err(|e| anyhow::anyhow!("{}set \"{into}\" in the background, but couldn't read it back ({e}) — take a fresh look", crate::ext::UNCONFIRMED))?;
             if !shows_exactly(&shown, text) {
                 return Err(anyhow::anyhow!(
                     "typed_mismatch: typed into \"{}\" in the background, but it shows \"{}\"",
@@ -1123,11 +1144,9 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
                     break;
                 }
             }
-            // Said done only once its scroll position really moved.
-            match (before, place()) {
-                (Some(b), Some(now)) if (now - b).abs() > f64::EPSILON => Ok(Some("scrolled in the background, and it moved".into())),
-                _ if failed.is_some() => Err(anyhow::anyhow!("{}scrolling in the background didn't go through ({}) — take a fresh look", crate::ext::UNCONFIRMED, failed.map(|e| e.to_string()).unwrap_or_default())),
-                _ => Err(anyhow::anyhow!("{}scrolled in the background, but it didn't move (it may be at the end) — take a fresh look", crate::ext::UNCONFIRMED)),
+            match scroll_outcome(before, place(), failed.map(|e| e.to_string())) {
+                Ok(done) => Ok(Some(done.into())),
+                Err(why) => Err(anyhow::anyhow!("{}{why}", crate::ext::UNCONFIRMED)),
             }
         }
     }
@@ -3554,19 +3573,25 @@ mod follow_tests {
 
 #[cfg(test)]
 mod press_outcome_tests {
-    use super::{press_confirmed, press_unconfirmed, shows_exactly, Pressed};
+    use super::{press_confirmed, press_unconfirmed, scroll_outcome, shows_exactly, Pressed};
 
     /// A background press is "done" only when the control itself shows it:
     /// a window that changed somewhere else proves nothing.
     #[test]
     fn a_press_is_confirmed_only_by_its_own_control() {
-        assert!(press_confirmed(Pressed::Toggle, true, false));
-        assert!(!press_confirmed(Pressed::Toggle, false, false));
-        assert!(press_confirmed(Pressed::Expand, true, false));
-        assert!(press_confirmed(Pressed::Select, false, true));
-        assert!(!press_confirmed(Pressed::Select, true, false), "something changed, but it isn't chosen");
+        assert!(press_confirmed(Pressed::Toggle, Some("Off"), Some("On")));
+        assert!(!press_confirmed(Pressed::Toggle, Some("Off"), Some("Off")));
+        assert!(!press_confirmed(Pressed::Toggle, Some("Off"), None), "unreadable after (gone): not a flip");
+        assert!(!press_confirmed(Pressed::Toggle, None, Some("On")), "unreadable before: nothing to compare");
+        assert!(press_confirmed(Pressed::Expand, Some("Collapsed"), Some("Expanded")));
+        assert!(press_confirmed(Pressed::Expand, Some("Expanded"), Some("Collapsed")));
+        assert!(!press_confirmed(Pressed::Expand, Some("Collapsed"), Some("PartiallyExpanded")), "not the intended change");
+        assert!(!press_confirmed(Pressed::Expand, Some("Collapsed"), None));
+        assert!(press_confirmed(Pressed::Select, Some("false"), Some("true")));
+        assert!(!press_confirmed(Pressed::Select, Some("false"), Some("false")), "something else changed, but it isn't chosen");
+        assert!(!press_confirmed(Pressed::Select, Some("false"), None));
         for how in [Pressed::Invoke, Pressed::Legacy] {
-            assert!(!press_confirmed(how, true, true), "{how:?}: a button shows nothing of its own");
+            assert!(!press_confirmed(how, Some("x"), Some("y")), "{how:?}: a button shows nothing of its own");
         }
         assert!(press_unconfirmed("Send", true).contains("nothing shows it was this press"));
         assert!(press_unconfirmed("Send", false).contains("nothing in the app changed"));
@@ -3577,5 +3602,15 @@ mod press_outcome_tests {
         assert!(shows_exactly("Hello Sam", "Hello Sam"));
         assert!(!shows_exactly("hello sam", "Hello Sam"), "case counts");
         assert!(!shows_exactly("Re: Hello Sam and more", "Hello Sam"), "a box that only contains it isn't it");
+        assert!(!shows_exactly("", "Hello Sam"), "an empty read-back is not the text");
+    }
+
+    #[test]
+    fn a_scroll_is_done_only_when_it_moved_and_nothing_failed() {
+        assert!(scroll_outcome(Some(0.0), Some(20.0), None).is_ok());
+        assert!(scroll_outcome(Some(0.0), Some(20.0), Some("E_FAIL".into())).unwrap_err().contains("part of the way"));
+        assert!(scroll_outcome(Some(0.0), Some(0.0), Some("E_FAIL".into())).unwrap_err().contains("didn't go through"));
+        assert!(scroll_outcome(None, None, None).unwrap_err().contains("couldn't be read"));
+        assert!(scroll_outcome(Some(100.0), Some(100.0), None).unwrap_err().contains("at the end"));
     }
 }
