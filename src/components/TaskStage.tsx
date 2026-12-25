@@ -74,8 +74,9 @@ export function workingNow(status: StatusEvent | null): boolean {
  */
 export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
   const settings = useIzuki((s) => s.settings);
-  const workMode = settings.execution_mode;
-  const workModeLabel = workMode === "background" ? "Focus Lock" : "Focus";
+  // Settings choice, not a live signal: the backend does not report which mode a running task actually uses.
+  const preferredMode = settings.execution_mode;
+  const preferredLabel = preferredMode === "background" ? "Focus Lock" : "Focus";
   const [status, setStatus] = useState<StatusEvent | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [total, setTotal] = useState(0);
@@ -431,15 +432,11 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
               </span>
               <span
                 className="izk-task-mode"
-                data-mode={workMode}
-                title={
-                  workMode === "background"
-                    ? "Focus Lock: Izuki works through the page or the app itself; your mouse, keys and window stay yours."
-                    : "Focus: Izuki works on screen with you watching; your mouse stays yours while it thinks."
-                }
+                data-mode={preferredMode}
+                title={`Preferred mode in Settings: ${preferredLabel}. This chip shows your choice, not the mode a running task is using.`}
               >
-                {workMode === "background" ? <ShieldCheck size={9} aria-hidden /> : workMode === "focus" ? <Eye size={9} aria-hidden /> : null}
-                {workModeLabel}
+                {preferredMode === "background" ? <ShieldCheck size={9} aria-hidden /> : preferredMode === "focus" ? <Eye size={9} aria-hidden /> : null}
+                Preferred: {preferredLabel}
               </span>
               <button
                 type="button"
@@ -579,9 +576,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
             <p className="izk-task-foot">
               {finished
                 ? "This closes by itself in 30 seconds."
-                : workMode === "background"
-                  ? "Focus Lock is on: your mouse, keys and window stay yours. Move your mouse anytime to take over · drag the top to move this."
-                  : "Move your mouse anytime to take over. Drag the top to move this, or the corner to resize it."}
+                : "Move your mouse anytime to take over · drag the top to move this, or the corner to resize it."}
             </p>
           </motion.section>
         )}

@@ -311,7 +311,7 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             )}
             <h2 className="text-[16px] font-bold text-izk-ink">{brain ? "Get Izuki connected" : "How should Izuki think?"}</h2>
             <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">
-              {brain ? "Everything Izuki can connect to, in one place. All free — tap a button, copy the key on the page that opens, and come back. Izuki picks it up by itself, and nothing is switched on unless you choose it." : "Izuki needs an AI to think with. Pick one; both are free."}
+              {brain ? "Everything Izuki can connect to, in one place. Each service has its own plan and limits — tap a button, copy the key on the page that opens, and come back. Izuki picks it up by itself, and nothing is switched on unless you choose it." : "Izuki needs an AI to think with. Pick one; both are free."}
             </p>
             {brain && <div className="mt-2 flex items-center gap-2">
               <div className="izk-setup-progress h-[6px] flex-1 overflow-hidden rounded-full bg-white/8">

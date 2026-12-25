@@ -109,12 +109,12 @@ export function EasySettings() {
         value={settings.execution_mode}
         onChange={(v) => set({ execution_mode: v as Settings["execution_mode"] })}
         options={[
-          ["background", "Focus Lock: works in the background; your mouse, keys and window stay yours"],
-          ["focus", "Focus: watch each step on screen; your mouse stays yours while it thinks"],
+          ["background", "Focus Lock: stays in the background when it can"],
+          ["focus", "Focus: watch each step on screen"],
         ]}
       >
         <p className="text-[11px] leading-snug text-izk-muted">
-          Focus Lock is the quiet one: Izuki uses the page or the app's own controls and asks you to switch to Focus if a step needs the screen.
+          Focus Lock is the quiet one: Izuki works through the page or the app's own controls when it can. A step with no background route may still use the screen.
         </p>
       </Choice>
       <Choice
