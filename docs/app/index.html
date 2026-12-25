@@ -3720,7 +3720,7 @@
     const s = String(said || "");
     if (WRITE_RE.test(s)) return false;
     const t = " " + s.toLowerCase() + " ";
-    return ACCOUNT_NOUNS.some((k) => new RegExp("\\b" + k + "\\b").test(t)) || ACCOUNT_ACTIONS.some((k) => t.includes(k)) || !!globalThis.izukiApps?.repliesAsk?.test(s) || !!globalThis.izukiApps?.fromAsk?.(s);
+    return ACCOUNT_NOUNS.some((k) => new RegExp("\\b" + k + "\\b").test(t)) || ACCOUNT_ACTIONS.some((k) => t.includes(k)) || !!globalThis.izukiApps?.repliesAsk?.test(s) || !!globalThis.izukiApps?.fromAsk?.(s) || !!globalThis.izukiApps?.owedAsk?.(s);
   };
 
   /**
@@ -3790,6 +3790,8 @@
     if (wantsWebRead(said)) return havePc ? "pc" : "web-unavailable";
     if (phoneTarget(said)) return pcTarget(said) ? "clarify" : "phone";
     if (wantsReminder(said)) return havePc ? "pc" : "chat";
+    // "Every morning check who's waiting on me" is a routine: the PC sets those up.
+    if (globalThis.izukiApps?.owedLater?.(said)) return havePc ? "pc" : "chat";
     // A window placement names an app ("maximize Discord") but is about the
     // PC's screen, not the Discord account: it goes to the PC first.
     if (havePc && wantsPcStyle(said)) return "pc";
