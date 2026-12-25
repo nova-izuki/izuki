@@ -6431,7 +6431,7 @@ fn run_task(
         // A click that couldn't happen (something on top, a greyed-out
         // button) isn't the end: tell the brain, and it deals with it.
         let snag = STEP_SNAG.lock().take();
-        if let Some(why) = snag.as_deref().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)) {
+        if let Some(why) = snag.as_deref().filter(|w| uncertain_dispatch(w)) {
             *PENDING_UNCONFIRMED.lock() = Some(why.to_string());
         }
         retrying = snag.as_deref().is_some_and(|why| why.starts_with("target_changed:")
@@ -7764,13 +7764,43 @@ const MAYBE_DONE: &str = "MAY ALREADY HAVE HAPPENED, NOT CONFIRMED: ";
 
 /// The done list to save: an unconfirmed step first (the list is capped from
 /// the end), marked so it's never read as done or as not done.
-fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String> {
-    if let Some(why) = pending.map(str::trim).filter(|w| !w.is_empty()) {
-        let why = why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim();
-        done.retain(|l| !l.starts_with(MAYBE_DONE));
-        done.insert(0, format!("{MAYBE_DONE}{}", why.chars().take(300).collect::<String>()));
+/// Every step whose result is still unknown stays marked, each once: the
+/// task's held step, the one in flight, any carried from an earlier stop.
+fn with_unconfirmed(mut done: Vec<String>, pending: &[Option<&str>]) -> Vec<String> {
+    let mut marks: Vec<String> = Vec::new();
+    for why in pending.iter().flatten().map(|w| w.trim()).filter(|w| !w.is_empty()) {
+        let line = format!("{MAYBE_DONE}{}", why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim().chars().take(300).collect::<String>());
+        if !marks.contains(&line) {
+            marks.push(line);
+        }
     }
-    done
+    for line in done.iter().filter(|l| l.starts_with(MAYBE_DONE)) {
+        if !marks.contains(line) {
+            marks.push(line.clone());
+        }
+    }
+    done.retain(|l| !l.starts_with(MAYBE_DONE));
+    marks.extend(done);
+    marks
+}
+
+/// The last step's failure, if it came after the step was sent.
+fn snag_unsure() -> Option<String> {
+    STEP_SNAG.lock().clone().filter(|w| uncertain_dispatch(w))
+}
+
+/// What a running checkpoint saves: written ahead of `about_to`, and with
+/// the task's held step every time, so a later round that only looked never
+/// drops it.
+fn running_save(done: &[String], about_to: Option<&str>) -> Vec<String> {
+    let (held, snag) = (unsure_sent(), snag_unsure());
+    with_unconfirmed(done.to_vec(), &[held.as_deref(), about_to, snag.as_deref()])
+}
+
+/// What a stop saves for "keep going": the same marks.
+fn stop_save(done: Vec<String>) -> Vec<String> {
+    let (held, pending, snag) = (unsure_sent(), PENDING_UNCONFIRMED.lock().take(), snag_unsure());
+    with_unconfirmed(done, &[held.as_deref(), pending.as_deref(), snag.as_deref()])
 }
 
 /// What a resumed task is told before its first look, when it stopped with a
@@ -7796,8 +7826,7 @@ fn checkpoint_running(dir: &std::path::Path, objective: &str, done: &[String], a
     if !alive() {
         return;
     }
-    let unsure = about_to.map(str::to_string).or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
-    if let Err(error) = crate::resume::save(dir, objective, &with_unconfirmed(done.to_vec(), unsure.as_deref())) {
+    if let Err(error) = crate::resume::save(dir, objective, &running_save(done, about_to)) {
         eprintln!("[agent] couldn't save the running checkpoint: {error}");
     }
     // Stopped while it was being written: Stop already forgot this task.
@@ -7839,8 +7868,7 @@ fn ledger_ended_normally(ledger: &RunLedger, panicking: bool, stop_saves: u64, t
 /// A task stopped partway: kept (with when) for "keep going".
 fn set_unfinished(task: (String, Vec<String>)) {
     STOP_SAVES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let pending = PENDING_UNCONFIRMED.lock().take().or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
-    let task = (task.0, with_unconfirmed(task.1, pending.as_deref()));
+    let task = (task.0, stop_save(task.1));
     if let Err(error) = crate::resume::save(&crate::store::data_dir(), &task.0, &task.1) {
         eprintln!("[agent] couldn't save the keep-going checkpoint: {error}");
     }
@@ -9830,7 +9858,7 @@ mod ledger_tests {
     #[test]
     fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {
         let done = vec!["Opened Gmail".to_string(); 70];
-        let saved = with_unconfirmed(done, Some("unconfirmed: clicked Send, but the page didn't confirm in time"));
+        let saved = with_unconfirmed(done, &[Some("unconfirmed: clicked Send, but the page didn't confirm in time")]);
         assert!(saved[0].starts_with(MAYBE_DONE) && saved[0].ends_with("clicked Send, but the page didn't confirm in time"), "first, so the 64-item cap never drops it");
         // Through the real checkpoint file, as after a restart.
         let dir = std::env::temp_dir().join(format!("izuki-ledger-{}", std::process::id()));
@@ -9840,11 +9868,14 @@ mod ledger_tests {
         let note = resume_note(&back.done).expect("a resumed task is told");
         assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
         assert!(!note.contains("  "), "one sentence, no runs of spaces: {note}");
-        // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
+        // Nothing unconfirmed: nothing extra. An older unknown is kept beside a
+        // newer one (neither was resolved), and the same one isn't doubled.
         assert!(resume_note(&["Opened Gmail".into()]).is_none());
-        let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
-        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
-        assert_eq!(with_unconfirmed(vec!["a".into()], None), vec!["a".to_string()]);
+        let twice = with_unconfirmed(saved.clone(), &[Some("unconfirmed: typed the address")]);
+        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 2);
+        let again = with_unconfirmed(saved, &[Some("unconfirmed: clicked Send, but the page didn't confirm in time")]);
+        assert_eq!(again.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
+        assert_eq!(with_unconfirmed(vec!["a".into()], &[None]), vec!["a".to_string()]);
     }
 
     #[test]
@@ -9897,6 +9928,86 @@ mod ledger_tests {
         assert_eq!(saved.done, vec![format!("{MAYBE_DONE}Click + (Add box)"), "Click + (Add box)".to_string()]);
         let note = resume_note(&saved.done).expect("told to check first");
         assert!(note.contains("Click + (Add box)") && note.contains("do NOT do it again"), "{note}");
+    }
+
+    fn unknown_send() -> crate::model::ActionStep {
+        serde_json::from_value(serde_json::json!({ "action": "click", "x": 40, "y": 40, "snapped_to": "Send" })).unwrap()
+    }
+
+    /// A step's result is unknown; later rounds only look, one more step is
+    /// in flight, then the task stops. Every save through the real checkpoint
+    /// file still names the unknown step, and the next run (a fresh thread,
+    /// as after a restart) resumed with a bare "keep going" starts held.
+    #[test]
+    fn an_unknown_result_survives_later_rounds_stops_and_a_restart() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-sticky-{}", std::process::id()));
+        let _ = crate::resume::clear(&dir);
+        let alive = || true;
+        super::clear_replan_state();
+        super::note_unsure(&unknown_send());
+        // A later round that only looked: nothing in flight, no snag.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], None, &alive);
+        let saved = crate::resume::load(&dir).expect("saved");
+        assert!(saved.done[0].starts_with(MAYBE_DONE) && saved.done[0].contains("Send"), "{:?}", saved.done);
+        // Another step in flight: both are marked.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Scroll down"), &alive);
+        let saved = crate::resume::load(&dir).unwrap();
+        assert_eq!(saved.done.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 2, "{:?}", saved.done);
+        // The stop's own save keeps it too.
+        crate::resume::save(&dir, "Email Sam the report", &super::stop_save(vec!["Opened Gmail".into()])).unwrap();
+        let stopped = crate::resume::load(&dir).unwrap();
+        assert!(stopped.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")), "{:?}", stopped.done);
+        super::clear_replan_state();
+        // The next run, on another thread: nothing in memory, only the file.
+        let done = stopped.done.clone();
+        let held = std::thread::spawn(move || {
+            assert!(super::held_by_unsure(crate::model::Intent::Click).is_none(), "a fresh run starts clear");
+            super::hold_after_unsure(&done);
+            (super::held_by_unsure(crate::model::Intent::Auto), super::held_by_unsure(crate::model::Intent::Scroll))
+        })
+        .join()
+        .unwrap();
+        assert!(held.0.is_some_and(|w| w.contains("Send")), "resumed held");
+        assert!(held.1.is_none(), "looking still works");
+        // Resumed, still unresolved, and it stops again: the mark is carried, once.
+        let again = super::with_unconfirmed(stopped.done.clone(), &[None]);
+        assert_eq!(again.iter().filter(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")).count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "child process for an_unknown_result_survives_a_real_process_kill"]
+    fn note_an_unknown_look_again_then_die() {
+        let dir = std::path::PathBuf::from(std::env::var("IZUKI_LEDGER_STICKY_DIR").expect("the parent sets the folder"));
+        super::clear_replan_state();
+        super::note_unsure(&unknown_send());
+        // A later round that only looked writes its checkpoint, then the process dies.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], None, &|| true);
+        std::process::abort();
+    }
+
+    /// A real process notes an unknown result, writes a later read-only
+    /// round's checkpoint and is killed; the next process resumes held.
+    #[test]
+    fn an_unknown_result_survives_a_real_process_kill() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-sticky-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "brain::ledger_tests::note_an_unknown_look_again_then_die", "--ignored", "--nocapture"])
+            .env("IZUKI_LEDGER_STICKY_DIR", &dir)
+            .output()
+            .expect("spawn the child process");
+        assert!(!child.status.success(), "the child must die mid-task");
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlives the process");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(saved.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")), "{:?}", saved.done);
+        let held = std::thread::spawn(move || {
+            super::hold_after_unsure(&saved.done);
+            super::held_by_unsure(crate::model::Intent::Type)
+        })
+        .join()
+        .unwrap();
+        assert!(held.is_some(), "the next process starts held");
     }
 
     #[test]
