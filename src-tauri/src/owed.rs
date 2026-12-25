@@ -124,12 +124,15 @@ pub fn say(inbox: &Found, sent: &Found) -> String {
     let (list, unsure) = owed(&mails, &sent.mails, &checked, &sent.more_in);
     let people = mails.iter().filter(|m| !automated(m)).count();
     let mut out = if list.is_empty() {
-        if people == 0 {
-            format!("No emails from people in your inbox in the last two weeks, so nobody's waiting on you (checked {scope} at {}).", inbox.at)
+        // Some couldn't be checked, or there was more inbox mail than was
+        // read: only what was read is spoken for, even when none of it was
+        // from a person.
+        if (unsure > 0 || inbox.more) && people == 0 {
+            format!("I found no emails from people among the ones I could check, so I can't say for sure nobody's waiting on you (checked {scope} at {}).", inbox.at)
         } else if unsure > 0 || inbox.more {
-            // Some couldn't be checked, or there was more inbox mail than was
-            // read: "you've answered every email" isn't known.
             format!("I found nobody waiting on a reply among the emails I could check (checked {scope} at {}).", inbox.at)
+        } else if people == 0 {
+            format!("No emails from people in your inbox in the last two weeks, so nobody's waiting on you (checked {scope} at {}).", inbox.at)
         } else {
             format!("Nobody's waiting on a reply: you've answered every email from a person in your inbox from the last two weeks (checked {scope} at {}).", inbox.at)
         }
@@ -314,12 +317,13 @@ mod tests {
         for s in [
             "every morning check who's waiting on me", "every weekday at 8am tell me who I need to reply to", "every hour check who's waiting on me",
             "hourly check who's waiting on me", "on weekdays at 8 check who's waiting on me", "every friday tell me who I need to reply to",
+            "every  hour check who's waiting on me", "every mondays at 9 tell me who I need to reply to", "on weekdays at 8 a.m. check who's waiting on me",
         ] {
             assert!(asked(s) && crate::routines::scheduled(s), "{s}");
             assert_eq!(answer(s), None, "{s}");
         }
         // Asked for now: no schedule, or a question.
-        for s in ["who's waiting on me", "who's waiting on me on weekdays"] {
+        for s in ["who's waiting on me", "who's waiting on me on weekdays", "on weekdays at noon check who's waiting on me"] {
             assert!(asked(s) && !crate::routines::scheduled(s), "{s}");
         }
     }
@@ -344,5 +348,12 @@ mod tests {
         let s = say(&found(a, inbox.clone(), true), &found(a, vec![m(a, "t1", "me", "Re", 200, &["SENT"])], false));
         assert!(s.starts_with("I found nobody waiting on a reply among the emails I could check"), "{s}");
         assert!(s.contains("I read the newest 15"), "{s}");
+        // A cut inbox with nothing but automated mail in it: never "nobody's waiting".
+        let robots = vec![m(a, "t3", "Shop <no-reply@shop.com>", "Your order", 300, &["INBOX"])];
+        for part in [vec![], robots] {
+            let s = say(&found(a, part, true), &found(a, vec![], false));
+            assert!(s.starts_with("I found no emails from people among the ones I could check"), "{s}");
+            assert!(!s.contains("so nobody's waiting on you"), "{s}");
+        }
     }
 }

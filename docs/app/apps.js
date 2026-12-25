@@ -811,14 +811,16 @@
   const OWED_NOT_THIS = ["remind", "draft", "write", "send", "compose", "forward", "to me", "to my email", "to my emails"];
   /** A routine the PC sets up, by the same words as routines.rs parse: "every hour", "hourly",
       "every weekday", "every morning", "daily", "every friday", or a time with "on weekdays". */
-  const OWED_EVERY = /\b(?:every|each) hour\b|\bhourly\b|\bevery (?:weekday|work ?day|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+  const OWED_EVERY = /\b(?:every|each) hour\b|\bhourly\b|\bevery (?:weekday|work ?day|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?\b/i;
   const OWED_DAILY = /\b(?:every|each) (?:day|morning|afternoon|evening|night)\b|\bdaily\b/i;
-  const OWED_TIME = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat \d{1,2}(?::\d{2})?\b|\b(?:noon|midnight)\b/i;
+  // Like routines.rs time_in: a number with am/pm (or a.m./p.m.), or "at 8". "Noon" isn't a time there.
+  const OWED_TIME = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat \d{1,2}(?::\d{2})?\b/i;
   const OWED_ON = /\bon (?:weekdays|workdays|weekends|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/i;
   /** routines.rs leaves a question ("what…", "who…") to be answered now. */
   const OWED_QUESTION = /^\s*(?:what|when|where|which|who|why|how|does|is|are)\s/i;
   function owedSchedule(said) {
-    const s = String(said || "");
+    // Read the way routines.rs reads it: one space between words, "a.m." as "am".
+    const s = String(said || "").toLowerCase().replace(/[,!?]/g, " ").replace(/\b([ap])\.m\.?/g, "$1m").replace(/\s+/g, " ").trim();
     if (OWED_QUESTION.test(s)) return false;
     return OWED_EVERY.test(s) || OWED_DAILY.test(s) || (OWED_TIME.test(s) && OWED_ON.test(s));
   }

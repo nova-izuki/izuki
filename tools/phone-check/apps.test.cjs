@@ -346,11 +346,12 @@ async function integration() {
       "reply to sam", "has anyone replied to my email", "I'm waiting for mechanic to call, which emails came",
       "set a reminder: what emails should I answer?", "every morning check who's waiting on me"]) is("not this: " + said, T.owedAsk(said), false);
     for (const said of ["every morning check who's waiting on me", "every hour check who's waiting on me", "hourly check who's waiting on me",
-      "on weekdays at 8 check who's waiting on me", "every weekday at 8am tell me who I need to reply to", "every friday tell me who I need to reply to"]) {
+      "on weekdays at 8 check who's waiting on me", "every weekday at 8am tell me who I need to reply to", "every friday tell me who I need to reply to",
+      "every  hour check who's waiting on me", "every mondays at 9 tell me who I need to reply to", "on weekdays at 8 a.m. check who's waiting on me"]) {
       is("a routine to set up: " + said, T.owedLater(said), true);
       is("not asked for now: " + said, T.owedAsk(said), false);
     }
-    for (const said of ["who's waiting on me", "who's waiting on me on weekdays"]) {
+    for (const said of ["who's waiting on me", "who's waiting on me on weekdays", "on weekdays at noon check who's waiting on me"]) {
       is("asked for now: " + said, T.owedAsk(said), true);
       is("not a routine: " + said, T.owedLater(said), false);
     }
