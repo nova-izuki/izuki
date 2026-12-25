@@ -130,7 +130,9 @@ fn discover(providers: &[ProviderConfig]) -> HashMap<String, Vec<String>> {
                 // The key in a header, never the address: an address turns up
                 // in error messages, logs and proxies.
                 let url = format!("{root}/v1beta/models?pageSize=200");
-                if let Ok(v) = client.get(url).header("x-goog-api-key", p.api_key.trim()).send().and_then(|r| r.json::<serde_json::Value>()) {
+                let Ok(mut key) = reqwest::header::HeaderValue::from_str(p.api_key.trim()) else { continue };
+                key.set_sensitive(true);
+                if let Ok(v) = client.get(url).header("x-goog-api-key", key).send().and_then(|r| r.json::<serde_json::Value>()) {
                     for m in v["models"].as_array().into_iter().flatten() {
                         let methods = m["supportedGenerationMethods"].as_array().map(|a| a.iter().any(|x| x == "generateContent")).unwrap_or(false);
                         let name = m["name"].as_str().unwrap_or("").trim_start_matches("models/").to_string();
@@ -492,7 +494,7 @@ mod tests {
         let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let port = srv.server_addr().to_ip().unwrap().port();
         let seen = std::thread::spawn(move || {
-            let rq = srv.recv().unwrap();
+            let rq = srv.recv_timeout(Duration::from_secs(20)).unwrap().expect("the model list was asked for");
             let got = (rq.url().to_string(), rq.headers().iter().find(|h| h.field.equiv("x-goog-api-key")).map(|h| h.value.to_string()));
             let _ = rq.respond(tiny_http::Response::from_string(r#"{"models":[{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}]}"#));
             got
@@ -502,6 +504,36 @@ mod tests {
         let (url, header) = seen.join().unwrap();
         assert!(!url.contains("key=") && !url.contains("AIza"), "{url}");
         assert_eq!(header.as_deref(), Some("AIzaFAKEFAKEFAKE"));
+    }
+
+    /// A redirect may move within Gemini's own origin, but the key header
+    /// never follows one to another origin (here: another port on this PC).
+    #[test]
+    fn the_gemini_key_never_follows_a_redirect_to_another_origin() {
+        let key_of = |rq: &tiny_http::Request| rq.headers().iter().find(|h| h.field.equiv("x-goog-api-key")).map(|h| h.value.to_string());
+        let (home, away) = (tiny_http::Server::http("127.0.0.1:0").unwrap(), tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let (hp, ap) = (home.server_addr().to_ip().unwrap().port(), away.server_addr().to_ip().unwrap().port());
+        let moved = |to: String| tiny_http::Response::empty(307).with_header(tiny_http::Header::from_bytes("Location", to).unwrap());
+        let home_saw = std::thread::spawn(move || {
+            let mut keys = Vec::new();
+            for to in [format!("http://127.0.0.1:{hp}/v1beta/moved"), format!("http://127.0.0.1:{ap}/v1beta/models")] {
+                let Ok(Some(rq)) = home.recv_timeout(Duration::from_secs(20)) else { break };
+                keys.push(key_of(&rq));
+                let _ = rq.respond(moved(to));
+            }
+            keys
+        });
+        let away_saw = std::thread::spawn(move || {
+            let rq = away.recv_timeout(Duration::from_secs(5)).unwrap()?;
+            let key = key_of(&rq);
+            let _ = rq.respond(tiny_http::Response::from_string("{}"));
+            Some(key)
+        });
+        let p = ProviderConfig { id: ProviderId::Gemini, label: "t".into(), base_url: format!("http://127.0.0.1:{hp}/v1beta"), model: String::new(), api_key: "AIzaFAKEFAKEFAKE".into(), enabled: true };
+        assert!(discover(&[p]).is_empty());
+        let fake = Some("AIzaFAKEFAKEFAKE".to_string());
+        assert_eq!(home_saw.join().unwrap(), vec![fake.clone(), fake], "followed within the same origin, key and all");
+        assert_eq!(away_saw.join().unwrap(), None, "the other origin was never asked");
     }
 
     #[test]

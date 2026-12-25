@@ -76,6 +76,18 @@ impl ProviderId {
 /// Meta retired its Llama API public preview on 2026-07-06.
 pub const META_CLOSED: &str = "Meta Llama API (closed by Meta in July 2026)";
 
+/// What Izuki says when something still asks for Meta's closed API.
+pub const META_GONE: &str = "Meta closed its Llama API in July 2026, so Izuki doesn't ask it any more. Your saved key is kept. Pick another brain in Settings → Izuki's brain.";
+
+/// Refuse, before anything is sent, a provider whose service has closed.
+/// Nothing is switched to another (possibly paid) brain behind your back.
+pub fn check_open(cfg: &ProviderConfig) -> anyhow::Result<()> {
+    if cfg.id == ProviderId::Meta {
+        anyhow::bail!("{META_GONE}");
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderConfig {
     pub id: ProviderId,
@@ -1583,6 +1595,22 @@ mod tests {
         assert!(!meta.enabled);
         assert_eq!(meta.label, META_CLOSED);
         assert_eq!(meta.api_key, "LLM|fake", "the key stays");
+    }
+
+    /// Even switched back on, the closed Meta API is never asked: a test,
+    /// a chat and a probe all refuse in plain words before anything is sent.
+    #[test]
+    fn the_closed_meta_api_is_refused_before_anything_is_sent() {
+        let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = srv.server_addr().to_ip().unwrap().port();
+        let mut meta = Settings::default().providers.into_iter().find(|p| p.id == ProviderId::Meta).unwrap();
+        (meta.enabled, meta.api_key, meta.base_url) = (true, "LLM|fake".into(), format!("http://127.0.0.1:{port}/v1"));
+        let probed = crate::vision::probe(&meta).unwrap_err().to_string();
+        let chatted = crate::chat::stream_one(&meta, &[], &|| false, &|_| {}).unwrap_err().to_string();
+        assert_eq!(probed, META_GONE);
+        assert_eq!(chatted, META_GONE);
+        assert!(!META_GONE.contains("LLM|fake"));
+        assert!(srv.recv_timeout(std::time::Duration::from_millis(300)).unwrap().is_none(), "nothing reached the server");
     }
 
     #[test]
