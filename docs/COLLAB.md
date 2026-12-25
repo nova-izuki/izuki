@@ -882,6 +882,17 @@ The owner asked to fix more bugs and make the screen features (Recall/screen mem
 
 Freebuff did not merge, bump versions or edit Claude's lane.
 
+## Freebuff — Inner pages join the deep-space look (2026-12-25, `freebuff/site-inner-space`, issue #460)
+
+The homepage's night-sky look (PR #458) now runs across the rest of the site. A single new stylesheet, `docs/shared/space-pages.css`, is linked last on the companion, help, screenshots, privacy, security, terms, links, two browser-extension pages and `404.html`. No copy, layout, scripts or motion were added.
+
+- **Deep sky and pearl ink.** Every page gets the same near-black navy sky, still star dots, pearl headings and ice-blue accents. The older violet/teal buttons, glow rings, equalizer bars and drifting backgrounds give way to pearl primary buttons, quiet glass panels and still decoration.
+- **Still by design.** The stylesheet adds no animation. It stops the companion equalizer pulse, the shine sweep and the links-page background drift, and turns off transitions and animations under reduced-motion.
+- **Fixed in visual review.** The navbar button rule skips the links page's `<nav class="links">`, so ordinary link cards stay dark glass and only "Download Izuki for Windows" is pearl.
+- **Hover and focus contrast (Dot's 11:30 review).** The dark hover/focus fill now skips the primary card (`.link:not(.main)`), and the pearl gradient is restored on the primary download card for hover, focus-visible and active, with dark ink and a 2 px ice focus ring. Headless Chrome at 1440 and 390: main label 12.1:1 at rest and 13.6:1 on hover/focus; small line 6.1:1 and 6.5:1; other cards keep the dark fill.
+- **Checks.** `node tools/encoding-check.cjs` (862 files), `node tools/site-check.cjs` (10 pages, 28 images), `node tools/html-check.cjs` on each changed page, `git diff --check`, headless Chrome screenshots at 1440 and 390 wide of every changed page (no sideways scroll, no console errors), and a CDP hover/focus contrast check on the links page (11/11 pass).
+
+Freebuff did not merge, bump versions or touch the app, backend or release files.
 ## Freebuff — Website: interactive space hero and richer graphics (2026-12-23, `freebuff/site-space-graphics`, issue #457)
 
 Owner feedback: the homepage looked too basic and the space backdrop was gone. A final style layer (`#space-atelier`) after `#studio-glass` in `docs/index.html` and a new sky canvas behind the hero restore the night-sky look without changing any words, links, features or existing scripts.
