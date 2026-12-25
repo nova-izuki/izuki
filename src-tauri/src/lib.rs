@@ -118,6 +118,13 @@ pub mod approvals;
 mod approval_qa;
 #[cfg(test)]
 mod fix_qa;
+// The reviewed action-graph contract and its durable host ledger: built for
+// tests only, never wired into the app until the live adapter proof.
+#[cfg(test)]
+#[allow(dead_code)] // kept byte-for-byte as reviewed (sha256 3dd34c89…)
+mod action_graph;
+#[cfg(test)]
+mod effect_ledger;
 pub mod touch;
 pub mod vitals;
 pub mod dawctl;
