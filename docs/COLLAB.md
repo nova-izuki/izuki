@@ -906,3 +906,14 @@ Independent review of PR #458 found the re-enabled full-page `#stars` canvas sti
   - 4K loaded with reduced motion: **0 rAF, 0 draws** in 5 s (7.5 ms, 0.15%); clicking the orb: 0 rAF, 0 draws, no ripple class.
   - 1440×900 interaction: orb click runs 160 rAF callbacks over 1.6 s (16,209 canvas draws) and returns to 0 in the next idle window; a moving pointer over the hero runs 91 rAF callbacks over 1.4 s and stops at 0 afterwards. Switching reduced motion on live gives 0 rAF on click/pointer; switching it off lets an orb click animate again, then stop.
 - **Checks:** `node tools/html-check.cjs docs/index.html` (6 script blocks parse), `node tools/site-check.cjs` (10 pages, 28 sitemap images), `npm run -s test:site` (site-check + quest), `node tools/encoding-check.cjs` (862 files), `git diff --check`, CRLF-only files (0 lone LF); headless CDP geometry at 320–1440 wide (12 widths): no console errors, no sideways scroll, no hero chip overlaps; screenshots viewed at 1440, 360, 768 and 3840 wide plus the orb-pulse and reduced-motion still frames. Not verified: a real phone/touch device, Firefox/Safari, a slow GPU, audio hardware, or the live deploy (Claude merges and releases).
+
+## Freebuff — App: Smart Connect wording, one While it works choice, Task Stage mode chip (2026-12-25, `freebuff/app-smart-connect-tasks`, issue #464)
+
+Small, test-only UI changes on the PC app. No backend, settings schema or release changes.
+
+- **Easy settings (`EasySettings.tsx`).** Adds "How should Izuki work while it does something?" with the same two choices Talk already offers — Focus Lock (background; mouse, keys and window stay yours) and Focus (watch on screen) — plus one plain line explaining Focus Lock. The subtitle now says "A few simple choices."
+- **Smart Connect (`SetupGuide.tsx`).** The connection sheet gains a "Smart Connect" label above "Get Izuki connected" and a plain-English line: everything in one place, all free, nothing is switched on unless you choose it. Buttons and flows are unchanged.
+- **Task Stage (`TaskStage.tsx`, `styles.css`).** The header shows the current mode as a small chip with a native lucide icon (ShieldCheck for Focus Lock, Eye for Focus) and a tooltip. In Focus Lock the footer says plainly that the mouse, keys and window stay yours. Task Stage buttons get a visible `focus-visible` ring. No new buttons, so the two-button Task Stage contract stays intact.
+- **Checks.** `npx tsc --noEmit`, `npx vite build`, `node tools/hand-overlay-check.cjs` (real Task Stage in headless Edge: start-step-finish checks pass), `node tools/settings-top-check.mjs` (real Settings tab in Chrome; Easy settings screenshot reviewed), `node tools/encoding-check.cjs`, `git diff --check`. The Task Stage chip and Smart Connect sheet were not visually screenshot; their code is covered by typecheck and the hand-overlay run.
+
+Freebuff did not merge, bump versions or touch Claude's backend lane.

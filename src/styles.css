@@ -3181,6 +3181,30 @@ html.izuki-overlay .izk-task-state {
   color: #bcefff;
 }
 
+html.izuki-overlay .izk-task-mode {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9db2c9;
+  white-space: nowrap;
+}
+
+html.izuki-overlay .izk-task-mode[data-mode="background"] {
+  border-color: rgba(188, 216, 255, 0.34);
+  background: rgba(188, 216, 255, 0.09);
+  color: #dbe9ff;
+}
+
 html.izuki-overlay .izk-task-state > i {
   width: 4px;
   height: 4px;
@@ -3480,6 +3504,13 @@ html.izuki-overlay .izk-task-pill button {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.05);
   color: #b5ccdf;
+}
+
+html.izuki-overlay .izk-task-button:focus-visible,
+html.izuki-overlay .izk-task-collapse:focus-visible,
+html.izuki-overlay .izk-task-pill button:focus-visible {
+  outline: 2px solid rgba(188, 216, 255, 0.85);
+  outline-offset: 2px;
 }
 
 html.izuki-overlay .izk-task-button:active:not(:disabled),

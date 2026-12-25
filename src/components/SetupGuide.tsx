@@ -8,7 +8,7 @@ import { api } from "../lib/ipc";
 import { OfflineAiCard } from "./OfflineAiCard";
 
 /**
- * "Get Izuki connected" — everything Izuki can hook into, on one screen,
+ * "Smart Connect" (Get Izuki connected) — everything Izuki can hook into, on one screen,
  * each a big button. Getting a key is: tap, copy it on the page that opens,
  * come back — KeyCatcher.tsx picks it up and puts it in the right place.
  * Nothing to find, nothing to paste (though pasting works too).
@@ -306,9 +306,12 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             <Settings2 size={18} className="relative z-10 text-izk-ink" />
           </span>
           <div className="min-w-0 flex-1">
+            {brain && (
+              <div className="mb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-izk-muted">Smart Connect</div>
+            )}
             <h2 className="text-[16px] font-bold text-izk-ink">{brain ? "Get Izuki connected" : "How should Izuki think?"}</h2>
             <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">
-              {brain ? "All free. Tap a button, copy the key on the page that opens, and come back. Izuki picks it up by itself." : "Izuki needs an AI to think with. Pick one; both are free."}
+              {brain ? "Everything Izuki can connect to, in one place. All free — tap a button, copy the key on the page that opens, and come back. Izuki picks it up by itself, and nothing is switched on unless you choose it." : "Izuki needs an AI to think with. Pick one; both are free."}
             </p>
             {brain && <div className="mt-2 flex items-center gap-2">
               <div className="izk-setup-progress h-[6px] flex-1 overflow-hidden rounded-full bg-white/8">
