@@ -1,0 +1,16 @@
+{
+  "requested": "Mark the parcel fragile",
+  "case": "checkbox",
+  "seed": 228,
+  "model": "gpt-6-luna-classic via text.pollinations.ai/openai (free tier, no key)",
+  "madeBy": "2026-12-04 live: one JSON-only prompt with the real checkbox snapshot",
+  "prompt": "You operate a web page you have never seen. Reply with JSON only, no prose and no code fences:\n{\"steps\":[{\"action\":\"click\",\"target\":\"<exact visible label>\",\"value\":\"\"}]}\nUse \"type\" instead of \"click\" for a text field, slider or drop-down, with \"value\" set to the text/number/option.\nUse only labels that appear in the snapshot. Choose the one control that performs the task.",
+  "steps": [
+    {
+      "action": "click",
+      "target": "Include fragile handling",
+      "value": ""
+    }
+  ],
+  "expect": "Fragile marked"
+}
