@@ -28,6 +28,10 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.266", items: [
+    { icon: "📱", title: "A calmer, premium phone app", how: "The phone app has one quiet dark look with fine lines and line icons. The bright gradients and glows are gone, and every feature is where it was." },
+    { icon: "🪟", title: "Maximise works on every app", how: "Say \"maximise the Freebuff window\". Apps that draw their own title bar now maximise and minimise too." },
+  ] },
   { v: "1.0.265", items: [
     { icon: "📧", title: "Tell me when someone emails you", how: "Say \"tell me when Sam emails me\" or \"let me know if Amazon writes back\". Izuki watches your inbox for two weeks and tells you when their email comes in, on the PC or phone." },
     { icon: "⏳", title: "Follow-up nudges", how: "If nobody answers an email Izuki sent for you in three days, you get one heads-up with the words to say for a follow-up. It's drafted first and only sent on your yes." },
