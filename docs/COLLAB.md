@@ -880,3 +880,15 @@ The owner asked to fix more bugs and make the screen features (Recall/screen mem
 - **Tests.** Rust: `recall::tests::early_hours_are_morning_not_afternoon`, `screentime::tests::names_match_only_as_whole_words`, `shots::tests::recording_secs_off_when_idle`. Browser: new `tools/screen-recording-check.mjs` with `tools/fixtures/island-recording.html` runs the real Island in headless Chrome and checks the notch card (no fake progress ring), the pill timer, that the pill stays visible in fullscreen, that Stop recording is the first tile in view, that clicking it calls `instantCommand('stop recording')`, and that stopping clears both.
 
 Freebuff did not merge, bump versions or edit Claude's lane.
+
+## Freebuff — Website: interactive Focus Lock demo with synthetic data (2026-12-25, `freebuff/site-focus-lock-demo`, issue #462)
+
+A new page, `docs/focus-lock/` (canonical https://izukinova.ai/focus-lock/), runs a made-up invoice task in a pretend desktop so visitors can try the Focus Lock idea without touching their PC. Its own inline styles match the home page's deep sky, pearl buttons and ice accents; the page is in the sitemap.
+
+- **What it does.** Six plan steps read back the demo ledger's real control values after each step ("Waiting for review" to "Approved", the note, the reviewer, the row count). A button that answers but changes nothing is not counted as done.
+- **Controls.** Start, Pause after step (the current step finishes its check first), Resume, Run next step, Stop (you took over), Undo last step (restores the recorded values before the last state-changing step and drops the plan back), and Run it again.
+- **Focus Lock vs Focus.** In Focus Lock all steps are marked background and the mouse, window and keys stay "yours". Switching to Focus labels the on-screen steps and shows a pretend pointer inside the demo window. The page says plainly that it is a simulation with synthetic data and cannot read or control a computer.
+- **Motion.** No rAF loop and no timer at rest: the 1.5 s step timer runs only while the task is live, on screen and the tab is visible. Reduced motion skips auto-run (the demo waits for "Run next step"), removes the live-dot pulse and turns transitions off; the preference is read live.
+- **Checks.** `node tools/html-check.cjs docs/focus-lock/index.html`, `node tools/site-check.cjs`, `node tools/encoding-check.cjs`, `git diff --check`, and headless Chrome runs at 1440, 390 and 320 wide covering start, pause, resume, undo, stop, complete, mode switch, reduced motion and idle timers.
+
+Freebuff did not merge, bump versions or edit app, backend or release files.
