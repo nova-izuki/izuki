@@ -797,7 +797,7 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             let takes_text = |el: &uiautomation::UIElement| el.get_pattern::<UIValuePattern>().is_ok_and(|p| !p.is_readonly().unwrap_or(true));
             let Some(el) = find(identity, name, x, y, &takes_text) else { return Ok(None) };
             if el.is_password().unwrap_or(true) {
-                return Err(anyhow::anyhow!("Izuki never types into password boxes"));
+                return Err(anyhow::anyhow!("password_box: that's a password box — Izuki never types into one. Ask the user to type it themselves, then carry on"));
             }
             let Ok(p) = el.get_pattern::<UIValuePattern>() else { return Ok(None) };
             if p.is_readonly().unwrap_or(true) {

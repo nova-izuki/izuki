@@ -1415,7 +1415,13 @@ fn execute_behind(step: &ActionStep, win: isize) -> Result<String> {
         Intent::Click | Intent::Auto => uia::act_behind(win, uia::Behind::Press { name, identity, x, y })?,
         Intent::Type if identity.is_some() || name.is_some() || x != 0 || y != 0 => {
             let text = step.text_to_type.as_deref().unwrap_or_default();
-            uia::act_behind(win, uia::Behind::Type { name, identity, x, y, text })?
+            // A password box behind your window counts like one in front: the
+            // phone that asked then offers to sign in from there.
+            uia::act_behind(win, uia::Behind::Type { name, identity, x, y, text }).inspect_err(|e| {
+                if e.to_string().starts_with("password_box:") {
+                    PASSWORD_STOPS.fetch_add(1, Ordering::SeqCst);
+                }
+            })?
         }
         Intent::Scroll => {
             let (amount, axis) = scroll_direction(step.key.as_deref(), step.scroll_amount.unwrap_or(3));

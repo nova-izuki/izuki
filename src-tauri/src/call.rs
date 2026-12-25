@@ -382,7 +382,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 }
                 (tiny_http::Method::Get, "/touch/status") => {
                     let mut v = crate::touch::status();
-                    v["push_on"] = json!(crate::touch::push_on(pass.as_deref().unwrap_or_default()));
+                    v["push_on"] = json!(crate::touch::push_on(&device, pass.as_deref().unwrap_or_default()));
                     json_reply(req, v)
                 }
                 (tiny_http::Method::Post, "/touch") => {

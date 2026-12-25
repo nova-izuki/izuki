@@ -82,12 +82,11 @@ pub fn subs() -> Vec<Sub> {
     std::fs::read_to_string(subs_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save(list: &[Sub]) {
+fn save(list: &[Sub]) -> std::io::Result<()> {
     let path = subs_path();
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, serde_json::to_string_pretty(list).unwrap_or_default()).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    std::fs::write(&tmp, serde_json::to_string_pretty(list).unwrap_or_default())?;
+    std::fs::rename(&tmp, &path)
 }
 
 /// A phone switched notifications on (one subscription per phone).
@@ -107,16 +106,18 @@ pub fn subscribe(device: &str, token: &str, sub: &serde_json::Value) -> Result<(
     let mut list = subs();
     list.retain(|s| s.device != device && s.endpoint != endpoint);
     list.push(Sub { device: device.to_string(), endpoint, p256dh, auth, pair: pair_id(token) });
-    save(&list);
-    Ok(())
+    save(&list).map_err(|e| anyhow!("couldn't save the phone's notifications ({e})"))
 }
 
 /// A phone switched them off (or was removed).
-pub fn unsubscribe(device: &str) {
+pub fn unsubscribe(device: &str) -> std::io::Result<()> {
     let _g = LOCK.lock();
     let mut list = subs();
+    if !list.iter().any(|s| s.device == device) {
+        return Ok(());
+    }
     list.retain(|s| s.device != device);
-    save(&list);
+    save(&list)
 }
 
 /// Tell the one phone paired with this pass, in the background, if it's
@@ -146,8 +147,15 @@ fn private_ok(id: &str, linked: Option<&[String]>, current: &[Sub], endpoint: &s
 }
 
 /// Is this pairing subscribed?
-pub fn pairing_on(token: &str) -> bool {
-    !of_pairing(subs(), token).is_empty()
+/// This phone gets notifications at all: through its pairing, or an older
+/// subscription made before pairings were recorded (general ones only).
+pub fn notifies(device: &str, token: &str) -> bool {
+    notifies_in(&subs(), device, token)
+}
+
+fn notifies_in(list: &[Sub], device: &str, token: &str) -> bool {
+    let id = pair_id(token);
+    list.iter().any(|s| if s.pair.is_empty() { s.device == device } else { s.pair == id })
 }
 
 fn of_pairing(list: Vec<Sub>, token: &str) -> Vec<Sub> {
@@ -201,7 +209,9 @@ fn send_list_as(list: Vec<Sub>, title: &str, body: &str, tag: &str, private: Opt
             let _g = LOCK.lock();
             let mut all = subs();
             all.retain(|s| !gone.contains(&s.endpoint));
-            save(&all);
+            if let Err(e) = save(&all) {
+                eprintln!("[push] couldn't drop the phones the push service no longer knows: {e}");
+            }
             eprintln!("[push] dropped {} phone(s) the push service no longer knows", gone.len());
         }
     });
@@ -341,6 +351,19 @@ mod tests {
         assert!(of_pairing(vec![legacy], old).is_empty(), "no pairing recorded: never a private reply");
         assert_ne!(pair_id(old), pair_id(new));
         assert_eq!(pair_id(old).len(), 32);
+    }
+
+    /// An older subscription (no pairing recorded) still shows as on, so
+    /// the phone offers "turn off"; it never gets a private reply.
+    #[test]
+    fn an_older_subscription_still_shows_as_on() {
+        let legacy = Sub { device: "iPhone".into(), endpoint: "https://push/x".into(), p256dh: String::new(), auth: String::new(), pair: String::new() };
+        assert!(notifies_in(&[legacy.clone()], "iPhone", "any-pass-000000000000"));
+        assert!(!notifies_in(&[legacy.clone()], "Pixel", "any-pass-000000000000"), "another phone's");
+        assert!(of_pairing(vec![legacy], "any-pass-000000000000").is_empty(), "general only");
+        let paired = Sub { device: "iPhone".into(), endpoint: "https://push/y".into(), p256dh: String::new(), auth: String::new(), pair: pair_id("new-pass-1111111111111") };
+        assert!(notifies_in(&[paired.clone()], "iPhone", "new-pass-1111111111111"));
+        assert!(!notifies_in(&[paired], "iPhone", "old-pass-0000000000000"), "same name, other pairing");
     }
 
     #[test]

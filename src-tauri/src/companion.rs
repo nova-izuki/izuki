@@ -99,11 +99,14 @@ pub fn add_phone_chat(turns: &[(String, String)]) {
 fn merge_phone_chat(h: &mut Vec<Turn>, turns: &[(String, String)]) {
     for (role, text) in turns.iter().skip(turns.len().saturating_sub(6)) {
         let role = if role == "user" { "user" } else { "assistant" };
-        let text: String = text.trim().chars().take(1500).collect();
+        let clipped: String = text.trim().chars().take(1500).collect();
+        // Compared as it's kept: a turn naming the Wi-Fi is stored without
+        // the name, and the same turn again must still match it.
+        let text = crate::instant::hide_wifi_name(&clipped).into_owned();
         if text.is_empty() || h.iter().rev().take(16).any(|t| t.role == role && t.content == text) {
             continue;
         }
-        h.push(Turn { role: role.into(), content: crate::instant::hide_wifi_name(&text).into_owned(), images: Vec::new() });
+        h.push(Turn { role: role.into(), content: text, images: Vec::new() });
     }
     let excess = h.len().saturating_sub(KEEP);
     h.drain(..excess);
@@ -994,6 +997,13 @@ mod tests {
         let long = vec![("user".to_string(), "x".repeat(5000))];
         merge_phone_chat(&mut h, &long);
         assert_eq!(h.last().unwrap().content.chars().count(), 1500);
+        // A turn naming the Wi-Fi is kept without the name, and the same turn sent again still matches it.
+        let wifi = vec![("model".to_string(), "You're online, on the Wi-Fi \"Example Home\".".to_string())];
+        merge_phone_chat(&mut h, &wifi);
+        let n = h.len();
+        assert!(!h[n - 1].content.contains("Example Home"), "{}", h[n - 1].content);
+        merge_phone_chat(&mut h, &wifi);
+        assert_eq!(h.len(), n, "the hidden-name turn isn't added twice");
     }
 
     #[test]

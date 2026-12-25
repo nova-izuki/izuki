@@ -34,9 +34,10 @@ pub fn status() -> Value {
     })
 }
 
-/// Has this phone (this pairing) switched notifications on?
-pub fn push_on(pass: &str) -> bool {
-    crate::webpush::pairing_on(pass)
+/// Has this phone switched notifications on? (Private replies need its
+/// pairing; this is whether it gets notifications at all, so "turn off" shows.)
+pub fn push_on(device: &str, pass: &str) -> bool {
+    crate::webpush::notifies(device, pass)
 }
 
 /// One thing the phone asked for. `pass` is its pairing pass, already checked.
@@ -129,7 +130,7 @@ pub fn act(app: &AppHandle, asked: &Value, device: &str, pass: &str) -> anyhow::
             Ok(json!({ "ok": true }))
         }
         "push_off" => {
-            crate::webpush::unsubscribe(device);
+            crate::webpush::unsubscribe(device)?;
             Ok(json!({ "ok": true }))
         }
         "clear" => {

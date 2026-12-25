@@ -1343,14 +1343,14 @@
   const $ = (id) => document.getElementById(id);
   // The phone as a remote for the PC (remote.js), through the linked PC's private link.
   document.getElementById("go-remote")?.addEventListener("click", () => {
-    if (pc) window.IzukiRemote?.open(pc, { pass: store.get("pcPass", ""), savePass: (p) => store.set("pcPass", p) });
+    if (pc) window.IzukiRemote?.open(pc, { pass: pcPass(), savePass: savePcPass });
     else alert("Link this phone to your PC first: on the PC, Izuki → Settings → Phone → Call Izuki from your phone, then scan the QR code.");
   });
   // 🌱 PC Missions (touchgrass.js): missions and approvals for the linked PC.
   const openTouch = (team, chat) => {
     if (!pc) return alert("Link this phone to your PC first: on the PC, Izuki → Settings → Phone → Call Izuki from your phone, then scan the QR code.");
-    const remote = () => window.IzukiRemote?.open(pc, { pass: store.get("pcPass", ""), savePass: (p) => store.set("pcPass", p) });
-    window.IzukiTouch?.open(pc, { pass: store.get("pcPass", ""), onPair: remote, team: team === true, chat: chat === true, speak: (t) => speak(t, null, true) });
+    const remote = () => window.IzukiRemote?.open(pc, { pass: pcPass(), savePass: savePcPass });
+    window.IzukiTouch?.open(pc, { pass: pcPass(), onPair: remote, team: team === true, chat: chat === true, speak: (t) => speak(t, null, true) });
   };
   document.getElementById("go-touch")?.addEventListener("click", () => openTouch());
   // 👥 The team room lives in PC Missions (touchgrass.js); this opens it there.
@@ -1565,6 +1565,12 @@
   /** Can Izuki turn a recording into words (Gemini hears it; Groq's Whisper does too)? */
   const canHear = () => !!key || !!brainKeys.groq;
   let pc = store.get("pc", "");
+  // The PC's pass belongs to the exact PC link that gave it: switching to
+  // another link (typed, pasted or scanned) never sends it there.
+  const pcKey = (link) => String(link || "").trim().replace(/\/+$/, "");
+  if (store.get("pcPass", "") && !store.get("pcPassFor", "") && pc) store.set("pcPassFor", pcKey(pc));
+  const pcPass = () => (pc && store.get("pcPassFor", "") === pcKey(pc) ? store.get("pcPass", "") : "");
+  const savePcPass = (p) => { store.set("pcPass", p); store.set("pcPassFor", pcKey(pc)); };
   let thinkPc = store.get("thinkPc", false);
   let history = store.get("history", []);   // [{role:"user"|"model", text}]
   // Home is a real place, not merely an empty conversation. A user can
@@ -3673,7 +3679,7 @@
     outer?.signal.addEventListener("abort", off, { once: true });
     try {
       // The pairing pass says which phone asked, so a late answer is pushed to this phone only.
-      const pass = store.get("pcPass", "");
+      const pass = pcPass();
       const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json", ...(pass ? { Authorization: "Bearer " + pass } : {}) }, body: JSON.stringify(context?.length ? { text: said, context, waits } : { text: said, waits }), signal: controller.signal });
       if (!r.ok) throw new Error("pc");
       pcAway = 0;
@@ -3684,7 +3690,13 @@
       // Stopped by the person or the deadline: that isn't the PC being away.
       if (outer?.signal.aborted) throw new Error("stopped");
       // Out of time, but the PC still answers: it's working on it, not away.
-      if (late && await fetch(base + "health", { signal: AbortSignal.timeout(4000) }).then((h) => h.ok, () => false)) throw new Error("still");
+      // Stop still counts while the PC is asked (and after it answers).
+      const health = outer && AbortSignal.any ? AbortSignal.any([outer.signal, AbortSignal.timeout(4000)]) : AbortSignal.timeout(4000);
+      if (late && await fetch(base + "health", { signal: health }).then((h) => h.ok, () => false)) {
+        if (outer?.signal.aborted) throw new Error("stopped");
+        throw new Error("still");
+      }
+      if (outer?.signal.aborted) throw new Error("stopped");
       if (e instanceof TypeError || e?.name === "AbortError") { pcAway = Date.now() + 3 * 60_000; throw new Error("unreachable"); }
       throw e;
     } finally {
@@ -3805,8 +3817,9 @@
     // A window placement names an app ("maximize Discord") but is about the
     // PC's screen, not the Discord account: it goes to the PC first.
     if (havePc && wantsPcStyle(said)) return "pc";
-    if (wantsAccount(said)) return haveApps ? "apps" : havePc ? "pc" : "chat";
+    // "Finish the Gmail draft on my PC": the PC was named, so the PC does it.
     if (havePc && pcTarget(said) && PC_DO_IT.test(said)) return "pc";
+    if (wantsAccount(said)) return haveApps ? "apps" : havePc ? "pc" : "chat";
     return havePc && wantsPc(said) ? pcTarget(said) ? "pc" : "clarify" : "chat";
   };
 
@@ -3869,8 +3882,8 @@
     b.className = "chip primary";
     b.textContent = "🔑 Sign in from here";
     b.onclick = () => window.IzukiRemote?.open(pc, {
-      pass: store.get("pcPass", ""),
-      savePass: (p) => store.set("pcPass", p),
+      pass: pcPass(),
+      savePass: savePcPass,
       // Never re-sent on its own: the job may have moved on, or another PC may
       // be picked now. The request comes back to the box for you to send.
       signIn: () => {
@@ -8180,7 +8193,7 @@
       if (!v.ok) throw new Error(v.error || "The PC didn't allow it.");
       window.IzukiCore?.applySetup(v.setup);
       // The PC's pass for this phone (Remote uses it: only allowed phones can control the PC).
-      if (v.token) store.set("pcPass", v.token);
+      if (v.token) savePcPass(v.token);
       out.className = "ok";
       out.textContent = "Done — this phone has your setup now.";
       try { $("composio").value = window.izukiApps?.key() || ""; } catch {}

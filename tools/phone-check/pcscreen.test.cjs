@@ -31,6 +31,8 @@ let remoteOpts = null;
 const window = { IzukiRemote: { open: (pc, opts) => { remoteOpts = opts; } } };
 const pc = "http://pc.test/";
 const store = { get: (k, d) => d, set() {} };
+const pcPass = () => "";
+const savePcPass = () => {};
 const resent = [];
 const ask = (t) => resent.push(t);
 const text = { value: "", focused: false, events: [], dispatchEvent(e) { this.events.push(e.type); }, focus() { this.focused = true; } };
@@ -50,7 +52,7 @@ globalThis.PC = {
   bubbles: () => bubbles,
   last: () => bubbles[bubbles.length - 1],
   reset: () => { answer = { ok: true, text: "" }; failure = null; asked.length = 0; bubbles.length = 0; },
-  signedIn: (said) => { signInChip(said).onclick(); remoteOpts.signIn(); return { resent, text, status }; },
+  signedIn: (said) => { const before = asked.length; signInChip(said).onclick(); remoteOpts.signIn(); return { resent, text, status, toPc: asked.slice(before) }; },
 };
 `,
   ctx,
@@ -184,6 +186,7 @@ const linesOf = (m) => PC.lines(m).join(' ');
   // Signed in from the phone: the job is never replayed on its own.
   const after = PC.signedIn('open the school portal and get my form');
   check(after.resent.length === 0, 'signing in never re-sends the task by itself');
+  check(after.toPc.length === 0, 'nor sends it straight to the PC');
   check(after.text.value === "I've signed in on my PC. Continue: open the school portal and get my form", 'the request waits in the box');
   check(after.text.focused && after.text.events.includes('input'), 'the box is focused and sized for it');
   check(/tap Send/.test(after.status), 'the status says to send it yourself');

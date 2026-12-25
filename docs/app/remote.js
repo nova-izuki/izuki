@@ -127,6 +127,8 @@
     releaseDrag();
     if (!root) return;
     root.hidden = true;
+    // A sign-in typed but never sent doesn't stay in the closed Remote.
+    root.querySelectorAll("[data-user], [data-secret]").forEach((box) => { box.value = ""; });
     clearTimeout(shotTimer);
     clearTimeout(statusTimer);
     stopStream();
