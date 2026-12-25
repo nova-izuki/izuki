@@ -425,6 +425,7 @@ fn try_model(client: &reqwest::blocking::Client, cfg: &ProviderConfig, model: &s
 /// same time, well inside a free tier's per-minute allowance), and keep
 /// the ones that answered. The screen ones also become this key's siblings.
 pub fn search(cfg: &ProviderConfig) -> anyhow::Result<FreeSearch> {
+    crate::settings::check_open(cfg)?;
     if cfg.api_key.trim().is_empty() {
         anyhow::bail!("add your API key first");
     }

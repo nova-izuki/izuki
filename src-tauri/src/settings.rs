@@ -1598,7 +1598,8 @@ mod tests {
     }
 
     /// Even switched back on, the closed Meta API is never asked: a test,
-    /// a chat and a probe all refuse in plain words before anything is sent.
+    /// a chat, a probe and a free-model search all refuse in plain words
+    /// before anything is sent, and the saved key stays.
     #[test]
     fn the_closed_meta_api_is_refused_before_anything_is_sent() {
         let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
@@ -1607,8 +1608,11 @@ mod tests {
         (meta.enabled, meta.api_key, meta.base_url) = (true, "LLM|fake".into(), format!("http://127.0.0.1:{port}/v1"));
         let probed = crate::vision::probe(&meta).unwrap_err().to_string();
         let chatted = crate::chat::stream_one(&meta, &[], &|| false, &|_| {}).unwrap_err().to_string();
+        let searched = crate::freebrains::search(&meta).err().map(|e| e.to_string());
         assert_eq!(probed, META_GONE);
         assert_eq!(chatted, META_GONE);
+        assert_eq!(searched.as_deref(), Some(META_GONE));
+        assert_eq!(meta.api_key, "LLM|fake", "the key stays");
         assert!(!META_GONE.contains("LLM|fake"));
         assert!(srv.recv_timeout(std::time::Duration::from_millis(300)).unwrap().is_none(), "nothing reached the server");
     }
