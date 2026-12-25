@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useDragControls, useMotionValue } from "motion/react";
-import { Check, ChevronDown, ChevronUp, Eye, Hand, Pause, Play, RotateCcw, ShieldCheck, Square } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Eye, Hand, Pause, Play, RotateCcw, ShieldCheck, Square, Zap } from "lucide-react";
 import { api, EV, on } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
 import { lockHit, unlockHit } from "../lib/hitTest";
@@ -75,8 +75,8 @@ export function workingNow(status: StatusEvent | null): boolean {
 export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
   const settings = useIzuki((s) => s.settings);
   // Settings choice, not a live signal: the backend does not report which mode a running task actually uses.
-  const preferredMode = settings.execution_mode;
-  const preferredLabel = preferredMode === "background" ? "Focus Lock" : "Focus";
+  const preferredMode = settings.execution_auto ? "auto" : settings.execution_mode;
+  const preferredLabel = preferredMode === "background" ? "Background" : preferredMode === "auto" ? "Automatic" : "Focus";
   const [status, setStatus] = useState<StatusEvent | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [total, setTotal] = useState(0);
@@ -435,7 +435,7 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
                 data-mode={preferredMode}
                 title={`Preferred mode in Settings: ${preferredLabel}. This chip shows your choice, not the mode a running task is using.`}
               >
-                {preferredMode === "background" ? <ShieldCheck size={9} aria-hidden /> : preferredMode === "focus" ? <Eye size={9} aria-hidden /> : null}
+                {preferredMode === "background" ? <ShieldCheck size={9} aria-hidden /> : preferredMode === "auto" ? <Zap size={9} aria-hidden /> : <Eye size={9} aria-hidden />}
                 Preferred: {preferredLabel}
               </span>
               <button
