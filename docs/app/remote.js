@@ -41,46 +41,55 @@
   document.addEventListener("visibilitychange", () => { if (document.hidden) releaseDrag(); });
   const $ = (sel) => root.querySelector(sel);
 
+  const FOLDER = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`;
+  const FILE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg>`;
+  const PENCIL = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/></svg>`;
   const css = `
-  .izr{position:fixed;inset:0;z-index:2147482000;background:#0b0d16;color:#fff;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;font:14px system-ui,-apple-system,Segoe UI,sans-serif}
+  .izr{position:fixed;inset:0;z-index:2147482000;background:#131210;color:#ece8e0;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;font:14px system-ui,-apple-system,Segoe UI,sans-serif}
   .izr header{display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top))}
   .izr header b{flex:1;font-size:16px}
-  .izr button{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 12px;font:inherit;font-weight:600;touch-action:manipulation}
-  .izr button:active{background:rgba(94,231,255,.3)}
+  .izr button{background:#1b1a17;color:#ece8e0;border:1px solid rgba(236,232,224,.1);border-radius:12px;padding:10px 12px;font:inherit;font-weight:600;touch-action:manipulation}
+  .izr button:active{background:#252320}
+  .izr :focus-visible{outline:2px solid #ece8e0;outline-offset:2px}
   .izr .shot{position:relative;margin:0 12px;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:16/9;max-height:34vh}
   .izr .shot img{width:100%;height:100%;object-fit:contain;display:block}
   .izr .note{margin:6px 12px 0;font-size:12px;color:#ffd27a;min-height:16px}
-  .izr .pad{flex:1;min-height:150px;margin:8px 12px;border-radius:16px;background:linear-gradient(160deg,rgba(124,92,255,.18),rgba(78,205,196,.12));border:1px solid rgba(255,255,255,.12);touch-action:none;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.45);font-size:12px;text-align:center;padding:10px}
+  .izr .pad{flex:1;min-height:150px;margin:8px 12px;border-radius:16px;background:#1b1a17;border:1px solid rgba(236,232,224,.1);touch-action:none;display:flex;align-items:center;justify-content:center;color:#a39e94;font-size:12px;text-align:center;padding:10px}
   .izr .row{display:flex;gap:6px;padding:0 12px 6px;flex-wrap:wrap}
   .izr .row button{flex:1;min-width:36px;padding:10px 4px}
   .izr .shot img:not([src]){visibility:hidden}
-  .izr .shot .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.45);font-size:12px}
+  .izr .shot .wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a39e94;font-size:12px}
   .izr .type{display:flex;gap:6px;padding:0 12px 6px}
-  .izr .type input{flex:1;min-width:0;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:10px;font:inherit}
+  .izr .type input{flex:1;min-width:0;background:#1b1a17;color:#ece8e0;caret-color:#ff6b2c;border:1px solid rgba(236,232,224,.2);border-radius:12px;padding:10px;font:inherit}
   .izr .safe{height:env(safe-area-inset-bottom)}
   .izr header select{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px;font:inherit;font-size:12px}
-  .izr .ai{margin:6px 12px 0;padding:8px 10px;border-radius:12px;background:rgba(94,231,255,.08);border:1px solid rgba(94,231,255,.2);font-size:12px;display:flex;flex-direction:column;gap:6px}
-  .izr .ai .doing{color:#dff9ff}
-  .izr .ai .stats{color:rgba(255,255,255,.5);font-size:11px}
+  .izr .ai{margin:6px 12px 0;padding:8px 10px;border-radius:12px;background:#1b1a17;border:1px solid rgba(236,232,224,.1);font-size:12px;display:flex;flex-direction:column;gap:6px}
+  .izr .ai .doing{color:#ece8e0}
+  .izr .ai .stats{color:#a39e94;font-size:11px}
   .izr .ai .askrow{display:flex;gap:6px}
-  .izr .ai input{flex:1;min-width:0;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:8px;font:inherit;font-size:12px}
+  .izr .ai input{flex:1;min-width:0;background:#131210;color:#ece8e0;caret-color:#ff6b2c;border:1px solid rgba(236,232,224,.2);border-radius:10px;padding:8px;font:inherit;font-size:12px}
   .izr .ai button{padding:8px 10px;font-size:12px}
-  .izr .ai .stop{background:rgba(255,80,110,.35)}
+  .izr .ai .stop{background:#d13a40;border-color:transparent;color:#fff}
   .izr .pair{margin:6px 12px 0;padding:10px;border-radius:12px;background:rgba(255,210,122,.1);border:1px solid rgba(255,210,122,.35);font-size:12.5px;display:flex;flex-direction:column;gap:8px}
   .izr .pair .code{font-size:26px;font-weight:800;letter-spacing:4px;text-align:center}
   .izr .pair[hidden],.izr .ai[hidden]{display:none}
   .izr .tabs{display:flex;gap:6px;padding:0 12px 6px}
   .izr .tabs button{flex:1;padding:8px}
-  .izr .tabs button[aria-pressed=true]{background:rgba(94,231,255,.28);border-color:rgba(94,231,255,.6)}
+  .izr .tabs button[aria-pressed=true]{background:#ece8e0;border-color:#ece8e0;color:#151412}
   .izr .pane{display:flex;flex-direction:column;flex:1;min-height:0}
   .izr .pane[hidden]{display:none}
-  .izr .files{flex:1;min-height:0;overflow:auto;margin:0 12px;border-radius:12px;border:1px solid rgba(255,255,255,.1)}
-  .izr .files .item{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px}
+  .izr .files{flex:1;min-height:0;overflow:auto;margin:0 12px;border-radius:12px;border:1px solid rgba(236,232,224,.1)}
+  .izr .files .item{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid rgba(236,232,224,.1);font-size:13px}
   .izr .files .item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .izr .files .item .sz{color:rgba(255,255,255,.45);font-size:11px}
+  .izr .files .item .sz{color:#a39e94;font-size:11px}
   .izr .files .item button{padding:4px 8px;font-size:12px}
-  .izr .crumb{margin:0 12px 6px;font-size:11px;color:rgba(255,255,255,.55);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .izr .term{flex:1;min-height:0;overflow:auto;margin:0 12px;padding:10px;border-radius:12px;background:#05070d;border:1px solid rgba(255,255,255,.1);font:12px ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#cfe8ff}`;
+  .izr .crumb{margin:0 12px 6px;font-size:11px;color:#a39e94;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .izr .term{flex:1;min-height:0;overflow:auto;margin:0 12px;padding:10px;border-radius:12px;background:#0e0d0b;border:1px solid rgba(236,232,224,.1);font:12px ui-monospace,Consolas,monospace;white-space:pre-wrap;color:#ece8e0}
+  .izr header select{background:#1b1a17;color:#ece8e0;border-color:rgba(236,232,224,.1)}
+  .izr .signin{border-color:rgba(236,232,224,.1)}
+  .izr button svg{width:18px;height:18px;display:block;margin:auto}
+  .izr header b svg{width:20px;height:20px;margin:0;color:#a39e94}
+  .izr .files .item svg{width:16px;height:16px;flex:none;color:#a39e94}`;
 
   function open(pcLink, opts = {}) {
     base = pcLink.endsWith("/") ? pcLink : pcLink + "/";
@@ -308,7 +317,7 @@
     const sel = $("[data-pc]");
     if (!sel) return;
     const list = pcs();
-    sel.innerHTML = list.map((p) => `<option value="${p.link.replace(/"/g, "&quot;")}">${p.name.replace(/</g, "&lt;")}</option>`).join("") + `<option value="+">➕ Add a PC…</option>`;
+    sel.innerHTML = list.map((p) => `<option value="${p.link.replace(/"/g, "&quot;")}">${p.name.replace(/</g, "&lt;")}</option>`).join("") + `<option value="+">Add a PC…</option>`;
     sel.value = base;
   }
 
@@ -340,7 +349,7 @@
   const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " KB" : n + " B");
 
   // Files: your folders on the PC (only those). Tap a folder to open it, a
-  // file to download it; ✏️ renames.
+  // file to download it; the pencil renames.
   async function listFiles(path) {
     const box = $(".files");
     if (!path) {
@@ -352,7 +361,7 @@
         root.dataset.up = "";
         $(".crumb").textContent = "Your folders";
         const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-        box.innerHTML = (v.roots || []).map((x) => `<div class="item" data-open="${encodeURIComponent(x.path)}">📁 <span class="nm">${esc(x.name)}</span></div>`).join("");
+        box.innerHTML = (v.roots || []).map((x) => `<div class="item" data-open="${encodeURIComponent(x.path)}">${FOLDER}<span class="nm">${esc(x.name)}</span></div>`).join("");
       } catch {
         box.textContent = "Can't reach your PC.";
       }
@@ -369,7 +378,7 @@
         box.innerHTML = v.items.length
           ? v.items.map((it) => {
               const full = encodeURIComponent(v.path.replace(/[\\/]+$/, "") + "\\" + it.name);
-              return `<div class="item" ${it.dir ? `data-open="${full}"` : `data-get="${full}" data-name="${encodeURIComponent(it.name)}"`}>${it.dir ? "📁" : "📄"} <span class="nm">${esc(it.name)}</span>${it.dir ? "" : `<span class="sz">${size(it.size)}</span>`}<button data-ren="${full}" data-name="${encodeURIComponent(it.name)}">✏️</button></div>`;
+              return `<div class="item" ${it.dir ? `data-open="${full}"` : `data-get="${full}" data-name="${encodeURIComponent(it.name)}"`}>${it.dir ? FOLDER : FILE}<span class="nm">${esc(it.name)}</span>${it.dir ? "" : `<span class="sz">${size(it.size)}</span>`}<button data-ren="${full}" data-name="${encodeURIComponent(it.name)}" aria-label="Rename">${PENCIL}</button></div>`;
             }).join("")
           : `<div class="item"><span class="nm">Empty folder</span></div>`;
       } catch {
@@ -417,7 +426,7 @@
       if (v.ok === false) {
         if (v.error === "pair") return explain("pair");
       } else {
-        $(".ai .doing").textContent = "🤖 " + (v.doing || "");
+        $(".ai .doing").textContent = v.doing || "";
         $(".ai .stop").hidden = !v.busy;
         const waiting = (v.missions || []).filter((m) => m.state === "waiting" || m.state === "running").length;
         const needs = (v.missions || []).filter((m) => ["needs_you", "partial", "blocked", "failed", "unverified"].includes(m.state)).length;
@@ -440,12 +449,12 @@
     root.setAttribute("role", "dialog");
     root.setAttribute("aria-label", "Remote for your PC");
     root.innerHTML = `
-      <header><b>🖱️</b><select data-pc aria-label="Which PC"></select><select data-quality aria-label="Picture quality">${Object.entries(QUALITY).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select><button data-live aria-pressed="true">Live</button><button data-close aria-label="Close">✕</button></header>
+      <header><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></svg></b><select data-pc aria-label="Which PC"></select><select data-quality aria-label="Picture quality">${Object.entries(QUALITY).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select><button data-live aria-pressed="true">Live</button><button data-close aria-label="Close">✕</button></header>
       <div class="pair" hidden></div>
-      <div class="tabs"><button data-tab="screen" aria-pressed="true">🖥️ Screen</button><button data-tab="files" aria-pressed="false">📁 Files</button><button data-tab="term" aria-pressed="false">⌨️ Terminal</button></div>
+      <div class="tabs"><button data-tab="screen" aria-pressed="true">Screen</button><button data-tab="files" aria-pressed="false">Files</button><button data-tab="term" aria-pressed="false">Terminal</button></div>
       <div class="pane" data-pane="files" hidden>
         <div class="crumb"></div>
-        <div class="row"><button data-up>⬆ Up</button><button data-upload>⤒ Upload</button><button data-mkdir>📁 New folder</button></div>
+        <div class="row"><button data-up>Up</button><button data-upload>Upload</button><button data-mkdir>New folder</button></div>
         <input type="file" data-file multiple hidden>
         <div class="files"></div>
       </div>
@@ -457,7 +466,7 @@
       <div class="shot"><span class="wait">Your PC's screen shows here</span><img alt="Your PC's screen — tap to click there"></div>
       <div class="note" aria-live="polite"></div>
       <div class="ai">
-        <div class="doing">🤖 …</div>
+        <div class="doing">…</div>
         <div class="askrow"><input type="text" data-ask placeholder="Ask Izuki to do something on your PC…" enterkeyhint="send" autocomplete="off"><button data-asksend>Ask</button><button class="stop" data-stop hidden>Stop Izuki</button></div>
         <div class="stats"></div>
       </div>
@@ -466,7 +475,7 @@
       <div class="type"><input type="text" placeholder="Type on your PC…" enterkeyhint="send" autocomplete="off"><button data-send>Type</button></div>
       <div class="row"><button data-key="enter">Enter</button><button data-key="backspace">⌫</button><button data-key="tab">Tab</button><button data-key="escape">Esc</button><button data-key="left">←</button><button data-key="up">↑</button><button data-key="down">↓</button><button data-key="right">→</button></div>
       <div class="row"><button data-key="ctrl+c">Copy</button><button data-key="ctrl+v">Paste</button><button data-key="ctrl+z">Undo</button><button data-key="alt+tab">Switch</button><button data-key="win">Start</button></div>
-      <div class="row"><button data-key="prevtrack">⏮</button><button data-key="playpause">⏯</button><button data-key="nexttrack">⏭</button><button data-key="volumedown">🔉</button><button data-key="volumeup">🔊</button><button data-key="volumemute">🔇</button></div>
+      <div class="row"><button data-key="prevtrack" aria-label="Previous track"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button><button data-key="playpause" aria-label="Play or pause"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5l8 7-8 7zM16 6v12M20 6v12"/></svg></button><button data-key="nexttrack" aria-label="Next track"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 5v14M6 6l9 6-9 6z"/></svg></button><button data-key="volumedown" aria-label="Volume down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9.5a3.5 3.5 0 0 1 0 5"/></svg></button><button data-key="volumeup" aria-label="Volume up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button><button data-key="volumemute" aria-label="Mute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="m16 10 4 4M20 10l-4 4"/></svg></button></div>
       </div>
       <div class="safe"></div>`;
     document.body.append(root);
