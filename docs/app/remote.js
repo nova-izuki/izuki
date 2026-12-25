@@ -582,13 +582,15 @@
     root.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => void send({ op: "key", combo: b.dataset.key })));
     // Each box types into whatever has the keyboard on the PC. (By its own mark:
     // ".type input" alone found the Terminal's box first, so Type sent nothing.)
-    for (const [box, button] of [["[data-typing]", "[data-send]"], ["[data-user]", "[data-usersend]"], ["[data-secret]", "[data-secretsend]"]]) {
+    // The password box is marked secret: the PC types it only into a box it
+    // confirms is a password box, key by key, never through its clipboard.
+    for (const [box, button, secret] of [["[data-typing]", "[data-send]", false], ["[data-user]", "[data-usersend]", false], ["[data-secret]", "[data-secretsend]", true]]) {
       const input = $(box);
       const typeIt = () => {
         const text = input.value;
         if (!text) return;
         input.value = "";
-        void send({ op: "type", text });
+        void send(secret ? { op: "type", text, secret } : { op: "type", text });
       };
       $(button).onclick = typeIt;
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIt(); } });

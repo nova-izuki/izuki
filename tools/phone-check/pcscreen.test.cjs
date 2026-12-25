@@ -26,6 +26,17 @@ const askPc = async (t) => { asked.push(t); if (failure) throw failure; return a
 const bubble = (who, text, opts = {}) => { bubbles.push({ who, text, opts }); return {}; };
 const document = { createElement: (tag) => ({ tag, className: "", textContent: "", children: [], appendChild(c) { this.children.push(c); } }) };
 const el = (tag, cls, txt) => ({ tag, cls, textContent: txt ?? "" });
+// For the sign-in chip: the Remote it opens, the composer, and any re-send.
+let remoteOpts = null;
+const window = { IzukiRemote: { open: (pc, opts) => { remoteOpts = opts; } } };
+const pc = "http://pc.test/";
+const store = { get: (k, d) => d, set() {} };
+const resent = [];
+const ask = (t) => resent.push(t);
+const text = { value: "", focused: false, events: [], dispatchEvent(e) { this.events.push(e.type); }, focus() { this.focused = true; } };
+class Event { constructor(type) { this.type = type; } }
+let status = "";
+const setStatus = (s) => { status = s; };
 `, ctx);
 vm.runInContext(
   html.slice(pcFrom, pcTo) + html.slice(linesFrom, linesTo) + `
@@ -39,6 +50,7 @@ globalThis.PC = {
   bubbles: () => bubbles,
   last: () => bubbles[bubbles.length - 1],
   reset: () => { answer = { ok: true, text: "" }; failure = null; asked.length = 0; bubbles.length = 0; },
+  signedIn: (said) => { signInChip(said).onclick(); remoteOpts.signIn(); return { resent, text, status }; },
 };
 `,
   ctx,
@@ -168,6 +180,13 @@ const linesOf = (m) => PC.lines(m).join(' ');
   // The phone's own screen is unchanged: it is the one thing the phone really reads.
   check(/Screen read: this phone's screen/.test(linesOf({ provider: 'x', screen: { device: 'phone', detail: 'text and a picture' } })), "the phone's own screen still reads as read");
   check(/this screen/.test(PC.tag({ provider: 'x', screen: { device: 'phone', detail: '' } })), 'the phone tag is unchanged');
+
+  // Signed in from the phone: the job is never replayed on its own.
+  const after = PC.signedIn('open the school portal and get my form');
+  check(after.resent.length === 0, 'signing in never re-sends the task by itself');
+  check(after.text.value === "I've signed in on my PC. Continue: open the school portal and get my form", 'the request waits in the box');
+  check(after.text.focused && after.text.events.includes('input'), 'the box is focused and sized for it');
+  check(/tap Send/.test(after.status), 'the status says to send it yourself');
 
   console.log('pcscreen: ' + checks + ' checks passed');
 })().catch((e) => {

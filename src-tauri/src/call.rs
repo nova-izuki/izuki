@@ -718,6 +718,13 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             // screen while answering. Read before and after, so the receipt is a
             // capture (or none), never the words of a reply.
             let looks_before = crate::capture::looks_here();
+            // Which paired phone asked, so a late answer goes to it alone.
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            let asker = crate::remote::device(pass.as_deref()).ok();
             let started = std::time::Instant::now();
             let password_stops = crate::automation::password_stops();
             // How long the phone waits for this answer (older phones: 30 s).
@@ -754,7 +761,12 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             // The phone stopped waiting: the answer reaches it as a notification instead.
             if started.elapsed().as_millis() as u64 + 1_000 >= waits {
                 if let Some(title) = late_title(reply.outcome, sign_in) {
-                    crate::webpush::send_all(title, &reply.text, "pc-job");
+                    // Its own tag: two late jobs never replace each other's notice.
+                    let tag = format!("pc-job-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+                    match late_for(asker.as_deref(), &reply.text) {
+                        (Some(phone), body) => crate::webpush::send_to(phone, title, body, &tag),
+                        (None, body) => crate::webpush::send_all(title, body, &tag),
+                    }
                 }
             }
             json_reply(
@@ -910,7 +922,20 @@ fn late_title(outcome: crate::model::TaskOutcome, sign_in: bool) -> Option<&'sta
         _ if sign_in => Some("🔑 Your PC needs you to sign in"),
         NeedsUser | Blocked => Some("✋ Your PC needs you"),
         Failed => Some("Your PC couldn't finish that"),
-        _ => Some("✅ Done on your PC"),
+        Partial => Some("Your PC did part of that"),
+        // Nothing checked it worked: never "Done".
+        Unverified => Some("Your PC replied"),
+        Verified => Some("✅ Done on your PC"),
+    }
+}
+
+/// Who a late answer goes to, and what it says. Only the paired phone that
+/// asked sees the reply; when the asker isn't known, every phone gets a line
+/// with nothing of the reply in it.
+fn late_for<'a>(asker: Option<&'a str>, reply: &'a str) -> (Option<&'a str>, &'a str) {
+    match asker {
+        Some(phone) => (Some(phone), reply),
+        None => (None, "Open Izuki on your phone to see it."),
     }
 }
 
@@ -937,7 +962,7 @@ fn think_messages(asked: &Value) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_tunnel_url, late_title, looks_like_a_complaint, think_messages};
+    use super::{find_tunnel_url, late_for, late_title, looks_like_a_complaint, think_messages};
     use crate::model::TaskOutcome;
     use serde_json::json;
 
@@ -950,6 +975,19 @@ mod tests {
         assert_eq!(late_title(TaskOutcome::Failed, false), Some("Your PC couldn't finish that"));
         assert_eq!(late_title(TaskOutcome::Failed, true), Some("🔑 Your PC needs you to sign in"));
         assert_eq!(late_title(TaskOutcome::Verified, false), Some("✅ Done on your PC"));
+        assert_eq!(late_title(TaskOutcome::Partial, false), Some("Your PC did part of that"));
+        assert_eq!(late_title(TaskOutcome::Unverified, false), Some("Your PC replied"), "unchecked is never Done");
+        for o in [TaskOutcome::Unverified, TaskOutcome::Partial, TaskOutcome::NeedsUser, TaskOutcome::Blocked, TaskOutcome::Failed] {
+            assert_ne!(late_title(o, false), Some("✅ Done on your PC"), "{o:?}");
+        }
+    }
+
+    #[test]
+    fn a_late_answer_reaches_only_the_phone_that_asked() {
+        assert_eq!(late_for(Some("Ada's phone"), "Your form is in Downloads."), (Some("Ada's phone"), "Your form is in Downloads."));
+        let (to, body) = late_for(None, "Your form is in Downloads.");
+        assert_eq!(to, None);
+        assert!(!body.contains("form"), "an unknown asker gets nothing of the reply");
     }
 
     #[test]

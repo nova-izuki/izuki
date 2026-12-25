@@ -111,8 +111,11 @@ pub fn unsubscribe(device: &str) {
 
 /// Tell one phone (by its paired name), in the background.
 pub fn send_to(device: &str, title: &str, body: &str, tag: &str) {
-    let list: Vec<Sub> = subs().into_iter().filter(|s| s.device == device).collect();
-    send_list(list, title, body, tag);
+    send_list(of_device(subs(), device), title, body, tag);
+}
+
+fn of_device(list: Vec<Sub>, device: &str) -> Vec<Sub> {
+    list.into_iter().filter(|s| s.device == device).collect()
 }
 
 /// Tell every subscribed phone, in the background. `tag` replaces an older
@@ -244,6 +247,13 @@ fn keys(ecdh: &[u8], ua_public: &[u8], as_public: &[u8], auth: &[u8], salt: &[u8
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_push_for_one_phone_skips_the_other() {
+        let sub = |device: &str, endpoint: &str| Sub { device: device.into(), endpoint: endpoint.into(), p256dh: String::new(), auth: String::new() };
+        let got = of_device(vec![sub("Ada's phone", "https://push/a"), sub("Kid's tablet", "https://push/b")], "Ada's phone");
+        assert_eq!(got.iter().map(|s| s.endpoint.as_str()).collect::<Vec<_>>(), ["https://push/a"]);
+    }
 
     /// The phone's side (RFC 8291 §3.4): decrypt what `encrypt` made.
     fn decrypt(ua_private: ring::agreement::EphemeralPrivateKey, ua_public: &[u8], auth: &[u8], body: &[u8]) -> Vec<u8> {

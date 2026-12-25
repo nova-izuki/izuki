@@ -3636,7 +3636,9 @@
     const off = () => controller.abort();
     outer?.signal.addEventListener("abort", off, { once: true });
     try {
-      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(context?.length ? { text: said, context, waits } : { text: said, waits }), signal: controller.signal });
+      // The pairing pass says which phone asked, so a late answer is pushed to this phone only.
+      const pass = store.get("pcPass", "");
+      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json", ...(pass ? { Authorization: "Bearer " + pass } : {}) }, body: JSON.stringify(context?.length ? { text: said, context, waits } : { text: said, waits }), signal: controller.signal });
       if (!r.ok) throw new Error("pc");
       pcAway = 0;
       // Awaited here, so the deadline and Stop still cover reading the answer.
@@ -3831,7 +3833,14 @@
     b.onclick = () => window.IzukiRemote?.open(pc, {
       pass: store.get("pcPass", ""),
       savePass: (p) => store.set("pcPass", p),
-      signIn: () => ask(`I've signed in on my PC. Continue: ${said}`),
+      // Never re-sent on its own: the job may have moved on, or another PC may
+      // be picked now. The request comes back to the box for you to send.
+      signIn: () => {
+        text.value = `I've signed in on my PC. Continue: ${said}`;
+        text.dispatchEvent(new Event("input", { bubbles: true }));
+        text.focus();
+        setStatus("Signed in — check the request, then tap Send to carry on.");
+      },
     });
     return b;
   }

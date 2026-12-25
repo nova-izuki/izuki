@@ -120,6 +120,9 @@ fn noted_in_list(device: &str) {
     *last = Some((device.to_string(), std::time::Instant::now()));
 }
 
+/// Why a password from the phone wasn't typed.
+pub const SECRET_NOT_TYPED: &str = "I didn't type your password: the box with the keyboard on your PC isn't a password box I can confirm. Tap the password box in the live view first, or type it on the PC yourself.";
+
 /// One thing from the phone: `{ "op": "move", "dx": 12, "dy": -4 }`, and so on.
 pub fn run(req: &Value, device: &str) -> Result<Value> {
     allowed()?;
@@ -192,7 +195,18 @@ pub fn run(req: &Value, device: &str) -> Result<Value> {
         }
         "type" => {
             let text: String = req["text"].as_str().unwrap_or("").chars().take(2000).collect();
-            if !text.is_empty() {
+            if text.is_empty() {
+                return Ok(json!({ "ok": true }));
+            }
+            // A password goes only into a box the PC itself reports as a
+            // password box, key by key. Anything else (unsure included) and
+            // it isn't typed at all.
+            if req["secret"].as_bool().unwrap_or(false) {
+                if !crate::uia::focused_is_password() {
+                    bail!("{SECRET_NOT_TYPED}");
+                }
+                crate::automation::type_keys(&text)?;
+            } else {
                 crate::automation::type_text(&text)?;
             }
             Ok(json!({ "ok": true }))

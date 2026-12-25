@@ -438,6 +438,12 @@ pub fn type_text(text: &str) -> Result<()> {
             }
         }
     }
+    type_keys(text)
+}
+
+/// Typed key by key, never through the clipboard: a password goes this way,
+/// so it can't be left on (or read off) the clipboard.
+pub fn type_keys(text: &str) -> Result<()> {
     let mut e = enigo()?;
     // One key at a time with a short gap: Windows 11 Notepad (a RichEdit
     // control) drops or repeats letters when a burst arrives at once. 15 ms
