@@ -204,7 +204,7 @@
     .btn.primary:hover { background: var(--pearl); filter: brightness(1.04); }
     .btn.danger { color: #ffd2c2; border-color: rgba(255, 180, 160, .24); background: rgba(255, 160, 140, .07); }
     .btn.danger:hover { background: rgba(255, 160, 140, .13); border-color: rgba(255, 180, 160, .4); }
-    .btn:disabled { opacity: .55; cursor: default; transform: none; }
+    .btn:disabled, .btn[aria-disabled="true"] { opacity: .55; cursor: default; transform: none; }
     .hint { margin: 14px 0 0; color: var(--faint); font-size: 12.5px; line-height: 1.55; }
     .fault { display: flex; align-items: flex-start; gap: 9px; margin: 14px 0 0; padding: 10px 12px; border: 1px dashed rgba(255, 185, 166, .26); border-radius: 12px; color: var(--muted); font-size: 12.5px; line-height: 1.55; cursor: pointer; }
     .fault input { accent-color: #ffb9a6; width: 15px; height: 15px; margin: 3px 0 0; flex: none; }
@@ -442,7 +442,7 @@
       {
         title: "Open the demo ledger",
         how: { focuslock: "Background · extension page", focus: "Background · extension page" },
-        expect: "the demo ledger is open",
+        expect: "the ledger open",
         run: (s) => { s.open = true; },
         check: (s) => s.open === true,
         read: () => "the demo ledger is open",
@@ -455,14 +455,14 @@
         run: (s) => { s.open = true; s.selected = "INV-DEMO-0042"; },
         check: (s) => s.selected === "INV-DEMO-0042",
         read: (s) => (s.selected === "INV-DEMO-0042" ? "INV-DEMO-0042 is selected, not the other invoice" : "no matching invoice is selected"),
-        expect: "INV-DEMO-0042 is selected",
+        expect: "INV-DEMO-0042 selected",
         undo: "INV-DEMO-0042 is no longer selected",
         loc: [72, 38],
       },
       {
         title: "Mark invoice approved",
         how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
-        expect: "status reads “Approved”",
+        expect: "“Approved”",
         run: (s) => { s.open = true; if (!faultEnabled) s.status = "Approved"; },
         check: (s) => s.status === "Approved",
         read: (s) => `status reads “${s.status}”`,
@@ -472,7 +472,7 @@
       {
         title: "Add note “Approved in demo”",
         how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
-        expect: "note reads “Approved in demo”",
+        expect: "“Approved in demo”",
         run: (s) => { s.open = true; s.note = "Approved in demo"; },
         check: (s) => s.note === "Approved in demo",
         read: (s) => `note reads “${s.note}”`,
@@ -482,7 +482,7 @@
       {
         title: "Add reviewer row",
         how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
-        expect: "reviewer is “demo.user” and the ledger has 1 row",
+        expect: "reviewer “demo.user” and 1 row",
         run: (s) => { s.open = true; s.reviewer = "demo.user"; s.rows = 1; },
         check: (s) => s.reviewer === "demo.user" && s.rows === 1,
         read: (s) => `reviewer is “${s.reviewer}” and the ledger has ${s.rows} row`,
@@ -493,7 +493,7 @@
         title: "Check the result",
         how: { focuslock: "Background · read-back", focus: "Background · read-back" },
         run: () => {},
-        expect: "invoice, note and ledger row all match",
+        expect: "every value matching",
         check: (s) => s.status === "Approved" && s.note === "Approved in demo" && s.reviewer === "demo.user" && s.rows === 1,
         read: () => "invoice, note and ledger row all match",
         undo: "",
@@ -602,10 +602,9 @@
         pauseAfter = false;
         stopTimer();
         hidePointer();
-        addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Could not confirm: ${step.read(state)} (expected: ${step.expect}). Stopped here; later steps did not run.`, "warn");
+        addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Could not confirm: ${step.read(state)}; expected ${step.expect}. Stopped here; later steps did not run.`, "warn");
         addLog(`<b>Rolled back step ${i + 1}</b> — the demo ledger is back to how it was before this step.`, "warn");
         render();
-        focusFirst();
         return;
       }
       changed[i] = JSON.stringify(before) !== JSON.stringify(state);
@@ -618,26 +617,22 @@
       if (current >= LEN) { phase = "complete"; pauseAfter = false; stopTimer(); }
       else if (pauseAfter) { phase = "paused"; pauseAfter = false; stopTimer(); }
       render();
-      focusFirst();
     }
 
     function begin() {
       resetAll(false);
-      phase = "running";
       pauseAfter = false;
       const label = mode === "focuslock" ? "Focus Lock" : "Focus";
       addLog(`Started the demo task in <b>${label}</b> mode: ${LEN} steps, synthetic data.`);
       if (reduce.matches) {
         addLog("Reduced motion is on, so steps wait for you. Press “Run next step” to continue.");
+        phase = "paused";
         runStep();
-        if (phase === "running") phase = "paused";
-        render();
-        focusFirst();
         return;
       }
+      phase = "running";
       runStep();
       startTimer();
-      focusFirst();
     }
 
     function resetAll(renderIt = true) {
@@ -656,25 +651,18 @@
       if (renderIt) render();
     }
 
-    function focusFirst() {
-      const btns = [el.run, el.pause, el.resume, el.next, el.retry, el.stop, el.undo, el.reset];
-      const usable = btns.filter((b) => !b.hidden && !b.disabled);
-      if (!usable.length) return;
-      const active = document.activeElement;
-      if (active && usable.includes(active)) return;
-      // Only move focus when it was lost from the demo controls (a focused
-      // button became hidden or disabled); never steal it from links or modes.
-      const lost = !active || active === document.body || (btns.includes(active) && !usable.includes(active));
-      if (!lost) return;
-      const preferred = usable.find((b) => b.classList.contains("primary")) || usable[0];
-      preferred.focus({ preventScroll: true });
+    function preferredControl() {
+      // Keep keyboard users on the task controls, preferring forward actions before Stop.
+      const usable = [el.next, el.resume, el.retry, el.run, el.pause, el.undo, el.reset, el.stop].filter((b) => !b.hidden && !b.disabled);
+      return usable.find((b) => b.classList.contains("primary")) || usable[0] || null;
     }
 
     function render() {
+      const prev = document.activeElement;
       const label = mode === "focuslock" ? "Focus Lock" : "Focus";
-      const statusWord = phase === "idle" ? "Ready" : phase === "running" ? (pauseAfter ? "Pausing" : "Live") : phase === "paused" ? "Paused" : phase === "complete" ? "Complete" : phase === "failed" ? "Needs a look" : "Stopped";
-      el.pill.dataset.status = phase;
-      el.status.textContent = statusWord;
+      const statusWord = phase === "idle" ? "Ready" : phase === "running" ? (pauseAfter ? "Pausing" : "Live") : phase === "paused" ? "Paused" : phase === "complete" ? "Complete" : phase === "failed" ? `Failed at step ${failedAt + 1}` : "Stopped";
+      if (el.pill.dataset.status !== phase) el.pill.dataset.status = phase;
+      if (el.status.textContent !== statusWord) el.status.textContent = statusWord;
 
       // Mode copy and the "yours" cards.
       el.modeHint.textContent = mode === "focuslock"
@@ -736,7 +724,7 @@
       const canUndo = phase !== "idle" && phase !== "running" && lastChanged() >= 0;
       el.run.hidden = phase !== "idle";
       el.pause.hidden = !(phase === "running" && !reduce.matches);
-      el.pause.disabled = pauseAfter;
+      el.pause.setAttribute("aria-disabled", String(pauseAfter));
       el.pause.textContent = pauseAfter ? "Pausing after this step…" : "Pause after step";
       el.resume.hidden = !(phase === "paused" && !reduce.matches);
       el.next.hidden = phase !== "paused";
@@ -767,6 +755,14 @@
               : phase === "complete"
                 ? "All six steps checked against the demo ledger. Try “Undo last step” to watch the state roll back."
                 : "Stopped — you took over. The demo ledger stays as it is. Start over resets it, or undo the last change.";
+
+      // Restore focus only when the task control that had it just hid or disabled.
+      // Body focus, links, mode and fault controls are never moved.
+      const btns = [el.run, el.pause, el.resume, el.next, el.retry, el.stop, el.undo, el.reset];
+      if (btns.includes(prev) && (prev.hidden || prev.disabled)) {
+        const target = preferredControl();
+        if (target) target.focus({ preventScroll: true });
+      }
     }
 
     function undoLast() {
@@ -787,7 +783,6 @@
       flash(before);
       addLog(`<b>Undid step ${j + 1} · ${step.title}</b> — ${step.undo}.`, "ok");
       render();
-      focusFirst();
     }
 
     el.run.addEventListener("click", begin);
@@ -798,20 +793,17 @@
       addLog("<b>Resumed</b> — carrying on from the next step.");
       render();
       startTimer();
-      focusFirst();
     });
     el.pause.addEventListener("click", () => {
       if (phase !== "running" || pauseAfter) return;
       pauseAfter = true;
       addLog("<b>Pause requested</b> — the current step will finish, then the demo waits.");
       render();
-      focusFirst();
     });
     el.next.addEventListener("click", () => {
       if (phase !== "paused" || current >= LEN) return;
       stopTimer();
       runStep();
-      focusFirst();
     });
     el.retry.addEventListener("click", () => {
       if (phase !== "failed") return;
@@ -819,7 +811,6 @@
       phase = "paused";
       failedAt = -1;
       runStep();
-      focusFirst();
     });
     el.fault.addEventListener("change", () => {
       faultEnabled = el.fault.checked;
@@ -839,7 +830,6 @@
       pauseAfter = false;
       addLog("<b>Stopped</b> — you took over. The demo ledger stays as it is.", "warn");
       render();
-      focusFirst();
     });
     el.undo.addEventListener("click", undoLast);
     el.reset.addEventListener("click", () => {
@@ -877,7 +867,6 @@
         }
       }
       render();
-      focusFirst();
     };
     if (reduce.addEventListener) reduce.addEventListener("change", onMotionChange);
     else if (reduce.addListener) reduce.addListener(onMotionChange);
