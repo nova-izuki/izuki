@@ -883,7 +883,7 @@ Freebuff did not merge, bump versions or edit Claude's lane.
 
 ## Freebuff — Website: interactive Focus Lock demo with synthetic data (2026-12-25, `freebuff/site-focus-lock-demo`, issue #462)
 
-A new page, `docs/focus-lock/` (canonical https://izukinova.ai/focus-lock/), runs a made-up invoice task in a pretend desktop so visitors can try the Focus Lock idea without touching their PC. Its own inline styles match the home page's deep sky, pearl buttons and ice accents; the page is in the sitemap.
+A new page, `docs/focus-lock/` (canonical https://izukinova.ai/focus-lock/), runs a made-up invoice task in a pretend desktop so visitors can try the Focus Lock idea without touching their PC. Its own inline styles match the home page's deep sky, pearl buttons and ice accents; the page is in the sitemap, and the homepage Task Stage preview now links to it ("Try the live Focus Lock demo").
 
 - **What it does.** Six plan steps read back the demo ledger's real control values after each step ("Waiting for review" to "Approved", the note, the reviewer, the row count). A button that answers but changes nothing is not counted as done.
 - **Controls.** Start, Pause after step (the current step finishes its check first), Resume, Run next step, Stop (you took over), Undo last step (restores the recorded values before the last state-changing step and drops the plan back), and Run it again.
