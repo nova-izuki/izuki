@@ -129,8 +129,20 @@ pub fn send_to_pairing(token: &str, title: &str, body: &str, tag: &str) -> bool 
     }
     let list = of_pairing(subs(), token);
     let any = !list.is_empty();
-    send_list(list, title, body, tag);
+    send_list_as(list, title, body, tag, Some(pair_id(token)));
     any
+}
+
+/// The pairings linked right now, as [`pair_id`]s (None: settings can't be read).
+fn linked_pairs() -> Option<Vec<String>> {
+    let store = crate::state::try_store()?;
+    Some(store.settings().linked_devices.iter().map(|d| pair_id(&d.token)).collect())
+}
+
+/// Right before a private reply goes to `endpoint`: is that pairing still
+/// linked, and is this still its subscription? Unknown is no.
+fn private_ok(id: &str, linked: Option<&[String]>, current: &[Sub], endpoint: &str) -> bool {
+    linked.is_some_and(|l| l.iter().any(|p| p == id)) && current.iter().any(|s| s.endpoint == endpoint && s.pair == id)
 }
 
 /// Is this pairing subscribed?
@@ -154,6 +166,13 @@ pub fn send_all(title: &str, body: &str, tag: &str) {
 }
 
 fn send_list(list: Vec<Sub>, title: &str, body: &str, tag: &str) {
+    send_list_as(list, title, body, tag, None)
+}
+
+/// `private`: the pairing a private reply belongs to. Each send re-checks it
+/// in the worker, just before it goes (a pairing revoked meanwhile gets
+/// nothing; one already handed to the push service can't be recalled).
+fn send_list_as(list: Vec<Sub>, title: &str, body: &str, tag: &str, private: Option<String>) {
     // Only phones paired right now: a forgotten phone's old subscription is never used.
     let list = match crate::state::try_store() {
         Some(store) => still_paired(list, &store.settings().linked_devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>()),
@@ -166,6 +185,12 @@ fn send_list(list: Vec<Sub>, title: &str, body: &str, tag: &str) {
     std::thread::spawn(move || {
         let mut gone = Vec::new();
         for s in &list {
+            if let Some(id) = &private {
+                if !private_ok(id, linked_pairs().as_deref(), &subs(), &s.endpoint) {
+                    eprintln!("[push] {}'s pairing changed before sending: not sent", s.device);
+                    continue;
+                }
+            }
             match send(s, payload.as_bytes()) {
                 Ok(()) => {}
                 Err(e) if e.to_string().contains("gone") => gone.push(s.endpoint.clone()),
@@ -287,6 +312,21 @@ mod tests {
         let sub = |device: &str, pass: &str, endpoint: &str| Sub { device: device.into(), endpoint: endpoint.into(), p256dh: String::new(), auth: String::new(), pair: pair_id(pass) };
         let got = of_pairing(vec![sub("Ada's phone", "pass-a-0000000000000000", "https://push/a"), sub("Kid's tablet", "pass-b-0000000000000000", "https://push/b")], "pass-a-0000000000000000");
         assert_eq!(got.iter().map(|s| s.endpoint.as_str()).collect::<Vec<_>>(), ["https://push/a"]);
+    }
+
+    /// Queued for the old phone, then it was unlinked (or its subscription
+    /// dropped) before the worker sent it: nothing goes.
+    #[test]
+    fn a_private_reply_is_rechecked_just_before_it_is_sent() {
+        let id = pair_id("old-iphone-pass-0000000000");
+        let sub = Sub { device: "iPhone".into(), endpoint: "https://push/old".into(), p256dh: String::new(), auth: String::new(), pair: id.clone() };
+        let linked = vec![id.clone()];
+        assert!(private_ok(&id, Some(&linked), &[sub.clone()], "https://push/old"), "still linked and subscribed");
+        assert!(!private_ok(&id, Some(&[]), &[sub.clone()], "https://push/old"), "unlinked after queuing");
+        assert!(!private_ok(&id, Some(&linked), &[], "https://push/old"), "subscription dropped after queuing");
+        assert!(!private_ok(&id, None, &[sub.clone()], "https://push/old"), "settings unreadable: fail closed");
+        let other = Sub { pair: pair_id("new-iphone-pass-1111111111"), ..sub };
+        assert!(!private_ok(&id, Some(&linked), &[other], "https://push/old"), "that endpoint now belongs to another pairing");
     }
 
     /// A job asked by the old "iPhone"; mid-job a new phone pairs as "iPhone"
