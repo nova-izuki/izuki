@@ -34,13 +34,13 @@ pub fn status() -> Value {
     })
 }
 
-/// Has this phone switched notifications on?
-pub fn push_on(device: &str) -> bool {
-    crate::webpush::subs().iter().any(|s| s.device == device)
+/// Has this phone (this pairing) switched notifications on?
+pub fn push_on(pass: &str) -> bool {
+    crate::webpush::pairing_on(pass)
 }
 
-/// One thing the phone asked for.
-pub fn act(app: &AppHandle, asked: &Value, device: &str) -> anyhow::Result<Value> {
+/// One thing the phone asked for. `pass` is its pairing pass, already checked.
+pub fn act(app: &AppHandle, asked: &Value, device: &str, pass: &str) -> anyhow::Result<Value> {
     let op = asked["op"].as_str().unwrap_or_default();
     match op {
         "add" => {
@@ -123,9 +123,9 @@ pub fn act(app: &AppHandle, asked: &Value, device: &str) -> anyhow::Result<Value
             Ok(json!({ "ok": true, "said": said }))
         }
         "push_on" => {
-            crate::webpush::subscribe(device, &asked["sub"])?;
+            crate::webpush::subscribe(device, pass, &asked["sub"])?;
             crate::remote::audit(device, "phone notifications on", "");
-            crate::webpush::send_to(device, "🌱 Notifications are on", "Izuki will tell you here when something needs your yes or your missions finish.", "welcome");
+            crate::webpush::send_to_pairing(pass, "🌱 Notifications are on", "Izuki will tell you here when something needs your yes or your missions finish.", "welcome");
             Ok(json!({ "ok": true }))
         }
         "push_off" => {

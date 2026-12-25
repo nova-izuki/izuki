@@ -382,7 +382,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 }
                 (tiny_http::Method::Get, "/touch/status") => {
                     let mut v = crate::touch::status();
-                    v["push_on"] = json!(crate::touch::push_on(&device));
+                    v["push_on"] = json!(crate::touch::push_on(pass.as_deref().unwrap_or_default()));
                     json_reply(req, v)
                 }
                 (tiny_http::Method::Post, "/touch") => {
@@ -390,8 +390,8 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                     let _ = req.as_reader().take(16 * 1024).read_to_string(&mut body);
                     let asked = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
                     // Approving runs an app tool (network): off this server thread.
-                    let (app2, dev) = (app.clone(), device.clone());
-                    let out = std::thread::spawn(move || crate::touch::act(&app2, &asked, &dev)).join();
+                    let (app2, dev, pass2) = (app.clone(), device.clone(), pass.clone().unwrap_or_default());
+                    let out = std::thread::spawn(move || crate::touch::act(&app2, &asked, &dev, &pass2)).join();
                     match out {
                         Ok(Ok(v)) => json_reply(req, v),
                         Ok(Err(e)) => json_reply(req, json!({ "ok": false, "error": e.to_string() })),
@@ -718,13 +718,13 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             // screen while answering. Read before and after, so the receipt is a
             // capture (or none), never the words of a reply.
             let looks_before = crate::capture::looks_here();
-            // Which paired phone asked, so a late answer goes to it alone.
-            let pass = req
+            // Which paired phone asked (its pass), so a late answer goes to it alone.
+            let asker = req
                 .headers()
                 .iter()
                 .find(|h| h.field.equiv("Authorization"))
-                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
-            let asker = crate::remote::device(pass.as_deref()).ok();
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string))
+                .filter(|p| crate::remote::device(Some(p)).is_ok());
             let started = std::time::Instant::now();
             let password_stops = crate::automation::password_stops();
             // How long the phone waits for this answer (older phones: 30 s).
@@ -763,9 +763,15 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 if let Some(title) = late_title(reply.outcome, sign_in) {
                     // Its own tag: two late jobs never replace each other's notice.
                     let tag = format!("pc-job-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
-                    match late_for(asker.as_deref(), &reply.text) {
-                        (Some(phone), body) => crate::webpush::send_to(phone, title, body, &tag),
-                        (None, body) => crate::webpush::send_all(title, body, &tag),
+                    // To that pairing only, re-checked now (send_to_pairing); if
+                    // it's gone, or never turned notifications on, a line with
+                    // nothing of the reply in it.
+                    let sent = match late_for(asker.as_deref(), &reply.text) {
+                        (Some(pass), body) => crate::webpush::send_to_pairing(pass, title, body, &tag),
+                        (None, _) => false,
+                    };
+                    if !sent {
+                        crate::webpush::send_all(title, LATE_GENERIC, &tag);
                     }
                 }
             }
@@ -934,10 +940,13 @@ fn late_title(outcome: crate::model::TaskOutcome, sign_in: bool) -> Option<&'sta
 /// with nothing of the reply in it.
 fn late_for<'a>(asker: Option<&'a str>, reply: &'a str) -> (Option<&'a str>, &'a str) {
     match asker {
-        Some(phone) => (Some(phone), reply),
-        None => (None, "Open Izuki on your phone to see it."),
+        Some(pass) => (Some(pass), reply),
+        None => (None, LATE_GENERIC),
     }
 }
+
+/// A late notice that says nothing of the reply.
+const LATE_GENERIC: &str = "Open Izuki on your phone to see it.";
 
 fn think_messages(asked: &Value) -> Vec<Value> {
     let cut = |s: &str| s.chars().take(8000).collect::<String>();
