@@ -4,10 +4,13 @@
 //!
 //! One record file per effect, named by the SHA-256 of its key, and one lock
 //! file beside it. Every transition (reserve, complete, unknown, release)
-//! reads, checks and writes the record while holding that key's OS file
-//! lock, so it is one compare-and-swap across threads and processes. The OS
-//! drops the lock when a process dies, so a crash mid-transition never
-//! leaves the key stuck. Records are replaced whole: written to a temp file
+//! reads, checks and writes the record while holding that key's lock file
+//! open exclusively (Windows share mode 0: std since Rust 1.10, inside the
+//! crate's 1.87 MSRV), so it is one compare-and-swap across threads and
+//! processes. Windows closes the handle when a process dies, so a crash
+//! mid-transition never leaves the key stuck. A wait for the lock ends at
+//! the run's deadline or its Stop, and never takes longer than LOCK_WAIT.
+//! Windows only, like the app. Records are replaced whole: written to a temp file
 //! of their own, synced, then moved over the record with write-through.
 //! Release leaves a tombstone rather than deleting, and every reservation
 //! gets a fresh random token, so an old token can never act on a newer
@@ -18,8 +21,9 @@
 //! Not proven: power loss. The move is write-through on Windows, but that is
 //! the file system's promise, not a test. Production stays blocked on it.
 
-use std::fs::{self, OpenOptions, TryLockError};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -37,8 +41,11 @@ enum Entry {
     Released { token: u64 },
 }
 
-/// How long a transition waits for another one on the same effect.
+/// The longest a transition waits for another one on the same effect.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Windows: the file is open elsewhere without sharing (the lock is held).
+const ERROR_SHARING_VIOLATION: i32 = 32;
 
 pub struct FileLedger {
     dir: PathBuf,
@@ -54,22 +61,25 @@ impl FileLedger {
     }
 
     /// Hold this effect's lock: one transition at a time, in any process.
-    /// Dropping the file (or the process dying) lets it go.
-    fn lock(&self, effect_key: &str) -> Result<fs::File, LedgerError> {
+    /// Dropping the file (or the process dying) lets it go. Always tried
+    /// once, even for a stopped or late run (recording unknown, completed or
+    /// a pre-dispatch release must still be possible then); a busy lock is
+    /// waited for only until the run's deadline, its Stop or LOCK_WAIT.
+    fn lock(&self, effect_key: &str, ctx: &ExecutionContext) -> Result<fs::File, LedgerError> {
         fs::create_dir_all(&self.dir).map_err(|e| LedgerError(format!("couldn't open the effect records ({e})")))?;
-        let f = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.path(effect_key).with_extension("lock"))
-            .map_err(|e| LedgerError(format!("couldn't open the effect lock ({e})")))?;
-        let until = Instant::now() + LOCK_WAIT;
+        let path = self.path(effect_key).with_extension("lock");
+        let until = (Instant::now() + LOCK_WAIT).min(ctx.step_deadline).min(ctx.graph_deadline);
         loop {
-            match f.try_lock() {
-                Ok(()) => return Ok(f),
-                Err(TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
-                Err(TryLockError::WouldBlock) => return Err(LedgerError("busy: another transition holds this effect".into())),
-                Err(TryLockError::Error(e)) => return Err(LedgerError(format!("couldn't lock the effect ({e})"))),
+            match OpenOptions::new().create(true).truncate(false).write(true).share_mode(0).open(&path) {
+                Ok(f) => return Ok(f),
+                Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => {
+                    let now = Instant::now();
+                    if ctx.is_cancelled() || now >= until {
+                        return Err(LedgerError("busy: another transition holds this effect".into()));
+                    }
+                    std::thread::sleep(Duration::from_millis(2).min(until - now));
+                }
+                Err(e) => return Err(LedgerError(format!("couldn't lock the effect ({e})"))),
             }
         }
     }
@@ -116,7 +126,7 @@ impl IdempotencyLedger for FileLedger {
         if ctx.is_cancelled() || ctx.expired() {
             return Err(LedgerError("stopped or out of time before reserving".into()));
         }
-        let _lock = match self.lock(effect_key) {
+        let _lock = match self.lock(effect_key, ctx) {
             Ok(l) => l,
             Err(e) if e.0.starts_with("busy") => return Ok(ReserveOutcome::BusyOrConflict),
             Err(e) => return Err(e),
@@ -134,18 +144,20 @@ impl IdempotencyLedger for FileLedger {
         }
     }
 
-    fn commit_completed(&mut self, effect_key: &str, token: u64, evidence_digest: &str, _ctx: &ExecutionContext) -> Result<(), LedgerError> {
-        let _lock = self.lock(effect_key)?;
+    fn commit_completed(&mut self, effect_key: &str, token: u64, evidence_digest: &str, ctx: &ExecutionContext) -> Result<(), LedgerError> {
+        // A failure (busy past the deadline included) leaves the reservation,
+        // which reads as in flight: never free to run again.
+        let _lock = self.lock(effect_key, ctx)?;
         let path = self.path(effect_key);
         Self::holds(&path, token)?;
         Self::write(&path, &Entry::Completed { token, evidence: evidence_digest.chars().take(256).collect() })
     }
 
-    fn commit_unknown(&mut self, effect_key: &str, token: u64, reason: &str, _ctx: &ExecutionContext) -> Result<(), LedgerError> {
+    fn commit_unknown(&mut self, effect_key: &str, token: u64, reason: &str, ctx: &ExecutionContext) -> Result<(), LedgerError> {
         // Recorded even when the run was stopped or ran out of time: the
         // effect may have happened. If this fails the reservation stays,
         // which reads the same way (never free).
-        let _lock = self.lock(effect_key)?;
+        let _lock = self.lock(effect_key, ctx)?;
         let path = self.path(effect_key);
         match Self::read(&path) {
             Some(Entry::Reserved { token: t }) if t == token => Self::write(&path, &Entry::Unknown { token, reason: reason.chars().take(256).collect() }),
@@ -154,8 +166,8 @@ impl IdempotencyLedger for FileLedger {
         }
     }
 
-    fn release_pre_dispatch(&mut self, effect_key: &str, token: u64, _reason: &str, _ctx: &ExecutionContext) -> Result<(), LedgerError> {
-        let _lock = self.lock(effect_key)?;
+    fn release_pre_dispatch(&mut self, effect_key: &str, token: u64, _reason: &str, ctx: &ExecutionContext) -> Result<(), LedgerError> {
+        let _lock = self.lock(effect_key, ctx)?;
         let path = self.path(effect_key);
         Self::holds(&path, token)?;
         Self::write(&path, &Entry::Released { token })
@@ -333,6 +345,40 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// Another transition holds the effect: a run that is stopped, or whose
+    /// deadline comes first, stops waiting then (not after LOCK_WAIT), and
+    /// changes nothing. Once the lock is free, a stopped run can still
+    /// release its own reservation and record an unknown result.
+    #[test]
+    fn a_lock_wait_ends_at_the_deadline_or_the_stop() {
+        let d = dir("wait");
+        let mut l = FileLedger::new(&d);
+        let t = token(l.try_reserve("send:busy", &ctx()).unwrap());
+        let held = l.lock("send:busy", &ctx()).unwrap();
+        let soon = ExecutionContext::new("mission", Instant::now() + Duration::from_millis(150), Arc::new(AtomicBool::new(false)));
+        let started = Instant::now();
+        assert!(l.commit_completed("send:busy", t, "receipt", &soon).is_err(), "busy past its deadline");
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_secs(1), "waited {waited:?}");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = ExecutionContext::new("mission", Instant::now() + Duration::from_secs(60), Arc::clone(&stop));
+        let flag = Arc::clone(&stop);
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        assert!(l.release_pre_dispatch("send:busy", t, "stopped", &stopping).is_err(), "busy, then stopped");
+        assert!(started.elapsed() < Duration::from_secs(1), "the Stop ended the wait: {:?}", started.elapsed());
+        stopper.join().unwrap();
+        assert!(matches!(state(&d, "send:busy"), Some(Entry::Reserved { token }) if token == t), "nothing changed while busy");
+        drop(held);
+        // Free now: the stopped run's own transitions still go through.
+        l.commit_unknown("send:busy", t, "stopped after dispatch", &stopping).unwrap();
+        assert!(matches!(state(&d, "send:busy"), Some(Entry::Unknown { .. })));
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Child for the kill test: takes the effect's lock, reserves, and dies
     /// while still holding the lock (abort: no destructors, no cleanup).
     #[test]
@@ -341,7 +387,7 @@ mod tests {
         let d = PathBuf::from(std::env::var("IZUKI_EFFECT_KILL_DIR").expect("the parent sets the folder"));
         let mut l = FileLedger::new(&d);
         token(l.try_reserve("send:killed", &ctx()).unwrap());
-        let held = l.lock("send:killed").unwrap();
+        let held = l.lock("send:killed", &ctx()).unwrap();
         std::mem::forget(held);
         std::process::abort();
     }

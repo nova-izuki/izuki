@@ -123,7 +123,7 @@ mod fix_qa;
 #[cfg(test)]
 #[allow(dead_code)] // kept byte-for-byte as reviewed (sha256 3dd34c89…)
 mod action_graph;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod effect_ledger;
 pub mod touch;
 pub mod vitals;
