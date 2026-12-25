@@ -2160,6 +2160,7 @@ pub fn link_forget(name: String) {
     s.linked_devices.retain(|d| d.name != name);
     store.set_settings(s);
     crate::state::settings_changed_elsewhere();
+    crate::webpush::unsubscribe(&name);
 }
 
 /// "Open Netflix on the TV" and friends. What to say back.

@@ -118,6 +118,10 @@ fn of_device(list: Vec<Sub>, device: &str) -> Vec<Sub> {
     list.into_iter().filter(|s| s.device == device).collect()
 }
 
+fn still_paired(list: Vec<Sub>, paired: &[&str]) -> Vec<Sub> {
+    list.into_iter().filter(|s| paired.contains(&s.device.as_str())).collect()
+}
+
 /// Tell every subscribed phone, in the background. `tag` replaces an older
 /// notification with the same tag instead of piling up.
 pub fn send_all(title: &str, body: &str, tag: &str) {
@@ -125,6 +129,11 @@ pub fn send_all(title: &str, body: &str, tag: &str) {
 }
 
 fn send_list(list: Vec<Sub>, title: &str, body: &str, tag: &str) {
+    // Only phones paired right now: a forgotten phone's old subscription is never used.
+    let list = match crate::state::try_store() {
+        Some(store) => still_paired(list, &store.settings().linked_devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>()),
+        None => list,
+    };
     if list.is_empty() {
         return;
     }
@@ -253,6 +262,13 @@ mod tests {
         let sub = |device: &str, endpoint: &str| Sub { device: device.into(), endpoint: endpoint.into(), p256dh: String::new(), auth: String::new() };
         let got = of_device(vec![sub("Ada's phone", "https://push/a"), sub("Kid's tablet", "https://push/b")], "Ada's phone");
         assert_eq!(got.iter().map(|s| s.endpoint.as_str()).collect::<Vec<_>>(), ["https://push/a"]);
+    }
+
+    #[test]
+    fn a_forgotten_phone_gets_no_more_pushes() {
+        let sub = |device: &str, endpoint: &str| Sub { device: device.into(), endpoint: endpoint.into(), p256dh: String::new(), auth: String::new() };
+        let got = still_paired(vec![sub("iPhone", "https://push/old"), sub("Pixel", "https://push/p")], &["Pixel"]);
+        assert_eq!(got.iter().map(|s| s.endpoint.as_str()).collect::<Vec<_>>(), ["https://push/p"]);
     }
 
     /// The phone's side (RFC 8291 §3.4): decrypt what `encrypt` made.

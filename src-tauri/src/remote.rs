@@ -123,6 +123,14 @@ fn noted_in_list(device: &str) {
 /// Why a password from the phone wasn't typed.
 pub const SECRET_NOT_TYPED: &str = "I didn't type your password: the box with the keyboard on your PC isn't a password box I can confirm. Tap the password box in the live view first, or type it on the PC yourself.";
 
+/// A password is one line: Enter or Tab in it would act on the form.
+fn secret_ok(text: &str) -> Result<()> {
+    if text.contains(['\n', '\r', '\t']) {
+        bail!("I didn't type your password: it has a line break or tab in it. Type it without, then press Enter with the keys below.");
+    }
+    Ok(())
+}
+
 /// One thing from the phone: `{ "op": "move", "dx": 12, "dy": -4 }`, and so on.
 pub fn run(req: &Value, device: &str) -> Result<Value> {
     allowed()?;
@@ -198,14 +206,12 @@ pub fn run(req: &Value, device: &str) -> Result<Value> {
             if text.is_empty() {
                 return Ok(json!({ "ok": true }));
             }
-            // A password goes only into a box the PC itself reports as a
-            // password box, key by key. Anything else (unsure included) and
-            // it isn't typed at all.
+            // A password goes only into the box the PC itself reports as a
+            // password box, set on that very box (no keystrokes that a focus
+            // change could send elsewhere, no clipboard). Unsure: not at all.
             if req["secret"].as_bool().unwrap_or(false) {
-                if !crate::uia::focused_is_password() {
-                    bail!("{SECRET_NOT_TYPED}");
-                }
-                crate::automation::type_keys(&text)?;
+                secret_ok(&text)?;
+                crate::uia::set_focused_password(&text).map_err(|_| anyhow!("{SECRET_NOT_TYPED}"))?;
             } else {
                 crate::automation::type_text(&text)?;
             }
@@ -468,6 +474,15 @@ fn cursor() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_password_with_enter_or_tab_in_it_is_never_typed() {
+        assert!(secret_ok("correct horse battery").is_ok());
+        for bad in ["pass\nword", "pass\rword", "pass\tword"] {
+            assert!(secret_ok(bad).is_err(), "{bad:?}");
+        }
+        assert!(SECRET_NOT_TYPED.contains("didn't type"));
+    }
 
     /// The real live view, read like the phone reads it: how many pictures
     /// arrive in 3 seconds (the PC changes enough — a clock — or every 3 s

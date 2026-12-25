@@ -194,6 +194,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             s.linked_devices.retain(|d| d.token != device.token);
             store.set_settings(s);
             crate::state::settings_changed_elsewhere();
+            crate::webpush::unsubscribe(&device.name);
             let _ = req.respond(reply(json!({ "ok": true })));
         }
         _ => {
@@ -217,6 +218,9 @@ pub fn link_request(name: &str, kind: &str, code: &str) -> Value {
             s.linked_devices.push(LinkedDevice { name: name.clone(), kind: kind.into(), token: token.clone(), added: now_ms() });
             store.set_settings(s);
             crate::state::settings_changed_elsewhere();
+            // A new pairing under an old name is a new device: the old one's
+            // notifications (pushed by name) must never reach it. It turns them on itself.
+            crate::webpush::unsubscribe(&name);
             eprintln!("[link] linked {kind} \"{name}\"");
             json!({ "ok": true, "token": token, "setup": setup() })
         }

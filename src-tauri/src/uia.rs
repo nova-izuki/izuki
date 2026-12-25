@@ -1771,6 +1771,31 @@ pub fn focused_is_password() -> bool {
     false
 }
 
+/// Put `text` into the box with the keyboard, only if UI Automation reports it
+/// as a password box that takes a value: set on that one box, so focus moving
+/// meanwhile can't send it anywhere else. Err when it can't be done that way.
+#[cfg(windows)]
+pub fn set_focused_password(text: &str) -> anyhow::Result<()> {
+    use uiautomation::patterns::UIValuePattern;
+    use uiautomation::UIAutomation;
+    let a = UIAutomation::new().or_else(|_| UIAutomation::new_direct())?;
+    let el = a.get_focused_element()?;
+    if !el.is_password().unwrap_or(false) {
+        anyhow::bail!("not a password box");
+    }
+    let value = el.get_pattern::<UIValuePattern>()?;
+    if value.is_readonly().unwrap_or(true) {
+        anyhow::bail!("that box can't be set");
+    }
+    value.set_value(text)?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_focused_password(_text: &str) -> anyhow::Result<()> {
+    anyhow::bail!("not on this system")
+}
+
 /// Is the box with the keyboard a browser's address bar (Chrome / Edge:
 /// "Address and search bar"; Firefox: "Search with … or enter address")?
 #[cfg(windows)]
