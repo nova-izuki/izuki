@@ -3,6 +3,10 @@
 Codex and Freebuff: add one line per change you pushed. Write it in plain
 words for the owner, and put your name in brackets. Claude moves these lines
 into the next `docs/RELEASE-x.y.z.md` when it releases, then clears this list.
+- [Freebuff] Website: the homepage has an interactive deep-space hero again (a living starfield, a sunrise over a planet's edge, and an orb you can click to ripple the sky), with quieter pearl buttons and glass across the page (#457).
+- [Freebuff] Website: the space hero now rests between touches, the page stars hold still, and reduced motion is respected live; the deep-space look stays the same (#457, #458).
+
+- [Freebuff] Settings and Talk now share one plain choice for how Izuki works (Focus Lock or Focus). The Smart Connect sheet says plainly that nothing turns on unless you choose it and makes no pricing claim, and the Task Stage header shows your preferred mode from Settings with a small icon.
 
 - Background mode (Settings → While it works) now really leaves your mouse, keyboard and active window alone, even when Izuki's window is in front. It works through the web page itself or the app's own controls. A step that would need your mouse isn't done that way: Izuki finds another route, or tells you that step needs Focus mode. Before, Background only skipped the full-screen overlay, and still borrowed your cursor or window when you paused. Focus mode is unchanged. (Claude)
 - New "Automatic" choice in Settings → While it works. For each step, Izuki takes the least disruptive way that works: its own abilities and app links first, then the web page itself, then the app's own controls, and your mouse only when nothing else can do it and you've paused. Background and Focus work as before.
