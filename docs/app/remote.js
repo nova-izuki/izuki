@@ -106,10 +106,12 @@
     const mine = list.find((p) => p.link === base);
     if (mine) pass = mine.pass || pass;
     else savePcs([{ name: "My PC", link: base, pass }, ...list]);
+    // A pass is kept for the PC that gave it (`link`, fixed when the pairing
+    // was asked), never for whichever PC is on screen when the answer lands.
     const outer = opts.savePass || (() => {});
-    savePass = (p) => {
-      outer(p);
-      savePcs(pcs().map((x) => (x.link === base ? { ...x, pass: p } : x)));
+    savePass = (p, link) => {
+      outer(p, link);
+      savePcs(pcs().map((x) => (x.link === link ? { ...x, pass: p } : x)));
     };
     if (!root) build();
     fillPcs();
@@ -151,19 +153,23 @@
     p.querySelector("[data-pair]").onclick = async () => {
       const code = String(1000 + Math.floor(Math.random() * 9000));
       p.innerHTML = `<span>On your PC, check the box shows</span><div class="code">${code}</div><span>then press <b>Yes</b>. (Someone needs to be at the PC for this, once.)</span>`;
+      const at = base;
       try {
         const name = /iphone|ipad/i.test(navigator.userAgent) ? "iPhone" : "Android phone";
-        const r = await fetch(base + "link", { signal: within(15000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "phone", code }) });
+        const r = await fetch(at + "link", { signal: within(15000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "phone", code }) });
         const v = await r.json();
         if (!v.ok || !v.token) throw new Error(v.error || "The PC didn't allow it.");
+        savePass(v.token, at);
+        // Switched to another PC while that one answered: its pass is kept
+        // for it, and this screen (another PC's) is left alone.
+        if (base !== at) return;
         pass = v.token;
-        savePass(pass);
         p.hidden = true;
         say("Paired ✓");
         refresh();
         pollStatus();
       } catch (e) {
-        showPair(String(e.message || e));
+        if (base === at) showPair(String(e.message || e));
       }
     };
   }

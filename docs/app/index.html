@@ -1570,7 +1570,13 @@
   const pcKey = (link) => String(link || "").trim().replace(/\/+$/, "");
   if (store.get("pcPass", "") && !store.get("pcPassFor", "") && pc) store.set("pcPassFor", pcKey(pc));
   const pcPass = () => (pc && store.get("pcPassFor", "") === pcKey(pc) ? store.get("pcPass", "") : "");
-  const savePcPass = (p) => { store.set("pcPass", p); store.set("pcPassFor", pcKey(pc)); };
+  // `link`: the PC the pass came from, fixed when it was asked. Kept as this
+  // phone's main pass only while that is still the linked PC.
+  const savePcPass = (p, link) => {
+    if (!link || pcKey(link) !== pcKey(pc)) return;
+    store.set("pcPass", p);
+    store.set("pcPassFor", pcKey(link));
+  };
   let thinkPc = store.get("thinkPc", false);
   let history = store.get("history", []);   // [{role:"user"|"model", text}]
   // Home is a real place, not merely an empty conversation. A user can
@@ -8193,7 +8199,7 @@
       if (!v.ok) throw new Error(v.error || "The PC didn't allow it.");
       window.IzukiCore?.applySetup(v.setup);
       // The PC's pass for this phone (Remote uses it: only allowed phones can control the PC).
-      if (v.token) savePcPass(v.token);
+      if (v.token) savePcPass(v.token, base);
       out.className = "ok";
       out.textContent = "Done — this phone has your setup now.";
       try { $("composio").value = window.izukiApps?.key() || ""; } catch {}

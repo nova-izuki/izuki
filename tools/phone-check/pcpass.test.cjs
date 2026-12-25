@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../../docs/app/index.html'), 'utf8');
 const from = html.indexOf("  // The PC's pass belongs to the exact PC link");
-const to = html.indexOf('\n', html.indexOf('  const savePcPass'));
+const to = html.indexOf('\n  };', html.indexOf('  const savePcPass')) + 5;
 assert.ok(from > 0 && to > from, 'the pass helpers must be in the page');
 
 function page(saved, pc) {
@@ -18,7 +18,7 @@ function page(saved, pc) {
 
 // Paired with PC A: A gets its pass, a newly linked PC B (same relay host, other code) doesn't.
 let p = page({}, 'https://relay.test/a/');
-p.savePcPass('pass-for-a');
+p.savePcPass('pass-for-a', 'https://relay.test/a/');
 assert.equal(p.pcPass(), 'pass-for-a');
 p.setPc('https://relay.test/a');
 assert.equal(p.pcPass(), 'pass-for-a', 'a trailing slash is the same link');
@@ -30,6 +30,16 @@ p.setPc('');
 assert.equal(p.pcPass(), '', 'unlinked: nothing to send');
 p.setPc('https://relay.test/a/');
 assert.equal(p.pcPass(), 'pass-for-a', 'back on A, its pass is still there');
+
+// A pass that comes back for another PC (asked before a switch) never becomes A's.
+p = page({}, 'https://relay.test/a/');
+p.savePcPass('pass-for-a', 'https://relay.test/a/');
+p.savePcPass('pass-for-b', 'https://relay.test/b/');
+assert.equal(p.pcPass(), 'pass-for-a', 'B\'s pass is not saved as A\'s');
+p.setPc('https://relay.test/b/');
+assert.equal(p.pcPass(), '', 'nor handed to B from the main slot');
+p.savePcPass('stray', '');
+assert.equal(p.pcPass(), '', 'a pass with no PC is never kept');
 
 // A phone paired before this change keeps its pass for the PC it is linked to.
 p = page({ pc: 'https://relay.test/a/', pcPass: 'old-pass' }, 'https://relay.test/a/');
