@@ -73,7 +73,7 @@ export function EasySettings() {
     <div className="izk-card izk-easy izk-liquid flex flex-col gap-4 p-4" id="settings-easy">
       <div>
         <div className="text-[16px] font-semibold tracking-[-0.01em] text-izk-ink">Make Izuki yours</div>
-        <div className="mt-0.5 text-[12px] leading-snug text-izk-muted">Three simple choices. Izuki handles the rest.</div>
+        <div className="mt-0.5 text-[12px] leading-snug text-izk-muted">A few simple choices. Izuki handles the rest.</div>
       </div>
       <button
         type="button"
@@ -104,6 +104,19 @@ export function EasySettings() {
           ["auto", "Handle routine tasks automatically"],
         ]}
       />
+      <Choice
+        title="How should Izuki work while it does something?"
+        value={settings.execution_mode}
+        onChange={(v) => set({ execution_mode: v as Settings["execution_mode"] })}
+        options={[
+          ["background", "Focus Lock: stays in the background when it can"],
+          ["focus", "Focus: watch each step on screen"],
+        ]}
+      >
+        <p className="text-[11px] leading-snug text-izk-muted">
+          Focus Lock is the quiet one: Izuki works through the page or the app's own controls when it can. A step with no background route may still use the screen.
+        </p>
+      </Choice>
       <Choice
         title="How do you want to talk to Izuki?"
         value={settings.voice_wake_enabled ? "voice" : "keys"}
