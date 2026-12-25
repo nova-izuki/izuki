@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Focus Lock demo: watch a task check every step | Izuki</title>
+  <meta name="description" content="An interactive Izuki demo with made-up data: run a pretend invoice task, pause it, stop it, or undo the last step and watch the recorded state come back." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#04060c" />
+  <link rel="canonical" href="https://izukinova.ai/focus-lock/" />
+  <link rel="icon" href="../favicon.ico" sizes="48x48" />
+  <link rel="icon" href="../icon-48.png" type="image/png" sizes="48x48" />
+  <link rel="icon" href="../icon-96.png" type="image/png" sizes="96x96" />
+  <link rel="icon" href="../icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="icon" href="../icon-512.png" type="image/png" sizes="512x512" />
+  <link rel="icon" href="../icon.svg" type="image/svg+xml" sizes="any" />
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png" sizes="180x180" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Izuki" />
+  <meta property="og:title" content="Focus Lock demo: watch a task check every step" />
+  <meta property="og:description" content="Run a pretend invoice task with synthetic data. Pause after a step, stop, or undo and see the recorded state roll back." />
+  <meta property="og:url" content="https://izukinova.ai/focus-lock/" />
+  <meta property="og:image" content="https://izukinova.ai/og.jpg" />
+  <meta property="og:image:alt" content="Izuki, the AI that lives on your screen" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://izukinova.ai/focus-lock/#page",
+      "name": "Focus Lock demo: watch a task check every step",
+      "description": "An interactive Izuki demo with synthetic data: a pretend invoice task that pauses, stops and undoes, with each step checked against the recorded state.",
+      "url": "https://izukinova.ai/focus-lock/",
+      "inLanguage": "en",
+      "isPartOf": { "@id": "https://izukinova.ai/#website" },
+      "about": { "@id": "https://izukinova.ai/#app" }
+    }
+  ]
+}</script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ground: #04060c;
+      --ink: #f4f7fd;
+      --muted: #a8b4c8;
+      --faint: #8fa2bf;
+      --line: rgba(214, 228, 255, .12);
+      --ice: #bcd8ff;
+      --glass: linear-gradient(160deg, rgba(27, 39, 68, .66) 0%, rgba(14, 22, 42, .76) 52%, rgba(9, 14, 28, .84) 100%);
+      --pearl: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: #04060c; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(circle at 18% 22%, rgba(240, 245, 255, .55) 0 1px, transparent 1.7px) 0 0 / 229px 211px repeat,
+        radial-gradient(circle at 74% 12%, rgba(196, 218, 255, .46) 0 1px, transparent 1.8px) 0 0 / 277px 251px repeat,
+        radial-gradient(circle at 88% 58%, rgba(206, 220, 255, .36) 0 1px, transparent 1.7px) 0 0 / 337px 313px repeat,
+        radial-gradient(circle at 34% 78%, rgba(255, 244, 228, .30) 0 1px, transparent 1.6px) 0 0 / 193px 179px repeat,
+        radial-gradient(64% 48% at 78% -8%, rgba(104, 146, 224, .16) 0%, rgba(104, 146, 224, 0) 66%),
+        linear-gradient(180deg, #060a14 0%, #04060c 46%, #04060c 100%);
+      background-attachment: fixed;
+      background-color: #04060c;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: rgba(188, 216, 255, .26); color: #fff; }
+    a { color: #cfe0ff; text-underline-offset: 4px; }
+    a:focus-visible, button:focus-visible { outline: 2px solid rgba(188, 216, 255, .85); outline-offset: 3px; }
+    button { font: inherit; color: inherit; }
+    [hidden] { display: none !important; }
+    nav {
+      max-width: 1120px;
+      margin: 18px auto 0;
+      padding: 9px 12px 9px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-radius: 20px;
+      border: 1px solid rgba(214, 228, 255, .14);
+      background: linear-gradient(180deg, rgba(16, 25, 44, .74), rgba(7, 11, 21, .84));
+      box-shadow: 0 1px 0 rgba(255, 255, 255, .08) inset, 0 22px 48px -26px rgba(0, 0, 0, .85);
+      backdrop-filter: blur(22px) saturate(130%);
+      -webkit-backdrop-filter: blur(22px) saturate(130%);
+    }
+    .brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 800; letter-spacing: .13em; font-size: 14px; color: var(--ink); text-decoration: none; }
+    .brand img { width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); }
+    .nav-pill {
+      display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px;
+      border-radius: 13px; font-weight: 700; font-size: 14px; text-decoration: none;
+      color: #071022; background: var(--pearl);
+      box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .7);
+    }
+    main { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    header.hero { padding: 54px 0 26px; }
+    .eyebrow { margin: 0 0 14px; color: #a9c6ef; font-size: 12.5px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 0 0 18px; font-size: clamp(34px, 6vw, 60px); line-height: 1.02; letter-spacing: -.04em; font-weight: 800; }
+    h1 span { background: var(--pearl); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+    .lede { margin: 0; max-width: 730px; color: #c3cde0; font-size: clamp(16px, 2vw, 18.5px); line-height: 1.62; }
+    .facts { list-style: none; margin: 22px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .facts li { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .035); color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+    .facts b { display: block; margin-bottom: 3px; color: #eef4ff; font-size: 11.5px; letter-spacing: .13em; text-transform: uppercase; }
+
+    /* The demo shell */
+    .demo {
+      margin-top: 6px;
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      overflow: hidden;
+      background: var(--glass);
+      box-shadow: 0 24px 52px -30px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08);
+    }
+    .demo-top {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 15px 22px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(7, 12, 24, .5);
+    }
+    .demo-title { display: flex; align-items: center; gap: 10px; font-size: 14px; letter-spacing: .01em; }
+    .demo-title b { font-weight: 700; color: #f1f5fd; }
+    .dots { display: inline-flex; gap: 5px; margin-right: 2px; }
+    .dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(214, 228, 255, .28); }
+    .tag { padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(188, 216, 255, .22); background: rgba(188, 216, 255, .08); color: #dbe9ff; font-size: 10.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .status {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line);
+      background: rgba(255, 255, 255, .035); color: #c3cde0;
+      font-size: 11.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    }
+    .status i { width: 8px; height: 8px; border-radius: 50%; background: #7d899d; }
+    .status[data-status="running"] { color: #f1f5fd; border-color: rgba(188, 216, 255, .3); }
+    .status[data-status="running"] i { background: var(--ice); animation: live-dot 1.6s ease-in-out infinite; }
+    .status[data-status="paused"] i { background: #c9b79c; }
+    .status[data-status="complete"] { color: #f1f5fd; border-color: rgba(255, 255, 255, .22); }
+    .status[data-status="complete"] i { background: #eef4ff; }
+    .status[data-status="stopped"] i { background: #ffb9a6; }
+    .status[data-status="failed"] { color: #ffe3d8; border-color: rgba(255, 185, 166, .38); }
+    .status[data-status="failed"] i { background: #ffb9a6; }
+    @keyframes live-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+    .demo-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); }
+    .plan { padding: 22px; border-right: 1px solid var(--line); min-width: 0; }
+    .stage { padding: 22px; background: rgba(5, 9, 18, .35); min-width: 0; }
+
+    .mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+    .seg { display: inline-flex; padding: 3px; gap: 3px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, .04); }
+    .seg button {
+      min-height: 40px; padding: 0 14px; border: 0; border-radius: 11px; background: transparent;
+      color: var(--muted); font-size: 13.5px; font-weight: 650; cursor: pointer;
+      transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+    }
+    .seg button:hover { color: #f4f7fd; }
+    .seg button[aria-pressed="true"] { background: rgba(188, 216, 255, .16); color: #f7faff; box-shadow: inset 0 0 0 1px rgba(188, 216, 255, .3); }
+    .seg button:disabled { opacity: .55; cursor: default; }
+    .mode-hint { margin: 0; flex: 1 1 220px; color: var(--faint); font-size: 13px; line-height: 1.5; }
+
+    .ask { margin: 18px 0 14px; padding: 11px 14px; border-left: 2px solid rgba(188, 216, 255, .5); border-radius: 0 12px 12px 0; background: rgba(255, 255, 255, .03); color: #e7eefb; font-size: 14.5px; line-height: 1.55; }
+    .mini { display: block; margin-bottom: 2px; color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; }
+
+    .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .steps li {
+      display: grid; grid-template-columns: 28px minmax(0, 1fr) 16px; align-items: center; gap: 11px;
+      padding: 8px 11px; border: 1px solid transparent; border-radius: 12px; color: var(--muted);
+      transition: background .2s ease, border-color .2s ease;
+    }
+    .mark {
+      display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px;
+      border: 1px solid rgba(214, 228, 255, .14); background: rgba(255, 255, 255, .03);
+      color: #9fb2cf; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums;
+    }
+    .step-copy b { display: block; color: #d3ddee; font-size: 14px; font-weight: 600; line-height: 1.35; }
+    .step-copy small { display: block; margin-top: 1px; color: var(--faint); font-size: 12px; line-height: 1.4; }
+    .tick { color: var(--ice); font-size: 13px; font-weight: 700; text-align: center; }
+    .steps li.active { border-color: rgba(188, 216, 255, .28); background: rgba(188, 216, 255, .07); }
+    .steps li.active b { color: #ffffff; }
+    .steps li.active .mark { border-color: transparent; background: var(--pearl); color: #071022; }
+    .steps li.done .mark { border-color: rgba(188, 216, 255, .3); background: rgba(188, 216, 255, .15); color: #dbe9ff; font-size: 12px; }
+    .steps li.done .step-copy b { color: #f4f7fd; }
+    .steps li.failed { border-color: rgba(255, 185, 166, .4); background: rgba(255, 160, 140, .08); }
+    .steps li.failed b { color: #fff3ed; }
+    .steps li.failed .mark { border-color: transparent; background: #ffd2c2; color: #2a120c; }
+    .steps li.failed .tick { color: #ffb9a6; }
+
+    .progress-label { display: flex; justify-content: space-between; gap: 10px; margin: 16px 0 7px; color: #9fb0ca; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+    .bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #ffffff, #b4d0ff); transition: width .35s ease; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+      padding: 0 16px; border-radius: 13px; border: 1px solid rgba(214, 228, 255, .16);
+      background: rgba(255, 255, 255, .06); color: #eef3ff;
+      font-size: 14px; font-weight: 650; letter-spacing: -.01em; cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07);
+      transition: background .18s ease, border-color .18s ease, transform .18s ease, opacity .18s ease;
+    }
+    .btn:hover { background: rgba(188, 216, 255, .1); border-color: rgba(188, 216, 255, .34); }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary { border-color: transparent; color: #071022; background: var(--pearl); box-shadow: 0 12px 26px -16px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .7); }
+    .btn.primary:hover { background: var(--pearl); filter: brightness(1.04); }
+    .btn.danger { color: #ffd2c2; border-color: rgba(255, 180, 160, .24); background: rgba(255, 160, 140, .07); }
+    .btn.danger:hover { background: rgba(255, 160, 140, .13); border-color: rgba(255, 180, 160, .4); }
+    .btn:disabled, .btn[aria-disabled="true"] { opacity: .55; cursor: default; transform: none; }
+    .hint { margin: 14px 0 0; color: var(--faint); font-size: 12.5px; line-height: 1.55; }
+    .fault { display: flex; align-items: flex-start; gap: 9px; margin: 14px 0 0; padding: 10px 12px; border: 1px dashed rgba(255, 185, 166, .26); border-radius: 12px; color: var(--muted); font-size: 12.5px; line-height: 1.55; cursor: pointer; }
+    .fault input { accent-color: #ffb9a6; width: 15px; height: 15px; margin: 3px 0 0; flex: none; }
+    .fault input:focus-visible { outline: 2px solid rgba(188, 216, 255, .8); outline-offset: 2px; }
+    .fault b { color: #f1f5fd; font-weight: 600; }
+    .fault:has(input:disabled) { opacity: .6; cursor: default; }
+
+    /* Pretend desktop */
+    .win { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: rgba(9, 15, 29, .72); box-shadow: 0 20px 44px -30px #000, inset 0 1px 0 rgba(255, 255, 255, .06); }
+    .win-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: #a8b4c8; font-size: 12.5px; }
+    .win-chip { padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(214, 228, 255, .14); color: #9fb0ca; font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+    .win-chip[data-open="true"] { border-color: rgba(188, 216, 255, .34); color: #dbe9ff; background: rgba(188, 216, 255, .08); }
+    .win-body { position: relative; padding: 14px; min-height: 250px; }
+    .win-empty { margin: 0; padding: 54px 12px; text-align: center; color: var(--faint); font-size: 13.5px; line-height: 1.6; }
+    .ledger { display: grid; gap: 9px; }
+    .invoices { display: grid; gap: 6px; margin-bottom: 3px; }
+    .inv { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border: 1px solid rgba(214, 228, 255, .09); border-radius: 11px; background: rgba(255, 255, 255, .025); font-size: 12.5px; color: #b9c5d9; transition: border-color .2s ease, background .2s ease; }
+    .inv em { font-style: normal; color: var(--faint); font-size: 11px; letter-spacing: .02em; }
+    .inv.selected { border-color: rgba(188, 216, 255, .44); background: rgba(188, 216, 255, .1); color: #f4f8ff; }
+    .inv.selected em { color: #dbe9ff; font-weight: 650; }
+    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .field { padding: 8px 11px; border: 1px solid rgba(214, 228, 255, .08); border-radius: 11px; background: rgba(255, 255, 255, .025); transition: border-color .25s ease, background .25s ease; }
+    .field span { display: block; margin-bottom: 2px; color: var(--faint); font-size: 10.5px; font-weight: 650; letter-spacing: .11em; text-transform: uppercase; }
+    .field b { display: block; color: #f1f5fd; font-size: 13.5px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+    .field[data-changed="true"] { border-color: rgba(188, 216, 255, .42); background: rgba(188, 216, 255, .09); }
+    .win-note { margin: 12px 0 0; color: var(--faint); font-size: 11.5px; }
+    .fake-pointer {
+      position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+      border-radius: 50%; border: 2px solid #f1f5ff; background: rgba(188, 216, 255, .35);
+      box-shadow: 0 0 0 6px rgba(188, 216, 255, .16);
+      opacity: 0; pointer-events: none;
+      transition: left .35s ease, top .35s ease, opacity .2s ease;
+    }
+    .fake-pointer.on { opacity: 1; }
+    .keys-label { margin: 14px 0 7px; }
+    .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+    .key { padding: 9px 10px; border: 1px solid rgba(214, 228, 255, .09); border-radius: 12px; background: rgba(255, 255, 255, .028); }
+    .key kbd { display: block; margin-bottom: 2px; padding: 0; border: 0; background: none; color: var(--faint); font: 650 10px/1.4 ui-sans-serif, system-ui, sans-serif; letter-spacing: .13em; text-transform: uppercase; }
+    .key span { display: block; color: #cfdaec; font-size: 12px; line-height: 1.4; }
+    .key[data-mode="focuslock"] { border-color: rgba(188, 216, 255, .2); }
+
+    /* What happened */
+    .log-wrap { padding: 18px 22px 22px; border-top: 1px solid var(--line); background: rgba(5, 9, 18, .4); }
+    .log-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; font-size: 15px; letter-spacing: -.01em; color: #eef4ff; }
+    .log-title .mini { margin: 0; }
+    .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 186px; overflow: auto; color: #c3cde0; font-size: 13px; line-height: 1.55; }
+    .log li { position: relative; padding-left: 15px; }
+    .log li::before { content: ""; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: rgba(188, 216, 255, .75); }
+    .log li.empty { padding-left: 0; color: var(--faint); }
+    .log li.empty::before { display: none; }
+    .log b { color: #f1f5fd; font-weight: 650; }
+    .log li.ok b { color: #dbe9ff; }
+    .log li.warn::before { background: #ffb9a6; }
+
+    /* Notes */
+    .notes { margin: 38px 0 0; }
+    .notes h2 { margin: 0; font-size: clamp(24px, 3.4vw, 34px); letter-spacing: -.035em; line-height: 1.12; color: var(--ink); }
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+    .card { padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--glass); box-shadow: 0 24px 52px -30px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08); }
+    .card h3 { margin: 0 0 8px; font-size: 17px; letter-spacing: -.015em; color: #f4f7fd; }
+    .card p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.65; }
+    .fine { margin: 22px 0 0; max-width: 840px; color: var(--faint); font-size: 13px; line-height: 1.65; }
+    .fine b { color: #dbe4f3; font-weight: 650; }
+    footer { max-width: 1120px; margin: 34px auto 0; padding: 26px 24px 48px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13.5px; }
+    footer a { color: var(--muted); }
+    footer a:hover { color: #f4f7fd; }
+
+    @media (max-width: 920px) {
+      .demo-grid { grid-template-columns: 1fr; }
+      .plan { border-right: 0; border-bottom: 1px solid var(--line); }
+      .cards { grid-template-columns: 1fr; }
+      .win-body { min-height: 0; }
+    }
+    @media (max-width: 720px) {
+      .facts { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      nav { margin: 12px 12px 0; padding: 8px 10px 8px 12px; }
+      main { padding: 0 16px; }
+      header.hero { padding: 34px 0 20px; }
+      .plan, .stage { padding: 16px; }
+      .demo-top { padding: 13px 16px; }
+      .log-wrap { padding: 16px 16px 18px; }
+      .keys { grid-template-columns: 1fr; }
+      .fields { grid-template-columns: 1fr; }
+      footer { padding: 22px 16px 40px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+    }
+  </style>
+</head>
+<body>
+  <nav aria-label="Main navigation">
+    <a class="brand" href="../"><img src="../icon-96.png" width="34" height="34" alt="" /> IZUKI</a>
+    <a class="nav-pill" href="../#stage">Task Stage</a>
+  </nav>
+  <main>
+    <header class="hero">
+      <p class="eyebrow">Interactive demo · synthetic data</p>
+      <h1>Focus Lock: watch a task <span>check every step.</span></h1>
+      <p class="lede">A made-up invoice job runs in a pretend desktop on this page. Nothing on your PC is read, moved or changed. Pause it, stop it, undo the last step, make a step fail, and see the recorded state roll back.</p>
+      <ul class="facts" aria-label="About this demo">
+        <li><b>Synthetic</b>Demo invoice INV-DEMO-0042 and a demo ledger. No real records.</li>
+        <li><b>Simulated</b>Runs in this page only. It cannot control your computer.</li>
+        <li><b>Focus Lock</b>Background steps leave the mouse, window and keys yours.</li>
+      </ul>
+    </header>
+
+    <section class="demo" data-focus-demo aria-labelledby="demo-title">
+      <div class="demo-top">
+        <div class="demo-title">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <b id="demo-title">Izuki · Task Stage</b>
+          <span class="tag">Demo</span>
+        </div>
+        <div class="status" data-status="idle" id="status-pill" role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true"></i><span id="status-text">Ready</span></div>
+      </div>
+
+      <div class="demo-grid">
+        <div class="plan">
+          <div class="mode-row">
+            <div class="seg" role="group" aria-label="How Izuki works on this demo task">
+              <button type="button" data-mode="focuslock" aria-pressed="true">Focus Lock</button>
+              <button type="button" data-mode="focus" aria-pressed="false">Focus</button>
+            </div>
+            <p class="mode-hint" id="mode-hint">Focus Lock — Izuki works through the app in the background. Your mouse, keys and window stay yours.</p>
+          </div>
+
+          <p class="ask"><span class="mini">Your request (demo)</span>“Approve invoice INV-DEMO-0042 and add a note to the demo ledger.”</p>
+
+          <ol class="steps" id="steps" aria-label="Task plan">
+            <li data-step="0"><span class="mark" aria-hidden="true">01</span><span class="step-copy"><b>Open the demo ledger</b><small data-how>Background · extension page</small></span><span class="tick" aria-hidden="true"></span></li>
+            <li data-step="1"><span class="mark" aria-hidden="true">02</span><span class="step-copy"><b>Pick invoice INV-DEMO-0042</b><small data-how>Background · app control</small></span><span class="tick" aria-hidden="true"></span></li>
+            <li data-step="2"><span class="mark" aria-hidden="true">03</span><span class="step-copy"><b>Mark invoice approved</b><small data-how>Background · app control</small></span><span class="tick" aria-hidden="true"></span></li>
+            <li data-step="3"><span class="mark" aria-hidden="true">04</span><span class="step-copy"><b>Add note “Approved in demo”</b><small data-how>Background · app control</small></span><span class="tick" aria-hidden="true"></span></li>
+            <li data-step="4"><span class="mark" aria-hidden="true">05</span><span class="step-copy"><b>Add reviewer row</b><small data-how>Background · app control</small></span><span class="tick" aria-hidden="true"></span></li>
+            <li data-step="5"><span class="mark" aria-hidden="true">06</span><span class="step-copy"><b>Check the result</b><small data-how>Background · read-back</small></span><span class="tick" aria-hidden="true"></span></li>
+          </ol>
+
+          <div class="progress-label"><span id="progress-text">Step 0 of 6</span><span id="progress-count">0/6 checked</span></div>
+          <div class="bar" id="bar" role="progressbar" aria-label="Task progress" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0"><span id="bar-fill"></span></div>
+
+          <div class="controls" id="controls">
+            <button type="button" class="btn primary" id="btn-run">Start demo task</button>
+            <button type="button" class="btn" id="btn-pause" hidden>Pause after step</button>
+            <button type="button" class="btn primary" id="btn-resume" hidden>Resume</button>
+            <button type="button" class="btn" id="btn-next" hidden>Run next step</button>
+            <button type="button" class="btn primary" id="btn-retry" hidden>Try step again</button>
+            <button type="button" class="btn danger" id="btn-stop" hidden>Stop</button>
+            <button type="button" class="btn" id="btn-undo" hidden>Undo last step</button>
+            <button type="button" class="btn" id="btn-reset" hidden>Start over</button>
+          </div>
+          <label class="fault" for="fault-toggle"><input type="checkbox" id="fault-toggle" /><span><b>Demo control · synthetic:</b> make “Mark invoice approved” (step 3) fail, to see the demo stop, roll back that step and keep the count honest.</span></label>
+          <p class="hint" id="control-hint">Demo only: the invoice, ledger and results are made up. Nothing on your PC is read or changed.</p>
+        </div>
+
+        <div class="stage">
+          <div class="win">
+            <div class="win-top">
+              <span>Demo Ledger — synthetic</span>
+              <span class="win-chip" id="win-chip" data-open="false">Not open</span>
+            </div>
+            <div class="win-body">
+              <p class="win-empty" id="win-empty">The demo ledger is closed.<br />Start the task to open it.</p>
+              <div class="ledger" id="ledger" hidden>
+                <div class="invoices" role="list" aria-label="Demo invoices">
+                  <div class="inv" role="listitem" data-inv="INV-DEMO-0031"><span>INV-DEMO-0031</span><em>Other invoice</em></div>
+                  <div class="inv" role="listitem" data-inv="INV-DEMO-0042"><span>INV-DEMO-0042</span><em>Target invoice</em></div>
+                </div>
+                <div class="fields">
+                  <div class="field" data-field="status"><span>Status</span><b id="v-status">Waiting for review</b></div>
+                  <div class="field" data-field="note"><span>Note</span><b id="v-note">—</b></div>
+                  <div class="field" data-field="reviewer"><span>Reviewer</span><b id="v-reviewer">—</b></div>
+                  <div class="field" data-field="rows"><span>Ledger rows</span><b id="v-rows">0</b></div>
+                </div>
+              </div>
+              <span class="fake-pointer" id="fake-pointer" aria-hidden="true"></span>
+              <p class="win-note">Synthetic app · made-up invoice and ledger</p>
+            </div>
+          </div>
+
+          <p class="mini keys-label" id="keys-label">Focus Lock keeps these yours</p>
+          <div class="keys" id="keys" data-mode="focuslock">
+            <div class="key"><kbd>Mouse</kbd><span id="k-mouse">yours · not moved</span></div>
+            <div class="key"><kbd>Window</kbd><span id="k-window">yours · not switched</span></div>
+            <div class="key"><kbd>Keys</kbd><span id="k-keys">yours · not sent</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="log-wrap">
+        <h2 class="log-title">What happened <span class="mini">synthetic results</span></h2>
+        <ol class="log" id="log" aria-live="polite" aria-relevant="additions text"><li class="empty">Nothing yet. Press “Start demo task”.</li></ol>
+      </div>
+    </section>
+
+    <section class="notes" aria-labelledby="notes-title">
+      <h2 id="notes-title">What this demo shows (and what it does not)</h2>
+      <div class="cards">
+        <article class="card">
+          <h3>Each step is checked</h3>
+          <p>After every step the demo reads the control back — status, note, reviewer, row count — before it marks the step done. A button that answers but changes nothing is not a success: the demo stops there, rolls back that step's partial change and does not raise the checked count. Turn on “Demo control” to see it.</p>
+        </article>
+        <article class="card">
+          <h3>Focus Lock stays in the background</h3>
+          <p>In Focus Lock every step is done through the app or page itself, so the mouse, window and keys stay marked yours. Switch to Focus above and the pretend pointer moves on screen instead. Some real steps, like dragging a file, cannot be done safely in the background: the app asks for Focus mode.</p>
+        </article>
+        <article class="card">
+          <h3>Undo rolls back real state</h3>
+          <p>Undo puts back the previous values of the last step that changed them, and the plan drops back a step. In the app, undo is offered only for steps whose effect can be reversed safely.</p>
+        </article>
+      </div>
+      <p class="fine"><b>This page is a simulation built for the website.</b> It uses no real invoice, account or personal data, makes no network requests, and cannot read or control your computer. The real Task Stage and Focus Lock live in the Izuki desktop app. <a href="../help/">See the help page</a> for how Izuki works on Windows.</p>
+    </section>
+  </main>
+  <footer>
+    <a href="../">Discover Izuki</a> · <a href="../help/">Help</a> · <a href="../screenshots/">Screenshots</a> · <a href="../privacy/">Privacy</a> · <a href="https://github.com/nova-izuki/izuki">Source on GitHub</a>
+  </footer>
+
+  <script>
+  /* Focus Lock demo: a scripted, synthetic task. No network, no rAF loop, no
+     idle timer. The only timer runs while the demo task is live and on screen.
+     Everything shown in the pretend ledger comes from the DEMO_STATE object. */
+  (() => {
+    const root = document.querySelector("[data-focus-demo]");
+    if (!root) return;
+    const $ = (sel) => root.querySelector(sel);
+    const $$ = (sel) => [...root.querySelectorAll(sel)];
+
+    const initial = () => ({ open: false, selected: null, status: "Waiting for review", note: "—", reviewer: "—", rows: 0 });
+    let faultEnabled = false;
+    const STEPS = [
+      {
+        title: "Open the demo ledger",
+        how: { focuslock: "Background · extension page", focus: "Background · extension page" },
+        expect: "the ledger open",
+        run: (s) => { s.open = true; },
+        check: (s) => s.open === true,
+        read: () => "the demo ledger is open",
+        undo: "the demo ledger is closed again",
+        loc: [50, 16],
+      },
+      {
+        title: "Pick invoice INV-DEMO-0042",
+        how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
+        run: (s) => { s.open = true; s.selected = "INV-DEMO-0042"; },
+        check: (s) => s.selected === "INV-DEMO-0042",
+        read: (s) => (s.selected === "INV-DEMO-0042" ? "INV-DEMO-0042 is selected, not the other invoice" : "no matching invoice is selected"),
+        expect: "INV-DEMO-0042 selected",
+        undo: "INV-DEMO-0042 is no longer selected",
+        loc: [72, 38],
+      },
+      {
+        title: "Mark invoice approved",
+        how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
+        expect: "“Approved”",
+        run: (s) => { s.open = true; if (!faultEnabled) s.status = "Approved"; },
+        check: (s) => s.status === "Approved",
+        read: (s) => `status reads “${s.status}”`,
+        undo: "status is back to “Waiting for review”",
+        loc: [72, 62],
+      },
+      {
+        title: "Add note “Approved in demo”",
+        how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
+        expect: "“Approved in demo”",
+        run: (s) => { s.open = true; s.note = "Approved in demo"; },
+        check: (s) => s.note === "Approved in demo",
+        read: (s) => `note reads “${s.note}”`,
+        undo: "the note is empty again",
+        loc: [72, 74],
+      },
+      {
+        title: "Add reviewer row",
+        how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
+        expect: "reviewer “demo.user” and 1 row",
+        run: (s) => { s.open = true; s.reviewer = "demo.user"; s.rows = 1; },
+        check: (s) => s.reviewer === "demo.user" && s.rows === 1,
+        read: (s) => `reviewer is “${s.reviewer}” and the ledger has ${s.rows} row`,
+        undo: "the reviewer row is removed",
+        loc: [36, 86],
+      },
+      {
+        title: "Check the result",
+        how: { focuslock: "Background · read-back", focus: "Background · read-back" },
+        run: () => {},
+        expect: "every value matching",
+        check: (s) => s.status === "Approved" && s.note === "Approved in demo" && s.reviewer === "demo.user" && s.rows === 1,
+        read: () => "invoice, note and ledger row all match",
+        undo: "",
+        loc: [50, 50],
+      },
+    ];
+    const LEN = STEPS.length;
+
+    const el = {
+      pill: $("#status-pill"), status: $("#status-text"), hint: $("#control-hint"),
+      steps: $$("#steps li"), bar: $("#bar"), fill: $("#bar-fill"),
+      progressText: $("#progress-text"), progressCount: $("#progress-count"),
+      run: $("#btn-run"), pause: $("#btn-pause"), resume: $("#btn-resume"), next: $("#btn-next"),
+      stop: $("#btn-stop"), undo: $("#btn-undo"), reset: $("#btn-reset"), retry: $("#btn-retry"), fault: $("#fault-toggle"),
+      modeHint: $("#mode-hint"), modeBtns: $$("button[data-mode]"),
+      log: $("#log"), chip: $("#win-chip"), empty: $("#win-empty"), ledger: $("#ledger"),
+      invs: $$(".inv"), fields: $$(".field"), pointer: $("#fake-pointer"),
+      keysLabel: $("#keys-label"), keys: $("#keys"),
+    };
+    const value = { status: $("#v-status"), note: $("#v-note"), reviewer: $("#v-reviewer"), rows: $("#v-rows") };
+    const keyText = { mouse: $("#k-mouse"), window: $("#k-window"), keys: $("#k-keys") };
+
+    let state = initial();
+    let phase = "idle";      // idle | running | paused | complete | failed | stopped
+    let current = 0;         // next step index (steps that passed their check)
+    let failedAt = -1;       // step index that failed its read-back, or -1
+    let snapshots = [];
+    let changed = [];
+    let pauseAfter = false;
+    let timer = 0;
+    let visible = true;
+    let mode = "focuslock";
+    let flashing = new Set();
+    let flashTimer = 0;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+
+    function setLogLine(html) {
+      el.log.innerHTML = html;
+    }
+
+    function addLog(html, kind) {
+      const first = el.log.querySelector(".empty");
+      if (first) first.remove();
+      const li = document.createElement("li");
+      if (kind) li.className = kind;
+      li.innerHTML = html;
+      el.log.appendChild(li);
+      while (el.log.children.length > 60) el.log.firstElementChild.remove();
+      el.log.scrollTop = el.log.scrollHeight;
+    }
+
+    function flash(before) {
+      const keys = ["status", "note", "reviewer", "rows"].filter((k) => before[k] !== state[k]);
+      flashing = new Set(keys);
+      if (flashTimer) { clearTimeout(flashTimer); flashTimer = 0; }
+      if (keys.length && !reduce.matches) {
+        flashTimer = setTimeout(() => { flashTimer = 0; flashing = new Set(); render(); }, 1200);
+      }
+    }
+
+    function stopTimer() {
+      if (timer) { clearInterval(timer); timer = 0; }
+    }
+    function startTimer() {
+      stopTimer();
+      if (phase !== "running" || !visible || document.hidden || reduce.matches) return;
+      timer = setInterval(() => { if (phase === "running") runStep(); }, 1500);
+    }
+
+    function showPointer(loc) {
+      if (!loc || reduce.matches) return;
+      el.pointer.style.left = loc[0] + "%";
+      el.pointer.style.top = loc[1] + "%";
+      el.pointer.classList.add("on");
+    }
+    function hidePointer() {
+      el.pointer.classList.remove("on");
+    }
+
+    function lastChanged() {
+      let j = current - 1;
+      while (j >= 0 && !changed[j]) j -= 1;
+      return j;
+    }
+
+    function runStep() {
+      if (current >= LEN || phase === "stopped" || phase === "complete" || phase === "failed") return;
+      const i = current;
+      const step = STEPS[i];
+      const before = clone(state);
+      snapshots[i] = before;
+      step.run(state);
+      const ok = !!step.check(state);
+      const method = step.how[mode];
+      const methodText = method.startsWith("On screen") && mode === "focus" ? "On screen · Focus overlay (simulated pointer)" : method;
+      if (!ok) {
+        // Read-back failed: do not count or advance this step. Roll back any
+        // partial change and stop here so no later step can run.
+        state = clone(before);
+        snapshots.length = i;
+        changed.length = i;
+        failedAt = i;
+        phase = "failed";
+        pauseAfter = false;
+        stopTimer();
+        hidePointer();
+        addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Could not confirm: ${step.read(state)}; expected ${step.expect}. Stopped here; later steps did not run.`, "warn");
+        addLog(`<b>Rolled back step ${i + 1}</b> — the demo ledger is back to how it was before this step.`, "warn");
+        render();
+        return;
+      }
+      changed[i] = JSON.stringify(before) !== JSON.stringify(state);
+      current = i + 1;
+      failedAt = -1;
+      addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Checked: ${step.read(state)}.`, "ok");
+      flash(before);
+      if (mode === "focus" && method.startsWith("On screen")) showPointer(step.loc);
+      else hidePointer();
+      if (current >= LEN) { phase = "complete"; pauseAfter = false; stopTimer(); }
+      else if (pauseAfter) { phase = "paused"; pauseAfter = false; stopTimer(); }
+      render();
+    }
+
+    function begin() {
+      resetAll(false);
+      pauseAfter = false;
+      const label = mode === "focuslock" ? "Focus Lock" : "Focus";
+      addLog(`Started the demo task in <b>${label}</b> mode: ${LEN} steps, synthetic data.`);
+      if (reduce.matches) {
+        addLog("Reduced motion is on, so steps wait for you. Press “Run next step” to continue.");
+        phase = "paused";
+        runStep();
+        return;
+      }
+      phase = "running";
+      runStep();
+      startTimer();
+    }
+
+    function resetAll(renderIt = true) {
+      stopTimer();
+      hidePointer();
+      if (flashTimer) { clearTimeout(flashTimer); flashTimer = 0; }
+      flashing = new Set();
+      state = initial();
+      phase = "idle";
+      current = 0;
+      failedAt = -1;
+      snapshots = [];
+      changed = [];
+      pauseAfter = false;
+      setLogLine('<li class="empty">Nothing yet. Press “Start demo task”.</li>');
+      if (renderIt) render();
+    }
+
+    function preferredControl() {
+      // Keep keyboard users on the task controls, preferring forward actions before Stop.
+      const usable = [el.next, el.resume, el.retry, el.run, el.pause, el.undo, el.reset, el.stop].filter((b) => !b.hidden && !b.disabled);
+      return usable.find((b) => b.classList.contains("primary")) || usable[0] || null;
+    }
+
+    function render() {
+      const prev = document.activeElement;
+      const label = mode === "focuslock" ? "Focus Lock" : "Focus";
+      const statusWord = phase === "idle" ? "Ready" : phase === "running" ? (pauseAfter ? "Pausing" : "Live") : phase === "paused" ? "Paused" : phase === "complete" ? "Complete" : phase === "failed" ? `Failed at step ${failedAt + 1}` : "Stopped";
+      if (el.pill.dataset.status !== phase) el.pill.dataset.status = phase;
+      if (el.status.textContent !== statusWord) el.status.textContent = statusWord;
+
+      // Mode copy and the "yours" cards.
+      el.modeHint.textContent = mode === "focuslock"
+        ? "Focus Lock — Izuki works through the app in the background. Your mouse, keys and window stay yours."
+        : "Focus — Izuki may use the screen for a step (shown by a pretend pointer). Use it when a step has no background route.";
+      el.modeBtns.forEach((b) => {
+        b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+        b.disabled = phase === "running";
+      });
+      el.keys.dataset.mode = mode;
+      el.keysLabel.textContent = mode === "focuslock" ? "Focus Lock keeps these yours" : "Focus mode — simulated on this page";
+      keyText.mouse.textContent = mode === "focuslock" ? "yours · not moved" : "demo pointer on a step";
+      keyText.window.textContent = mode === "focuslock" ? "yours · not switched" : "stays on the demo";
+      keyText.keys.textContent = mode === "focuslock" ? "yours · not sent" : "simulated only";
+      $$(".key").forEach((k) => { k.dataset.mode = mode; });
+
+      // Plan.
+      el.steps.forEach((li, i) => {
+        const done = i < current;
+        const failed = phase === "failed" && i === failedAt;
+        const active = i === current && phase !== "idle" && phase !== "complete" && phase !== "stopped" && !failed;
+        li.classList.toggle("done", done);
+        li.classList.toggle("failed", failed);
+        li.classList.toggle("active", active);
+        const mark = li.querySelector(".mark");
+        mark.textContent = done ? "✓" : failed ? "!" : String(i + 1).padStart(2, "0");
+        const how = li.querySelector("[data-how]");
+        how.textContent = STEPS[i].how[mode];
+        const tick = li.querySelector(".tick");
+        tick.textContent = done ? "✓" : failed ? "!" : "";
+      });
+      const pct = Math.round((current / LEN) * 100);
+      el.fill.style.width = pct + "%";
+      el.bar.setAttribute("aria-valuenow", String(current));
+      el.progressCount.textContent = `${current}/${LEN} checked`;
+      el.progressText.textContent = phase === "failed" ? `Step ${failedAt + 1} of ${LEN} needs a look` : current >= LEN ? `All ${LEN} steps checked` : `Step ${Math.min(current + 1, LEN)} of ${LEN}`;
+
+      // Ledger.
+      el.chip.dataset.open = String(state.open);
+      el.chip.textContent = state.open ? "Open" : "Not open";
+      el.empty.hidden = state.open;
+      el.ledger.hidden = !state.open;
+      if (state.open) {
+        value.status.textContent = state.status;
+        value.note.textContent = state.note;
+        value.reviewer.textContent = state.reviewer;
+        value.rows.textContent = String(state.rows);
+        el.fields.forEach((f) => { f.dataset.changed = String(flashing.has(f.dataset.field)); });
+        el.invs.forEach((inv) => {
+          const selected = state.selected === inv.dataset.inv;
+          inv.classList.toggle("selected", selected);
+          const em = inv.querySelector("em");
+          em.textContent = inv.dataset.inv === "INV-DEMO-0042" ? (selected ? "Selected · target" : "Target invoice") : "Other invoice";
+        });
+      }
+      if (!(mode === "focus" && phase === "running")) hidePointer();
+
+      // Buttons.
+      const canUndo = phase !== "idle" && phase !== "running" && lastChanged() >= 0;
+      el.run.hidden = phase !== "idle";
+      el.pause.hidden = !(phase === "running" && !reduce.matches);
+      el.pause.setAttribute("aria-disabled", String(pauseAfter));
+      el.pause.textContent = pauseAfter ? "Pausing after this step…" : "Pause after step";
+      el.resume.hidden = !(phase === "paused" && !reduce.matches);
+      el.next.hidden = phase !== "paused";
+      el.retry.hidden = phase !== "failed";
+      el.retry.disabled = phase !== "failed";
+      el.stop.hidden = !(phase === "running" || phase === "paused");
+      el.undo.hidden = !canUndo;
+      el.undo.disabled = !canUndo;
+      el.reset.hidden = phase === "idle";
+      el.reset.textContent = phase === "complete" ? "Run it again" : "Start over";
+      el.reset.classList.toggle("primary", phase === "complete" || phase === "stopped" || (phase === "paused" && reduce.matches));
+      el.next.classList.toggle("primary", phase === "paused" && reduce.matches);
+      el.resume.classList.toggle("primary", phase === "paused" && !reduce.matches);
+      el.run.classList.toggle("primary", phase === "idle");
+      el.retry.classList.toggle("primary", phase === "failed");
+      el.fault.disabled = phase === "running";
+
+      // Hint.
+      el.hint.textContent =
+        phase === "idle"
+          ? "Demo only: the invoice, ledger and results are made up. Nothing on your PC is read or changed."
+          : phase === "running"
+            ? (pauseAfter ? "Pause takes effect when the current step finishes its check." : reduce.matches ? "Reduced motion is on." : "Steps run every 1.5 seconds. Pause lets the current step finish first.")
+            : phase === "paused"
+              ? (reduce.matches ? "Reduced motion is on: the demo waits after each step. Press “Run next step” to continue." : "Paused. Resume runs the rest, or take one step at a time. Undo rolls back the last change.")
+              : phase === "failed"
+                ? `Stopped at step ${failedAt + 1}: the read-back did not match, so the count stays at ${current} of ${LEN} and that step's partial change was rolled back. Turn off “Demo control” and press “Try step again” to see it pass.`
+              : phase === "complete"
+                ? "All six steps checked against the demo ledger. Try “Undo last step” to watch the state roll back."
+                : "Stopped — you took over. The demo ledger stays as it is. Start over resets it, or undo the last change.";
+
+      // Restore focus only when the task control that had it just hid or disabled.
+      // Body focus, links, mode and fault controls are never moved.
+      const btns = [el.run, el.pause, el.resume, el.next, el.retry, el.stop, el.undo, el.reset];
+      if (btns.includes(prev) && (prev.hidden || prev.disabled)) {
+        const target = preferredControl();
+        if (target) target.focus({ preventScroll: true });
+      }
+    }
+
+    function undoLast() {
+      if (phase === "running" || phase === "idle") return;
+      const j = lastChanged();
+      if (j < 0) return;
+      stopTimer();
+      hidePointer();
+      const step = STEPS[j];
+      const before = clone(state);
+      state = clone(snapshots[j]);
+      current = j;
+      snapshots.length = j;
+      changed.length = j;
+      failedAt = -1;
+      phase = "paused";
+      pauseAfter = false;
+      flash(before);
+      addLog(`<b>Undid step ${j + 1} · ${step.title}</b> — ${step.undo}.`, "ok");
+      render();
+    }
+
+    el.run.addEventListener("click", begin);
+    el.resume.addEventListener("click", () => {
+      if (phase !== "paused" || current >= LEN) return;
+      phase = "running";
+      pauseAfter = false;
+      addLog("<b>Resumed</b> — carrying on from the next step.");
+      render();
+      startTimer();
+    });
+    el.pause.addEventListener("click", () => {
+      if (phase !== "running" || pauseAfter) return;
+      pauseAfter = true;
+      addLog("<b>Pause requested</b> — the current step will finish, then the demo waits.");
+      render();
+    });
+    el.next.addEventListener("click", () => {
+      if (phase !== "paused" || current >= LEN) return;
+      stopTimer();
+      runStep();
+    });
+    el.retry.addEventListener("click", () => {
+      if (phase !== "failed") return;
+      addLog(`<b>Trying step ${failedAt + 1} again</b> — running the same step and reading it back.`);
+      phase = "paused";
+      failedAt = -1;
+      runStep();
+    });
+    el.fault.addEventListener("change", () => {
+      faultEnabled = el.fault.checked;
+      if (phase !== "idle") {
+        if (current > 2) addLog(`<b>Demo control ${faultEnabled ? "on" : "off"}</b> — step 3 already finished; this only affects a fresh run.`);
+        else addLog(faultEnabled
+          ? "<b>Demo control on</b> — step 3 (“Mark invoice approved”) will leave the status unchanged, so its read-back should fail."
+          : "<b>Demo control off</b> — step 3 will mark the invoice approved as usual.", "warn");
+      }
+      render();
+    });
+    el.stop.addEventListener("click", () => {
+      if (phase !== "running" && phase !== "paused") return;
+      stopTimer();
+      hidePointer();
+      phase = "stopped";
+      pauseAfter = false;
+      addLog("<b>Stopped</b> — you took over. The demo ledger stays as it is.", "warn");
+      render();
+    });
+    el.undo.addEventListener("click", undoLast);
+    el.reset.addEventListener("click", () => {
+      resetAll(false);
+      render();
+      el.run.focus({ preventScroll: true });
+    });
+    el.modeBtns.forEach((b) => b.addEventListener("click", () => {
+      if (phase === "running") return;
+      mode = b.dataset.mode;
+      if (mode !== "focus") hidePointer();
+      render();
+    }));
+
+    // Only run while the demo is on screen and the tab is visible.
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        if (!visible) stopTimer();
+        else if (phase === "running") startTimer();
+      }, { threshold: 0.05 }).observe(root);
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopTimer();
+      else if (phase === "running") startTimer();
+    });
+    const onMotionChange = () => {
+      if (reduce.matches) {
+        if (phase === "running") {
+          stopTimer();
+          hidePointer();
+          phase = "paused";
+          pauseAfter = false;
+          addLog("<b>Reduced motion is on</b> — paused. Press “Run next step” to continue.");
+        }
+      }
+      render();
+    };
+    if (reduce.addEventListener) reduce.addEventListener("change", onMotionChange);
+    else if (reduce.addListener) reduce.addListener(onMotionChange);
+
+    render();
+  })();
+  </script>
+</body>
+</html>

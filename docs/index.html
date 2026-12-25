@@ -1940,6 +1940,7 @@
     .task-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 17px; }
     .task-btn { border: 1px solid rgba(205, 231, 255, .16); background: rgba(255, 255, 255, .05); color: #c4d5e7; border-radius: 999px; padding: 7px 12px; font: 600 10.5px var(--body); cursor: pointer; transition: background .2s, border-color .2s, color .2s; }
     .task-btn:hover { background: rgba(142, 232, 255, .1); border-color: rgba(142, 232, 255, .3); color: #f3fbff; }
+    .task-btn.task-demo { display: inline-flex; align-items: center; text-decoration: none; color: #f1f7ff; border-color: rgba(188, 216, 255, .34); }
     .task-btn.primary { background: #e9faff; border-color: #e9faff; color: #07111c; }
     .task-note { margin-left: auto; font: 500 9px var(--mono); letter-spacing: .08em; color: #71859c; }
     .task-window { margin: 18px 20px 20px 0; border-radius: 17px; overflow: hidden; border: 1px solid rgba(205, 231, 255, .14); background: #0c1422; box-shadow: 0 22px 60px rgba(0, 0, 0, .34); }
@@ -3211,6 +3212,7 @@
               <div class="task-controls">
                 <button type="button" class="task-btn primary" data-task-pause>Pause after step</button>
                 <button type="button" class="task-btn" data-task-stop>Stop</button>
+                <a class="task-btn task-demo" href="focus-lock/">Try the live Focus Lock demo</a>
                 <span class="task-note">Preview · the real stage runs on your desktop</span>
               </div>
             </div>
