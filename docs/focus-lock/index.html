@@ -138,6 +138,8 @@
     .status[data-status="complete"] { color: #f1f5fd; border-color: rgba(255, 255, 255, .22); }
     .status[data-status="complete"] i { background: #eef4ff; }
     .status[data-status="stopped"] i { background: #ffb9a6; }
+    .status[data-status="failed"] { color: #ffe3d8; border-color: rgba(255, 185, 166, .38); }
+    .status[data-status="failed"] i { background: #ffb9a6; }
     @keyframes live-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 
     .demo-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); }
@@ -178,6 +180,10 @@
     .steps li.active .mark { border-color: transparent; background: var(--pearl); color: #071022; }
     .steps li.done .mark { border-color: rgba(188, 216, 255, .3); background: rgba(188, 216, 255, .15); color: #dbe9ff; font-size: 12px; }
     .steps li.done .step-copy b { color: #f4f7fd; }
+    .steps li.failed { border-color: rgba(255, 185, 166, .4); background: rgba(255, 160, 140, .08); }
+    .steps li.failed b { color: #fff3ed; }
+    .steps li.failed .mark { border-color: transparent; background: #ffd2c2; color: #2a120c; }
+    .steps li.failed .tick { color: #ffb9a6; }
 
     .progress-label { display: flex; justify-content: space-between; gap: 10px; margin: 16px 0 7px; color: #9fb0ca; font-size: 12.5px; font-variant-numeric: tabular-nums; }
     .bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
@@ -200,6 +206,11 @@
     .btn.danger:hover { background: rgba(255, 160, 140, .13); border-color: rgba(255, 180, 160, .4); }
     .btn:disabled { opacity: .55; cursor: default; transform: none; }
     .hint { margin: 14px 0 0; color: var(--faint); font-size: 12.5px; line-height: 1.55; }
+    .fault { display: flex; align-items: flex-start; gap: 9px; margin: 14px 0 0; padding: 10px 12px; border: 1px dashed rgba(255, 185, 166, .26); border-radius: 12px; color: var(--muted); font-size: 12.5px; line-height: 1.55; cursor: pointer; }
+    .fault input { accent-color: #ffb9a6; width: 15px; height: 15px; margin: 3px 0 0; flex: none; }
+    .fault input:focus-visible { outline: 2px solid rgba(188, 216, 255, .8); outline-offset: 2px; }
+    .fault b { color: #f1f5fd; font-weight: 600; }
+    .fault:has(input:disabled) { opacity: .6; cursor: default; }
 
     /* Pretend desktop */
     .win { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: rgba(9, 15, 29, .72); box-shadow: 0 20px 44px -30px #000, inset 0 1px 0 rgba(255, 255, 255, .06); }
@@ -296,7 +307,7 @@
     <header class="hero">
       <p class="eyebrow">Interactive demo · synthetic data</p>
       <h1>Focus Lock: watch a task <span>check every step.</span></h1>
-      <p class="lede">A made-up invoice job runs in a pretend desktop on this page. Nothing on your PC is read, moved or changed. Pause it, stop it, undo the last step, and see the recorded state roll back.</p>
+      <p class="lede">A made-up invoice job runs in a pretend desktop on this page. Nothing on your PC is read, moved or changed. Pause it, stop it, undo the last step, make a step fail, and see the recorded state roll back.</p>
       <ul class="facts" aria-label="About this demo">
         <li><b>Synthetic</b>Demo invoice INV-DEMO-0042 and a demo ledger. No real records.</li>
         <li><b>Simulated</b>Runs in this page only. It cannot control your computer.</li>
@@ -311,7 +322,7 @@
           <b id="demo-title">Izuki · Task Stage</b>
           <span class="tag">Demo</span>
         </div>
-        <div class="status" data-status="idle" id="status-pill"><i aria-hidden="true"></i><span id="status-text">Ready</span></div>
+        <div class="status" data-status="idle" id="status-pill" role="status" aria-live="polite" aria-atomic="true"><i aria-hidden="true"></i><span id="status-text">Ready</span></div>
       </div>
 
       <div class="demo-grid">
@@ -343,10 +354,12 @@
             <button type="button" class="btn" id="btn-pause" hidden>Pause after step</button>
             <button type="button" class="btn primary" id="btn-resume" hidden>Resume</button>
             <button type="button" class="btn" id="btn-next" hidden>Run next step</button>
+            <button type="button" class="btn primary" id="btn-retry" hidden>Try step again</button>
             <button type="button" class="btn danger" id="btn-stop" hidden>Stop</button>
             <button type="button" class="btn" id="btn-undo" hidden>Undo last step</button>
             <button type="button" class="btn" id="btn-reset" hidden>Start over</button>
           </div>
+          <label class="fault" for="fault-toggle"><input type="checkbox" id="fault-toggle" /><span><b>Demo control · synthetic:</b> make “Mark invoice approved” (step 3) fail, to see the demo stop, roll back that step and keep the count honest.</span></label>
           <p class="hint" id="control-hint">Demo only: the invoice, ledger and results are made up. Nothing on your PC is read or changed.</p>
         </div>
 
@@ -395,7 +408,7 @@
       <div class="cards">
         <article class="card">
           <h3>Each step is checked</h3>
-          <p>After every step the demo reads the control back — status, note, reviewer, row count — before it marks the step done. A button that answers but changes nothing is not counted as a success.</p>
+          <p>After every step the demo reads the control back — status, note, reviewer, row count — before it marks the step done. A button that answers but changes nothing is not a success: the demo stops there, rolls back that step's partial change and does not raise the checked count. Turn on “Demo control” to see it.</p>
         </article>
         <article class="card">
           <h3>Focus Lock stays in the background</h3>
@@ -424,10 +437,12 @@
     const $$ = (sel) => [...root.querySelectorAll(sel)];
 
     const initial = () => ({ open: false, selected: null, status: "Waiting for review", note: "—", reviewer: "—", rows: 0 });
+    let faultEnabled = false;
     const STEPS = [
       {
         title: "Open the demo ledger",
         how: { focuslock: "Background · extension page", focus: "Background · extension page" },
+        expect: "the demo ledger is open",
         run: (s) => { s.open = true; },
         check: (s) => s.open === true,
         read: () => "the demo ledger is open",
@@ -440,13 +455,15 @@
         run: (s) => { s.open = true; s.selected = "INV-DEMO-0042"; },
         check: (s) => s.selected === "INV-DEMO-0042",
         read: (s) => (s.selected === "INV-DEMO-0042" ? "INV-DEMO-0042 is selected, not the other invoice" : "no matching invoice is selected"),
+        expect: "INV-DEMO-0042 is selected",
         undo: "INV-DEMO-0042 is no longer selected",
         loc: [72, 38],
       },
       {
         title: "Mark invoice approved",
         how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
-        run: (s) => { s.open = true; s.status = "Approved"; },
+        expect: "status reads “Approved”",
+        run: (s) => { s.open = true; if (!faultEnabled) s.status = "Approved"; },
         check: (s) => s.status === "Approved",
         read: (s) => `status reads “${s.status}”`,
         undo: "status is back to “Waiting for review”",
@@ -455,6 +472,7 @@
       {
         title: "Add note “Approved in demo”",
         how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
+        expect: "note reads “Approved in demo”",
         run: (s) => { s.open = true; s.note = "Approved in demo"; },
         check: (s) => s.note === "Approved in demo",
         read: (s) => `note reads “${s.note}”`,
@@ -464,6 +482,7 @@
       {
         title: "Add reviewer row",
         how: { focuslock: "Background · app control", focus: "On screen · Focus overlay" },
+        expect: "reviewer is “demo.user” and the ledger has 1 row",
         run: (s) => { s.open = true; s.reviewer = "demo.user"; s.rows = 1; },
         check: (s) => s.reviewer === "demo.user" && s.rows === 1,
         read: (s) => `reviewer is “${s.reviewer}” and the ledger has ${s.rows} row`,
@@ -474,6 +493,7 @@
         title: "Check the result",
         how: { focuslock: "Background · read-back", focus: "Background · read-back" },
         run: () => {},
+        expect: "invoice, note and ledger row all match",
         check: (s) => s.status === "Approved" && s.note === "Approved in demo" && s.reviewer === "demo.user" && s.rows === 1,
         read: () => "invoice, note and ledger row all match",
         undo: "",
@@ -487,7 +507,7 @@
       steps: $$("#steps li"), bar: $("#bar"), fill: $("#bar-fill"),
       progressText: $("#progress-text"), progressCount: $("#progress-count"),
       run: $("#btn-run"), pause: $("#btn-pause"), resume: $("#btn-resume"), next: $("#btn-next"),
-      stop: $("#btn-stop"), undo: $("#btn-undo"), reset: $("#btn-reset"),
+      stop: $("#btn-stop"), undo: $("#btn-undo"), reset: $("#btn-reset"), retry: $("#btn-retry"), fault: $("#fault-toggle"),
       modeHint: $("#mode-hint"), modeBtns: $$("button[data-mode]"),
       log: $("#log"), chip: $("#win-chip"), empty: $("#win-empty"), ledger: $("#ledger"),
       invs: $$(".inv"), fields: $$(".field"), pointer: $("#fake-pointer"),
@@ -497,8 +517,9 @@
     const keyText = { mouse: $("#k-mouse"), window: $("#k-window"), keys: $("#k-keys") };
 
     let state = initial();
-    let phase = "idle";      // idle | running | paused | complete | stopped
-    let current = 0;         // next step index
+    let phase = "idle";      // idle | running | paused | complete | failed | stopped
+    let current = 0;         // next step index (steps that passed their check)
+    let failedAt = -1;       // step index that failed its read-back, or -1
     let snapshots = [];
     let changed = [];
     let pauseAfter = false;
@@ -561,24 +582,43 @@
     }
 
     function runStep() {
-      if (current >= LEN || phase === "stopped" || phase === "complete") return;
+      if (current >= LEN || phase === "stopped" || phase === "complete" || phase === "failed") return;
       const i = current;
       const step = STEPS[i];
       const before = clone(state);
       snapshots[i] = before;
       step.run(state);
       const ok = !!step.check(state);
-      changed[i] = JSON.stringify(before) !== JSON.stringify(state);
-      current = i + 1;
       const method = step.how[mode];
       const methodText = method.startsWith("On screen") && mode === "focus" ? "On screen · Focus overlay (simulated pointer)" : method;
-      addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Checked: ${step.read(state)}.`, ok ? "ok" : "warn");
+      if (!ok) {
+        // Read-back failed: do not count or advance this step. Roll back any
+        // partial change and stop here so no later step can run.
+        state = clone(before);
+        snapshots.length = i;
+        changed.length = i;
+        failedAt = i;
+        phase = "failed";
+        pauseAfter = false;
+        stopTimer();
+        hidePointer();
+        addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Could not confirm: ${step.read(state)} (expected: ${step.expect}). Stopped here; later steps did not run.`, "warn");
+        addLog(`<b>Rolled back step ${i + 1}</b> — the demo ledger is back to how it was before this step.`, "warn");
+        render();
+        focusFirst();
+        return;
+      }
+      changed[i] = JSON.stringify(before) !== JSON.stringify(state);
+      current = i + 1;
+      failedAt = -1;
+      addLog(`<b>Step ${i + 1} · ${step.title}</b> — ${methodText}. Checked: ${step.read(state)}.`, "ok");
       flash(before);
       if (mode === "focus" && method.startsWith("On screen")) showPointer(step.loc);
       else hidePointer();
       if (current >= LEN) { phase = "complete"; pauseAfter = false; stopTimer(); }
       else if (pauseAfter) { phase = "paused"; pauseAfter = false; stopTimer(); }
       render();
+      focusFirst();
     }
 
     function begin() {
@@ -608,6 +648,7 @@
       state = initial();
       phase = "idle";
       current = 0;
+      failedAt = -1;
       snapshots = [];
       changed = [];
       pauseAfter = false;
@@ -616,18 +657,22 @@
     }
 
     function focusFirst() {
-      const btns = [el.run, el.pause, el.resume, el.next, el.stop, el.undo, el.reset];
+      const btns = [el.run, el.pause, el.resume, el.next, el.retry, el.stop, el.undo, el.reset];
       const usable = btns.filter((b) => !b.hidden && !b.disabled);
       if (!usable.length) return;
       const active = document.activeElement;
       if (active && usable.includes(active)) return;
+      // Only move focus when it was lost from the demo controls (a focused
+      // button became hidden or disabled); never steal it from links or modes.
+      const lost = !active || active === document.body || (btns.includes(active) && !usable.includes(active));
+      if (!lost) return;
       const preferred = usable.find((b) => b.classList.contains("primary")) || usable[0];
       preferred.focus({ preventScroll: true });
     }
 
     function render() {
       const label = mode === "focuslock" ? "Focus Lock" : "Focus";
-      const statusWord = phase === "idle" ? "Ready" : phase === "running" ? (pauseAfter ? "Pausing" : "Live") : phase === "paused" ? "Paused" : phase === "complete" ? "Complete" : "Stopped";
+      const statusWord = phase === "idle" ? "Ready" : phase === "running" ? (pauseAfter ? "Pausing" : "Live") : phase === "paused" ? "Paused" : phase === "complete" ? "Complete" : phase === "failed" ? "Needs a look" : "Stopped";
       el.pill.dataset.status = phase;
       el.status.textContent = statusWord;
 
@@ -649,21 +694,23 @@
       // Plan.
       el.steps.forEach((li, i) => {
         const done = i < current;
-        const active = i === current && phase !== "idle" && phase !== "complete" && phase !== "stopped";
+        const failed = phase === "failed" && i === failedAt;
+        const active = i === current && phase !== "idle" && phase !== "complete" && phase !== "stopped" && !failed;
         li.classList.toggle("done", done);
+        li.classList.toggle("failed", failed);
         li.classList.toggle("active", active);
         const mark = li.querySelector(".mark");
-        mark.textContent = done ? "✓" : String(i + 1).padStart(2, "0");
+        mark.textContent = done ? "✓" : failed ? "!" : String(i + 1).padStart(2, "0");
         const how = li.querySelector("[data-how]");
         how.textContent = STEPS[i].how[mode];
         const tick = li.querySelector(".tick");
-        tick.textContent = done ? "✓" : "";
+        tick.textContent = done ? "✓" : failed ? "!" : "";
       });
       const pct = Math.round((current / LEN) * 100);
       el.fill.style.width = pct + "%";
       el.bar.setAttribute("aria-valuenow", String(current));
       el.progressCount.textContent = `${current}/${LEN} checked`;
-      el.progressText.textContent = current >= LEN ? `All ${LEN} steps checked` : `Step ${Math.min(current + 1, LEN)} of ${LEN}`;
+      el.progressText.textContent = phase === "failed" ? `Step ${failedAt + 1} of ${LEN} needs a look` : current >= LEN ? `All ${LEN} steps checked` : `Step ${Math.min(current + 1, LEN)} of ${LEN}`;
 
       // Ledger.
       el.chip.dataset.open = String(state.open);
@@ -693,6 +740,8 @@
       el.pause.textContent = pauseAfter ? "Pausing after this step…" : "Pause after step";
       el.resume.hidden = !(phase === "paused" && !reduce.matches);
       el.next.hidden = phase !== "paused";
+      el.retry.hidden = phase !== "failed";
+      el.retry.disabled = phase !== "failed";
       el.stop.hidden = !(phase === "running" || phase === "paused");
       el.undo.hidden = !canUndo;
       el.undo.disabled = !canUndo;
@@ -702,6 +751,8 @@
       el.next.classList.toggle("primary", phase === "paused" && reduce.matches);
       el.resume.classList.toggle("primary", phase === "paused" && !reduce.matches);
       el.run.classList.toggle("primary", phase === "idle");
+      el.retry.classList.toggle("primary", phase === "failed");
+      el.fault.disabled = phase === "running";
 
       // Hint.
       el.hint.textContent =
@@ -711,6 +762,8 @@
             ? (pauseAfter ? "Pause takes effect when the current step finishes its check." : reduce.matches ? "Reduced motion is on." : "Steps run every 1.5 seconds. Pause lets the current step finish first.")
             : phase === "paused"
               ? (reduce.matches ? "Reduced motion is on: the demo waits after each step. Press “Run next step” to continue." : "Paused. Resume runs the rest, or take one step at a time. Undo rolls back the last change.")
+              : phase === "failed"
+                ? `Stopped at step ${failedAt + 1}: the read-back did not match, so the count stays at ${current} of ${LEN} and that step's partial change was rolled back. Turn off “Demo control” and press “Try step again” to see it pass.`
               : phase === "complete"
                 ? "All six steps checked against the demo ledger. Try “Undo last step” to watch the state roll back."
                 : "Stopped — you took over. The demo ledger stays as it is. Start over resets it, or undo the last change.";
@@ -728,6 +781,7 @@
       current = j;
       snapshots.length = j;
       changed.length = j;
+      failedAt = -1;
       phase = "paused";
       pauseAfter = false;
       flash(before);
@@ -758,6 +812,24 @@
       stopTimer();
       runStep();
       focusFirst();
+    });
+    el.retry.addEventListener("click", () => {
+      if (phase !== "failed") return;
+      addLog(`<b>Trying step ${failedAt + 1} again</b> — running the same step and reading it back.`);
+      phase = "paused";
+      failedAt = -1;
+      runStep();
+      focusFirst();
+    });
+    el.fault.addEventListener("change", () => {
+      faultEnabled = el.fault.checked;
+      if (phase !== "idle") {
+        if (current > 2) addLog(`<b>Demo control ${faultEnabled ? "on" : "off"}</b> — step 3 already finished; this only affects a fresh run.`);
+        else addLog(faultEnabled
+          ? "<b>Demo control on</b> — step 3 (“Mark invoice approved”) will leave the status unchanged, so its read-back should fail."
+          : "<b>Demo control off</b> — step 3 will mark the invoice approved as usual.", "warn");
+      }
+      render();
     });
     el.stop.addEventListener("click", () => {
       if (phase !== "running" && phase !== "paused") return;
@@ -805,6 +877,7 @@
         }
       }
       render();
+      focusFirst();
     };
     if (reduce.addEventListener) reduce.addEventListener("change", onMotionChange);
     else if (reduce.addListener) reduce.addListener(onMotionChange);
