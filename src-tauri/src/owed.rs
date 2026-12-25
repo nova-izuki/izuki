@@ -60,10 +60,12 @@ fn automated(m: &Mail) -> bool {
 pub fn owed<'a>(inbox: &'a [Mail], sent: &[Mail], sent_checked: &[String], sent_more: &[String]) -> (Vec<&'a Mail>, usize) {
     // An account whose sent search was cut short (more sent mail than was
     // read): only what's newer than its oldest sent email read can be judged.
-    let mut floor: HashMap<&str, i64> = HashMap::new();
-    for s in sent.iter().filter(|s| sent_more.contains(&s.account)) {
-        let at = s.at.unwrap_or(i64::MAX);
-        floor.entry(s.account.as_str()).and_modify(|f| *f = (*f).min(at)).or_insert(at);
+    // With no dated sent email read, nothing can be judged (the floor stays at the top).
+    let mut floor: HashMap<&str, i64> = sent_more.iter().map(|a| (a.as_str(), i64::MAX)).collect();
+    for s in sent {
+        if let (Some(f), Some(at)) = (floor.get_mut(s.account.as_str()), s.at) {
+            *f = (*f).min(at);
+        }
     }
     let mut seen: HashSet<(&str, &str)> = HashSet::new();
     let mut out = Vec::new();
@@ -79,11 +81,17 @@ pub fn owed<'a>(inbox: &'a [Mail], sent: &[Mail], sent_checked: &[String], sent_
             unsure += 1;
             continue;
         }
-        // Your answer in the same thread, after theirs (a time it doesn't say counts as answered).
-        let answered = sent.iter().any(|s| s.account == m.account && s.thread_id == m.thread_id && s.at.map_or(true, |t| t >= at));
-        if !answered {
-            out.push(m);
+        // Answered only by a dated reply in the same thread at or after theirs;
+        // an undated one there can't say either way.
+        let mine: Vec<&Mail> = sent.iter().filter(|s| s.account == m.account && s.thread_id == m.thread_id).collect();
+        if mine.iter().any(|s| s.at.is_some_and(|t| t >= at)) {
+            continue;
         }
+        if mine.iter().any(|s| s.at.is_none()) {
+            unsure += 1;
+            continue;
+        }
+        out.push(m);
     }
     (out, unsure)
 }
@@ -118,8 +126,9 @@ pub fn say(inbox: &Found, sent: &Found) -> String {
     let mut out = if list.is_empty() {
         if people == 0 {
             format!("No emails from people in your inbox in the last two weeks, so nobody's waiting on you (checked {scope} at {}).", inbox.at)
-        } else if unsure > 0 {
-            // Some couldn't be checked, so "you've answered every email" isn't known.
+        } else if unsure > 0 || inbox.more {
+            // Some couldn't be checked, or there was more inbox mail than was
+            // read: "you've answered every email" isn't known.
             format!("I found nobody waiting on a reply among the emails I could check (checked {scope} at {}).", inbox.at)
         } else {
             format!("Nobody's waiting on a reply: you've answered every email from a person in your inbox from the last two weeks (checked {scope} at {}).", inbox.at)
@@ -301,8 +310,39 @@ mod tests {
     #[test]
     fn a_routine_to_set_up_is_not_answered_now() {
         // Every chat path (PC, phone, Discord) asks owed::answer before the routines lane.
-        assert!(asked("every morning check who's waiting on me"));
-        assert_eq!(answer("every morning check who's waiting on me"), None);
-        assert_eq!(answer("every weekday at 8am tell me who I need to reply to"), None);
+        // The phone's owedSchedule (apps.js) mirrors these.
+        for s in [
+            "every morning check who's waiting on me", "every weekday at 8am tell me who I need to reply to", "every hour check who's waiting on me",
+            "hourly check who's waiting on me", "on weekdays at 8 check who's waiting on me", "every friday tell me who I need to reply to",
+        ] {
+            assert!(asked(s) && crate::routines::scheduled(s), "{s}");
+            assert_eq!(answer(s), None, "{s}");
+        }
+        // Asked for now: no schedule, or a question.
+        for s in ["who's waiting on me", "who's waiting on me on weekdays"] {
+            assert!(asked(s) && !crate::routines::scheduled(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn missing_dates_and_a_cut_inbox_are_never_called_complete() {
+        let a = "me@x.com";
+        let inbox = vec![m(a, "t1", "Sam <sam@x.com>", "Old", 100, &["INBOX"])];
+        // The sent search was cut short and nothing read had a date: nothing can be judged.
+        let mut undated = m(a, "t9", "me", "x", 0, &["SENT"]);
+        undated.at = None;
+        let (list, unsure) = owed(&inbox, &[undated.clone()], &[a.into()], &[a.into()]);
+        assert!(list.is_empty());
+        assert_eq!(unsure, 1);
+        // Cut short with no sent rows at all: the same.
+        assert_eq!(owed(&inbox, &[], &[a.into()], &[a.into()]), (vec![], 1));
+        // An undated reply in the same thread doesn't prove it was answered.
+        let mut reply = m(a, "t1", "me", "Re", 0, &["SENT"]);
+        reply.at = None;
+        assert_eq!(owed(&inbox, &[reply], &[a.into()], &[]), (vec![], 1));
+        // More inbox mail than was read: no "you've answered every email".
+        let s = say(&found(a, inbox.clone(), true), &found(a, vec![m(a, "t1", "me", "Re", 200, &["SENT"])], false));
+        assert!(s.starts_with("I found nobody waiting on a reply among the emails I could check"), "{s}");
+        assert!(s.contains("I read the newest 15"), "{s}");
     }
 }

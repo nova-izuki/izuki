@@ -345,9 +345,24 @@ async function integration() {
     for (const said of ["who hasn't replied to me?", "any replies yet?", "remind me to reply to Sam tomorrow", "I need to reply to Sam, draft it", "who am i waiting on",
       "reply to sam", "has anyone replied to my email", "I'm waiting for mechanic to call, which emails came",
       "set a reminder: what emails should I answer?", "every morning check who's waiting on me"]) is("not this: " + said, T.owedAsk(said), false);
-    is("a routine to set up", T.owedLater("every morning check who's waiting on me"), true);
-    is("not a routine", T.owedLater("who's waiting on me"), false);
+    for (const said of ["every morning check who's waiting on me", "every hour check who's waiting on me", "hourly check who's waiting on me",
+      "on weekdays at 8 check who's waiting on me", "every weekday at 8am tell me who I need to reply to", "every friday tell me who I need to reply to"]) {
+      is("a routine to set up: " + said, T.owedLater(said), true);
+      is("not asked for now: " + said, T.owedAsk(said), false);
+    }
+    for (const said of ["who's waiting on me", "who's waiting on me on weekdays"]) {
+      is("asked for now: " + said, T.owedAsk(said), true);
+      is("not a routine: " + said, T.owedLater(said), false);
+    }
     is("every morning, but not this question", T.owedLater("every morning play my playlist"), false);
+    // No date to go on: never called answered or complete.
+    const undated = { thread: "t9", from: "me", subject: "x", at: NaN, labels: ["SENT"] };
+    const old = [{ thread: "t1", from: "Sam <s@x.com>", subject: "Old", at: 100, labels: ["INBOX"] }];
+    is("cut-short sent, none dated: unsure", JSON.stringify(T.owedFrom(old, [undated], true)), JSON.stringify({ list: [], unsure: 1 }));
+    is("cut-short sent, no rows: unsure", JSON.stringify(T.owedFrom(old, [], true)), JSON.stringify({ list: [], unsure: 1 }));
+    is("an undated reply in the thread: unsure", JSON.stringify(T.owedFrom(old, [{ ...undated, thread: "t1" }], false)), JSON.stringify({ list: [], unsure: 1 }));
+    const cutInbox = T.owedLine(old, [{ thread: "t1", from: "me", subject: "Re", at: 200, labels: ["SENT"] }], true, false);
+    is("more inbox than was read: no 'answered every'", cutInbox.startsWith("I found nobody waiting on a reply among the emails I could check") && !cutInbox.includes("answered every"), true);
     const at = (h) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
     const m = (thread, sender, subject, h, labelIds = ["INBOX"]) => ({ threadId: thread, sender, subject, messageTimestamp: at(h), labelIds });
     const mail = (list) => list.map((x) => ({ thread: x.threadId, from: x.sender, subject: x.subject, at: Date.parse(x.messageTimestamp), labels: x.labelIds }));

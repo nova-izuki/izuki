@@ -809,12 +809,24 @@
     "waiting for a reply from me", "waiting on a reply from me", "waiting to hear back from me", "waiting to hear from me"];
   const OWED_WHICH = ["what", "which", "who", "anyone", "anybody", "anything", "any email", "any emails", "any mail", "do i", "did i", "have i", "emails", "list"];
   const OWED_NOT_THIS = ["remind", "draft", "write", "send", "compose", "forward", "to me", "to my email", "to my emails"];
+  /** A routine the PC sets up, by the same words as routines.rs parse: "every hour", "hourly",
+      "every weekday", "every morning", "daily", "every friday", or a time with "on weekdays". */
+  const OWED_EVERY = /\b(?:every|each) hour\b|\bhourly\b|\bevery (?:weekday|work ?day|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i;
+  const OWED_DAILY = /\b(?:every|each) (?:day|morning|afternoon|evening|night)\b|\bdaily\b/i;
+  const OWED_TIME = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\bat \d{1,2}(?::\d{2})?\b|\b(?:noon|midnight)\b/i;
+  const OWED_ON = /\bon (?:weekdays|workdays|weekends|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays)\b/i;
+  /** routines.rs leaves a question ("what…", "who…") to be answered now. */
+  const OWED_QUESTION = /^\s*(?:what|when|where|which|who|why|how|does|is|are)\s/i;
+  function owedSchedule(said) {
+    const s = String(said || "");
+    if (OWED_QUESTION.test(s)) return false;
+    return OWED_EVERY.test(s) || OWED_DAILY.test(s) || (OWED_TIME.test(s) && OWED_ON.test(s));
+  }
   /** "Every morning check who's waiting on me": a routine for the PC to set up, not a question for now. */
-  const OWED_LATER = /\b(?:every|each)\s+(?:morning|evening|night|day|weekday|weekend|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:daily|weekly|every \d+)\b/i;
-  const owedLater = (said) => OWED_LATER.test(String(said || "")) && owedAsk(String(said).replace(OWED_LATER, " "));
-  /** "What emails do I need to reply to?", "who's waiting on me?" (owed.rs asked). */
-  function owedAsk(said) {
-    if (OWED_LATER.test(String(said || ""))) return false;
+  const owedLater = (said) => owedQuestion(said) && owedSchedule(said);
+  /** "What emails do I need to reply to?", "who's waiting on me?" (owed.rs asked), asked for now. */
+  const owedAsk = (said) => owedQuestion(said) && !owedSchedule(said);
+  function owedQuestion(said) {
     const s = " " + String(said || "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[?!,.]/g, " ").split(/\s+/).filter(Boolean).join(" ") + " ";
     // Whole phrases ("waiting for me", not "waiting for mechanic"); the job words are stems ("reminder").
     const has = (ws) => ws.some((w) => s.includes(" " + w + " "));
@@ -826,9 +838,13 @@
   const owedMachine = (m) => OWED_AUTOMATED.some((w) => m.from.toLowerCase().includes(w)) || m.labels.some((l) => OWED_SKIP.includes(l));
   /** The newest email from a person in each thread you haven't written in since, and how many couldn't be judged. */
   function owedFrom(inbox, sent, sentMore) {
-    // More sent mail than was read: only what's newer than the oldest one read can be judged.
+    // More sent mail than was read: only what's newer than the oldest dated one read can be
+    // judged, and with none dated, nothing can (the floor is then +Infinity).
     let floor = -Infinity;
-    if (sentMore && sent.length) floor = Math.min(...sent.map((s) => (Number.isFinite(s.at) ? s.at : Infinity)));
+    if (sentMore) {
+      const dated = sent.map((s) => s.at).filter(Number.isFinite);
+      floor = dated.length ? Math.min(...dated) : Infinity;
+    }
     const seen = new Set();
     const list = [];
     let unsure = 0;
@@ -836,7 +852,11 @@
       if (owedMachine(m) || seen.has(m.thread)) continue;
       seen.add(m.thread);
       if (!m.thread || !Number.isFinite(m.at) || m.at < floor) { unsure++; continue; }
-      if (!sent.some((s) => s.thread === m.thread && (!Number.isFinite(s.at) || s.at >= m.at))) list.push(m);
+      // Answered only by a dated reply at or after theirs; an undated one in the thread can't say.
+      const mine = sent.filter((s) => s.thread === m.thread);
+      if (mine.some((s) => Number.isFinite(s.at) && s.at >= m.at)) continue;
+      if (mine.some((s) => !Number.isFinite(s.at))) { unsure++; continue; }
+      list.push(m);
     }
     return { list, unsure };
   }
@@ -853,7 +873,8 @@
     const scope = `checked the Gmail this phone uses at ${new Date(now).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
     let out;
     if (!list.length) {
-      out = unsure && inbox.some((m) => !owedMachine(m))
+      // Some couldn't be checked, or more inbox mail than was read: only what was read is known.
+      out = unsure || inboxMore
         ? `I found nobody waiting on a reply among the emails I could check (${scope}).`
         : inbox.some((m) => !owedMachine(m))
         ? `Nobody's waiting on a reply: you've answered every email from a person in your inbox from the last two weeks (${scope}).`
