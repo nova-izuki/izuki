@@ -148,13 +148,25 @@ main h1 {
 .bg img { animation: none !important; opacity: .34 !important; filter: saturate(.8) brightness(.9) !important; }
 .bg::after { background: linear-gradient(180deg, rgba(4, 6, 12, .35), rgba(4, 6, 12, .92) 55%, #04060c) !important; }
 .pic { box-shadow: 0 0 0 6px rgba(188, 216, 255, .08) !important; animation: none !important; }
-.link {
+.link:not(.main) {
   background: rgba(14, 20, 38, .62) !important;
   border-color: var(--line) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06) !important;
 }
-.link:hover, .link:focus-visible { border-color: rgba(188, 216, 255, .4) !important; background: rgba(20, 28, 52, .72) !important; }
-.link.main { color: #071022 !important; }
+.link:not(.main):hover, .link:not(.main):focus-visible { border-color: rgba(188, 216, 255, .4) !important; background: rgba(20, 28, 52, .72) !important; }
+/* Primary download card: keep the pearl fill and dark ink on hover, focus and active. */
+.link.main {
+  color: #071022 !important;
+  background: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%) !important;
+  border-color: transparent !important;
+  box-shadow: 0 12px 26px -16px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .7) !important;
+}
+.link.main:hover, .link.main:focus-visible, .link.main:active {
+  color: #071022 !important;
+  background: linear-gradient(100deg, #ffffff 0%, #e8f1ff 52%, #c6dcff 100%) !important;
+  border-color: transparent !important;
+  box-shadow: 0 15px 30px -16px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .8) !important;
+}
 .link.main small { color: rgba(7, 16, 34, .72) !important; }
 .row a { background: rgba(255, 255, 255, .05) !important; border-color: var(--line) !important; }
 .row a:hover { background: rgba(188, 216, 255, .10) !important; }
