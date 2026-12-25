@@ -856,14 +856,18 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
         // Background mode: the window in front is worked the same way, so the
         // person's cursor, keys and active window are never touched. A step
         // that needs them comes back `needs_front:` (brain.rs finds another way).
+        // Only the window it holds: once that's gone, it stops (uia::TARGET_LOST).
         if background_mode() {
-            let win = uia::target_window().ok_or_else(|| anyhow!("needs_front: there's no window to work in without the mouse"))?;
-            return execute_behind(step, win);
+            return execute_behind(step, uia::background_target()?);
         }
         // Automatic: that way first here too; the real mouse and keys below
         // only when it can't, and only once the person has paused (a moment
         // at most; past that, brain.rs waits longer and borrows the window).
         if auto_mode() {
+            // The held window is gone: never the window in front instead.
+            if uia::held_lost() {
+                return Err(anyhow!("{}", uia::TARGET_LOST));
+            }
             if let Some(win) = uia::target_window() {
                 match execute_behind(step, win) {
                     Err(e) if e.to_string().starts_with("needs_front:") => {
@@ -1455,8 +1459,12 @@ fn execute_behind(step: &ActionStep, win: isize) -> Result<String> {
         }
     }
     let done = match step.action {
-        Intent::Click | Intent::Auto => uia::act_behind(win, uia::Behind::Press { name, identity, x, y })?,
+        Intent::Click | Intent::Auto => {
+            behind_site_gate(win)?;
+            uia::act_behind(win, uia::Behind::Press { name, identity, x, y })?
+        }
         Intent::Type if identity.is_some() || name.is_some() || x != 0 || y != 0 => {
+            behind_site_gate(win)?;
             let text = step.text_to_type.as_deref().unwrap_or_default();
             uia::act_behind(win, uia::Behind::Type { name, identity, x, y, text })?
         }
@@ -1477,6 +1485,23 @@ fn execute_behind(step: &ActionStep, win: isize) -> Result<String> {
         _ => None,
     };
     done.ok_or_else(|| anyhow!("needs_front: this step needs the real mouse or keyboard"))
+}
+
+/// The site rule for a window behind you, before Windows presses or types
+/// in it: a browser window's page is read from its own address bar and
+/// checked. A browser page that can't be read is never acted on.
+fn behind_site_gate(win: isize) -> Result<()> {
+    if !uia::is_browser_window(win) {
+        return Ok(());
+    }
+    behind_site_verdict(uia::window_web_address(win).as_deref())
+}
+
+fn behind_site_verdict(url: Option<&str>) -> Result<()> {
+    match url {
+        Some(url) => crate::siteaccess::gate(url),
+        None => Err(anyhow!("page_changed: I couldn't confirm which page that browser window shows, so I didn't act in it. Taking a fresh look.")),
+    }
 }
 
 /// Whether `shown` (what a box holds) has `typed` in it, ignoring case and spacing.
@@ -1790,6 +1815,16 @@ pub fn make_dpi_aware() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser window behind you whose page can't be read is never pressed
+    /// or typed in through Windows; a read page goes through the site rule.
+    #[test]
+    fn an_unread_browser_page_behind_is_never_acted_on() {
+        let e = behind_site_verdict(None).unwrap_err().to_string();
+        assert!(e.starts_with("page_changed:"), "{e}");
+        assert!(behind_site_verdict(Some("https://example.com/")).is_ok(), "no store in tests: the rule allows it");
+        assert!(!uia::is_browser_window(0), "no window is no browser");
+    }
 
     /// Working without the person's mouse and keys, a step that would need
     /// them (a key press, typing into whatever has focus, a drag) does

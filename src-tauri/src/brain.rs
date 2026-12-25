@@ -4173,6 +4173,16 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             request_step_replan();
                             return false;
                         }
+                        // Background mode: maximising, restoring or minimising a
+                        // window can bring it forward or rearrange the person's
+                        // screen, so it's never done there, by any route.
+                        if let Some(why) = background_window_button(crate::automation::background_mode(), which) {
+                            eprintln!("[agent] {why}");
+                            if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
+                            *STEP_SNAG.lock() = Some(why);
+                            request_step_replan();
+                            return false;
+                        }
                         // Asked for: maximise or minimise that window directly, not by
                         // clicking a button some apps draw themselves (uia::press_window_button).
                         // Only on the window the step was planned on.
@@ -7041,7 +7051,7 @@ fn task_alive(task: u64) -> bool { task_is_current(task, TASK_GEN.load(std::sync
 /// Did this failure happen before the pointer or keyboard touched the control?
 /// A final action that never started can be retried safely.
 fn pre_action_failure(why: &str) -> bool {
-    ["needs_front:", "target_changed:", "disabled:", "covered:"]
+    ["needs_front:", "target_changed:", "target_lost:", "disabled:", "covered:"]
         .iter()
         .any(|prefix| why.starts_with(prefix))
 }
@@ -7051,10 +7061,19 @@ fn pre_action_failure(why: &str) -> bool {
 /// failure is re-planned unless it is a deliberate hard stop. The caller still
 /// bounds how many times that can happen. A password-field refusal is a hard
 /// stop too.
+/// Why a window's maximise or minimise button isn't pressed in Background mode.
+fn background_window_button(background: bool, which: &str) -> Option<String> {
+    background.then(|| {
+        format!("needs_front: Background mode never uses a window's {which} button or shortcut — it would bring the window forward or move your windows. Carry on without it, or switch to Focus mode to {which} it.")
+    })
+}
+
 fn recoverable_step_snag(why: &str) -> bool {
     let why = why.to_lowercase();
     !(why.starts_with("stopped")
         || why.starts_with("password_box:")
+        // The window it held is gone: stop, never carry on in another one.
+        || why.starts_with("target_lost:")
         || why.contains("pc is locked")
         || why.contains("password box"))
 }
@@ -7101,6 +7120,17 @@ mod step_snag_tests {
         assert!(recoverable_step_snag("target_changed: the button moved"));
         assert!(!recoverable_step_snag("your PC is locked"));
         assert!(!recoverable_step_snag("password_box: never type there"));
+        assert!(!recoverable_step_snag(crate::uia::TARGET_LOST), "a lost window stops the task");
+        assert!(pre_action_failure(crate::uia::TARGET_LOST), "nothing was done in it");
+    }
+
+    #[test]
+    fn background_mode_never_presses_a_window_button() {
+        for which in ["maximise", "minimise"] {
+            let why = background_window_button(true, which).expect("refused");
+            assert!(why.starts_with("needs_front:") && why.contains(which), "{why}");
+            assert_eq!(background_window_button(false, which), None, "Focus mode may");
+        }
     }
 
     #[test]

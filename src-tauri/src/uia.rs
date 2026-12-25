@@ -592,14 +592,16 @@ pub fn target_window() -> Option<isize> {
 // Windows itself (no mouse, no keyboard), seeing it as if it were in front.
 // ---------------------------------------------------------------------------
 
-static HELD: parking_lot::Mutex<Option<isize>> = parking_lot::Mutex::new(None);
+/// The held window and its app's process id: a handle Windows hands to a
+/// new window after the first closed belongs to another app, and isn't held.
+static HELD: parking_lot::Mutex<Option<(isize, u32)>> = parking_lot::Mutex::new(None);
 /// The held window Izuki brought back from the taskbar (to put back there when it lets go).
 static TUCKED: parking_lot::Mutex<Option<isize>> = parking_lot::Mutex::new(None);
 
 /// Hold this window for the task (None lets go). A window Izuki brought back
 /// from the taskbar goes back there, the way the person left it.
 pub fn hold_window(hwnd: Option<isize>) {
-    let before = std::mem::replace(&mut *HELD.lock(), hwnd);
+    let before = std::mem::replace(&mut *HELD.lock(), hwnd.map(|h| (h, window_pid(h)))).map(|(h, _)| h);
     let tucked = TUCKED.lock().take();
     #[cfg(windows)]
     if let Some(t) = tucked.filter(|&t| Some(t) != hwnd && Some(t) == before) {
@@ -635,9 +637,9 @@ pub fn held_window() -> Option<isize> {
     use windows::Win32::UI::WindowsAndMessaging::{
         IsIconic, IsWindow, IsWindowVisible, SetWindowPos, ShowWindow, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE,
     };
-    let raw = (*HELD.lock())?;
+    let (raw, pid) = (*HELD.lock())?;
     let h = HWND(raw as *mut core::ffi::c_void);
-    if !unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() } {
+    if !unsafe { IsWindow(Some(h)).as_bool() && IsWindowVisible(h).as_bool() } || !same_app(pid, window_pid(raw)) {
         return None;
     }
     if unsafe { IsIconic(h).as_bool() } {
@@ -660,7 +662,54 @@ pub fn held_window() -> Option<isize> {
 
 #[cfg(not(windows))]
 pub fn held_window() -> Option<isize> {
-    *HELD.lock()
+    HELD.lock().map(|(h, _)| h)
+}
+
+/// The process that owns a window (0: none, or it's gone).
+#[cfg(windows)]
+fn window_pid(raw: isize) -> u32 {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(windows::Win32::Foundation::HWND(raw as *mut core::ffi::c_void), Some(&mut pid)) };
+    pid
+}
+
+#[cfg(not(windows))]
+fn window_pid(_raw: isize) -> u32 {
+    0
+}
+
+/// Still the window of the app Izuki started holding.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn same_app(held_pid: u32, now_pid: u32) -> bool {
+    held_pid == now_pid && (now_pid != 0 || cfg!(not(windows)))
+}
+
+/// Why a Background step didn't act: the held window is gone (a hard stop,
+/// never worked around in another window).
+pub const TARGET_LOST: &str = "target_lost: the window I was working in closed, was minimised again or now belongs to another app, so I stopped instead of acting in a different window. Open it again and ask me once more.";
+
+/// The window a Background or Automatic step may act in. Once Izuki holds a
+/// window, only that same window of the same app; never the one in front
+/// instead. Nothing held yet: the window in front now (the task's first look).
+pub fn background_target() -> anyhow::Result<isize> {
+    let holding = HELD.lock().is_some();
+    background_pick(holding, held_window(), natural_target_window)
+}
+
+/// Is a held window lost (held, but no longer valid)?
+pub fn held_lost() -> bool {
+    // (The lock is let go first: held_window takes it again.)
+    let holding = HELD.lock().is_some();
+    holding && held_window().is_none()
+}
+
+fn background_pick(holding: bool, held: Option<isize>, front: impl FnOnce() -> Option<isize>) -> anyhow::Result<isize> {
+    match (holding, held) {
+        (true, Some(w)) => Ok(w),
+        (true, None) => Err(anyhow::anyhow!("{TARGET_LOST}")),
+        (false, _) => front().ok_or_else(|| anyhow::anyhow!("needs_front: there's no window to work in without the mouse")),
+    }
 }
 
 /// The window the person is using right now, if it isn't the one Izuki is
@@ -675,10 +724,13 @@ pub fn working_behind() -> Option<isize> {
 /// itself (it opened an app) is followed; one the person made is not.
 pub fn follow_or_hold(person_moved: bool) {
     let front = natural_target_window();
+    let lost = held_lost();
     let mut held = HELD.lock();
     match (*held, front) {
-        (None, f) => *held = f,
-        (Some(h), Some(f)) if h != f && !person_moved => *held = Some(f),
+        (None, f) => *held = f.map(|f| (f, window_pid(f))),
+        // A lost window is never swapped for another app's window in front
+        // now; the same app's next window (its dialog closed) is followed.
+        (Some((h, pid)), Some(f)) if h != f && !person_moved && (!lost || window_pid(f) == pid) => *held = Some((f, window_pid(f))),
         _ => {}
     }
 }
@@ -739,6 +791,19 @@ fn window_print(a: &uiautomation::UIAutomation, walker: &uiautomation::UITreeWal
     Some(h.finish())
 }
 
+/// The one control a name means, from every control found with that name
+/// (and whether each sits at the planned spot). Two of them is a guess (a
+/// decoy "Send" in a sidebar): only the one at the spot counts, else none. So
+/// does a search cut short, which may have missed a second one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn pick_named<T>(mut hits: Vec<(T, bool)>, complete: bool) -> Option<T> {
+    if complete && hits.len() == 1 {
+        return hits.pop().map(|(t, _)| t);
+    }
+    let mut here: Vec<T> = hits.into_iter().filter(|(_, at)| *at).map(|(t, _)| t).collect();
+    if here.len() == 1 { here.pop() } else { None }
+}
+
 /// Do it in window `win` without the mouse or keyboard. Ok(None) when it
 /// can't be done that way (the step needs the real mouse or keys).
 #[cfg(windows)]
@@ -757,11 +822,20 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
     let find = |identity: Option<&ControlIdentity>, name: Option<&str>, x: i32, y: i32, want: &dyn Fn(&uiautomation::UIElement) -> bool| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
         let mut best: Option<(i64, uiautomation::UIElement)> = None;
+        let at_spot = |el: &uiautomation::UIElement| {
+            el.get_bounding_rectangle().is_ok_and(|r| {
+                let r = to_rect(&r);
+                r.w > 0 && r.h > 0 && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h
+            })
+        };
+        let mut named = Vec::new();
+        let mut complete = true;
         let mut stack = vec![root.clone()];
         let mut seen = 0;
         while let Some(el) = stack.pop() {
             seen += 1;
             if seen > 2500 || std::time::Instant::now() > deadline {
+                complete = false;
                 break;
             }
             let kind = el.get_control_type().map(|c| format!("{c:?}")).unwrap_or_default();
@@ -772,7 +846,8 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
                 }
             } else if let Some(n) = name.filter(|n| n.trim().chars().count() >= 2) {
                 if same_name(&label, n) && want(&el) {
-                    return Some(el);
+                    let here = at_spot(&el);
+                    named.push((el.clone(), here));
                 }
             } else if let Ok(r) = el.get_bounding_rectangle() {
                 let r = to_rect(&r);
@@ -788,6 +863,9 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
                 child = walker.get_next_sibling(&c).ok();
                 stack.push(c);
             }
+        }
+        if identity.is_none() && name.is_some_and(|n| n.trim().chars().count() >= 2) {
+            return pick_named(named, complete);
         }
         best.map(|(_, e)| e)
     };
@@ -1970,6 +2048,10 @@ pub fn press_window_button(x: i32, y: i32, approved: &str, planned: Option<isize
     if approved == "close" {
         return None;
     }
+    // ShowWindow can bring the window forward: never in Background mode (brain.rs refuses first).
+    if crate::automation::background_mode() {
+        return Some(Err(format!("needs_front: Background mode never uses a window's {approved} button")));
+    }
     let h = windows::Win32::Foundation::HWND(planned? as *mut core::ffi::c_void);
     let moved = || Some(Err(format!("Not done: the window's {approved} button isn't where the step was planned any more, or another window is there now. Look again and aim at it.")));
     let Some((which, root)) = window_button_hit(x, y) else { return moved() };
@@ -2463,21 +2545,44 @@ pub fn loading(keep: bool) -> Option<&'static str> {
 /// window came to the front while it was read.
 #[cfg(windows)]
 pub fn foreground_web_address() -> Option<String> {
+    let hwnd = foreground_hwnd()?;
+    let url = window_web_address(hwnd)?;
+    (foreground_hwnd() == Some(hwnd)).then_some(url)
+}
+
+#[cfg(not(windows))]
+pub fn foreground_web_address() -> Option<String> {
+    None
+}
+
+/// The address in the address bar of browser window `hwnd`, in front or not.
+#[cfg(windows)]
+pub fn window_web_address(hwnd: isize) -> Option<String> {
     use std::time::{Duration, Instant};
     use uiautomation::UIAutomation;
-    let hwnd = foreground_hwnd()?;
     let automation = UIAutomation::new().or_else(|_| UIAutomation::new_direct()).ok()?;
     let walker = automation.get_control_view_walker().ok()?;
     let root = automation.element_from_handle(hwnd.into()).ok()?;
     let mut found = Vec::new();
     collect(&automation, &walker, root, hwnd, 1500, Instant::now() + Duration::from_millis(700), 120, &mut found);
     let url = web_address(&found)?;
-    (foreground_hwnd() == Some(hwnd)).then(|| if url.contains("://") { url } else { format!("https://{url}") })
+    Some(if url.contains("://") { url } else { format!("https://{url}") })
 }
 
 #[cfg(not(windows))]
-pub fn foreground_web_address() -> Option<String> {
+pub fn window_web_address(_hwnd: isize) -> Option<String> {
     None
+}
+
+/// A web browser's window (or Izuki's own browser): its page follows the site rules.
+#[cfg(windows)]
+pub fn is_browser_window(hwnd: isize) -> bool {
+    crate::browser::native_window() == Some(hwnd) || crate::smartcare::is_browser(&process_name(window_pid(hwnd)))
+}
+
+#[cfg(not(windows))]
+pub fn is_browser_window(_hwnd: isize) -> bool {
+    false
 }
 
 /// The address in the browser's address bar, if it's a real web page (not
@@ -3191,5 +3296,71 @@ mod look_timing {
         let _ = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &format!("Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object {{ $_.CommandLine -like '*{name}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}")]).output();
         std::thread::sleep(std::time::Duration::from_millis(500));
         let _ = std::fs::remove_dir_all(&profile);
+    }
+}
+
+#[cfg(test)]
+mod held_target_tests {
+    use super::{background_pick, pick_named, same_app};
+
+    /// Background work stays in the window it holds: closed, minimised again
+    /// or a reused handle all stop it, and the window in front never stands in.
+    #[test]
+    fn a_lost_held_window_is_never_swapped_for_the_front_one() {
+        let front = || Some(77);
+        assert_eq!(background_pick(true, Some(5), front).unwrap(), 5, "still held: that window");
+        let lost = background_pick(true, None, front).unwrap_err().to_string();
+        assert!(lost.starts_with("target_lost:"), "{lost}");
+        assert_eq!(background_pick(false, None, front).unwrap(), 77, "nothing held yet: the window in front");
+        assert!(background_pick(false, None, || None).unwrap_err().to_string().starts_with("needs_front:"));
+    }
+
+    #[test]
+    fn a_reused_window_handle_from_another_app_is_not_the_held_one() {
+        assert!(same_app(4100, 4100));
+        assert!(!same_app(4100, 9300), "Windows gave the handle to another app's window");
+        if cfg!(windows) {
+            assert!(!same_app(0, 0), "a window that's gone has no app");
+        }
+    }
+
+    /// A name alone never picks one of two look-alikes (a decoy "Send").
+    #[test]
+    fn two_controls_of_one_name_need_the_planned_spot() {
+        assert_eq!(pick_named(vec![("send", false)], true), Some("send"), "one, and the whole window was searched");
+        assert_eq!(pick_named(vec![("send", false)], false), None, "a cut-short search may have missed a second");
+        assert_eq!(pick_named(vec![("send", true)], false), Some("send"), "cut short, but at the spot");
+        assert_eq!(pick_named(vec![("decoy", false), ("send", true)], true), Some("send"));
+        assert_eq!(pick_named(vec![("decoy", false), ("send", false)], true), None, "two, neither at the spot: a guess");
+        assert_eq!(pick_named(vec![("a", true), ("b", true)], true), None, "two at the spot: still a guess");
+        assert_eq!(pick_named::<&str>(vec![], true), None);
+    }
+
+    /// Real windows: a held window that closes, or is minimised a second
+    /// time, stops Background work. Uses its own blank windows only.
+    /// `cargo test --lib held_target_tests -- --ignored`
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn a_closed_or_reminimised_held_window_stops_background_work() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let make = || unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("izuki held test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 300, 200, None, None, None, None) }.unwrap();
+        let h = make();
+        super::hold_window(Some(h.0 as isize));
+        assert_eq!(super::background_target().unwrap(), h.0 as isize);
+        unsafe { let _ = DestroyWindow(h); }
+        assert!(super::held_lost());
+        assert!(super::background_target().unwrap_err().to_string().starts_with("target_lost:"), "closed: stop");
+        super::hold_window(None);
+
+        let h = make();
+        super::hold_window(Some(h.0 as isize));
+        unsafe { let _ = ShowWindow(h, SW_SHOWMINNOACTIVE); }
+        assert!(super::background_target().is_ok(), "minimised once: tucked behind, still held");
+        unsafe { let _ = ShowWindow(h, SW_SHOWMINNOACTIVE); }
+        assert!(super::background_target().unwrap_err().to_string().starts_with("target_lost:"), "minimised again: stop");
+        super::hold_window(None);
+        unsafe { let _ = DestroyWindow(h); }
     }
 }
