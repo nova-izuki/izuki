@@ -8193,9 +8193,17 @@
     const code = String(1000 + Math.floor(Math.random() * 9000));
     out.className = "note";
     out.textContent = `A box is popping up on your PC — check it shows ${code}, then press Yes.`;
+    // Switched PCs while the box was up: the answer is the old PC's, so none of it is used.
+    const switched = () => {
+      if (pcKey(pc) === pcKey(base)) return false;
+      out.className = "note";
+      out.textContent = "You switched PCs while this was waiting, so nothing was copied. Try again on this PC.";
+      return true;
+    };
     try {
       const r = await fetch(base + "link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: isIOS ? "iPhone" : "Android phone", kind: "phone", code }) });
       const v = await r.json();
+      if (switched()) return;
       if (!v.ok) throw new Error(v.error || "The PC didn't allow it.");
       window.IzukiCore?.applySetup(v.setup);
       // The PC's pass for this phone (Remote uses it: only allowed phones can control the PC).
@@ -8204,6 +8212,7 @@
       out.textContent = "Done — this phone has your setup now.";
       try { $("composio").value = window.izukiApps?.key() || ""; } catch {}
     } catch (e) {
+      if (switched()) return;
       out.className = "bad";
       out.textContent = e instanceof TypeError ? "I couldn't reach your PC — is Izuki open there?" : String(e.message || e);
     }

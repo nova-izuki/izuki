@@ -48,3 +48,39 @@ p.setPc('https://relay.test/b/');
 assert.equal(p.pcPass(), '');
 
 console.log('pcpass: ok');
+
+// Copy setup asked PC A, then the phone switched to PC B before A answered:
+// none of A's answer is used (no setup applied, no pass saved for B or A's slot).
+(async () => {
+  const cs = html.indexOf('  $("copy-setup").onclick = async () => {');
+  const ce = html.indexOf('\n  };', cs) + 5;
+  assert.ok(cs > 0 && ce > cs, 'the copy-setup handler must be in the page');
+  const run = async (switchTo) => {
+    const els = {};
+    const $ = (id) => (els[id] ||= { className: '', textContent: '', value: '' });
+    const applied = [];
+    let answer;
+    const ctx = page({}, 'https://relay.test/a/');
+    Object.assign(ctx, {
+      $, isIOS: false, applied,
+      window: { IzukiCore: { applySetup: (s) => applied.push(s) } },
+      fetch: () => new Promise((ok) => { answer = ok; }),
+    });
+    vm.runInContext(`${html.slice(cs, ce)}`, ctx);
+    const done = els['copy-setup'].onclick();
+    if (switchTo) ctx.setPc(switchTo);
+    answer({ json: async () => ({ ok: true, setup: { from: 'A' }, token: 'pass-for-a' }) });
+    await done;
+    return { applied, said: els['setup-result'].textContent, ctx };
+  };
+  const stale = await run('https://relay.test/b/');
+  assert.deepEqual(stale.applied, [], 'A\'s setup is not applied on B');
+  assert.equal(stale.ctx.pcPass(), '', 'B gets no pass');
+  stale.ctx.setPc('https://relay.test/a/');
+  assert.equal(stale.ctx.pcPass(), '', 'and the stale answer saved nothing for A either');
+  assert.match(stale.said, /switched PCs/);
+  const same = await run(null);
+  assert.deepEqual(same.applied, [{ from: 'A' }], 'unchanged PC: the setup is applied');
+  assert.equal(same.ctx.pcPass(), 'pass-for-a');
+  console.log('copy setup ignores a switched PC: ok');
+})().catch((e) => { console.error(e); process.exit(1); });
