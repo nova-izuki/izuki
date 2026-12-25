@@ -115,7 +115,7 @@ export function EasySettings() {
         ]}
       >
         <p className="text-[11px] leading-snug text-izk-muted">
-          Automatic uses the page or the app's own controls first; it moves your mouse only when nothing else works and you have paused. Focus shows the hand on screen and may use your mouse and keys. Background is strict: if a step needs the real mouse or keyboard, Izuki stops and says so.
+          Automatic uses the page or the app's own controls first; it moves your mouse only when nothing else works and you have paused. Focus shows the hand on screen and may use your mouse and keys. Background is strict: if a step needs the real mouse or keyboard, Izuki first tries another way; if none works, it stops and says so.
         </p>
       </Choice>
       <Choice
