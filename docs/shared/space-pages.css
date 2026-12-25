@@ -1,0 +1,182 @@
+/* Space Atelier for inner pages — the homepage's deep sky, pearl ink and ice
+   accent, loaded last so it replaces the older studio and violet-teal accents.
+   No layout changes, no animation, no scripts. */
+
+:root {
+  color-scheme: dark;
+  --ground: #04060c;
+  --ink: #f4f7fd;
+  --muted: #a8b4c8;
+  --faint: #7d899d;
+  --line: rgba(214, 228, 255, .12);
+  --glass: linear-gradient(160deg, rgba(27, 39, 68, .66) 0%, rgba(14, 22, 42, .76) 52%, rgba(9, 14, 28, .84) 100%);
+  --cyan: #bcd8ff;
+  --live: #bcd8ff;
+  --violet: #bcd8ff;
+  --blue: #bcd8ff;
+  --teal: #bcd8ff;
+  --grad: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%);
+  --shine: linear-gradient(100deg, #ffffff 0%, #e4eeff 46%, #b4d0ff 100%);
+}
+
+html { background: #04060c !important; }
+body {
+  color: var(--ink) !important;
+  background:
+    radial-gradient(circle at 18% 22%, rgba(240, 245, 255, .55) 0 1px, transparent 1.7px) 0 0 / 229px 211px repeat,
+    radial-gradient(circle at 74% 12%, rgba(196, 218, 255, .46) 0 1px, transparent 1.8px) 0 0 / 277px 251px repeat,
+    radial-gradient(circle at 88% 58%, rgba(206, 220, 255, .36) 0 1px, transparent 1.7px) 0 0 / 337px 313px repeat,
+    radial-gradient(circle at 34% 78%, rgba(255, 244, 228, .30) 0 1px, transparent 1.6px) 0 0 / 193px 179px repeat,
+    radial-gradient(64% 48% at 78% -8%, rgba(104, 146, 224, .16) 0%, rgba(104, 146, 224, 0) 66%),
+    radial-gradient(46% 38% at 4% 12%, rgba(206, 220, 255, .055) 0%, rgba(206, 220, 255, 0) 70%),
+    linear-gradient(180deg, #060a14 0%, #04060c 46%, #04060c 100%) !important;
+  background-attachment: fixed !important;
+}
+body::before { content: none !important; display: none !important; }
+::selection { background: rgba(188, 216, 255, .26); color: #fff; }
+a { color: #cfe0ff; text-underline-offset: 4px; }
+a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid rgba(188, 216, 255, .8) !important;
+  outline-offset: 3px !important;
+}
+b, strong { color: #f4f9ff !important; }
+h1, h2, h3, .sec, .summary h2 { color: #f4f7fd; }
+header p, section p, li, td, th, figcaption p, footer, .updated { color: var(--muted) !important; }
+.eyebrow, .kicker { color: #a9c6ef !important; }
+.eyebrow b { background: #cfe0ff !important; box-shadow: none !important; }
+
+/* The companion page's fixed studio light becomes the same deep sky. */
+.studio-bg { background: transparent !important; }
+.studio-bg i, .studio-bg::before { display: none !important; }
+
+/* Nav and text. */
+nav, nav.nav-in {
+  background: linear-gradient(180deg, rgba(16, 25, 44, .74), rgba(7, 11, 21, .84)) !important;
+  border: 1px solid rgba(214, 228, 255, .14) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .08) inset, 0 22px 48px -26px rgba(0, 0, 0, .85) !important;
+  backdrop-filter: blur(22px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(130%) !important;
+}
+.brand img { box-shadow: 0 0 0 1px rgba(255, 255, 255, .16) !important; }
+.nav-links a { color: #a8b4c8; }
+.nav-links a:hover { color: #f4f7fd; }
+
+/* Pearl primary actions, quiet glass secondary. */
+.btn, .pill.primary, .primary, .link.main {
+  color: #071022 !important;
+  background: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%) !important;
+  border: 0 !important;
+  box-shadow: 0 12px 26px -16px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .7) !important;
+}
+.btn:hover, .btn:focus-visible, .pill.primary:hover, .primary:hover, .link.main:hover {
+  box-shadow: 0 15px 30px -16px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .8) !important;
+}
+.btn.ghost {
+  color: #eef3ff !important;
+  background: rgba(255, 255, 255, .06) !important;
+  border: 1px solid rgba(214, 228, 255, .16) !important;
+  box-shadow: none !important;
+}
+.btn.ghost:hover, .btn.ghost:focus-visible { border-color: rgba(188, 216, 255, .4) !important; background: rgba(188, 216, 255, .09) !important; }
+nav:not(.links) > a:not(.brand) {
+  color: #071022 !important;
+  background: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%) !important;
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .85) !important;
+}
+nav:not(.links) > a:not(.brand):hover { box-shadow: 0 12px 26px -14px rgba(0, 0, 0, .9) !important; }
+.toc a, .nav-dl {
+  color: #dfe8f8 !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .07), rgba(255, 255, 255, .025)), rgba(8, 13, 26, .55) !important;
+  border-color: rgba(241, 245, 255, .12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+.toc a:hover, .nav-dl:hover { color: #fff !important; border-color: rgba(188, 216, 255, .34) !important; }
+
+/* Glass panels keep their shape, in the deep-space ink. */
+section, .summary, figure, .panel, .card, pre, .table-wrap { border-color: var(--line) !important; }
+section, .summary, figure {
+  background: var(--glass) !important;
+  box-shadow: 0 24px 52px -30px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+.summary h2 { color: #a9c6ef !important; }
+.note { border-left-color: #bcd8ff !important; }
+th, td { border-bottom-color: rgba(241, 245, 255, .08) !important; }
+code, kbd { background: rgba(255, 255, 255, .06) !important; border-color: rgba(214, 228, 255, .12) !important; color: #e9f1ff !important; }
+
+/* Companion page: ice and pearl instead of violet/teal glow decorations. */
+.orb canvas { filter: hue-rotate(-44deg) saturate(.62) brightness(1.02) contrast(1.04) !important; }
+.shine {
+  background: linear-gradient(100deg, #ffffff 0%, #e4eeff 46%, #b4d0ff 100%) !important;
+  background-size: 100% 100% !important;
+  -webkit-background-clip: text !important; background-clip: text !important;
+  color: transparent !important; -webkit-text-fill-color: transparent !important;
+  animation: none !important; filter: none !important;
+}
+.ring { border-color: rgba(188, 216, 255, .18) !important; box-shadow: none !important; }
+.ring.r2 { border-color: rgba(188, 216, 255, .10) !important; }
+.ring::after, .ring.r2::after { background: #dbe9ff !important; box-shadow: none !important; }
+.halo { background: radial-gradient(circle at 52% 44%, rgba(188, 216, 255, .18) 0%, rgba(130, 160, 220, .08) 40%, transparent 70%) !important; filter: none !important; }
+.eq i { animation: none !important; background: #bcd8ff !important; box-shadow: none !important; opacity: .55; }
+.chip .ico, .chip .ico.teal, .card .ico, .tile .ico, .device .ico,
+.card:nth-child(2) .ico, .card:nth-child(3) .ico, .card:nth-child(4) .ico, .card:nth-child(5) .ico {
+  background: rgba(188, 216, 255, .10) !important;
+  border: 1px solid rgba(188, 216, 255, .14) !important;
+  box-shadow: none !important;
+  color: #dbe9ff !important;
+}
+.card .ico svg, .chip .ico svg, .tile .ico svg, .device .ico svg, .ico svg { color: #dbe9ff !important; }
+.card, .panel { box-shadow: 0 24px 52px -30px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08) !important; }
+.chip {
+  background: linear-gradient(180deg, rgba(20, 30, 52, .78), rgba(8, 13, 26, .86)) !important;
+  border-color: var(--line) !important;
+  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+
+/* 404 */
+body > main {
+  background: var(--glass) !important;
+  border-color: var(--line) !important;
+  box-shadow: 0 24px 52px -30px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+main h1 {
+  background: linear-gradient(100deg, #ffffff 0%, #e4eeff 46%, #b4d0ff 100%) !important;
+  -webkit-background-clip: text !important; background-clip: text !important;
+  color: transparent !important; -webkit-text-fill-color: transparent !important;
+}
+
+/* Links page: in the deep sky, with a still background. */
+.bg img { animation: none !important; opacity: .34 !important; filter: saturate(.8) brightness(.9) !important; }
+.bg::after { background: linear-gradient(180deg, rgba(4, 6, 12, .35), rgba(4, 6, 12, .92) 55%, #04060c) !important; }
+.pic { box-shadow: 0 0 0 6px rgba(188, 216, 255, .08) !important; animation: none !important; }
+.link {
+  background: rgba(14, 20, 38, .62) !important;
+  border-color: var(--line) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06) !important;
+}
+.link:hover, .link:focus-visible { border-color: rgba(188, 216, 255, .4) !important; background: rgba(20, 28, 52, .72) !important; }
+.link.main { color: #071022 !important; }
+.link.main small { color: rgba(7, 16, 34, .72) !important; }
+.row a { background: rgba(255, 255, 255, .05) !important; border-color: var(--line) !important; }
+.row a:hover { background: rgba(188, 216, 255, .10) !important; }
+footer a { color: var(--muted) !important; }
+
+/* Browser extension pages. */
+section {
+  background: var(--glass) !important;
+  border-color: var(--line) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 24px 52px -30px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .08) !important;
+}
+.pill, button, select {
+  background: rgba(255, 255, 255, .06) !important;
+  border-color: rgba(214, 228, 255, .16) !important;
+  color: #eef3ff !important;
+  box-shadow: none !important;
+}
+.pill.primary, .primary { background: linear-gradient(100deg, #ffffff 0%, #dbe9ff 52%, #b4d0ff 100%) !important; color: #071022 !important; border: 0 !important; }
+small { color: var(--muted) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+}

@@ -880,3 +880,14 @@ The owner asked to fix more bugs and make the screen features (Recall/screen mem
 - **Tests.** Rust: `recall::tests::early_hours_are_morning_not_afternoon`, `screentime::tests::names_match_only_as_whole_words`, `shots::tests::recording_secs_off_when_idle`. Browser: new `tools/screen-recording-check.mjs` with `tools/fixtures/island-recording.html` runs the real Island in headless Chrome and checks the notch card (no fake progress ring), the pill timer, that the pill stays visible in fullscreen, that Stop recording is the first tile in view, that clicking it calls `instantCommand('stop recording')`, and that stopping clears both.
 
 Freebuff did not merge, bump versions or edit Claude's lane.
+
+## Freebuff — Inner pages join the deep-space look (2026-12-25, `freebuff/site-inner-space`, issue #460)
+
+The homepage's night-sky look (PR #458) now runs across the rest of the site. A single new stylesheet, `docs/shared/space-pages.css`, is linked last on the companion, help, screenshots, privacy, security, terms, links, two browser-extension pages and `404.html`. No copy, layout, scripts or motion were added.
+
+- **Deep sky and pearl ink.** Every page gets the same near-black navy sky, still star dots, pearl headings and ice-blue accents. The older violet/teal buttons, glow rings, equalizer bars and drifting backgrounds give way to pearl primary buttons, quiet glass panels and still decoration.
+- **Still by design.** The stylesheet adds no animation. It stops the companion equalizer pulse, the shine sweep and the links-page background drift, and turns off transitions and animations under reduced-motion.
+- **Fixed in visual review.** The navbar button rule skips the links page's `<nav class="links">`, so ordinary link cards stay dark glass and only "Download Izuki for Windows" is pearl.
+- **Checks.** `node tools/encoding-check.cjs` (862 files), `node tools/site-check.cjs` (10 pages, 28 images), `node tools/html-check.cjs` on each changed page, `git diff --check`, and headless Chrome screenshots at 1440 and 390 wide of every changed page (no sideways scroll, no console errors).
+
+Freebuff did not merge, bump versions or touch the app, backend or release files.
