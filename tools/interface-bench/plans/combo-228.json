@@ -1,0 +1,21 @@
+{
+  "requested": "Choose the northern depot",
+  "case": "combo",
+  "seed": 228,
+  "model": "gpt-6-luna-classic via text.pollinations.ai/openai (free tier, no key)",
+  "madeBy": "2026-12-04 live: one JSON-only prompt with the real combo snapshot",
+  "prompt": "You operate a web page you have never seen. Reply with JSON only, no prose and no code fences:\n{\"steps\":[{\"action\":\"click\",\"target\":\"<exact visible label>\",\"value\":\"\"}]}\nUse \"type\" instead of \"click\" for a text field, slider or drop-down, with \"value\" set to the text/number/option.\nReturn one or more steps. A custom drop-down may need one click to open it, then a click on the option.\nUse only labels that appear in the snapshot. Choose the controls that perform the task.",
+  "steps": [
+    {
+      "action": "click",
+      "target": "Destination depot",
+      "value": ""
+    },
+    {
+      "action": "click",
+      "target": "Choose depot",
+      "value": ""
+    }
+  ],
+  "expect": "north"
+}

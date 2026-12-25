@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useDragControls, useMotionValue } from "motion/react";
-import { Check, ChevronDown, ChevronUp, Hand, Pause, Play, RotateCcw, Square } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Eye, Hand, Pause, Play, RotateCcw, ShieldCheck, Square } from "lucide-react";
 import { api, EV, on } from "../lib/ipc";
+import { useIzuki } from "../lib/store";
 import { lockHit, unlockHit } from "../lib/hitTest";
 import type { StatusEvent } from "../lib/types";
 
@@ -72,6 +73,10 @@ export function workingNow(status: StatusEvent | null): boolean {
  * task is running.
  */
 export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolean) => void }) {
+  const settings = useIzuki((s) => s.settings);
+  // Settings choice, not a live signal: the backend does not report which mode a running task actually uses.
+  const preferredMode = settings.execution_mode;
+  const preferredLabel = preferredMode === "background" ? "Focus Lock" : "Focus";
   const [status, setStatus] = useState<StatusEvent | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [total, setTotal] = useState(0);
@@ -425,6 +430,14 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
                 <i aria-hidden />
                 {finished ? (complete ? "Complete" : "Ended") : pausing ? "Pausing" : paused ? "Paused" : "Live"}
               </span>
+              <span
+                className="izk-task-mode"
+                data-mode={preferredMode}
+                title={`Preferred mode in Settings: ${preferredLabel}. This chip shows your choice, not the mode a running task is using.`}
+              >
+                {preferredMode === "background" ? <ShieldCheck size={9} aria-hidden /> : preferredMode === "focus" ? <Eye size={9} aria-hidden /> : null}
+                Preferred: {preferredLabel}
+              </span>
               <button
                 type="button"
                 data-izk-hit
@@ -560,7 +573,11 @@ export function TaskStage({ onActiveChange }: { onActiveChange?: (active: boolea
               )}
             </div>
 
-            <p className="izk-task-foot">{finished ? "This closes by itself in 30 seconds." : "Move your mouse anytime to take over. Drag the top to move this, or the corner to resize it."}</p>
+            <p className="izk-task-foot">
+              {finished
+                ? "This closes by itself in 30 seconds."
+                : "Move your mouse anytime to take over · drag the top to move this, or the corner to resize it."}
+            </p>
           </motion.section>
         )}
       </AnimatePresence>
