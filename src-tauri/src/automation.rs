@@ -868,22 +868,26 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
             if uia::held_lost() {
                 return Err(anyhow!("{}", uia::TARGET_LOST));
             }
-            if let Some(win) = uia::target_window() {
-                match execute_behind(step, win) {
-                    Err(e) if e.to_string().starts_with("needs_front:") => {
-                        let until = std::time::Instant::now() + Duration::from_secs(3);
-                        while !crate::brain::person_paused(PAUSED) && std::time::Instant::now() < until && !aborted() {
-                            std::thread::sleep(Duration::from_millis(100));
-                        }
-                        if aborted() {
-                            return Err(anyhow!("stopped"));
-                        }
-                        if !crate::brain::person_paused(PAUSED) {
-                            return Err(e);
-                        }
+            // No window to work in that way: the screen below too, so the
+            // same wait for the person to pause.
+            let behind = match uia::target_window() {
+                Some(win) => execute_behind(step, win),
+                None => Err(anyhow!("needs_front: there's no window to work in without the mouse")),
+            };
+            match behind {
+                Err(e) if e.to_string().starts_with("needs_front:") => {
+                    let until = std::time::Instant::now() + Duration::from_secs(3);
+                    while !crate::brain::person_paused(PAUSED) && std::time::Instant::now() < until && !aborted() {
+                        std::thread::sleep(Duration::from_millis(100));
                     }
-                    done => return done,
+                    if aborted() {
+                        return Err(anyhow!("stopped"));
+                    }
+                    if !crate::brain::person_paused(PAUSED) {
+                        return Err(e);
+                    }
                 }
+                done => return done,
             }
         }
     }

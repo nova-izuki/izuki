@@ -602,6 +602,8 @@ static TUCKED: parking_lot::Mutex<Option<isize>> = parking_lot::Mutex::new(None)
 /// from the taskbar goes back there, the way the person left it.
 pub fn hold_window(hwnd: Option<isize>) {
     let before = std::mem::replace(&mut *HELD.lock(), hwnd.map(|h| (h, window_pid(h)))).map(|(h, _)| h);
+    CAME_FROM.lock().clear();
+    *KNOWN.lock() = hwnd.map(|_| top_windows());
     let tucked = TUCKED.lock().take();
     #[cfg(windows)]
     if let Some(t) = tucked.filter(|&t| Some(t) != hwnd && Some(t) == before) {
@@ -720,18 +722,92 @@ pub fn working_behind() -> Option<isize> {
     (front != held).then_some(held)
 }
 
-/// Keep holding the window, or follow a new one: a window change Izuki made
-/// itself (it opened an app) is followed; one the person made is not.
+/// The windows Izuki held before following a new one (a dialog it opened):
+/// when that one closes, the window it came from is held again.
+static CAME_FROM: parking_lot::Mutex<Vec<(isize, u32)>> = parking_lot::Mutex::new(Vec::new());
+/// Every top-level window at the last look: one in front that isn't in it
+/// was opened since, by Izuki's own steps if the person didn't touch anything.
+static KNOWN: parking_lot::Mutex<Option<std::collections::HashSet<isize>>> = parking_lot::Mutex::new(None);
+
+/// Every top-level window there is right now.
+#[cfg(windows)]
+fn top_windows() -> std::collections::HashSet<isize> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
+    use windows_core::BOOL;
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        let set = &mut *(l.0 as *mut std::collections::HashSet<isize>);
+        set.insert(h.0 as isize);
+        BOOL(1)
+    }
+    let mut set = std::collections::HashSet::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut set as *mut _ as isize));
+    }
+    set
+}
+
+#[cfg(not(windows))]
+fn top_windows() -> std::collections::HashSet<isize> {
+    Default::default()
+}
+
+/// What the hold does after a look.
+#[derive(Debug, PartialEq)]
+enum Follow {
+    Keep,
+    /// Take this window (the first look of a task).
+    Take(isize),
+    /// A window Izuki's own step opened: hold it, and remember where it came from.
+    Into(isize),
+    /// The held window is gone: back to the window it came from.
+    Back,
+}
+
+/// Background mode (`strict`) follows only a window Izuki itself caused:
+/// one that didn't exist at the last look, in front while the person touched
+/// nothing. Any other window in front (the person's own, or another window
+/// of the same app, like a second browser window) never is. A lost hold goes
+/// back only to the window it came from, when that's still there; otherwise
+/// it stays lost and Background or Automatic steps stop (TARGET_LOST), in
+/// every mode. In front of you (Focus), a window change you didn't make is
+/// still followed: Izuki switched apps where you could see it.
+fn follow_pick(strict: bool, held: Option<isize>, lost: bool, front: Option<isize>, person_moved: bool, front_is_new: bool, back_ok: bool) -> Follow {
+    match (held, front) {
+        (None, Some(f)) => Follow::Take(f),
+        (None, None) => Follow::Keep,
+        // Lost: back where it came from, or stay lost (never the window in front).
+        (Some(_), _) if lost => if back_ok { Follow::Back } else { Follow::Keep },
+        (Some(h), Some(f)) if h != f && !person_moved && (front_is_new || !strict) => Follow::Into(f),
+        _ => Follow::Keep,
+    }
+}
+
+/// Keep holding the window, or follow one Izuki's own step opened (see [`follow_pick`]).
 pub fn follow_or_hold(person_moved: bool) {
     let front = natural_target_window();
     let lost = held_lost();
-    let mut held = HELD.lock();
-    match (*held, front) {
-        (None, f) => *held = f.map(|f| (f, window_pid(f))),
-        // A lost window is never swapped for another app's window in front
-        // now; the same app's next window (its dialog closed) is followed.
-        (Some((h, pid)), Some(f)) if h != f && !person_moved && (!lost || window_pid(f) == pid) => *held = Some((f, window_pid(f))),
-        _ => {}
+    let now = top_windows();
+    let known = KNOWN.lock().replace(now.clone());
+    let front_is_new = match (&known, front) {
+        (Some(k), Some(f)) => !k.contains(&f),
+        _ => false,
+    };
+    let back = CAME_FROM.lock().last().copied().filter(|&(w, pid)| now.contains(&w) && same_app(pid, window_pid(w)));
+    let current = HELD.lock().map(|(h, _)| h);
+    match follow_pick(crate::automation::background_mode(), current, lost, front, person_moved, front_is_new, back.is_some()) {
+        Follow::Keep => {}
+        Follow::Take(f) => *HELD.lock() = Some((f, window_pid(f))),
+        Follow::Into(f) => {
+            if let Some(h) = *HELD.lock() {
+                CAME_FROM.lock().push(h);
+            }
+            *HELD.lock() = Some((f, window_pid(f)));
+        }
+        Follow::Back => {
+            CAME_FROM.lock().pop();
+            *HELD.lock() = back;
+        }
     }
 }
 
@@ -3362,5 +3438,33 @@ mod held_target_tests {
         assert!(super::background_target().unwrap_err().to_string().starts_with("target_lost:"), "minimised again: stop");
         super::hold_window(None);
         unsafe { let _ = DestroyWindow(h); }
+    }
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::{follow_pick, Follow};
+
+    /// The hold after a look, in Background mode: only a window Izuki's own
+    /// step opened is followed, never the person's window or another window
+    /// of the same app; a lost hold goes back to where it came from, or stays lost.
+    #[test]
+    fn background_follows_only_a_window_izuki_opened() {
+        let strict = true;
+        assert_eq!(follow_pick(strict, None, false, Some(9), false, false, false), Follow::Take(9), "the task's first look");
+        assert_eq!(follow_pick(strict, Some(1), false, Some(9), false, true, false), Follow::Into(9), "new since the last look, person idle: Izuki opened it");
+        assert_eq!(follow_pick(strict, Some(1), false, Some(9), false, false, false), Follow::Keep, "an old window in front (say a second browser window): not followed");
+        assert_eq!(follow_pick(strict, Some(1), false, Some(9), true, true, false), Follow::Keep, "the person moved: theirs, not followed");
+        assert_eq!(follow_pick(strict, Some(1), true, Some(9), false, true, true), Follow::Back, "the dialog closed: back to its window");
+        assert_eq!(follow_pick(strict, Some(1), true, Some(9), false, true, false), Follow::Keep, "lost with nowhere to go back to: stays lost, even for a new window");
+        assert_eq!(follow_pick(strict, Some(1), false, Some(1), false, false, false), Follow::Keep);
+    }
+
+    #[test]
+    fn in_front_of_you_a_switch_izuki_made_is_followed_but_never_a_lost_hold() {
+        let focus = false;
+        assert_eq!(follow_pick(focus, Some(1), false, Some(9), false, false, false), Follow::Into(9), "Izuki switched apps where you could see it");
+        assert_eq!(follow_pick(focus, Some(1), false, Some(9), true, false, false), Follow::Keep);
+        assert_eq!(follow_pick(focus, Some(1), true, Some(9), false, false, false), Follow::Keep, "lost stays lost");
     }
 }
