@@ -2822,9 +2822,14 @@
       .hv-voice { left: 0; top: 0; } .hv-task { right: 0; bottom: 4px; } .hv-key { display: none; }
       .hero .plats { flex-wrap: wrap; justify-content: center; }
     }
+    /* Sections outside the viewport hold their animations: no below-fold compositor work. */
+    .space-rest, .space-rest *, .space-rest *::before, .space-rest *::after { animation-play-state: paused !important; }
+
     @media (prefers-reduced-motion: reduce) {
       .hv-ripple.go { animation: none !important; opacity: 0 !important; }
       .hero-copy { transform: none; opacity: 1; }
+      .ticker-track { animation: none !important; }
+      body *, body *::before, body *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
     }
   </style>
 </head>
@@ -2889,7 +2894,7 @@
 
   <main id="top">
     <!-- ========== hero ========== -->
-                                    <header class="hero">
+                                        <header class="hero">
       <div class="hero-space" aria-hidden="true"><canvas id="space-canvas"></canvas></div>
 
       <div class="hero-copy">
@@ -3817,7 +3822,17 @@
     // With the eyes opening, the rest arrives as they open.
     setTimeout(() => html.classList.remove("intro"), html.classList.contains("eyes") ? 1100 : 650);
   })();
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Read reduced motion live (the OS setting can change while the page is open).
+  const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  let reduce = motionQuery.matches;
+  motionQuery.addEventListener("change", () => {
+    reduce = motionQuery.matches;
+    if (reduce) {
+      const r = document.getElementById("ring"), d = document.getElementById("ring-dot");
+      if (r) r.classList.remove("on");
+      if (d) d.classList.remove("on");
+    }
+  });
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -3829,39 +3844,40 @@
     thinking: { colors: ["147,51,234", "79,70,229", "219,39,119", "124,58,237"], glow: "139,92,246", spin: 1.3 },
     speaking: { colors: ["236,72,153", "6,182,212", "16,185,129", "139,92,246"], glow: "217,70,239", spin: 0.7 },
   };
+  // The old liquid orb, kept only for the demo illustrations below the hero.
+  // It holds a still frame at rest and animates briefly only when its mode
+  // really changes (a demo step or a button press), then stops. Nothing here
+  // schedules an idle rAF, and reduced motion is read live.
   function makeOrb(canvas) {
+    if (!canvas) return { mode: "listening" };
     const ctx = canvas.getContext("2d");
     const scratch = document.createElement("canvas");
     const lx = scratch.getContext("2d");
-    let SIZE = 300, target = 0, level = 0, t = 0, turn = 0, last = performance.now(), visible = true;
-    const orb = { mode: "listening" };
+    let SIZE = 300, target = 0, level = 0, t = 0, turn = 0, last = 0, visible = false, raf = 0, activeUntil = 0;
+    let mode = "listening";
     const parse = (c) => c.split(",").map(Number);
     let mix = PALETTES.listening.colors.map(parse), glowMix = parse(PALETTES.listening.glow);
     const rgba = (rgb, a) => `rgba(${rgb.map(Math.round).join(",")},${a})`;
-    const fit = () => {
-      const dpr = Math.min(2, devicePixelRatio || 1);
-      SIZE = canvas.clientWidth || 300;
-      for (const c of [canvas, scratch]) { c.width = SIZE * dpr; c.height = SIZE * dpr; }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      lx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const orb = {
+      get mode() { return mode; },
+      set mode(v) {
+        if (!PALETTES[v] || v === mode) return;
+        mode = v;
+        wake(1200);   // brief reaction to a real change, then rest
+      },
     };
-    fit();
-    addEventListener("resize", fit);
-    new IntersectionObserver(([e]) => (visible = e.isIntersecting)).observe(canvas);
-    function draw(now) {
-      requestAnimationFrame(draw);
-      if (!visible || document.hidden) { last = now; return; }
-      if (now - last < (reduce ? 150 : 33)) return;
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      const pal = PALETTES[orb.mode];
-      if (orb.mode === "speaking") target = Math.max(target, 0.35 + 0.55 * Math.abs(Math.sin(now / 150) * Math.sin(now / 470)));
-      if (orb.mode === "listening") target = Math.max(target, 0.12 + 0.2 * Math.abs(Math.sin(now / 260) * Math.sin(now / 900)));
-      const goal = orb.mode === "thinking" ? 0.22 + 0.08 * Math.sin(now / 380) : target;
+    function advance(dt, now) {
+      const pal = PALETTES[mode];
+      if (mode === "speaking") target = Math.max(target, 0.35 + 0.55 * Math.abs(Math.sin(now / 150) * Math.sin(now / 470)));
+      if (mode === "listening") target = Math.max(target, 0.12 + 0.2 * Math.abs(Math.sin(now / 260) * Math.sin(now / 900)));
+      const goal = mode === "thinking" ? 0.22 + 0.08 * Math.sin(now / 380) : target;
       level += (goal - level) * (goal > level ? 0.45 : 0.08); target *= 0.9;
-      t += dt * (orb.mode === "thinking" ? 1.6 : 1 + level * 2.2);
+      t += dt * (mode === "thinking" ? 1.6 : 1 + level * 2.2);
       turn += dt * (pal.spin + level * 1.2);
       const ease = (from, to) => from.map((v, i) => v + (Number(to.split(",")[i]) - v) * 0.06);
       mix = mix.map((c, i) => ease(c, pal.colors[i])); glowMix = ease(glowMix, pal.glow);
+    }
+    function render(now) {
       const c = SIZE / 2, R = SIZE * 0.3 * (1 + level * 0.16 + 0.015 * Math.sin(now / 900));
       ctx.globalCompositeOperation = "source-over"; ctx.clearRect(0, 0, SIZE, SIZE);
       const halo = ctx.createRadialGradient(c, c, R * 0.4, c, c, SIZE / 2);
@@ -3925,7 +3941,50 @@
         ctx.strokeStyle = rim; ctx.lineWidth = 1.4 + level * 1.6; ctx.stroke();
       }
     }
-    requestAnimationFrame(draw);
+    function paintStill() {
+      const pal = PALETTES[mode];
+      mix = pal.colors.map(parse); glowMix = parse(pal.glow);
+      level = mode === "thinking" ? 0.22 : mode === "speaking" ? 0.52 : 0.14;
+      target = 0;
+      render(performance.now());
+    }
+    function draw(now) {
+      raf = 0;
+      if (!visible || document.hidden || reduce) return;
+      if (now - last >= 33) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+        last = now;
+        advance(dt, now);
+        render(now);
+      }
+      if (now < activeUntil) raf = requestAnimationFrame(draw);
+    }
+    function wake(ms) {
+      if (reduce || !visible || document.hidden) return;
+      activeUntil = Math.max(activeUntil, performance.now() + (ms || 0));
+      if (!raf) { last = performance.now(); raf = requestAnimationFrame(draw); }
+    }
+    const fit = () => {
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      SIZE = canvas.clientWidth || 300;
+      for (const c of [canvas, scratch]) { c.width = Math.max(1, SIZE * dpr); c.height = Math.max(1, SIZE * dpr); }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      lx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      paintStill();
+    };
+    fit();
+    addEventListener("resize", fit);
+    new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      if (!visible) { if (raf) cancelAnimationFrame(raf); raf = 0; return; }
+      if (reduce || !raf) paintStill();
+    }).observe(canvas);
+    motionQuery.addEventListener("change", () => {
+      if (!reduce) return;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (visible) paintStill();
+    });
     return orb;
   }
 
@@ -4279,27 +4338,41 @@
   });
 
   // ------------------------------------------------ cursor ring + magnetic buttons
-  if (!reduce && matchMedia("(pointer: fine)").matches) {
+  // The ring follows only while the pointer is moving and stops when it
+  // settles (no always-on rAF). It is hidden in the space look, so nothing
+  // is scheduled there at all.
+  if (matchMedia("(pointer: fine)").matches) {
     const ring = $("ring"), dot = $("ring-dot");
-    let rx = -100, ry = -100, px = -100, py = -100;
-    addEventListener("pointermove", (e) => {
-      px = e.clientX; py = e.clientY;
-      dot.style.transform = `translate3d(${px}px,${py}px,0)`;
-      ring.classList.add("on"); dot.classList.add("on");
-      ring.classList.toggle("big", !!e.target.closest?.("a, button, .card, .reel, .tip"));
-    }, { passive: true });
-    document.addEventListener("pointerleave", () => { ring.classList.remove("on"); dot.classList.remove("on"); });
+    const ringShown = !!(ring && dot && getComputedStyle(ring).display !== "none" && getComputedStyle(dot).display !== "none");
+    let rx = -100, ry = -100, px = -100, py = -100, ringRaf = 0;
     const follow = () => {
-      if (document.hidden || Math.abs(px - rx) + Math.abs(py - ry) < 0.1) { requestAnimationFrame(follow); return; }
-      rx += (px - rx) * 0.18; ry += (py - ry) * 0.18;
+      ringRaf = 0;
+      if (reduce || document.hidden || !ring.classList.contains("on")) return;
+      const dx = px - rx, dy = py - ry;
+      if (Math.abs(dx) + Math.abs(dy) < 0.1) {
+        rx = px; ry = py;
+        ring.style.transform = `translate3d(${rx}px,${ry}px,0)`;
+        return;
+      }
+      rx += dx * 0.18; ry += dy * 0.18;
       ring.style.transform = `translate3d(${rx}px,${ry}px,0)`;
-      requestAnimationFrame(follow);
+      ringRaf = requestAnimationFrame(follow);
     };
-    requestAnimationFrame(follow);
+    if (ringShown) {
+      addEventListener("pointermove", (e) => {
+        px = e.clientX; py = e.clientY;
+        dot.style.transform = `translate3d(${px}px,${py}px,0)`;
+        ring.classList.add("on"); dot.classList.add("on");
+        ring.classList.toggle("big", !!e.target.closest?.("a, button, .card, .reel, .tip"));
+        if (!reduce && !ringRaf) ringRaf = requestAnimationFrame(follow);
+      }, { passive: true });
+      document.addEventListener("pointerleave", () => { ring.classList.remove("on"); dot.classList.remove("on"); });
+    }
 
     document.querySelectorAll(".hero .btn, .final .btn, nav .btn, .tip .btn").forEach((b) => {
       b.classList.add("mag");
       b.addEventListener("pointermove", (e) => {
+        if (reduce) return;
         const r = b.getBoundingClientRect();
         const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
         b.style.transform = `translate(${dx * 0.25}px, ${dy * 0.35}px)`;
@@ -4318,37 +4391,39 @@
     card.addEventListener("pointerleave", () => { card.style.setProperty("--rx", "0deg"); card.style.setProperty("--ry", "0deg"); });
   });
 
-  // ------------------------------------------------ stars
+  // ------------------------------------------------ stars: one still field
+  // Drawn once and again only on resize. No timer, no scroll repaint, no
+  // pointer offset: the full-page starfield is static decoration.
   const sc = $("stars"), sx = sc.getContext("2d");
   const starsOff = getComputedStyle(sc).display === "none";
   let stars = [], W = 0, H = 0;
+  const paintStars = () => {
+    if (starsOff) return;
+    sx.clearRect(0, 0, W, H);
+    for (const s of stars) {
+      const a = 0.25 + 0.44 * s.z;
+      sx.fillStyle = `rgba(210,215,255,${a.toFixed(3)})`;
+      sx.fillRect(s.x, s.y, s.z * 1.6, s.z * 1.6);
+    }
+  };
   const seed = () => {
+    if (starsOff) return;
     const dpr = Math.min(2, devicePixelRatio || 1);
     W = innerWidth; H = innerHeight; sc.width = W * dpr; sc.height = H * dpr; sx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    stars = Array.from({ length: Math.round((W * H) / 9000) }, () => ({ x: Math.random() * W, y: Math.random() * H, z: Math.random() * 0.8 + 0.2, t: Math.random() * 6 }));
+    stars = Array.from({ length: Math.round((W * H) / 9000) }, () => ({ x: Math.random() * W, y: Math.random() * H, z: Math.random() * 0.8 + 0.2 }));
+    paintStars();
   };
-  seed(); addEventListener("resize", seed);
-  let mouseX = 0, mouseY = 0;
+  let starResize = 0;
+  seed();
+  addEventListener("resize", () => {
+    if (starsOff || starResize) return;
+    starResize = requestAnimationFrame(() => { starResize = 0; seed(); });
+  });
   addEventListener("pointermove", (e) => {
-    mouseX = e.clientX / innerWidth - 0.5; mouseY = e.clientY / innerHeight - 0.5;
-    const spot = $("spot"); spot.style.left = e.clientX + "px"; spot.style.top = e.clientY + "px";
+    const spot = $("spot");
+    if (!spot) return;
+    spot.style.left = e.clientX + "px"; spot.style.top = e.clientY + "px";
   }, { passive: true });
-  let lastStarFrame = -Infinity;
-  const drawStars = (now) => {
-    if (starsOff) return;
-    if (document.hidden || now - lastStarFrame < 50) { if (!reduce) requestAnimationFrame(drawStars); return; }
-    lastStarFrame = now;
-    sx.clearRect(0, 0, W, H);
-    const sy = scrollY;
-    for (const s of stars) {
-      const x = (s.x + mouseX * 30 * s.z) % W, y = ((s.y - sy * 0.15 * s.z + mouseY * 30 * s.z) % H + H) % H;
-      const a = 0.25 + 0.55 * s.z * (0.6 + 0.4 * Math.sin(now / 900 + s.t));
-      sx.fillStyle = `rgba(210,215,255,${a})`;
-      sx.fillRect(x, y, s.z * 1.6, s.z * 1.6);
-    }
-    if (!reduce) requestAnimationFrame(drawStars);
-  };
-  requestAnimationFrame(drawStars);
 
   // ------------------------------------------------ scroll-driven bits
   const demoTrack = $("demo-track"), screen = $("screen"), phoneEl = $("phone-el"), howRail = $("how-rail"), bar = $("progress");
@@ -4763,9 +4838,14 @@
 import { drawGlassOrb } from "./app/glass-orb.js";
 import { createOrbMotion, stepOrbMotion } from "./app/orb-motion.js";
 const $ = (id) => document.getElementById(id);
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Read reduced motion live (the OS setting can change while the page is open).
+const mqReduce = matchMedia("(prefers-reduced-motion: reduce)");
+let reduce = mqReduce.matches;
+mqReduce.addEventListener("change", () => { reduce = mqReduce.matches; });
 
-// The orb: the same 3D materials the app draws, driven by a pretend voice.
+// The orb: the same 3D materials the app draws, driven by the Talk and Think
+// buttons. It holds a still frame until one of them is on (or a style is
+// picked), so the open page does no idle drawing.
 const canvas = $("nw-orb");
 if (canvas) {
   const S = canvas.getBoundingClientRect().width || 340;
@@ -4774,57 +4854,85 @@ if (canvas) {
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
   const motion = createOrbMotion();
-  let style = "ferrofluid", talking = false, thinking = false, visible = false, last = performance.now(), raf = 0;
+  let style = "ferrofluid", talking = false, thinking = false, visible = false, last = performance.now(), raf = 0, settleMs = 0;
+  const busy = () => !reduce && (talking || thinking || settleMs > 0);
   const paint = (now, dt) => {
     const voice = talking ? Math.abs(Math.sin(now / 160) * Math.sin(now / 470)) * 0.9 + 0.1 : 0;
-    stepOrbMotion(motion, dt, thinking ? 0 : voice, thinking ? "thinking" : talking ? "speaking" : "idle", 1);
+    stepOrbMotion(motion, reduce ? 0 : dt, thinking ? 0 : voice, thinking ? "thinking" : talking ? "speaking" : "idle", 1);
     ctx.clearRect(0, 0, S, S);
-    const ok = drawGlassOrb(ctx, S, style, reduce ? 0 : motion.time, motion.energy, motion.waiting, talking ? 0.8 : 0.1);
+    const ok = drawGlassOrb(ctx, S, style, reduce ? 0 : motion.time, motion.energy, motion.waiting, reduce ? 0.1 : talking ? 0.8 : 0.1);
     if (!ok) { ctx.fillStyle = "#a3a9c7"; ctx.font = "14px sans-serif"; ctx.textAlign = "center"; ctx.fillText("3D orbs need WebGL", S / 2, S / 2); }
     return ok;
   };
   const draw = (now) => {
     raf = 0;
-    if (!visible || document.hidden) return;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    if (!visible || document.hidden || reduce) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
     last = now;
-    if (paint(now, dt)) raf = requestAnimationFrame(draw);
+    if (settleMs > 0) settleMs = Math.max(0, settleMs - dt * 1000);
+    if (!paint(now, dt)) return;
+    if (busy()) raf = requestAnimationFrame(draw);
   };
-  // Never an empty box: one frame right away (and on every change), then
-  // it animates while it's on screen.
-  paint(performance.now(), 1 / 60);
-  const wake = () => { if (!raf && visible) { last = performance.now(); raf = requestAnimationFrame(draw); } };
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; wake(); }).observe(canvas);
-  document.addEventListener("visibilitychange", wake);
+  const wake = (extra) => {
+    if (extra) settleMs = Math.max(settleMs, extra);
+    if (reduce || !visible || document.hidden || !busy()) return;
+    if (!raf) { last = performance.now(); raf = requestAnimationFrame(draw); }
+  };
+  // One still frame right away (and when scrolled into view) so it is never empty.
+  paint(performance.now(), 0);
+  new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    if (!visible) { if (raf) cancelAnimationFrame(raf); raf = 0; return; }
+    if (reduce || !busy()) { paint(performance.now(), 0); return; }
+    wake();
+  }).observe(canvas);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (raf) cancelAnimationFrame(raf); raf = 0; return; }
+    if (visible && busy()) wake();
+  });
   $("nw-styles").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-s]");
     if (!b) return;
     style = b.dataset.s;
     for (const x of $("nw-styles").children) x.classList.toggle("on", x === b);
-    paint(performance.now(), 1 / 60);
-    wake();
+    paint(performance.now(), 0);
+    wake(480);
   });
   const toggle = (id, set) => $(id).addEventListener("click", (e) => {
     const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
     e.currentTarget.setAttribute("aria-pressed", String(on));
     set(on);
-    paint(performance.now(), 1 / 60);
-    wake();
+    paint(performance.now(), 0);
+    wake(on ? 0 : 700);
   });
   toggle("nw-talk", (on) => { talking = on; });
   toggle("nw-think", (on) => { thinking = on; });
+  mqReduce.addEventListener("change", () => {
+    if (reduce) {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0; settleMs = 0;
+      paint(performance.now(), 0);
+    } else if (visible && busy()) {
+      wake();
+    }
+  });
 }
 
 // The hero orb: the same real glass orb, in midnight studio colours.
 // Move near it and it leans toward the pointer; click it and it answers
-// with a pulse of light that also ripples the sky.
+// with a pulse of light that also ripples the sky. At rest it holds a still
+// frame: motion runs only for a short welcome settle, while the pointer is
+// on the stage, or after a click — never as an idle loop. Reduced motion is
+// read live from the media query.
 const heroCanvas = $("hero-orb");
 if (heroCanvas) {
   const hctx = heroCanvas.getContext("2d");
   const heroMotion = createOrbMotion();
   const stage = heroCanvas.closest(".hv-stage");
   const orbBtn = $("hv-orb-btn"), rippleEl = $("hv-ripple");
+  const HERO_INTRO_MS = 1400;
   let HS = 0, hdpr = 1, hraf = 0, hresize = 0, hseen = true, hlast = 0, boost = 0, lean = 0, leanT = 0;
+  let hclock = 0, hIntro = 0, hIntroDone = false, hTouch = -1e9;
   const heroSize = () => {
     const r = heroCanvas.getBoundingClientRect();
     HS = Math.max(220, Math.round(r.width || 360));
@@ -4844,13 +4952,17 @@ if (heroCanvas) {
     hctx.beginPath(); hctx.arc(cx, cy, r, 0, Math.PI * 2); hctx.fillStyle = body; hctx.fill();
     hctx.beginPath(); hctx.ellipse(cx - r * 0.35, cy - r * 0.42, r * 0.34, r * 0.18, -0.6, 0, Math.PI * 2); hctx.fillStyle = "rgba(255,255,255,0.55)"; hctx.fill();
   };
-  const heroPaint = (now, dt) => {
+  // step === 0 paints a still frame: no clock advance and no leftover energy.
+  const heroPaint = (now, step) => {
     if (!HS) heroSize();
-    const step = dt || 1 / 60;
-    boost *= Math.pow(0.14, step);
-    lean += (leanT - lean) * Math.min(1, step * 4);
-    const idle = reduce ? 0 : Math.min(1.25, 0.16 + Math.sin(now / 3600) * 0.045 + boost);
-    stepOrbMotion(heroMotion, reduce ? 0 : dt, idle, "idle", 1);
+    const s = reduce ? 0 : step;
+    if (s > 0) {
+      hclock += s;
+      boost *= Math.pow(0.14, s);
+      lean += (leanT - lean) * Math.min(1, s * 4);
+    }
+    const energy = reduce ? 0 : Math.min(1.25, 0.16 + boost);
+    stepOrbMotion(heroMotion, s, energy, "idle", 1);
     hctx.save();
     hctx.clearRect(0, 0, HS, HS);
     if (!reduce) {
@@ -4858,55 +4970,87 @@ if (heroCanvas) {
       hctx.rotate(lean * 0.028);
       hctx.translate(-HS / 2 + lean * 4, -HS / 2);
     }
-    const ok = drawGlassOrb(hctx, HS, "constellation", reduce ? 0 : heroMotion.time, heroMotion.energy, heroMotion.waiting, 0.08 + boost * 0.22);
+    const ok = drawGlassOrb(hctx, HS, "constellation", reduce ? 0 : heroMotion.time, heroMotion.energy, heroMotion.waiting, reduce ? 0.08 : 0.08 + boost * 0.22);
     hctx.restore();
     if (!ok) { hctx.clearRect(0, 0, HS, HS); heroFallback(); return false; }
     return true;
   };
   const heroDraw = (now) => {
     hraf = 0;
-    if (!hseen || document.hidden) return;
-    const dt = Math.min(0.05, (now - hlast) / 1000);
+    if (!hseen || document.hidden || reduce) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - hlast) / 1000));
     hlast = now;
     if (!heroPaint(now, dt)) return;
-    hraf = requestAnimationFrame(heroDraw);
+    const inIntro = !!hIntro && !hIntroDone && now - hIntro < HERO_INTRO_MS;
+    if (hIntro && !hIntroDone && now - hIntro >= HERO_INTRO_MS) hIntroDone = true;
+    const moving = inIntro || boost > 0.018 || Math.abs(leanT - lean) > 0.002 || now - hTouch < 420;
+    if (moving) { hraf = requestAnimationFrame(heroDraw); return; }
+    // Land on a clean still frame and stop: no idle rAF while the page sits open.
+    boost = 0; lean = leanT;
+    heroPaint(now, 0);
   };
-  const heroWake = () => {
+  const heroWake = (touched = true) => {
+    if (touched) hTouch = performance.now();
     if (reduce) { heroPaint(performance.now(), 0); return; }
     if (!hraf && hseen && !document.hidden) { hlast = performance.now(); hraf = requestAnimationFrame(heroDraw); }
   };
+  const heroResume = () => {
+    if (reduce) { heroPaint(performance.now(), 0); return; }
+    if (boost > 0.018 || Math.abs(leanT - lean) > 0.002 || (hIntro && !hIntroDone)) heroWake(false);
+  };
   const pulse = () => {
+    if (reduce) { heroPaint(performance.now(), 0); return; }
     boost = 1.05;
-    if (rippleEl && !reduce) {
+    if (rippleEl) {
       rippleEl.classList.remove("go");
       void rippleEl.offsetWidth;
       rippleEl.classList.add("go");
     }
     const r = heroCanvas.getBoundingClientRect();
-    if (!reduce && r.width) {
-      document.dispatchEvent(new CustomEvent("izuki-space-ripple", { detail: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }));
-    }
-    if (reduce) heroPaint(performance.now(), 0);
+    if (r.width) document.dispatchEvent(new CustomEvent("izuki-space-ripple", { detail: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }));
     heroWake();
   };
   heroSize();
-  heroPaint(performance.now(), 1 / 60);
-  new IntersectionObserver(([e]) => { hseen = e.isIntersecting; heroWake(); }).observe(heroCanvas);
-  document.addEventListener("visibilitychange", heroWake);
+  heroPaint(performance.now(), 0);
+  new IntersectionObserver(([e]) => {
+    hseen = e.isIntersecting;
+    if (!hseen) { if (hraf) cancelAnimationFrame(hraf); hraf = 0; return; }
+    heroResume();
+  }).observe(heroCanvas);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (hraf) cancelAnimationFrame(hraf); hraf = 0; return; }
+    heroResume();
+  });
   addEventListener("resize", () => {
     if (hresize) return;
-    hresize = requestAnimationFrame(() => { hresize = 0; heroSize(); if (!hraf) heroPaint(performance.now(), 1 / 60); });
+    hresize = requestAnimationFrame(() => { hresize = 0; heroSize(); if (!hraf) heroPaint(performance.now(), 0); });
   });
-  if (stage && !reduce) {
+  if (stage) {
     stage.addEventListener("pointermove", (e) => {
+      if (reduce) return;
       const r = stage.getBoundingClientRect();
       if (!r.width) return;
       leanT = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (r.width / 2)));
+      heroWake();
     }, { passive: true });
-    stage.addEventListener("pointerleave", () => { leanT = 0; });
+    stage.addEventListener("pointerleave", () => {
+      if (reduce) return;
+      leanT = 0;
+      heroWake();
+    });
   }
   if (orbBtn) orbBtn.addEventListener("click", pulse);
-  heroWake();
+  mqReduce.addEventListener("change", () => {
+    if (reduce) {
+      if (hraf) cancelAnimationFrame(hraf);
+      hraf = 0; boost = 0; lean = 0; leanT = 0;
+      if (rippleEl) rippleEl.classList.remove("go");
+      heroPaint(performance.now(), 0);
+    } else {
+      heroPaint(performance.now(), 0);
+    }
+  });
+  if (!reduce) { hIntro = performance.now(); hIntroDone = false; heroWake(false); }
 }
 
 // The Island: opens on hover (and tap), like the real one.
@@ -5367,25 +5511,29 @@ if (hudBox && wakeBtn) {
 
 <script id="space-script">
 /* Space Atelier: the night sky behind the hero.
-   Layered stars, a quiet dawn over a planet's limb and rare shooting stars.
-   Move the pointer to shift the layers and bend nearby starlight; click or
-   tap the sky (or the orb) to send a ripple through it. Holds still for
-   anyone who prefers reduced motion. */
+   Layered stars, a quiet dawn over a planet's limb and one short welcome
+   drift. Move the pointer to shift the layers and bend nearby starlight;
+   click or tap the sky (or the orb) to send a ripple through it. The sky
+   holds a still frame at rest and stops all drawing: no idle loop, no
+   timer. Reduced motion is read live, so changing it takes effect at once. */
 (() => {
   "use strict";
   const cv = document.getElementById("space-canvas");
   const hero = cv && cv.closest(".hero");
   if (!cv || !hero) return;
   const g = cv.getContext("2d");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  let reduce = motionQuery.matches;
   const TAU = Math.PI * 2;
   const SUN_A = -1.28;
+  const INTRO_MS = 2600;          // one short welcome drift, then the sky rests
   let W = 0, H = 0, dpr = 1;
   let stars = [], bg = null;
   let px = 0, py = 0, tx = 0, ty = 0;
   let mx = -9999, my = -9999;
-  let ripples = [], meteors = [], nextMeteor = 3200;
+  let ripples = [], meteors = [];
   let visible = true, raf = 0, last = 0, clock = 0, resizeRaf = 0;
+  let introStart = 0, introDone = false, meteorShot = false, pointerAt = -1e9;
   let seed = 0x1a2b3c4d;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -5578,7 +5726,7 @@ if (hudBox && wakeBtn) {
     if (ripples.length > 6) ripples.shift();
   }
 
-  // Paint the pre-rendered night sky onto the visible canvas (one still frame).
+  // Paint the pre-rendered night sky onto the visible canvas.
   function paintStatic() {
     if (!bg) paintBackground();
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -5587,20 +5735,9 @@ if (hudBox && wakeBtn) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function frame(now) {
-    raf = 0;
-    if (!visible || document.hidden) return;
-    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
-    last = now;
-    clock += dt;
-    px += (tx - px) * Math.min(1, dt * 3.2);
-    py += (ty - py) * Math.min(1, dt * 3.2);
-
-    paintStatic();
-
+  // The star layer with the pointer lens, drawn on animated frames only.
+  function paintStars(ox, oy, lensOn) {
     const t = clock;
-    const ox = -px * 16, oy = -py * 10;
-    const lensOn = mx > -9000;
     for (const s of stars) {
       let x = s.x * W + ox * (0.4 + s.z * 0.9);
       let y = s.y * H * 0.92 + oy * (0.4 + s.z * 0.9);
@@ -5638,13 +5775,34 @@ if (hudBox && wakeBtn) {
         g.stroke();
       }
     }
+  }
 
-    // rare shooting stars, quiet and short
-    nextMeteor -= dt * 1000;
-    if (nextMeteor <= 0) {
-      nextMeteor = 4600 + Math.random() * 5200;
+  // One clean, still frame: used at rest, on resize, and for reduced motion.
+  function paintRest() {
+    paintStatic();
+    paintStars(-tx * 16, -ty * 10, !reduce && mx > -9000);
+  }
+
+  function frame(now) {
+    raf = 0;
+    if (!visible || document.hidden || reduce) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    clock += dt;
+    px += (tx - px) * Math.min(1, dt * 3.2);
+    py += (ty - py) * Math.min(1, dt * 3.2);
+
+    paintStatic();
+    paintStars(-px * 16, -py * 10, mx > -9000);
+
+    // One quiet shooting star during the short welcome drift only.
+    const inIntro = !!introStart && !introDone && now - introStart < INTRO_MS;
+    if (inIntro && !meteorShot && now - introStart > 700) {
+      meteorShot = true;
       meteors.push({ x: W * (0.35 + Math.random() * 0.55), y: H * (0.05 + Math.random() * 0.24), vx: -(300 + Math.random() * 120), vy: 130 + Math.random() * 60, life: 0, max: 0.95 });
     }
+    if (introStart && !introDone && now - introStart >= INTRO_MS) introDone = true;
+
     for (let i = meteors.length - 1; i >= 0; i--) {
       const m = meteors[i];
       m.life += dt;
@@ -5667,7 +5825,6 @@ if (hudBox && wakeBtn) {
       g.stroke();
     }
 
-    // ripples from a tap or the orb
     for (let i = ripples.length - 1; i >= 0; i--) {
       const r = ripples[i];
       r.life += dt;
@@ -5681,21 +5838,37 @@ if (hudBox && wakeBtn) {
       g.beginPath();
       g.arc(r.x, r.y, rad, 0, TAU);
       g.stroke();
-      g.strokeStyle = "rgba(208, 228, 255, " + (a * 0.4).toFixed(3) + ")";
+      g.strokeStyle = "rgba(208, 228, 255, " + (a * 0.4).toFixed(4) + ")";
       g.lineWidth = 0.8;
       g.beginPath();
       g.arc(r.x, r.y, Math.max(0, rad - 14), 0, TAU);
       g.stroke();
     }
 
-    raf = requestAnimationFrame(frame);
+    // Keep drawing only while something is moving. At rest the sky stops:
+    // no idle rAF loop, no timer, no background work.
+    const settling = Math.abs(px - tx) + Math.abs(py - ty) > 0.002;
+    const pointerHot = now - pointerAt < 520;
+    if (inIntro || settling || pointerHot || ripples.length > 0 || meteors.length > 0) {
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    introDone = true;
+    px = tx; py = ty;
+    paintRest();
+  }
+
+  function stop() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
   }
 
   function kick() {
     if (reduce) {
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
-      paintStatic();
+      stop();
+      ripples = []; meteors = [];
+      px = tx; py = ty; mx = -9999; my = -9999;
+      paintRest();
       return;
     }
     if (!raf && visible && !document.hidden) {
@@ -5704,45 +5877,94 @@ if (hudBox && wakeBtn) {
     }
   }
 
-  size();
-  paintStatic();
+  function startIntro() {
+    if (reduce || introStart || introDone || !visible || document.hidden) return;
+    introStart = performance.now();
+    meteorShot = false;
+    kick();
+  }
 
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; if (visible) kick(); }, { rootMargin: "140px" }).observe(cv);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
+  size();
+  paintRest();
+
+  new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    if (!visible) { stop(); return; }
+    startIntro();
+    if (ripples.length || meteors.length || (!introDone && introStart) || performance.now() - pointerAt < 600) kick();
+  }, { rootMargin: "140px" }).observe(cv);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { stop(); return; }
+    if (reduce) return;
+    if (ripples.length || meteors.length || (!introDone && introStart) || performance.now() - pointerAt < 700) kick();
+  });
   addEventListener("resize", () => {
-    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    if (resizeRaf) return;
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
       size();
-      if (reduce) paintStatic();
-      if (!raf) kick();
+      if (!raf) paintRest();    // a running frame repaints with the new size itself
     });
   });
 
-  if (!reduce) {
-    addEventListener("pointermove", (e) => {
-      const r = cv.getBoundingClientRect();
-      tx = Math.max(-0.5, Math.min(0.5, (e.clientX - (r.left + r.width / 2)) / Math.max(1, r.width)));
-      ty = Math.max(-0.5, Math.min(0.5, (e.clientY - (r.top + r.height / 2)) / Math.max(1, r.height)));
-      mx = e.clientX - r.left;
-      my = e.clientY - r.top;
-    }, { passive: true });
-    document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) { mx = -9999; my = -9999; tx = 0; ty = 0; } });
-    hero.addEventListener("pointerdown", (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
-      if (e.target.closest && e.target.closest("a, button, input, textarea, select, summary, details, label")) return;
-      const r = cv.getBoundingClientRect();
-      rippleAt(e.clientX - r.left, e.clientY - r.top, 0.9);
-    }, { passive: true });
-    document.addEventListener("izuki-space-ripple", (e) => {
-      const r = cv.getBoundingClientRect();
-      const d = (e && e.detail) || {};
-      const cx = d.x != null ? d.x : r.left + r.width * 0.72;
-      const cy = d.y != null ? d.y : r.top + r.height * 0.45;
-      rippleAt(cx - r.left, cy - r.top, 0.75);
-    });
+  // All pointer listeners stay attached; reduced motion is checked when each
+  // event runs, so changing the OS setting works without a reload.
+  addEventListener("pointermove", (e) => {
+    if (reduce) return;
+    const r = cv.getBoundingClientRect();
+    tx = Math.max(-0.5, Math.min(0.5, (e.clientX - (r.left + r.width / 2)) / Math.max(1, r.width)));
+    ty = Math.max(-0.5, Math.min(0.5, (e.clientY - (r.top + r.height / 2)) / Math.max(1, r.height)));
+    mx = e.clientX - r.left;
+    my = e.clientY - r.top;
+    pointerAt = performance.now();
+    kick();
+  }, { passive: true });
+  addEventListener("pointerout", (e) => {
+    if (e.relatedTarget) return;
+    mx = -9999; my = -9999; tx = 0; ty = 0;
+    pointerAt = performance.now();
+    kick();
+  });
+  hero.addEventListener("pointerdown", (e) => {
+    if (reduce) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest && e.target.closest("a, button, input, textarea, select, summary, details, label")) return;
+    const r = cv.getBoundingClientRect();
+    rippleAt(e.clientX - r.left, e.clientY - r.top, 0.9);
+    pointerAt = performance.now();
+    kick();
+  }, { passive: true });
+  document.addEventListener("izuki-space-ripple", (e) => {
+    if (reduce) return;
+    const r = cv.getBoundingClientRect();
+    const d = (e && e.detail) || {};
+    const cx = d.x != null ? d.x : r.left + r.width * 0.72;
+    const cy = d.y != null ? d.y : r.top + r.height * 0.45;
+    rippleAt(cx - r.left, cy - r.top, 0.75);
+    pointerAt = performance.now();
+    kick();
+  });
+  motionQuery.addEventListener("change", () => {
+    reduce = motionQuery.matches;
+    if (reduce) {
+      stop();
+      ripples = []; meteors = [];
+      tx = 0; ty = 0; px = 0; py = 0; mx = -9999; my = -9999;
+      introDone = true;
+      paintRest();
+    } else {
+      paintRest();
+    }
+  });
+  // Hold CSS animations in blocks that are off screen; they resume when seen.
+  const restBlocks = [...document.querySelectorAll("section, .ticker, .spec-strip")];
+  if ("IntersectionObserver" in window && restBlocks.length) {
+    const restObs = new IntersectionObserver((entries) => {
+      for (const e of entries) e.target.classList.toggle("space-rest", !e.isIntersecting);
+    }, { rootMargin: "160px 0px" });
+    restBlocks.forEach((b) => restObs.observe(b));
   }
-  kick();
+  startIntro();
 })();
 </script>
 
