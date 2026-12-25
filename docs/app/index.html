@@ -2943,7 +2943,8 @@
   /** The chosen other brain (Groq, OpenRouter, Mistral): same prompt, streamed. */
   async function otherBrain(contents, onText, id, system) {
     const b = BRAINS[id || brain];
-    if (!b || b.closed) throw new Error("Meta Llama closed its API — pick another free AI in Settings.");
+    if (!b) throw new Error("That AI isn't available — pick another free AI in Settings.");
+    if (b.closed) throw new Error(b.name + " is closed — pick another free AI in Settings.");
     const k = brainKeys[id || brain];
     if (turnMeta) {
       turnMeta.provider = b.name;
@@ -6592,7 +6593,7 @@
   $("save-brain").onclick = async () => {
     const id = $("brain").value, b = BRAINS[id], k = $("brain-key").value.trim();
     const out = $("brain-result");
-    if (!b || b.closed) { out.className = "bad"; out.textContent = "Meta Llama is closed — pick another free AI."; return; }
+    if (!b || b.closed) { out.className = "bad"; out.textContent = (b && b.closed ? b.name + " is closed" : "That AI isn't available") + " — pick another free AI."; return; }
     if (!k) { out.className = "bad"; out.textContent = "Paste your key first."; return; }
     out.className = "note"; out.textContent = "Checking…";
     const old = brainKeys[id];

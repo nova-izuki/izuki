@@ -361,7 +361,7 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             <>
               {retiredActive && (
                 <div role="status" className="rounded-[14px] border border-izk-hand/30 bg-izk-hand/10 px-3 py-2 text-[11.5px] leading-snug text-izk-ink">
-                  Meta Llama is closed. Its saved key stays on this PC; Izuki won't use it or switch you to a paid brain by itself. Pick a free brain here.
+                  Meta Llama is closed. Its saved key stays on this PC and won't be used. Pick a free brain here.
                 </div>
               )}
               <div className="izk-setup-choice rounded-[16px] border border-izk-violet/40 bg-izk-violet/10 p-3">

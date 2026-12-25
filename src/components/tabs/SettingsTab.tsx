@@ -238,7 +238,7 @@ export function SettingsTab() {
           <div role="alert" className="mb-2.5 rounded-[17px] border border-izk-hand/30 bg-izk-hand/10 p-3 text-[12px] leading-snug text-izk-ink">
             <div className="font-semibold">Meta Llama is closed</div>
             <p className="mt-0.5 text-[11.5px] text-izk-muted">
-              Meta shut down this API, so Izuki can't use it. Your saved key stays on this PC; Izuki won't send it anywhere or switch you to a paid brain by itself. Pick another free brain below to keep going.
+              Meta shut down this API, so Izuki can't use it. Your saved key stays on this PC and won't be used. Pick another free brain below to keep going.
             </p>
           </div>
         )}
@@ -258,7 +258,7 @@ export function SettingsTab() {
               <ExternalLink size={13} strokeWidth={2.4} /> Get a free Gemini key
             </button>
             <div className="mt-1.5 text-[10.5px] text-izk-muted">
-              Skip it and Izuki still answers with its free starter brain, just slower.
+              {retiredActive ? "Pick a free brain below to keep going." : "Skip it and Izuki still answers with its free starter brain, just slower."}
             </div>
           </div>
         )}
@@ -353,7 +353,7 @@ export function SettingsTab() {
                     {retired ? (
                       <>
                         <p className="text-[11px] leading-snug text-izk-muted">
-                          Meta shut down its Llama API, so this brain can't be used. Izuki keeps your saved key on this PC, won't send it to Meta, and won't switch you to a paid brain on its own. Pick another free brain above (Gemini, Groq, OpenRouter, NVIDIA or Mistral).
+                          Meta shut down its Llama API, so this brain can't be used. Izuki keeps your saved key on this PC and won't use it. Pick another free brain above (Gemini, Groq, OpenRouter, NVIDIA or Mistral).
                         </p>
                         {p.api_key.trim() ? (
                           <div>
