@@ -263,6 +263,10 @@ pub fn local_skill(request: &str) -> Option<String> {
     if let Some(text) = crate::replywatch::from_request(request) {
         return Some(text);
     }
+    // "Who's waiting on my reply?" (owed.rs).
+    if let Some(text) = crate::owed::answer(request) {
+        return Some(text);
+    }
     if let Some(text) = school_and_data(request) {
         return Some(text);
     }
@@ -538,6 +542,12 @@ pub fn respond_with(app: &AppHandle, said: &str, images: Vec<String>, spoken: bo
         push("user", said);
         status("Talking to your TV…");
         let text = crate::tv::run(said).unwrap_or_else(|e| e.to_string());
+        push("assistant", &text);
+        return Reply::text(text);
+    }
+    // "Who's waiting on my reply?" (owed.rs), before the general mail lane.
+    if let Some(text) = crate::owed::answer(said) {
+        push("user", said);
         push("assistant", &text);
         return Reply::text(text);
     }

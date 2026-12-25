@@ -68,6 +68,23 @@ for (const s of [
 ]) is(JSON.stringify(s), wantsAccount(s), true);
 globalThis.izukiApps = { fromAsk: (s) => /^tell me when .+ emails me$/i.test(s) };
 is("a watch request goes to the apps lane", wantsAccount("Tell me when Sam Lee emails me"), true);
+// The real apps.js rules (owedAsk / owedLater), not a stand-in.
+{
+  const vm = require("vm");
+  const box = { localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, crypto: { randomUUID: () => "x" },
+    fetch: async () => ({ ok: false, status: 0, json: async () => ({}) }), console, Date, JSON, Math, Map, Set, Error, Promise, AbortController,
+    setTimeout, clearTimeout, encodeURIComponent };
+  box.window = box;
+  vm.createContext(box);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "..", "docs", "app", "apps.js"), "utf8"), box);
+  globalThis.izukiApps = box.izukiApps;
+}
+for (const s of ["every morning check who's waiting on me", "every hour check who's waiting on me", "hourly check who's waiting on me",
+  "on weekdays at 8 check who's waiting on me", "every weekday at 8am tell me who I need to reply to"]) {
+  is("a routine for the reply check goes to the PC: " + s, requestLane(s, true, true), "pc");
+}
+is("asked for now, apps linked: the apps lane", requestLane("who's waiting on me?", true, true), "apps");
+is("who's waiting on my reply goes to the apps lane", wantsAccount("who's waiting on me?"), true);
 delete globalThis.izukiApps;
 
 console.log("\"do it on my PC\" goes to the PC, with the chat before it:");

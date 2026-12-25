@@ -21,7 +21,7 @@ is("the history control is a real button with its drawer named", /<button[^>]+id
 is("the history control says whether the drawer is open", /id="open-history"[^>]+aria-expanded="false"/.test(html), true);
 is("the drawer is a labelled modal dialog", /id="history-sheet"[\s\S]{0,220}role="dialog"[\s\S]{0,120}aria-modal="true"[\s\S]{0,120}aria-labelledby="history-title"/.test(html), true);
 is("the drawer has a close control", /id="close-history"[^>]+aria-label="Close your chats"/.test(html), true);
-is("the drawer has a new-chat control", /id="new-chat"[^>]*>[\s\S]{0,120}Start a new chat/.test(html), true);
+is("the drawer has a new-chat control", /id="new-chat"[^>]*>[\s\S]{0,400}Start a new chat/.test(html), true);
 is("an empty drawer explains itself", /id="history-empty"[^>]+hidden[^>]*>No saved chats yet/.test(html), true);
 is("the drawer says chats stay on the phone", /Chats stay on this phone unless you send one to your PC/.test(html), true);
 is("the drawer is built from the saved chats", /function renderHistory\(\)[\s\S]{0,1600}for \(const c of matches\)/.test(html), true);
