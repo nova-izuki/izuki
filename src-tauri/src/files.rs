@@ -106,7 +106,7 @@ fn what_io(e: &std::io::Error) -> String {
 /// file exists only half-written. The temp file (`tmp`) must be on the same
 /// drive as the target.
 #[cfg(windows)]
-fn replace(tmp: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn replace(tmp: &Path, target: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
@@ -125,7 +125,7 @@ fn replace(tmp: &Path, target: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn replace(tmp: &Path, target: &Path) -> std::io::Result<()> {
+pub(crate) fn replace(tmp: &Path, target: &Path) -> std::io::Result<()> {
     std::fs::rename(tmp, target) // on POSIX this already replaces the target
 }
 

@@ -2,18 +2,26 @@
 //! integration plan in .collab/CHAT.md). Not wired into the app: it is only
 //! built for tests until its review and the live adapter proof.
 //!
-//! One small file per effect, named by the SHA-256 of its key. Reserving
-//! creates that file with `create_new`, which the file system does
-//! atomically: of any number of threads, processes or restarts racing for
-//! the same effect, exactly one gets `Reserved`, and nothing is dispatched
-//! until that file is written and synced. A file that is there but can't be
-//! read (a crash mid-write, damage) reads as in flight or unknown: never as
-//! free to run. Only `release_pre_dispatch`, with the reservation's own
-//! token, ever frees an effect again.
+//! One record file per effect, named by the SHA-256 of its key, and one lock
+//! file beside it. Every transition (reserve, complete, unknown, release)
+//! reads, checks and writes the record while holding that key's OS file
+//! lock, so it is one compare-and-swap across threads and processes. The OS
+//! drops the lock when a process dies, so a crash mid-transition never
+//! leaves the key stuck. Records are replaced whole: written to a temp file
+//! of their own, synced, then moved over the record with write-through.
+//! Release leaves a tombstone rather than deleting, and every reservation
+//! gets a fresh random token, so an old token can never act on a newer
+//! reservation (no ABA). A record that is there but can't be read reads as
+//! in flight or unknown: never as free to run.
+//!
+//! Proven here: thread races, a process killed mid-transition and a restart.
+//! Not proven: power loss. The move is write-through on Windows, but that is
+//! the file system's promise, not a test. Production stays blocked on it.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +33,12 @@ enum Entry {
     Reserved { token: u64 },
     Completed { token: u64, evidence: String },
     Unknown { token: u64, reason: String },
+    /// Freed before dispatch. Kept (not deleted) so the record never vanishes.
+    Released { token: u64 },
 }
+
+/// How long a transition waits for another one on the same effect.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 pub struct FileLedger {
     dir: PathBuf,
@@ -40,32 +53,56 @@ impl FileLedger {
         self.dir.join(format!("{}.json", sha256_hex(effect_key.as_bytes())))
     }
 
-    /// `None`: no entry. Unreadable or damaged reads as `Unknown`.
-    fn read(path: &Path) -> Option<Entry> {
-        match fs::read(path) {
-            Ok(bytes) => Some(serde_json::from_slice(&bytes).unwrap_or(Entry::Unknown { token: 0, reason: "unreadable entry".into() })),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => Some(Entry::Unknown { token: 0, reason: format!("unreadable entry ({e})") }),
+    /// Hold this effect's lock: one transition at a time, in any process.
+    /// Dropping the file (or the process dying) lets it go.
+    fn lock(&self, effect_key: &str) -> Result<fs::File, LedgerError> {
+        fs::create_dir_all(&self.dir).map_err(|e| LedgerError(format!("couldn't open the effect records ({e})")))?;
+        let f = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.path(effect_key).with_extension("lock"))
+            .map_err(|e| LedgerError(format!("couldn't open the effect lock ({e})")))?;
+        let until = Instant::now() + LOCK_WAIT;
+        loop {
+            match f.try_lock() {
+                Ok(()) => return Ok(f),
+                Err(TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
+                Err(TryLockError::WouldBlock) => return Err(LedgerError("busy: another transition holds this effect".into())),
+                Err(TryLockError::Error(e)) => return Err(LedgerError(format!("couldn't lock the effect ({e})"))),
+            }
         }
     }
 
-    /// Replace an entry whole: written beside it, synced, then renamed over it.
-    /// A failure leaves the old entry exactly as it was.
-    fn replace(path: &Path, entry: &Entry) -> Result<(), LedgerError> {
-        let tmp = path.with_extension("json.tmp");
-        let write = || -> std::io::Result<()> {
-            let mut f = fs::File::create(&tmp)?;
+    /// `None`: no record. Unreadable or damaged reads as `Unknown`.
+    fn read(path: &Path) -> Option<Entry> {
+        match fs::read(path) {
+            Ok(bytes) => Some(serde_json::from_slice(&bytes).unwrap_or(Entry::Unknown { token: 0, reason: "unreadable record".into() })),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => Some(Entry::Unknown { token: 0, reason: format!("unreadable record ({e})") }),
+        }
+    }
+
+    /// Replace a record whole (call with its lock held): a temp file of its
+    /// own, synced, then moved over it with write-through. A failure leaves
+    /// the old record exactly as it was.
+    fn write(path: &Path, entry: &Entry) -> Result<(), LedgerError> {
+        let tmp = path.with_extension(format!("{:016x}.tmp", rand::random::<u64>()));
+        let result = (|| -> std::io::Result<()> {
+            let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
             f.write_all(&serde_json::to_vec(entry).unwrap_or_default())?;
             f.sync_all()?;
-            fs::rename(&tmp, path)
-        };
-        write().map_err(|e| {
+            drop(f);
+            crate::files::replace(&tmp, path)
+        })();
+        result.map_err(|e| {
             let _ = fs::remove_file(&tmp);
             LedgerError(format!("couldn't save the effect record ({e})"))
         })
     }
 
-    fn reserved_with(path: &Path, token: u64) -> Result<(), LedgerError> {
+    /// Under the lock: the record must be this very reservation.
+    fn holds(path: &Path, token: u64) -> Result<(), LedgerError> {
         match Self::read(path) {
             Some(Entry::Reserved { token: t }) if t == token => Ok(()),
             _ => Err(LedgerError("stale or missing reservation".into())),
@@ -79,51 +116,49 @@ impl IdempotencyLedger for FileLedger {
         if ctx.is_cancelled() || ctx.expired() {
             return Err(LedgerError("stopped or out of time before reserving".into()));
         }
-        fs::create_dir_all(&self.dir).map_err(|e| LedgerError(format!("couldn't open the effect records ({e})")))?;
+        let _lock = match self.lock(effect_key) {
+            Ok(l) => l,
+            Err(e) if e.0.starts_with("busy") => return Ok(ReserveOutcome::BusyOrConflict),
+            Err(e) => return Err(e),
+        };
         let path = self.path(effect_key);
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut f) => {
+        match Self::read(&path) {
+            Some(Entry::Completed { .. }) => Ok(ReserveOutcome::AlreadyCompleted),
+            Some(Entry::Reserved { .. } | Entry::Unknown { .. }) => Ok(ReserveOutcome::InFlightOrUnknown),
+            None | Some(Entry::Released { .. }) => {
                 let token = rand::random::<u64>().max(1);
-                let body = serde_json::to_vec(&Entry::Reserved { token }).unwrap_or_default();
-                // If this fails the file stays, empty or partial: it reads as
-                // unknown, so the effect stays blocked rather than free.
-                f.write_all(&body).and_then(|_| f.sync_all()).map_err(|e| LedgerError(format!("couldn't save the reservation ({e})")))?;
+                // Reserved only once this is on disk: no dispatch before it.
+                Self::write(&path, &Entry::Reserved { token })?;
                 Ok(ReserveOutcome::Reserved { token })
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(match Self::read(&path) {
-                Some(Entry::Completed { .. }) => ReserveOutcome::AlreadyCompleted,
-                // Gone between the two calls: someone released it just now.
-                None => ReserveOutcome::BusyOrConflict,
-                Some(_) => ReserveOutcome::InFlightOrUnknown,
-            }),
-            Err(e) => Err(LedgerError(format!("couldn't reserve the effect ({e})"))),
         }
     }
 
     fn commit_completed(&mut self, effect_key: &str, token: u64, evidence_digest: &str, _ctx: &ExecutionContext) -> Result<(), LedgerError> {
+        let _lock = self.lock(effect_key)?;
         let path = self.path(effect_key);
-        Self::reserved_with(&path, token)?;
-        Self::replace(&path, &Entry::Completed { token, evidence: evidence_digest.chars().take(256).collect() })
+        Self::holds(&path, token)?;
+        Self::write(&path, &Entry::Completed { token, evidence: evidence_digest.chars().take(256).collect() })
     }
 
     fn commit_unknown(&mut self, effect_key: &str, token: u64, reason: &str, _ctx: &ExecutionContext) -> Result<(), LedgerError> {
         // Recorded even when the run was stopped or ran out of time: the
-        // effect may have happened. If the write fails the reservation stays,
+        // effect may have happened. If this fails the reservation stays,
         // which reads the same way (never free).
+        let _lock = self.lock(effect_key)?;
         let path = self.path(effect_key);
         match Self::read(&path) {
-            Some(Entry::Reserved { token: t }) if t == token => {
-                Self::replace(&path, &Entry::Unknown { token, reason: reason.chars().take(256).collect() })
-            }
+            Some(Entry::Reserved { token: t }) if t == token => Self::write(&path, &Entry::Unknown { token, reason: reason.chars().take(256).collect() }),
             Some(Entry::Unknown { token: t, .. }) if t == token => Ok(()),
             _ => Err(LedgerError("stale or missing reservation".into())),
         }
     }
 
     fn release_pre_dispatch(&mut self, effect_key: &str, token: u64, _reason: &str, _ctx: &ExecutionContext) -> Result<(), LedgerError> {
+        let _lock = self.lock(effect_key)?;
         let path = self.path(effect_key);
-        Self::reserved_with(&path, token)?;
-        fs::remove_file(&path).map_err(|e| LedgerError(format!("couldn't release the reservation ({e})")))
+        Self::holds(&path, token)?;
+        Self::write(&path, &Entry::Released { token })
     }
 }
 
@@ -132,7 +167,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("izuki-ledger-{name}-{}", rand::random::<u64>()));
@@ -151,6 +185,10 @@ mod tests {
         }
     }
 
+    fn state(d: &Path, key: &str) -> Option<Entry> {
+        FileLedger::read(&FileLedger::new(d).path(key))
+    }
+
     #[test]
     fn an_effect_runs_once_and_completed_stays_completed() {
         let d = dir("once");
@@ -159,12 +197,13 @@ mod tests {
         assert_eq!(b.try_reserve("send:invoice-7", &ctx()).unwrap(), ReserveOutcome::InFlightOrUnknown, "another worker waits");
         a.commit_completed("send:invoice-7", t, "receipt-digest", &ctx()).unwrap();
         assert_eq!(b.try_reserve("send:invoice-7", &ctx()).unwrap(), ReserveOutcome::AlreadyCompleted);
+        assert!(a.release_pre_dispatch("send:invoice-7", t, "late", &ctx()).is_err(), "a completed effect is never released");
         assert!(matches!(b.try_reserve("send:invoice-8", &ctx()).unwrap(), ReserveOutcome::Reserved { .. }), "another effect is its own");
         let _ = fs::remove_dir_all(&d);
     }
 
-    /// Reserved, then the process died before any commit: after the restart
-    /// the effect is in flight or unknown, never free to run again.
+    /// Reserved, then the process ended before any commit: after the
+    /// restart the effect is in flight or unknown, never free to run again.
     #[test]
     fn a_reservation_survives_a_restart_as_unknown() {
         let d = dir("restart");
@@ -192,11 +231,69 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// The same reservation released, completed and marked unknown at once
+    /// from many workers: exactly one transition wins and the record is
+    /// whole. Repeated over fresh effects so interleavings vary.
+    #[test]
+    fn racing_transitions_on_one_reservation_leave_one_whole_outcome() {
+        let d = dir("transitions");
+        for round in 0..20 {
+            let key = format!("send:round-{round}");
+            let t = token(FileLedger::new(&d).try_reserve(&key, &ctx()).unwrap());
+            let wins: Vec<(usize, bool)> = (0..9)
+                .map(|i| {
+                    let (d, key) = (d.clone(), key.clone());
+                    std::thread::spawn(move || {
+                        let mut l = FileLedger::new(d);
+                        let ok = match i % 3 {
+                            0 => l.release_pre_dispatch(&key, t, "cancelled", &ctx()),
+                            1 => l.commit_completed(&key, t, "digest", &ctx()),
+                            _ => l.commit_unknown(&key, t, "timed out", &ctx()),
+                        }
+                        .is_ok();
+                        (i % 3, ok)
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|h| h.join().unwrap())
+                .collect();
+            let after = state(&d, &key).expect("the record is there");
+            // An unknown may be repeated (it changes nothing); release and complete happen once at most.
+            let released = wins.iter().filter(|(k, ok)| *k == 0 && *ok).count();
+            let completed = wins.iter().filter(|(k, ok)| *k == 1 && *ok).count();
+            match after {
+                Entry::Released { token } => assert!(token == t && released == 1 && completed == 0, "{wins:?}"),
+                Entry::Completed { token, .. } => assert!(token == t && completed == 1 && released == 0, "{wins:?}"),
+                Entry::Unknown { token, .. } => assert!(token == t && completed == 0 && released == 0, "{wins:?}"),
+                other => panic!("not a finished state: {other:?}"),
+            }
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Released, reserved again by someone else, then the first holder's
+    /// stale token turns up: it can't release, complete or mark the new one.
+    #[test]
+    fn an_old_token_never_acts_on_a_newer_reservation() {
+        let d = dir("aba");
+        let mut first = FileLedger::new(&d);
+        let t1 = token(first.try_reserve("type:form", &ctx()).unwrap());
+        first.release_pre_dispatch("type:form", t1, "cancelled before dispatch", &ctx()).unwrap();
+        assert!(first.release_pre_dispatch("type:form", t1, "twice", &ctx()).is_err(), "released once only");
+        let t2 = token(FileLedger::new(&d).try_reserve("type:form", &ctx()).unwrap());
+        assert_ne!(t1, t2);
+        assert!(first.release_pre_dispatch("type:form", t1, "stale", &ctx()).is_err());
+        assert!(first.commit_completed("type:form", t1, "stale", &ctx()).is_err());
+        assert!(first.commit_unknown("type:form", t1, "stale", &ctx()).is_err());
+        assert_eq!(state(&d, "type:form"), Some(Entry::Reserved { token: t2 }), "the new reservation is untouched");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_stopped_or_late_run_reserves_nothing() {
         let d = dir("stopped");
-        let stop = Arc::new(AtomicBool::new(true));
-        let stopped = ExecutionContext::new("mission", Instant::now() + Duration::from_secs(60), stop);
+        let stopped = ExecutionContext::new("mission", Instant::now() + Duration::from_secs(60), Arc::new(AtomicBool::new(true)));
         assert!(FileLedger::new(&d).try_reserve("send:x", &stopped).is_err());
         let late = ExecutionContext::new("mission", Instant::now(), Arc::new(AtomicBool::new(false)));
         assert!(FileLedger::new(&d).try_reserve("send:x", &late).is_err());
@@ -214,7 +311,6 @@ mod tests {
         assert_eq!(l.try_reserve("type:form", &ctx()).unwrap(), ReserveOutcome::InFlightOrUnknown);
         assert!(l.release_pre_dispatch("type:form", t, "too late", &ctx()).is_err(), "an unknown is never released");
         assert!(l.commit_completed("type:form", t, "x", &ctx()).is_err(), "nor quietly turned into done");
-        // Freed only before dispatch, with its own token.
         let t2 = token(l.try_reserve("type:other", &ctx()).unwrap());
         assert!(l.release_pre_dispatch("type:other", t2.wrapping_add(1), "wrong", &ctx()).is_err());
         l.release_pre_dispatch("type:other", t2, "cancelled before dispatch", &ctx()).unwrap();
@@ -230,11 +326,43 @@ mod tests {
         fs::write(l.path("send:y"), b"{half a reco").unwrap();
         assert_eq!(l.try_reserve("send:y", &ctx()).unwrap(), ReserveOutcome::InFlightOrUnknown);
         fs::write(l.path("send:z"), b"").unwrap();
-        assert_eq!(l.try_reserve("send:z", &ctx()).unwrap(), ReserveOutcome::InFlightOrUnknown, "a crash mid-reserve leaves it blocked");
-        // The records' folder can't be made (a file is in the way): no reservation.
+        assert_eq!(l.try_reserve("send:z", &ctx()).unwrap(), ReserveOutcome::InFlightOrUnknown, "an empty record stays blocked");
         let blocked = d.join("not-a-folder");
         fs::write(&blocked, b"x").unwrap();
         assert!(FileLedger::new(blocked.join("effects")).try_reserve("send:w", &ctx()).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Child for the kill test: takes the effect's lock, reserves, and dies
+    /// while still holding the lock (abort: no destructors, no cleanup).
+    #[test]
+    #[ignore = "child process for a_process_killed_mid_transition_leaves_the_effect_blocked_not_stuck"]
+    fn reserve_then_die_holding_the_lock() {
+        let d = PathBuf::from(std::env::var("IZUKI_EFFECT_KILL_DIR").expect("the parent sets the folder"));
+        let mut l = FileLedger::new(&d);
+        token(l.try_reserve("send:killed", &ctx()).unwrap());
+        let held = l.lock("send:killed").unwrap();
+        std::mem::forget(held);
+        std::process::abort();
+    }
+
+    /// A real process reserves and is killed while holding the effect's
+    /// lock. The next process can take the lock at once (the OS let it go)
+    /// and finds the effect in flight or unknown, never free.
+    #[test]
+    fn a_process_killed_mid_transition_leaves_the_effect_blocked_not_stuck() {
+        let d = dir("kill");
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "effect_ledger::tests::reserve_then_die_holding_the_lock", "--ignored", "--nocapture"])
+            .env("IZUKI_EFFECT_KILL_DIR", &d)
+            .output()
+            .expect("spawn the child");
+        assert!(!child.status.success(), "the child must die, not finish");
+        let started = Instant::now();
+        let mut l = FileLedger::new(&d);
+        assert_eq!(l.try_reserve("send:killed", &ctx()).unwrap(), ReserveOutcome::InFlightOrUnknown);
+        assert!(started.elapsed() < LOCK_WAIT, "the dead process's lock was let go");
+        assert!(matches!(state(&d, "send:killed"), Some(Entry::Reserved { .. })));
         let _ = fs::remove_dir_all(&d);
     }
 }
