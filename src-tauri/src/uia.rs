@@ -729,6 +729,31 @@ static CAME_FROM: parking_lot::Mutex<Vec<(isize, u32)>> = parking_lot::Mutex::ne
 /// was opened since, by Izuki's own steps if the person didn't touch anything.
 static KNOWN: parking_lot::Mutex<Option<std::collections::HashSet<isize>>> = parking_lot::Mutex::new(None);
 
+/// Is window `w` owned (directly, or through its owner's owner) by `by`?
+#[cfg(windows)]
+fn owned_by(w: isize, by: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_OWNER};
+    let mut h = HWND(w as *mut core::ffi::c_void);
+    for _ in 0..8 {
+        match unsafe { GetWindow(h, GW_OWNER) } {
+            Ok(o) if !o.0.is_null() => {
+                if o.0 as isize == by {
+                    return true;
+                }
+                h = o;
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[cfg(not(windows))]
+fn owned_by(_w: isize, _by: isize) -> bool {
+    false
+}
+
 /// Every top-level window there is right now.
 #[cfg(windows)]
 fn top_windows() -> std::collections::HashSet<isize> {
@@ -764,21 +789,22 @@ enum Follow {
     Back,
 }
 
-/// Background mode (`strict`) follows only a window Izuki itself caused:
-/// one that didn't exist at the last look, in front while the person touched
-/// nothing. Any other window in front (the person's own, or another window
-/// of the same app, like a second browser window) never is. A lost hold goes
+/// Background and Automatic (`strict`) follow only a window Izuki's own step
+/// caused (`caused`: new since the last look and owned by the held window,
+/// like the dialog its button opened), while the person touched nothing. Any
+/// other window in front (the person's own, a notification, another window
+/// of the same app like a second browser window) never is. A lost hold goes
 /// back only to the window it came from, when that's still there; otherwise
 /// it stays lost and Background or Automatic steps stop (TARGET_LOST), in
 /// every mode. In front of you (Focus), a window change you didn't make is
 /// still followed: Izuki switched apps where you could see it.
-fn follow_pick(strict: bool, held: Option<isize>, lost: bool, front: Option<isize>, person_moved: bool, front_is_new: bool, back_ok: bool) -> Follow {
+fn follow_pick(strict: bool, held: Option<isize>, lost: bool, front: Option<isize>, person_moved: bool, caused: bool, back_ok: bool) -> Follow {
     match (held, front) {
         (None, Some(f)) => Follow::Take(f),
         (None, None) => Follow::Keep,
         // Lost: back where it came from, or stay lost (never the window in front).
         (Some(_), _) if lost => if back_ok { Follow::Back } else { Follow::Keep },
-        (Some(h), Some(f)) if h != f && !person_moved && (front_is_new || !strict) => Follow::Into(f),
+        (Some(h), Some(f)) if h != f && !person_moved && (caused || !strict) => Follow::Into(f),
         _ => Follow::Keep,
     }
 }
@@ -789,13 +815,17 @@ pub fn follow_or_hold(person_moved: bool) {
     let lost = held_lost();
     let now = top_windows();
     let known = KNOWN.lock().replace(now.clone());
-    let front_is_new = match (&known, front) {
-        (Some(k), Some(f)) => !k.contains(&f),
+    let current_held = HELD.lock().map(|(h, _)| h);
+    // Caused by Izuki's own step: a window that wasn't there at the last look
+    // AND is owned by the held window (its dialog or pop-up). A window that
+    // merely appeared (a notification, another app) proves nothing.
+    let caused = match (&known, front, current_held) {
+        (Some(k), Some(f), Some(h)) => !k.contains(&f) && owned_by(f, h),
         _ => false,
     };
     let back = CAME_FROM.lock().last().copied().filter(|&(w, pid)| now.contains(&w) && same_app(pid, window_pid(w)));
-    let current = HELD.lock().map(|(h, _)| h);
-    match follow_pick(crate::automation::background_mode(), current, lost, front, person_moved, front_is_new, back.is_some()) {
+    let strict = crate::automation::background_mode() || crate::automation::auto_mode();
+    match follow_pick(strict, current_held, lost, front, person_moved, caused, back.is_some()) {
         Follow::Keep => {}
         Follow::Take(f) => *HELD.lock() = Some((f, window_pid(f))),
         Follow::Into(f) => {
@@ -878,6 +908,43 @@ fn pick_named<T>(mut hits: Vec<(T, bool)>, complete: bool) -> Option<T> {
     }
     let mut here: Vec<T> = hits.into_iter().filter(|(_, at)| *at).map(|(t, _)| t).collect();
     if here.len() == 1 { here.pop() } else { None }
+}
+
+/// How a background press was made (each proves something different).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pressed {
+    Invoke,
+    Toggle,
+    Select,
+    Expand,
+    Legacy,
+}
+
+/// The press shows it worked on the control itself: a switch flipped, an
+/// option chosen, a list opened or closed. A button or default action has
+/// nothing of its own to show, so it's never confirmed here.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn press_confirmed(how: Pressed, own_changed: bool, now_selected: bool) -> bool {
+    match how {
+        Pressed::Toggle | Pressed::Expand => own_changed,
+        Pressed::Select => now_selected,
+        Pressed::Invoke | Pressed::Legacy => false,
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn press_unconfirmed(label: &str, something_changed: bool) -> String {
+    if something_changed {
+        format!("pressed \"{label}\" in the background and the window changed, but nothing shows it was this press — take a fresh look to check before going on")
+    } else {
+        format!("pressed \"{label}\" in the background, but nothing in the app changed, so it may not have worked — take a fresh look before trying it again")
+    }
+}
+
+/// A box set to `text` shows exactly that.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn shows_exactly(shown: &str, text: &str) -> bool {
+    shown == text
 }
 
 /// Do it in window `win` without the mouse or keyboard. Ok(None) when it
@@ -974,38 +1041,45 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
             let pid = el.get_process_id().unwrap_or(0);
             let print = || window_print(&a, &walker, &root, pid);
             let (state_before, before) = (own_state(&el), print());
-            let done = if let Ok(p) = el.get_pattern::<UIInvokePattern>() {
+            // Every press that errors may still have acted (`unsure`): never
+            // tried again another way. Only a control with none of these
+            // patterns comes back for the mouse.
+            let how = if let Ok(p) = el.get_pattern::<UIInvokePattern>() {
                 p.invoke().map_err(unsure)?;
-                true
+                Pressed::Invoke
             } else if let Ok(p) = el.get_pattern::<UITogglePattern>() {
                 p.toggle().map_err(unsure)?;
-                true
+                Pressed::Toggle
             } else if let Ok(p) = el.get_pattern::<UISelectionItemPattern>() {
                 p.select().map_err(unsure)?;
-                true
+                Pressed::Select
             } else if let Ok(p) = el.get_pattern::<UIExpandCollapsePattern>() {
                 match p.get_state() {
-                    Ok(ExpandCollapseState::Expanded) => p.collapse().is_ok(),
-                    _ => p.expand().is_ok(),
+                    Ok(ExpandCollapseState::Expanded) => p.collapse(),
+                    _ => p.expand(),
                 }
+                .map_err(unsure)?;
+                Pressed::Expand
+            } else if let Ok(p) = el.get_pattern::<UILegacyIAccessiblePattern>() {
+                p.do_default_action().map_err(unsure)?;
+                Pressed::Legacy
             } else {
-                el.get_pattern::<UILegacyIAccessiblePattern>().is_ok_and(|p| p.do_default_action().is_ok())
-            };
-            if !done {
                 return Ok(None);
+            };
+            let selected = || el.get_pattern::<UISelectionItemPattern>().ok().and_then(|p| p.is_selected().ok()).unwrap_or(false);
+            let (mut own_changed, mut app_changed) = (false, false);
+            for ms in [300u64, 700, 1500] {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                own_changed = own_state(&el) != state_before;
+                app_changed = app_changed || print() != before;
+                if press_confirmed(how, own_changed, selected()) {
+                    return Ok(Some(format!("pressed \"{label}\" in the background, and it shows the change")));
+                }
             }
-            // The control answering isn't the app doing it: something must change.
-            let changed = [300u64, 700, 1500].iter().any(|ms| {
-                std::thread::sleep(std::time::Duration::from_millis(*ms));
-                own_state(&el) != state_before || print() != before
-            });
-            if !changed {
-                return Err(anyhow::anyhow!(
-                    "{}pressed \"{label}\" in the background, but nothing in the app changed, so it may not have worked — take a fresh look before trying it again",
-                    crate::ext::UNCONFIRMED
-                ));
-            }
-            Ok(Some(format!("pressed \"{label}\" in the background, and the app changed")))
+            // A button (Invoke) or a default action says nothing of its own;
+            // something else in the window changing (a clock, a feed) proves
+            // nothing either. The next look decides, and it's never pressed twice.
+            Err(anyhow::anyhow!("{}{}", crate::ext::UNCONFIRMED, press_unconfirmed(&label, app_changed || own_changed)))
         }
         Behind::Type { name, identity, x, y, text } => {
             let takes_text = |el: &uiautomation::UIElement| el.get_pattern::<UIValuePattern>().is_ok_and(|p| !p.is_readonly().unwrap_or(true));
@@ -1018,10 +1092,10 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
                 return Ok(None);
             }
             p.set_value(text)?;
-            // Read back: the box itself says what it holds now.
+            // Read back: the box itself says what it holds now, and it must be
+            // exactly that (set_value replaces the whole box).
             let shown = p.get_value().unwrap_or_default();
-            let n = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-            if !n(&shown).contains(&n(text)) {
+            if !shows_exactly(&shown, text) {
                 return Err(anyhow::anyhow!(
                     "typed_mismatch: typed into \"{}\" in the background, but it shows \"{}\"",
                     el.get_name().unwrap_or_default(),
@@ -1032,21 +1106,29 @@ pub fn act_behind(win: isize, what: Behind) -> anyhow::Result<Option<String>> {
         }
         Behind::Scroll { x, y, amount, horizontal } => {
             let scrolls = |el: &uiautomation::UIElement| el.get_pattern::<UIScrollPattern>().is_ok();
-            let Some(el) = find(None, None, x, y, &scrolls).or_else(|| {
-                let cond = a.create_property_condition(uiautomation::types::UIProperty::IsScrollPatternAvailable, true.into(), None).ok()?;
-                root.find_first(uiautomation::types::TreeScope::Descendants, &cond).ok()
-            }) else {
-                return Ok(None);
-            };
+            // The area at the planned spot; with no spot, the window itself.
+            // Never "the first thing in the window that scrolls": that can be
+            // a sidebar or a list nobody meant.
+            let at = if x != 0 || y != 0 { find(None, None, x, y, &scrolls) } else { Some(root.clone()).filter(|r| scrolls(r)) };
+            let Some(el) = at else { return Ok(None) };
             let Ok(p) = el.get_pattern::<UIScrollPattern>() else { return Ok(None) };
+            let place = || if horizontal { p.get_horizontal_scroll_percent().ok() } else { p.get_vertical_scroll_percent().ok() };
+            let before = place();
             let step = if amount < 0 { ScrollAmount::SmallDecrement } else { ScrollAmount::SmallIncrement };
+            let mut failed = None;
             for _ in 0..amount.unsigned_abs().clamp(1, 15) {
                 let r = if horizontal { p.scroll(step, ScrollAmount::NoAmount) } else { p.scroll(ScrollAmount::NoAmount, step) };
-                if r.is_err() {
+                if let Err(e) = r {
+                    failed = Some(e);
                     break;
                 }
             }
-            Ok(Some("scrolled in the background".into()))
+            // Said done only once its scroll position really moved.
+            match (before, place()) {
+                (Some(b), Some(now)) if (now - b).abs() > f64::EPSILON => Ok(Some("scrolled in the background, and it moved".into())),
+                _ if failed.is_some() => Err(anyhow::anyhow!("{}scrolling in the background didn't go through ({}) — take a fresh look", crate::ext::UNCONFIRMED, failed.map(|e| e.to_string()).unwrap_or_default())),
+                _ => Err(anyhow::anyhow!("{}scrolled in the background, but it didn't move (it may be at the end) — take a fresh look", crate::ext::UNCONFIRMED)),
+            }
         }
     }
 }
@@ -3445,15 +3527,16 @@ mod held_target_tests {
 mod follow_tests {
     use super::{follow_pick, Follow};
 
-    /// The hold after a look, in Background mode: only a window Izuki's own
-    /// step opened is followed, never the person's window or another window
-    /// of the same app; a lost hold goes back to where it came from, or stays lost.
+    /// The hold after a look, in Background or Automatic mode: only a window
+    /// Izuki's own step caused (new, and owned by the held window) is followed,
+    /// never the person's window, a pop-up that just appeared, or another
+    /// window of the same app; a lost hold goes back where it came from, or stays lost.
     #[test]
     fn background_follows_only_a_window_izuki_opened() {
         let strict = true;
         assert_eq!(follow_pick(strict, None, false, Some(9), false, false, false), Follow::Take(9), "the task's first look");
-        assert_eq!(follow_pick(strict, Some(1), false, Some(9), false, true, false), Follow::Into(9), "new since the last look, person idle: Izuki opened it");
-        assert_eq!(follow_pick(strict, Some(1), false, Some(9), false, false, false), Follow::Keep, "an old window in front (say a second browser window): not followed");
+        assert_eq!(follow_pick(strict, Some(1), false, Some(9), false, true, false), Follow::Into(9), "the held window's new dialog, person idle: Izuki's step opened it");
+        assert_eq!(follow_pick(strict, Some(1), false, Some(9), false, false, false), Follow::Keep, "an unrelated window in front (a new notification, a second browser window): not followed");
         assert_eq!(follow_pick(strict, Some(1), false, Some(9), true, true, false), Follow::Keep, "the person moved: theirs, not followed");
         assert_eq!(follow_pick(strict, Some(1), true, Some(9), false, true, true), Follow::Back, "the dialog closed: back to its window");
         assert_eq!(follow_pick(strict, Some(1), true, Some(9), false, true, false), Follow::Keep, "lost with nowhere to go back to: stays lost, even for a new window");
@@ -3466,5 +3549,33 @@ mod follow_tests {
         assert_eq!(follow_pick(focus, Some(1), false, Some(9), false, false, false), Follow::Into(9), "Izuki switched apps where you could see it");
         assert_eq!(follow_pick(focus, Some(1), false, Some(9), true, false, false), Follow::Keep);
         assert_eq!(follow_pick(focus, Some(1), true, Some(9), false, false, false), Follow::Keep, "lost stays lost");
+    }
+}
+
+#[cfg(test)]
+mod press_outcome_tests {
+    use super::{press_confirmed, press_unconfirmed, shows_exactly, Pressed};
+
+    /// A background press is "done" only when the control itself shows it:
+    /// a window that changed somewhere else proves nothing.
+    #[test]
+    fn a_press_is_confirmed_only_by_its_own_control() {
+        assert!(press_confirmed(Pressed::Toggle, true, false));
+        assert!(!press_confirmed(Pressed::Toggle, false, false));
+        assert!(press_confirmed(Pressed::Expand, true, false));
+        assert!(press_confirmed(Pressed::Select, false, true));
+        assert!(!press_confirmed(Pressed::Select, true, false), "something changed, but it isn't chosen");
+        for how in [Pressed::Invoke, Pressed::Legacy] {
+            assert!(!press_confirmed(how, true, true), "{how:?}: a button shows nothing of its own");
+        }
+        assert!(press_unconfirmed("Send", true).contains("nothing shows it was this press"));
+        assert!(press_unconfirmed("Send", false).contains("nothing in the app changed"));
+    }
+
+    #[test]
+    fn a_set_box_must_show_exactly_the_text() {
+        assert!(shows_exactly("Hello Sam", "Hello Sam"));
+        assert!(!shows_exactly("hello sam", "Hello Sam"), "case counts");
+        assert!(!shows_exactly("Re: Hello Sam and more", "Hello Sam"), "a box that only contains it isn't it");
     }
 }
