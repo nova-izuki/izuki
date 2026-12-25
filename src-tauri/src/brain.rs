@@ -6691,7 +6691,8 @@ fn run_task(
     let unresolved = unsure_sent().is_some() || snag_unsure().is_some();
     if unresolved {
         completed = false;
-        final_word.get_or_insert_with(|| UNSURE_STOPPED.into());
+        // Always this word: an earlier one (a promise, "done") must not hide the unknown step.
+        final_word = Some(UNSURE_STOPPED.into());
     }
     let checked = completed && alive() && todo.iter().all(|(_, d)| *d);
     // Only a skill the run actually followed counts. A skill recalled for a
