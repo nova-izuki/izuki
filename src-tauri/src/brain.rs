@@ -4488,7 +4488,6 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                     if crate::automation::real_inputs() != inputs_before {
                         own.set(std::time::Instant::now());
                         *LAST_OWN.lock() = Some(own.get());
-                        *REAL_OWN.lock() = Some(own.get());
                     }
                 }
                 true
@@ -4551,18 +4550,11 @@ fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
 
 /// When Izuki last moved the mouse or typed (shared across a task's rounds).
 static LAST_OWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-/// When a step last really used the mouse or keys: a task starting or a
-/// step done through Windows never counts.
-static REAL_OWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-
-/// The person isn't using the mouse or keys right now: quiet for `quiet`,
-/// or the last input was Izuki's own real mouse or keys.
+/// The person isn't using the mouse or keys right now: nothing touched for
+/// `quiet`, by anyone (borrowing the mouse never trusts a guess about whose
+/// input it was).
 pub(crate) fn person_paused(quiet: Duration) -> bool {
-    paused_given(crate::buddy::idle_duration(), quiet, *REAL_OWN.lock())
-}
-
-fn paused_given(idle: Duration, quiet: Duration, real_own: Option<std::time::Instant>) -> bool {
-    idle >= quiet || real_own.is_some_and(|own| idle + Duration::from_millis(250) >= own.elapsed())
+    crate::buddy::idle_duration() >= quiet
 }
 
 /// The person touched the keyboard or mouse after Izuki's own last move.
@@ -4975,13 +4967,16 @@ pub fn run_named_click(app: &AppHandle, store: &Arc<Store>, said: &str) -> Optio
     if let Some(stop) = stop {
         return Some(VisionPlan { summary: stop, provider: "fl".into(), ..Default::default() });
     }
-    // Sent, but nothing confirmed it: it may have clicked. Never handed to
-    // the agent, which starts a new task and could press it again.
+    // Failed, and not surely before the press: it may have clicked. Never
+    // handed to the agent, which starts a new task and could press it again.
+    if !worked && crate::execution::allowed() && !named_click_never_went(STEP_SNAG.lock().as_deref()) {
+        note_unsure(&step);
+    }
     if let Some(plan) = named_click_unresolved(&crate::store::data_dir(), said) {
         return Some(plan);
     }
     if !worked {
-        // Covered or greyed out: the brain takes it from here.
+        // Surely never pressed (covered, greyed out, moved, waited for you): the brain takes it from here.
         return None;
     }
     Some(VisionPlan {
@@ -4994,6 +4989,12 @@ pub fn run_named_click(app: &AppHandle, store: &Arc<Store>, said: &str) -> Optio
         outcome: crate::model::TaskOutcome::Partial,
         ..Default::default()
     })
+}
+
+/// The named click failed before anything was pressed: only then may the
+/// agent try it another way.
+fn named_click_never_went(why: Option<&str>) -> bool {
+    why.is_some_and(|w| pre_action_failure(w) || w.starts_with("paused:") || [TAB_WAIT_OVER, USER_WAIT_OVER, crate::missions::NEEDS_SCREEN].contains(&w))
 }
 
 /// A named click whose result is unknown: stopped as needing the person,
@@ -10387,19 +10388,22 @@ mod strict_background_tests {
     }
 
     /// Borrowing the mouse needs the person to be really quiet: a task
-    /// starting or a step done through Windows is not Izuki's own input.
+    /// starting or a step done through Windows (LAST_OWN) never counts.
     #[test]
-    fn only_real_quiet_or_izukis_own_real_input_counts_as_paused() {
-        use std::time::{Duration, Instant};
-        let quiet = Duration::from_millis(2500);
-        let typing = Duration::from_millis(100);
-        assert!(!super::paused_given(typing, quiet, None), "background steps only, the person typing: not paused");
-        assert!(!super::paused_given(typing, quiet, Instant::now().checked_sub(Duration::from_secs(3))), "the person typed after Izuki's last real input");
-        assert!(super::paused_given(Duration::ZERO, quiet, Some(Instant::now())), "the last input was Izuki's own");
-        assert!(super::paused_given(Duration::from_secs(3), quiet, None), "really quiet");
-        // A task start or a Windows-only step (LAST_OWN) never makes the person count as paused.
-        *super::REAL_OWN.lock() = None;
-        *super::LAST_OWN.lock() = Some(Instant::now());
-        assert!(!super::person_paused(Duration::from_secs(400 * 86_400)), "only real quiet counts");
+    fn only_real_quiet_counts_as_paused() {
+        *super::LAST_OWN.lock() = Some(std::time::Instant::now());
+        assert!(!super::person_paused(std::time::Duration::from_secs(400 * 86_400)), "only real quiet counts");
+        assert!(super::person_paused(std::time::Duration::ZERO));
+    }
+
+    /// Only a named click that surely never went out goes on to the agent.
+    #[test]
+    fn a_named_click_goes_on_only_after_a_failure_before_the_press() {
+        for why in ["covered: a pop-up is on top of \"Send\"", "disabled: \"Send\" is greyed out", "target_changed: the button moved", "paused: you used the PC while I worked", super::USER_WAIT_OVER] {
+            assert!(super::named_click_never_went(Some(why)), "{why}");
+        }
+        for why in [None, Some("the press failed in the app"), Some("typed_mismatch: the box shows other text"), Some("site_blocked: not in the background")] {
+            assert!(!super::named_click_never_went(why), "{why:?}: may have pressed");
+        }
     }
 }
