@@ -235,7 +235,7 @@ export const MOCK_SETTINGS: Settings = {
     },
     {
       id: "meta",
-      label: "Meta Llama (free preview)",
+      label: "Meta Llama API (closed by Meta in July 2026)",
       base_url: "https://api.llama.com/compat/v1",
       model: "Llama-4-Maverick-17B-128E-Instruct-FP8",
       api_key: "",
@@ -275,6 +275,7 @@ export const MOCK_SETTINGS: Settings = {
   voice_wake_enabled: false,
   chat_mode: false,
   execution_mode: "focus",
+  execution_auto: false,
   follow_mode_enabled: false,
   action_hand_enabled: false,
   island_enabled: true,
