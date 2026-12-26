@@ -73,6 +73,21 @@ impl ProviderId {
     }
 }
 
+/// Meta retired its Llama API public preview on 2026-07-06.
+pub const META_CLOSED: &str = "Meta Llama API (closed by Meta in July 2026)";
+
+/// What Izuki says when something still asks for Meta's closed API.
+pub const META_GONE: &str = "Meta closed its Llama API in July 2026, so Izuki doesn't ask it any more. Your saved key is kept. Pick another brain in Settings → Izuki's brain.";
+
+/// Refuse, before anything is sent, a provider whose service has closed.
+/// Nothing is switched to another (possibly paid) brain behind your back.
+pub fn check_open(cfg: &ProviderConfig) -> anyhow::Result<()> {
+    if cfg.id == ProviderId::Meta {
+        anyhow::bail!("{META_GONE}");
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderConfig {
     pub id: ProviderId,
@@ -1120,6 +1135,12 @@ impl Settings {
             if p.id == ProviderId::Gemini {
                 p.model = crate::vision::gemini_current(&p.model);
             }
+            // Meta closed its Llama API preview on 2026-07-06: every call now
+            // fails, which only slows the fallback. Off, and said so (the key stays).
+            if p.id == ProviderId::Meta {
+                p.label = META_CLOSED.into();
+                p.enabled = false;
+            }
         }
         self.groq_api_key = clean_key(&self.groq_api_key);
         self.azure_speech_key = clean_key(&self.azure_speech_key);
@@ -1352,7 +1373,7 @@ impl Default for Settings {
                 },
                 ProviderConfig {
                     id: ProviderId::Meta,
-                    label: "Meta Llama (free preview)".into(),
+                    label: META_CLOSED.into(),
                     base_url: "https://api.llama.com/compat/v1".into(),
                     // Meta's Llama 4: reads images, so it does screen tasks too.
                     model: "Llama-4-Maverick-17B-128E-Instruct-FP8".into(),
@@ -1561,6 +1582,40 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_closed_meta_api_is_switched_off_but_its_key_kept() {
+        let mut s = Settings::default();
+        let meta = s.providers.iter_mut().find(|p| p.id == ProviderId::Meta).expect("meta slot");
+        meta.enabled = true;
+        meta.label = "Meta Llama (free preview)".into();
+        meta.api_key = "LLM|fake".into();
+        s.heal();
+        let meta = s.providers.iter().find(|p| p.id == ProviderId::Meta).unwrap();
+        assert!(!meta.enabled);
+        assert_eq!(meta.label, META_CLOSED);
+        assert_eq!(meta.api_key, "LLM|fake", "the key stays");
+    }
+
+    /// Even switched back on, the closed Meta API is never asked: a test,
+    /// a chat, a probe and a free-model search all refuse in plain words
+    /// before anything is sent, and the saved key stays.
+    #[test]
+    fn the_closed_meta_api_is_refused_before_anything_is_sent() {
+        let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = srv.server_addr().to_ip().unwrap().port();
+        let mut meta = Settings::default().providers.into_iter().find(|p| p.id == ProviderId::Meta).unwrap();
+        (meta.enabled, meta.api_key, meta.base_url) = (true, "LLM|fake".into(), format!("http://127.0.0.1:{port}/v1"));
+        let probed = crate::vision::probe(&meta).unwrap_err().to_string();
+        let chatted = crate::chat::stream_one(&meta, &[], &|| false, &|_| {}).unwrap_err().to_string();
+        let searched = crate::freebrains::search(&meta).err().map(|e| e.to_string());
+        assert_eq!(probed, META_GONE);
+        assert_eq!(chatted, META_GONE);
+        assert_eq!(searched.as_deref(), Some(META_GONE));
+        assert_eq!(meta.api_key, "LLM|fake", "the key stays");
+        assert!(!META_GONE.contains("LLM|fake"));
+        assert!(srv.recv_timeout(std::time::Duration::from_millis(300)).unwrap().is_none(), "nothing reached the server");
+    }
 
     #[test]
     fn a_custom_brain_on_the_internet_is_a_cloud_brain() {

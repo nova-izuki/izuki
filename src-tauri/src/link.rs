@@ -153,7 +153,8 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
     };
     match path.as_str() {
         "/izuki/setup" => {
-            let _ = req.respond(reply(json!({ "ok": true, "setup": setup() })));
+            // `last`: where this device's events start (older ones aren't for it).
+            let _ = req.respond(reply(json!({ "ok": true, "setup": setup(), "last": EVENT_SEQ.load(Ordering::SeqCst) })));
         }
         "/izuki/events" => {
             let after: u64 = url.split("after=").nth(1).and_then(|v| v.split('&').next()).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -194,12 +195,25 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             s.linked_devices.retain(|d| d.token != device.token);
             store.set_settings(s);
             crate::state::settings_changed_elsewhere();
+            // Unpaired first: a subscription left behind is never sent to (it
+            // must belong to a linked device), so a failed write only leaves a stale line.
+            if let Err(e) = crate::webpush::unsubscribe(&device.name) {
+                eprintln!("[link] couldn't clear \"{}\" notifications: {e}", device.name);
+            }
             let _ = req.respond(reply(json!({ "ok": true })));
         }
         _ => {
             let _ = req.respond(reply(json!({ "ok": false })).with_status_code(404));
         }
     }
+}
+
+/// Clear a name's old notifications, then pair. If they can't be cleared,
+/// nothing is paired (the new device must never get the old one's).
+fn pair_after_clearing(clear: impl FnOnce() -> std::io::Result<()>, pair: impl FnOnce()) -> std::io::Result<()> {
+    clear()?;
+    pair();
+    Ok(())
 }
 
 /// A phone or TV asking to link (over the home Wi-Fi, or through the
@@ -210,15 +224,28 @@ pub fn link_request(name: &str, kind: &str, code: &str) -> Value {
     let code: String = code.chars().filter(|c| c.is_ascii_digit()).take(6).collect();
     match ask_user(&name, kind, &code) {
         Some(true) => {
+            // A new pairing under an old name is a new device: the old one's
+            // notifications (pushed by name) must never reach it. They go
+            // first, and if they can't, nothing is paired.
             let token = format!("{:032x}{:032x}", rand::random::<u128>(), rand::random::<u128>());
-            let store = crate::state::store();
-            let mut s = store.settings();
-            s.linked_devices.retain(|d| !(d.name == name && d.kind == kind));
-            s.linked_devices.push(LinkedDevice { name: name.clone(), kind: kind.into(), token: token.clone(), added: now_ms() });
-            store.set_settings(s);
-            crate::state::settings_changed_elsewhere();
+            let paired = pair_after_clearing(
+                || crate::webpush::unsubscribe(&name),
+                || {
+                    let store = crate::state::store();
+                    let mut s = store.settings();
+                    s.linked_devices.retain(|d| !(d.name == name && d.kind == kind));
+                    s.linked_devices.push(LinkedDevice { name: name.clone(), kind: kind.into(), token: token.clone(), added: now_ms() });
+                    store.set_settings(s);
+                    crate::state::settings_changed_elsewhere();
+                },
+            );
+            if let Err(e) = paired {
+                eprintln!("[link] couldn't clear the old \"{name}\" notifications: {e}");
+                return json!({ "ok": false, "error": "The PC couldn't clear the old phone's notifications, so it didn't link this one. Try again." });
+            }
             eprintln!("[link] linked {kind} \"{name}\"");
-            json!({ "ok": true, "token": token, "setup": setup() })
+            // `last`: jobs already queued before this link are never this link's.
+            json!({ "ok": true, "token": token, "setup": setup(), "last": EVENT_SEQ.load(Ordering::SeqCst) })
         }
         Some(false) => json!({ "ok": false, "error": "The PC said no." }),
         None => json!({ "ok": false, "error": "Nobody answered on the PC — try again and press Allow there." }),
@@ -331,4 +358,21 @@ pub fn devices() -> Vec<HashMap<&'static str, String>> {
         .into_iter()
         .map(|d| HashMap::from([("name", d.name), ("kind", d.kind), ("added", d.added.to_string())]))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// Re-pairing under an old name clears the old phone's notifications
+    /// first; if that fails, nothing is paired.
+    #[test]
+    fn a_relink_pairs_only_after_the_old_notifications_are_gone() {
+        let order = std::cell::RefCell::new(Vec::new());
+        let ok = super::pair_after_clearing(|| { order.borrow_mut().push("clear"); Ok(()) }, || order.borrow_mut().push("pair"));
+        assert!(ok.is_ok());
+        assert_eq!(*order.borrow(), ["clear", "pair"]);
+        order.borrow_mut().clear();
+        let failed = super::pair_after_clearing(|| Err(std::io::Error::other("disk full")), || order.borrow_mut().push("pair"));
+        assert!(failed.is_err());
+        assert!(order.borrow().is_empty(), "never paired when the old notifications stay");
+    }
 }

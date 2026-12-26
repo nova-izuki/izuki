@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { Brain, Cloud, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, AudioLines, Tv, Workflow, X, Compass, Settings2 } from "lucide-react";
 import { cx } from "./ui";
 import { useIzuki } from "../lib/store";
-import { applyKey, brainReady, getKey } from "../lib/setup";
+import { applyKey, brainReady, getKey, isRetiredProvider, providerLabel } from "../lib/setup";
 import { api } from "../lib/ipc";
 import { OfflineAiCard } from "./OfflineAiCard";
 
@@ -21,9 +21,11 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
   const [pasteMsg, setPasteMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const brain = brainReady(settings);
-  const brainName = settings.providers.find((p) => p.id === settings.active_provider)?.label ?? "";
+  const activeProvider = settings.providers.find((p) => p.id === settings.active_provider);
+  const brainName = activeProvider ? providerLabel(activeProvider) : "";
+  const retiredActive = isRetiredProvider(settings.active_provider);
   /** Brains with a key of their own — a second one is the cure for waiting. */
-  const brainsWithKeys = settings.providers.filter((p) => p.api_key.trim()).length;
+  const brainsWithKeys = settings.providers.filter((p) => p.api_key.trim() && !isRetiredProvider(p.id)).length;
   const apps = !!settings.composio_api_key.trim();
   const flows = (settings.n8n_hooks ?? []).filter((h) => h.name && h.url).length;
   const patch = useIzuki((s) => s.patchSettings);
@@ -357,6 +359,11 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             </>
           ) : (
             <>
+              {retiredActive && (
+                <div role="status" className="rounded-[14px] border border-izk-hand/30 bg-izk-hand/10 px-3 py-2 text-[11.5px] leading-snug text-izk-ink">
+                  Meta Llama is closed. Its saved key stays on this PC and won't be used. Pick a free brain here.
+                </div>
+              )}
               <div className="izk-setup-choice rounded-[16px] border border-izk-violet/40 bg-izk-violet/10 p-3">
                 <div className="flex items-start gap-2.5">
                   <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[10px] border border-white/10 text-izk-violet">
