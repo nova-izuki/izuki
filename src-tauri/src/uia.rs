@@ -597,12 +597,17 @@ pub fn target_window() -> Option<isize> {
 static HELD: parking_lot::Mutex<Option<(isize, u32)>> = parking_lot::Mutex::new(None);
 /// The held window Izuki brought back from the taskbar (to put back there when it lets go).
 static TUCKED: parking_lot::Mutex<Option<isize>> = parking_lot::Mutex::new(None);
+/// Tests that hold a window take this first: one at a time, so none finds
+/// nothing held and looks at the real window in front.
+#[cfg(test)]
+pub static HOLD_TEST: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Hold this window for the task (None lets go). A window Izuki brought back
 /// from the taskbar goes back there, the way the person left it.
 pub fn hold_window(hwnd: Option<isize>) {
     let before = std::mem::replace(&mut *HELD.lock(), hwnd.map(|h| (h, window_pid(h)))).map(|(h, _)| h);
     CAME_FROM.lock().clear();
+    *LAUNCH.lock() = None;
     *KNOWN.lock() = hwnd.map(|_| top_windows());
     let tucked = TUCKED.lock().take();
     #[cfg(windows)]
@@ -664,7 +669,7 @@ pub fn held_window() -> Option<isize> {
 
 #[cfg(not(windows))]
 pub fn held_window() -> Option<isize> {
-    HELD.lock().map(|(h, _)| h)
+    HELD.lock().filter(|&h| h != UNBOUND).map(|(h, _)| h)
 }
 
 /// The process that owns a window (0: none, or it's gone).
@@ -691,10 +696,20 @@ fn same_app(held_pid: u32, now_pid: u32) -> bool {
 /// never worked around in another window).
 pub const TARGET_LOST: &str = "target_lost: the window I was working in closed, was minimised again or now belongs to another app, so I stopped instead of acting in a different window. Open it again and ask me once more.";
 
+/// Why a Background or Automatic step after opening an app didn't act.
+pub const LAUNCH_UNBOUND: &str = "target_lost: I opened the app, but couldn't be sure which window is the one I opened (it may have been open already, or something else came to the front), so I stopped instead of acting in the wrong window. Bring it to the front and ask me again.";
+
+/// Held after an app was opened whose window couldn't be told apart: no
+/// window, so every Background or Automatic step stops (never the old one).
+const UNBOUND: (isize, u32) = (0, 0);
+
 /// The window a Background or Automatic step may act in. Once Izuki holds a
 /// window, only that same window of the same app; never the one in front
 /// instead. Nothing held yet: the window in front now (the task's first look).
 pub fn background_target() -> anyhow::Result<isize> {
+    if *HELD.lock() == Some(UNBOUND) {
+        return Err(anyhow::anyhow!("{LAUNCH_UNBOUND}"));
+    }
     let holding = HELD.lock().is_some();
     background_pick(holding, held_window(), natural_target_window)
 }
@@ -809,11 +824,61 @@ fn follow_pick(strict: bool, held: Option<isize>, lost: bool, front: Option<isiz
     }
 }
 
+/// The apps (process ids) that had a window when Izuki started opening an
+/// app in Background or Automatic; None when no opening is waiting.
+static LAUNCH: parking_lot::Mutex<Option<std::collections::HashSet<u32>>> = parking_lot::Mutex::new(None);
+
+/// An app is being opened by Izuki's own step: remember what's open now.
+pub fn launching() {
+    if !(crate::automation::background_mode() || crate::automation::auto_mode()) {
+        return;
+    }
+    let now = top_windows();
+    *LAUNCH.lock() = Some(now.iter().map(|&w| window_pid(w)).collect());
+    *KNOWN.lock() = Some(now);
+}
+
+/// The window an app Izuki just opened shows: new since the opening, from
+/// an app that had no window before it, with nothing touched meanwhile. An
+/// app that was already open, the person's window, a notification: None.
+fn launched_window(known: &std::collections::HashSet<isize>, apps_before: &std::collections::HashSet<u32>, front: Option<(isize, u32)>, person_moved: bool) -> Option<(isize, u32)> {
+    front.filter(|&(w, pid)| !person_moved && pid != 0 && !known.contains(&w) && !apps_before.contains(&pid))
+}
+
+/// After an opening: hold the opened app's window, or nothing at all.
+fn settle_launch(found: Option<(isize, u32)>) {
+    let mut held = HELD.lock();
+    match found {
+        Some(w) => {
+            if let Some(h) = held.filter(|&h| h != UNBOUND) {
+                CAME_FROM.lock().push(h);
+            }
+            *held = Some(w);
+        }
+        None => {
+            // Nothing to go back to either: an older window is not the opened app.
+            CAME_FROM.lock().clear();
+            *held = Some(UNBOUND);
+        }
+    }
+}
+
+/// Why a held window counts as lost (see [`held_lost`]).
+pub fn lost_reason() -> &'static str {
+    if *HELD.lock() == Some(UNBOUND) { LAUNCH_UNBOUND } else { TARGET_LOST }
+}
+
 /// Keep holding the window, or follow one Izuki's own step opened (see [`follow_pick`]).
 pub fn follow_or_hold(person_moved: bool) {
     let front = natural_target_window();
-    let lost = held_lost();
     let now = top_windows();
+    // An app Izuki opened: its own new window, or stop (never the old window, never any in front).
+    if let Some(apps_before) = LAUNCH.lock().take() {
+        let known = KNOWN.lock().replace(now).unwrap_or_default();
+        settle_launch(launched_window(&known, &apps_before, front.map(|f| (f, window_pid(f))), person_moved));
+        return;
+    }
+    let lost = held_lost();
     let known = KNOWN.lock().replace(now.clone());
     let current_held = HELD.lock().map(|(h, _)| h);
     // Caused by Izuki's own step: a window that wasn't there at the last look
@@ -3540,6 +3605,47 @@ mod held_target_tests {
         assert!(super::background_target().unwrap_err().to_string().starts_with("target_lost:"), "minimised again: stop");
         super::hold_window(None);
         unsafe { let _ = DestroyWindow(h); }
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// An app Izuki opens in Background or Automatic: only its own new
+    /// window is held next. The person's window, an app that was already
+    /// open or nothing new: no window at all, so the next step stops,
+    /// never acting in the old window or whatever is in front.
+    #[test]
+    fn an_opened_app_is_held_only_through_its_own_new_window() {
+        let known: HashSet<isize> = [10, 20].into();
+        let apps: HashSet<u32> = [1, 2].into();
+        assert_eq!(launched_window(&known, &apps, Some((30, 3)), false), Some((30, 3)), "the new app's new window");
+        assert_eq!(launched_window(&known, &apps, Some((30, 3)), true), None, "the person touched something: it may be theirs");
+        assert_eq!(launched_window(&known, &apps, Some((31, 2)), false), None, "a new window of an app that was already open");
+        assert_eq!(launched_window(&known, &apps, Some((20, 2)), false), None, "a window that was there before");
+        assert_eq!(launched_window(&known, &apps, Some((32, 0)), false), None, "no app behind it");
+        assert_eq!(launched_window(&known, &apps, None, false), None);
+
+        let _one = HOLD_TEST.lock();
+        // The old target and a window it came from (handles no window has: nothing is looked at).
+        hold_window(Some(0x7ffe_4321));
+        CAME_FROM.lock().push((0x7ffe_9999, 7));
+        settle_launch(None);
+        assert_eq!(background_target().unwrap_err().to_string(), LAUNCH_UNBOUND, "never the old window or the one in front");
+        assert!(held_lost());
+        assert_eq!(lost_reason(), LAUNCH_UNBOUND);
+        assert!(CAME_FROM.lock().is_empty(), "no older window to go back to");
+        follow_or_hold(false);
+        assert_eq!(*HELD.lock(), Some(UNBOUND), "a later look doesn't pick up the window in front either");
+
+        hold_window(Some(0x7ffe_4321));
+        let old = *HELD.lock();
+        settle_launch(Some((0x7ffe_5555, 9)));
+        assert_eq!(*HELD.lock(), Some((0x7ffe_5555, 9)), "the opened app's window is held");
+        assert_eq!(CAME_FROM.lock().last().copied(), old, "and the old one only to come back to when it closes");
+        hold_window(None);
     }
 }
 

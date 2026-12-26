@@ -85,7 +85,15 @@ pub fn aborted() -> bool {
     ABORT_STATE.load(Ordering::SeqCst) & ABORT_ACTIVE != 0
 }
 
+/// Real mouse and keyboard channels opened so far: each is Izuki's own input.
+static REAL_INPUTS: AtomicU64 = AtomicU64::new(0);
+
+pub fn real_inputs() -> u64 {
+    REAL_INPUTS.load(Ordering::SeqCst)
+}
+
 fn enigo() -> Result<Enigo> {
+    REAL_INPUTS.fetch_add(1, Ordering::SeqCst);
     Enigo::new(&Settings::default()).map_err(|e| anyhow!("could not open an input channel: {e:?}"))
 }
 
@@ -876,7 +884,7 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
         if auto_mode() {
             // The held window is gone: never the window in front instead.
             if uia::held_lost() {
-                return Err(anyhow!("{}", uia::TARGET_LOST));
+                return Err(anyhow!("{}", uia::lost_reason()));
             }
             // No window to work in that way: the screen below too, so the
             // same wait for the person to pause.
@@ -1253,6 +1261,8 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
         // and in the browser tab it's already using (patience.rs).
         Intent::OpenApp => {
             let what = step.text_to_type.as_deref().unwrap_or_default();
+            // Background/Automatic: what's open now, so the app's own new window can be told apart.
+            crate::uia::launching();
             let before = crate::uia::foreground_title();
             let said = crate::patience::open_app(what)?;
             return Ok(check_opened(said, &before, what));

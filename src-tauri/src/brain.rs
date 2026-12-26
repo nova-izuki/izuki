@@ -4008,6 +4008,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
 
             let run = || {
                 for (i, step) in steps.iter().enumerate() {
+                    let inputs_before = crate::automation::real_inputs();
                     match wait_while_paused(app, alive, i, steps.len()) {
                         Hold::No => {}
                         Hold::Stopped => return false,
@@ -4482,8 +4483,13 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
 
                     // Breathing room between steps so the app under us can react.
                     std::thread::sleep(Duration::from_millis(140));
-                    own.set(std::time::Instant::now());
-                    *LAST_OWN.lock() = Some(own.get());
+                    // Only a step that really used the mouse or keys is Izuki's own
+                    // input: one done through Windows leaves the person's input theirs.
+                    if crate::automation::real_inputs() != inputs_before {
+                        own.set(std::time::Instant::now());
+                        *LAST_OWN.lock() = Some(own.get());
+                        *REAL_OWN.lock() = Some(own.get());
+                    }
                 }
                 true
             };
@@ -4545,11 +4551,18 @@ fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
 
 /// When Izuki last moved the mouse or typed (shared across a task's rounds).
 static LAST_OWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// When a step last really used the mouse or keys: a task starting or a
+/// step done through Windows never counts.
+static REAL_OWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
-/// The person isn't using the mouse or keys right now: untouched since
-/// Izuki's own last move, or for `quiet` (Izuki's own input doesn't count).
+/// The person isn't using the mouse or keys right now: quiet for `quiet`,
+/// or the last input was Izuki's own real mouse or keys.
 pub(crate) fn person_paused(quiet: Duration) -> bool {
-    crate::buddy::idle_duration() >= quiet || LAST_OWN.lock().is_some_and(|own| !person_touched(own))
+    paused_given(crate::buddy::idle_duration(), quiet, *REAL_OWN.lock())
+}
+
+fn paused_given(idle: Duration, quiet: Duration, real_own: Option<std::time::Instant>) -> bool {
+    idle >= quiet || real_own.is_some_and(|own| idle + Duration::from_millis(250) >= own.elapsed())
 }
 
 /// The person touched the keyboard or mouse after Izuki's own last move.
@@ -4962,6 +4975,11 @@ pub fn run_named_click(app: &AppHandle, store: &Arc<Store>, said: &str) -> Optio
     if let Some(stop) = stop {
         return Some(VisionPlan { summary: stop, provider: "fl".into(), ..Default::default() });
     }
+    // Sent, but nothing confirmed it: it may have clicked. Never handed to
+    // the agent, which starts a new task and could press it again.
+    if let Some(plan) = named_click_unresolved(&crate::store::data_dir(), said) {
+        return Some(plan);
+    }
     if !worked {
         // Covered or greyed out: the brain takes it from here.
         return None;
@@ -4976,6 +4994,19 @@ pub fn run_named_click(app: &AppHandle, store: &Arc<Store>, said: &str) -> Optio
         outcome: crate::model::TaskOutcome::Partial,
         ..Default::default()
     })
+}
+
+/// A named click whose result is unknown: stopped as needing the person,
+/// and kept with that step marked as maybe done (for "keep going" and a
+/// restart), the same as the agent's own unknown step.
+fn named_click_unresolved(dir: &std::path::Path, said: &str) -> Option<VisionPlan> {
+    unsure_sent().or_else(snag_unsure)?;
+    let task = (said.to_string(), stop_save(Vec::new()));
+    if let Err(error) = crate::resume::save(dir, &task.0, &task.1) {
+        eprintln!("[named] couldn't save the unresolved click: {error}");
+    }
+    hold_unfinished(task);
+    Some(VisionPlan { summary: UNSURE_STOPPED.into(), provider: "local".into(), model: "named".into(), outcome: crate::model::TaskOutcome::NeedsUser, ..Default::default() })
 }
 
 /// The semantic anchor: the app's controls as a short numbered text list
@@ -10331,5 +10362,44 @@ mod strict_background_tests {
             assert!(!super::may_recover_click(why), "{why}");
         }
         crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
+    }
+
+    /// A named click that went out but wasn't confirmed ends the request as
+    /// needing the person, kept with that click marked as maybe done, and
+    /// stays held: it is never handed to the agent to try again.
+    #[test]
+    fn an_unconfirmed_named_click_stops_and_is_never_handed_on() {
+        let dir = std::env::temp_dir().join(format!("izuki-named-{}", rand::random::<u64>()));
+        super::clear_replan_state();
+        assert!(super::named_click_unresolved(&dir, "click Send").is_none(), "a click with a known result goes on as before");
+        let mut send: super::ActionStep = serde_json::from_value(serde_json::json!({ "action": "click", "x": 10, "y": 10 })).unwrap();
+        send.snapped_to = Some("Send".into());
+        super::note_unsure(&send);
+        let plan = super::named_click_unresolved(&dir, "click Send").expect("an unknown click stops here");
+        assert_eq!(plan.outcome, crate::model::TaskOutcome::NeedsUser);
+        assert_eq!(plan.summary, super::UNSURE_STOPPED);
+        assert!(plan.steps.is_empty() && !plan.done, "nothing claimed done");
+        let saved = crate::resume::load(&dir).expect("kept for keep going and a restart");
+        assert!(saved.done.iter().any(|l| l.starts_with(super::MAYBE_DONE) && l.contains("Send")), "{:?}", saved.done);
+        assert!(super::held_by_unsure(super::Intent::Click).is_some(), "no other click goes out in this request");
+        super::clear_replan_state();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Borrowing the mouse needs the person to be really quiet: a task
+    /// starting or a step done through Windows is not Izuki's own input.
+    #[test]
+    fn only_real_quiet_or_izukis_own_real_input_counts_as_paused() {
+        use std::time::{Duration, Instant};
+        let quiet = Duration::from_millis(2500);
+        let typing = Duration::from_millis(100);
+        assert!(!super::paused_given(typing, quiet, None), "background steps only, the person typing: not paused");
+        assert!(!super::paused_given(typing, quiet, Instant::now().checked_sub(Duration::from_secs(3))), "the person typed after Izuki's last real input");
+        assert!(super::paused_given(Duration::ZERO, quiet, Some(Instant::now())), "the last input was Izuki's own");
+        assert!(super::paused_given(Duration::from_secs(3), quiet, None), "really quiet");
+        // A task start or a Windows-only step (LAST_OWN) never makes the person count as paused.
+        *super::REAL_OWN.lock() = None;
+        *super::LAST_OWN.lock() = Some(Instant::now());
+        assert!(!super::person_paused(Duration::from_secs(400 * 86_400)), "only real quiet counts");
     }
 }
