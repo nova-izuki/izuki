@@ -3621,6 +3621,13 @@ fn uncertain_dispatch(why: &str) -> bool {
     why.starts_with(crate::ext::UNCONFIRMED) || why.starts_with("typed_mismatch:")
 }
 
+/// Strict Background: no recovery may use the person's keys, mouse or active
+/// window, or whatever app is in front (closing a popup with Esc, a rescue
+/// press by name, putting a window back in front, a click by words).
+fn front_fallbacks_allowed() -> bool {
+    !crate::automation::background_mode()
+}
+
 /// Remember the first step whose result is unknown.
 fn note_unsure(step: &ActionStep) {
     if changes_things(step.action) {
@@ -4336,7 +4343,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                                 }
                             }
                             final_press_confirmed(final_attempt.as_ref());
-                            if let Some(raw) = front_before {
+                            if let Some(raw) = front_before.filter(|_| front_fallbacks_allowed()) {
                                 // (The minimise animation takes a moment.)
                                 std::thread::sleep(Duration::from_millis(350));
                                 if let Some(title) = uia::restore_if_minimised(raw) {
@@ -4493,6 +4500,11 @@ fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
     let name = step.snapped_to.as_deref().or(step.grounding.as_ref().map(|g| g.name.as_str()))?.trim().to_string();
     if name.chars().count() < 2 {
         return None;
+    }
+    // Strict Background: only the held window, through accessibility.
+    if !front_fallbacks_allowed() {
+        let win = uia::background_target().ok()?;
+        return matches!(uia::act_behind(win, uia::Behind::Press { name: Some(&name), identity: None, x: step.x, y: step.y }), Ok(Some(_))).then_some("accessibility");
     }
     // Never a final button by a back door (the guard allowed it only by name, and only here).
     let same = |a: &str| a.trim().eq_ignore_ascii_case(&name);
@@ -5633,7 +5645,8 @@ fn run_task(
             if let Some(popup) = crate::uia::shell_popup_in_front() {
                 let p = prompt.to_lowercase();
                 let wanted = ["start menu", "search", "windows menu", "notification", "start button"].iter().any(|w| p.contains(w));
-                if !wanted && unsure_sent().is_none() {
+                // Strict Background never presses a real key: the popup may be the person's own.
+                if !wanted && unsure_sent().is_none() && front_fallbacks_allowed() {
                     eprintln!("[agent] a step opened {popup} by mistake — closing it");
                     if crate::execution::charge(crate::execution::Work::Action).is_err() { break; }
                     let _ = crate::automation::press_key("esc");
@@ -5667,7 +5680,7 @@ fn run_task(
             let mut rescued = false;
             // (In a tab you aren't looking at, the screenshot is your tab:
             // "nothing changed" means nothing, and pressing again would click twice.)
-            if unchanged && !crate::ext::in_tab_mode() && unsure_sent().is_none() {
+            if unchanged && !crate::ext::in_tab_mode() && unsure_sent().is_none() && front_fallbacks_allowed() {
                 // Never a Send, Pay or Delete: its first press may have gone
                 // through even though the screen looks the same.
                 if let Some((name, target)) = last_click.take().filter(|(n, _)| final_phrase(n).is_none()) {
@@ -6572,7 +6585,7 @@ fn run_task(
             }
             step_replans += 1;
         }
-        if let Some(raw) = working_in.filter(|_| !asked_to_minimise(&prompt) && unsure_sent().is_none()) {
+        if let Some(raw) = working_in.filter(|_| !asked_to_minimise(&prompt) && unsure_sent().is_none() && front_fallbacks_allowed()) {
             if let Some(title) = uia::restore_if_minimised(raw) {
                 eprintln!("[agent] a step minimised the window it was working in (\"{title}\") — put it back");
                 let note = format!(
@@ -10277,3 +10290,18 @@ mod own_words_tests {
     }
 }
 
+
+#[cfg(test)]
+mod strict_background_tests {
+    /// Strict Background turns off every recovery that would use the
+    /// person's keys, mouse, active window or the app in front; the other
+    /// modes keep them.
+    #[test]
+    fn strict_background_allows_no_front_fallback() {
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(true)));
+        assert!(!super::front_fallbacks_allowed());
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(false)));
+        assert!(super::front_fallbacks_allowed());
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
+    }
+}

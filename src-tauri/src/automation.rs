@@ -801,10 +801,20 @@ pub fn execute_in(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool
 ///   itself (the extension), the app's own controls (UI Automation), then
 ///   the screen with the real mouse, only once the person has paused.
 pub fn background_mode() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_BACKGROUND.with(|b| b.get()) {
+        return on;
+    }
     crate::state::try_store().is_some_and(|s| {
         let s = s.settings();
         !s.execution_auto && matches!(s.execution_mode, crate::settings::ExecutionMode::Background)
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests set the mode for their own thread (the real store writes to the data folder).
+    pub static TEST_BACKGROUND: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Automatic is on (see [`background_mode`]).

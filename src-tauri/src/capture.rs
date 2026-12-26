@@ -506,10 +506,11 @@ pub fn looks_here() -> u64 {
 /// sees it as if it were in front, at its real screen position.
 pub fn capture_all() -> Result<Frame> {
     // Background mode: only the window Izuki works in, drawn by itself at its
-    // place on screen. Nothing else the person has open is looked at.
+    // place on screen. Nothing else the person has open is looked at: a held
+    // window that's gone stops here, never falls back to the one in front.
     #[cfg(windows)]
     if crate::automation::background_mode() {
-        let win = crate::uia::target_window().ok_or_else(|| anyhow!("Background mode has no window to work in"))?;
+        let win = crate::uia::background_target()?;
         let (_, shot) = imp::capture_window(win)?;
         LOOKS.with(|n| n.set(n.get() + 1));
         return Ok(shot);
@@ -560,5 +561,24 @@ mod tests {
         assert_eq!((at(1, 1), at(2, 1), at(3, 1)), (0, 9, 9));
         assert_eq!((at(2, 2), at(3, 2)), (9, 9));
         assert_eq!(at(2, 0), 0);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod background_look_tests {
+    /// Strict Background, and the held window is gone: no picture at all,
+    /// never the window in front instead (it may be the person's own).
+    #[test]
+    fn a_lost_held_window_is_never_replaced_by_the_one_in_front() {
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(true)));
+        // A handle no window has: held, then lost.
+        crate::uia::hold_window(Some(0x7ffe_1234));
+        let looks = super::looks_here();
+        let shot = super::capture_all();
+        crate::uia::hold_window(None);
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
+        let why = shot.err().expect("no picture when the held window is lost").to_string();
+        assert!(why.starts_with("target_lost:"), "{why}");
+        assert_eq!(super::looks_here(), looks, "nothing was captured");
     }
 }
