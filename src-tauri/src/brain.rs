@@ -4441,8 +4441,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         // the way a person tries again differently instead of
                         // clicking the same spot four times.
                         Err(e) if matches!(step.action, Intent::Click | Intent::DoubleClick)
-                            && e.to_string().starts_with("target_changed:")
-                            && !e.to_string().contains("covers")
+                            && may_recover_click(&e.to_string())
                             && !crate::ext::in_tab_mode()
                             && final_attempt.is_none()
                             && final_already_tried(step).is_none()
@@ -4496,15 +4495,18 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
 /// page through the browser extension, 2) through Windows' accessibility
 /// (no mouse), 3) by its words on screen (OCR). Only when exactly one thing
 /// matches: two candidates is a guess, and then the brain looks again.
+/// A failed click may be pressed another way (recover_click) only when it
+/// surely wasn't sent (the target moved before the press, nothing covering
+/// it), and never in strict Background: there every press goes through the
+/// one guarded dispatcher, once, and its outcome stands.
+fn may_recover_click(why: &str) -> bool {
+    front_fallbacks_allowed() && why.starts_with("target_changed:") && !why.contains("covers") && !uncertain_dispatch(why)
+}
+
 fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
     let name = step.snapped_to.as_deref().or(step.grounding.as_ref().map(|g| g.name.as_str()))?.trim().to_string();
     if name.chars().count() < 2 {
         return None;
-    }
-    // Strict Background: only the held window, through accessibility.
-    if !front_fallbacks_allowed() {
-        let win = uia::background_target().ok()?;
-        return matches!(uia::act_behind(win, uia::Behind::Press { name: Some(&name), identity: None, x: step.x, y: step.y }), Ok(Some(_))).then_some("accessibility");
     }
     // Never a final button by a back door (the guard allowed it only by name, and only here).
     let same = |a: &str| a.trim().eq_ignore_ascii_case(&name);
@@ -10302,6 +10304,32 @@ mod strict_background_tests {
         assert!(!super::front_fallbacks_allowed());
         crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(false)));
         assert!(super::front_fallbacks_allowed());
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
+    }
+
+    /// No second press by another route: never in strict Background (a
+    /// moved target, a denied page or a failed recovery included), and in no
+    /// mode after a press whose result is unknown or that was blocked.
+    #[test]
+    fn a_failed_click_is_pressed_again_only_when_it_surely_never_went() {
+        let moved = "target_changed: the button moved before the press";
+        let blocked = [
+            format!("{}the press went out but nothing confirmed it", crate::ext::UNCONFIRMED),
+            "typed_mismatch: the box shows other text".to_string(),
+            "target_changed: a dialog covers it".to_string(),
+            "site_blocked: this page isn't allowed in the background".to_string(),
+            "recovery failed: no single match".to_string(),
+        ];
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(true)));
+        assert!(!super::may_recover_click(moved), "strict Background: one guarded press only");
+        for why in &blocked {
+            assert!(!super::may_recover_click(why), "{why}");
+        }
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(false)));
+        assert!(super::may_recover_click(moved), "Focus/Automatic: a press that surely didn't go may be retried another way");
+        for why in &blocked {
+            assert!(!super::may_recover_click(why), "{why}");
+        }
         crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
     }
 }
