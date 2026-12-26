@@ -39,7 +39,9 @@ const GRADE = { aurora: ["ripple", "tv-aurora"], nebula: ["particles", "tv-nebul
 let mode = store.get("mode", "wake");          // "wake" | "hold"
 let orbStyle = store.get("orb", "ripple");
 if (orbStyle === "holo3d" || orbStyle === "avatar") orbStyle = "model:holo-female";
-let link = store.get("link", null);             // { ip, name, token }
+// { ip, name, token }, frozen: each link is its own object, so a request
+// can tell whether the link it was sent on is still the one in use.
+let link = Object.freeze(store.get("link", null));
 let state = "idle";
 let energy = 0;
 let lastSpoke = 0;
@@ -485,10 +487,22 @@ function sheet(html) {
   const first = s.querySelector("button");
   first?.focus();
 }
-function closeSheet() { $("tv-sheet").hidden = true; $("tv-link").focus(); }
+// A pairing waiting for the PC's answer; closing the sheet (Back) drops it.
+let pairing = 0;
+function closeSheet() { pairing++; $("tv-sheet").hidden = true; $("tv-link").focus(); }
 
-async function pcHttp(path, opts = {}) {
-  const r = await N().http({ url: `http://${link.ip}:47616${path}`, method: opts.method || "GET", body: opts.body ? JSON.stringify(opts.body) : undefined, auth: link.token, timeout: opts.timeout || 25000 });
+/** Link, relink or unlink: a new link object, so older answers are ignored. */
+function setLink(next) {
+  link = next ? Object.freeze({ ip: next.ip, name: next.name, token: next.token }) : null;
+  store.set("link", link);
+}
+
+/** Ask the linked PC. An answer that comes back after the link changed
+ * (unlinked, or linked to another PC) is thrown away, never used. */
+async function pcHttp(path, opts = {}, at = link) {
+  if (!at) throw new Error("not linked");
+  const r = await N().http({ url: `http://${at.ip}:47616${path}`, method: opts.method || "GET", body: opts.body ? JSON.stringify(opts.body) : undefined, auth: at.token, timeout: opts.timeout || 25000 });
+  if (link !== at) throw new Error("stale: the link changed while waiting");
   return JSON.parse(r.body || "{}");
 }
 
@@ -510,19 +524,24 @@ async function linkPc() {
 
 async function askPc(pc) {
   const code = String(1000 + Math.floor(Math.random() * 9000));
+  const before = link;
   sheet(`<h2>Press Allow on your PC</h2><p>A box popped up on <b>${escapeHtml(pc.name)}</b>. Check it shows</p><div class="tv-code">${code}</div><p>then press <b>Yes</b>.</p>`);
+  const ask = ++pairing;
   try {
     const r = await N().http({ url: `http://${pc.ip}:47616/izuki/link`, method: "POST", body: JSON.stringify({ name: deviceName(), kind: "tv", code }), timeout: 120000 });
+    // Closed (Back) or the link changed while waiting: this answer is not used.
+    if (ask !== pairing || link !== before) return;
     const v = JSON.parse(r.body || "{}");
     if (!v.ok) throw new Error(v.error || "The PC didn't allow it.");
-    link = { ip: pc.ip, name: pc.name, token: v.token };
-    store.set("link", link);
+    setLink({ ip: pc.ip, name: pc.name, token: v.token });
     core()?.applySetup(v.setup);
+    const from = typeof v.last === "number" ? v.last : undefined;
     sheet(`<h2>Linked! 🎉</h2><p>Your AI, your apps and what Izuki knows about you are on this TV now — it works even when the PC is off. And “Hey Nova, … on the TV” on your PC comes here.</p><button id="tv-x">Great</button>`);
     $("tv-x").onclick = closeSheet;
     refresh();
-    follow();
+    follow(from);
   } catch (e) {
+    if (ask !== pairing || link !== before) return;
     sheet(`<h2>Didn't link</h2><p>${escapeHtml(String(e?.message || e))}</p><button id="tv-again">Try again</button><button id="tv-x">Close</button>`);
     $("tv-again").onclick = () => askPc(pc); $("tv-x").onclick = closeSheet;
   }
@@ -533,28 +552,47 @@ function deviceName() {
   return (m ? m[1] : "Android TV").slice(0, 40);
 }
 
-/** Follow the PC: its jobs for this TV, and fresh setup now and then. */
-let following = false;
-async function follow() {
-  if (following || !link) return;
-  following = true;
-  let after = 0;
-  try { const v = await pcHttp("/izuki/setup"); if (v.ok) core()?.applySetup(v.setup); } catch {}
-  while (link) {
+/** Follow the PC: its jobs for this TV, and fresh setup now and then. One
+ * loop per link: it ends when the link changes, and a new link starts its
+ * own. The PC keeps its last 40 events, older jobs included, so a loop
+ * starts after the PC's event number when this link began (`start`, from
+ * pairing) or when it starts following (from setup): a job sent before
+ * that is never run, even on a re-pair with the same PC. */
+let followed = null;
+async function follow(start) {
+  const at = link;
+  if (!at || followed === at) return;
+  followed = at;
+  let after = typeof start === "number" ? start : null;
+  try {
+    const v = await pcHttp("/izuki/setup");
+    if (v.ok) core()?.applySetup(v.setup);
+    if (after === null && typeof v.last === "number") after = v.last;
+  } catch {}
+  while (link === at) {
     try {
-      const v = await pcHttp(`/izuki/events?after=${after}`, { timeout: 30000 });
-      if (v.error === "not linked") { link = null; store.set("link", null); refresh(); break; }
+      const v = await pcHttp(`/izuki/events?after=${after ?? 0}`, { timeout: 30000 });
+      if (v.error === "not linked") { setLink(null); refresh(); break; }
+      if (after === null) {
+        // An older PC that doesn't say where it is: its first answer only
+        // tells where to start; none of those jobs run.
+        after = Math.max(typeof v.last === "number" ? v.last : 0, ...(v.events || []).map((ev) => Number(ev.n) || 0));
+        continue;
+      }
       for (const ev of v.events || []) {
+        if (link !== at) break;
         after = Math.max(after, ev.n);
         if (ev.state === "tvdo" && ev.text) {
+          // shortcut: a job already running when the link changes isn't
+          // cancelled (tvDo has no stop); only its answer is dropped.
           const said = (await tvDo(ev.text)) || "I couldn't do that on the TV.";
+          if (link !== at) break;
           void say(said);
         }
       }
-      if (typeof v.last === "number" && after === 0) after = v.last;
-    } catch { await new Promise((r) => setTimeout(r, 8000)); }
+    } catch { if (link === at) await new Promise((r) => setTimeout(r, 8000)); }
   }
-  following = false;
+  if (followed === at) followed = null;
 }
 
 /** This TV answered "Hey Nova": the PC doesn't answer it too. */
@@ -599,8 +637,14 @@ function tiles() {
   $("tv-link").onclick = () => {
     if (!link) return linkPc();
     sheet(`<h2>Linked to ${escapeHtml(link.name)}</h2><p>Your setup comes from this PC, and it can send me TV jobs.</p><button id="tv-sync">Copy the setup again</button><button id="tv-unlink">Unlink</button><button id="tv-x">Close</button>`);
-    $("tv-sync").onclick = async () => { try { const v = await pcHttp("/izuki/setup"); if (v.ok) core()?.applySetup(v.setup); } catch {} closeSheet(); refresh(); };
-    $("tv-unlink").onclick = async () => { try { await pcHttp("/izuki/unlink", { method: "POST", body: {} }); } catch {} link = null; store.set("link", null); closeSheet(); refresh(); };
+    // Closes only its own sheet: a late answer never closes a newer pairing.
+    $("tv-sync").onclick = async () => {
+      const at = link, open = pairing;
+      try { const v = await pcHttp("/izuki/setup"); if (v.ok) core()?.applySetup(v.setup); } catch {}
+      if (link === at && pairing === open) { closeSheet(); refresh(); }
+    };
+    // Unlinked here at once; the PC is told after, and its late answer can't undo a newer link.
+    $("tv-unlink").onclick = async () => { const at = link; setLink(null); closeSheet(); refresh(); try { await pcHttp("/izuki/unlink", { method: "POST", body: {} }, at); } catch {} };
     $("tv-x").onclick = closeSheet;
   };
   $("tv-more").onclick = () => {
