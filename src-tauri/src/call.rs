@@ -657,6 +657,19 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
         // Your notes, for the phone to read and study from. Read-only, and
         // only over the same paired link everything else here uses.
         // One note in full, for reading and studying from.
+        // A late answer in full, for the pairing that asked, while it's still linked.
+        (tiny_http::Method::Get, Some("/late")) => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            match late_answer(&crate::store::data_dir(), pass.as_deref(), &param("tag"), now_secs(), |p| crate::remote::device(Some(p)).is_ok()) {
+                Ok(text) => json_reply(req, json!({ "ok": true, "text": text })),
+                Err(401) => respond(req, 401, "application/json", json!({ "ok": false, "error": "pair" }).to_string().into_bytes()),
+                Err(code) => respond(req, code, "application/json", json!({ "ok": false }).to_string().into_bytes()),
+            }
+        }
         (tiny_http::Method::Get, Some("/note")) => {
             // `url` above has the query stripped, so read the raw one.
             let wanted = req.url().split_once('?').map(|(_, q)| q).unwrap_or("").split('&').find_map(|p| p.strip_prefix("id=")).unwrap_or("").to_string();
@@ -767,7 +780,14 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                     // it's gone, or never turned notifications on, a line with
                     // nothing of the reply in it.
                     let sent = match late_for(asker.as_deref(), &reply.text) {
-                        (Some(pass), body) => crate::webpush::send_to_pairing(pass, title, body, &tag),
+                        (Some(pass), body) => {
+                            // The notice holds 300 characters: the whole answer waits on
+                            // this PC for the phone that asked, opened from the notice.
+                            if let Err(e) = keep_late(&crate::store::data_dir(), pass, &tag, &reply.text, now_secs()) {
+                                eprintln!("[call] couldn't keep the late answer for the phone: {e}");
+                            }
+                            crate::webpush::send_to_pairing(pass, title, body, &tag)
+                        }
                         (None, _) => false,
                     };
                     if !sent {
@@ -948,6 +968,51 @@ fn late_for<'a>(asker: Option<&'a str>, reply: &'a str) -> (Option<&'a str>, &'a
 /// A late notice that says nothing of the reply.
 const LATE_GENERIC: &str = "Open Izuki on your phone to see it.";
 
+/// Late answers kept for the phone that asked: a few, for a week, private to
+/// its pairing (never the pass itself, only its id).
+const LATE_FILE: &str = "late_replies.json";
+const LATE_KEEP: usize = 20;
+const LATE_DAYS: u64 = 7;
+
+#[derive(Serialize, serde::Deserialize, Clone)]
+struct LateReply {
+    pair: String,
+    tag: String,
+    text: String,
+    at: u64,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn late_list(dir: &std::path::Path, now: u64) -> Vec<LateReply> {
+    let list: Vec<LateReply> = std::fs::read(dir.join(LATE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    list.into_iter().filter(|l| now.saturating_sub(l.at) < LATE_DAYS * 86_400).collect()
+}
+
+/// Keep `text` for the pairing `pass`, under the notice's `tag`.
+fn keep_late(dir: &std::path::Path, pass: &str, tag: &str, text: &str, now: u64) -> std::io::Result<()> {
+    let mut list = late_list(dir, now);
+    list.push(LateReply { pair: crate::webpush::pair_id(pass), tag: tag.into(), text: text.chars().take(20_000).collect(), at: now });
+    let drop = list.len().saturating_sub(LATE_KEEP);
+    list.drain(..drop);
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{LATE_FILE}.{:016x}.tmp", rand::random::<u64>()));
+    std::fs::write(&tmp, serde_json::to_vec(&list).unwrap_or_default())?;
+    std::fs::rename(&tmp, dir.join(LATE_FILE)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// The kept answer for `tag`, only to the same pairing and only while it's
+/// still linked (`paired`): 401 for no or a forgotten pass, 404 otherwise.
+fn late_answer(dir: &std::path::Path, pass: Option<&str>, tag: &str, now: u64, paired: impl Fn(&str) -> bool) -> Result<String, u16> {
+    let pass = pass.filter(|p| paired(p)).ok_or(401u16)?;
+    let id = crate::webpush::pair_id(pass);
+    late_list(dir, now).into_iter().rev().find(|l| l.tag == tag && l.pair == id).map(|l| l.text).ok_or(404)
+}
+
 fn think_messages(asked: &Value) -> Vec<Value> {
     let cut = |s: &str| s.chars().take(8000).collect::<String>();
     let mut out = Vec::new();
@@ -1061,5 +1126,33 @@ mod tests {
         ] {
             assert!(!looks_like_a_complaint(line), "{line}");
         }
+    }
+}
+
+#[cfg(test)]
+mod late_reply_tests {
+    use super::{keep_late, late_answer, LATE_KEEP};
+
+    /// A long late answer is kept whole for the pairing that asked, and only
+    /// that pairing gets it, only while it's still linked.
+    #[test]
+    fn a_long_late_answer_opens_whole_for_its_own_pairing_only() {
+        let dir = std::env::temp_dir().join(format!("izuki-late-{}", rand::random::<u64>()));
+        let long = "The report is ready. ".repeat(60); // well past the notice's 300 characters
+        keep_late(&dir, "pass-a", "pc-job-1", &long, 1_000).unwrap();
+        let linked = |p: &str| p == "pass-a" || p == "pass-b";
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-1", 1_010, linked).unwrap(), long, "whole, not cut at 300");
+        assert_eq!(late_answer(&dir, Some("pass-b"), "pc-job-1", 1_010, linked), Err(404), "another phone's pairing never gets it");
+        assert_eq!(late_answer(&dir, None, "pc-job-1", 1_010, linked), Err(401), "no pass, nothing");
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-1", 1_010, |p| p == "pass-b"), Err(401), "a forgotten (revoked) pairing gets nothing");
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-1", 1_000 + 8 * 86_400, linked), Err(404), "gone after a week");
+        let raw = std::fs::read_to_string(dir.join(super::LATE_FILE)).unwrap();
+        assert!(!raw.contains("pass-a"), "the pass itself is never written");
+        for i in 0..LATE_KEEP + 5 {
+            keep_late(&dir, "pass-a", &format!("pc-job-{}", 100 + i), "x", 2_000).unwrap();
+        }
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-100", 2_000, linked), Err(404), "only the last few are kept");
+        assert!(late_answer(&dir, Some("pass-a"), &format!("pc-job-{}", 100 + LATE_KEEP + 4), 2_000, linked).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -189,7 +189,9 @@ fn send_list_as(list: Vec<Sub>, title: &str, body: &str, tag: &str, private: Opt
     if list.is_empty() {
         return;
     }
-    let payload = json!({ "title": title, "body": body.chars().take(300).collect::<String>(), "tag": tag }).to_string();
+    // A late answer's notice opens that answer in full (call.rs /late), for its pairing only.
+    let open = private.as_ref().filter(|_| tag.starts_with("pc-job-")).map(|_| format!("./#late={tag}"));
+    let payload = json!({ "title": title, "body": body.chars().take(300).collect::<String>(), "tag": tag, "open": open }).to_string();
     std::thread::spawn(move || {
         let mut gone = Vec::new();
         for s in &list {

@@ -1363,7 +1363,25 @@
   });
   // A tapped notification opens PC Missions (#touch, or a message from the worker).
   if (location.hash === "#touch") setTimeout(openTouch, 300);
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open-touch") openTouch(); });
+  // A late answer's notification: the whole answer, from the PC that kept it
+  // for this phone's pairing (the notice itself holds 300 characters).
+  async function openLate(tag) {
+    if (!/^pc-job-\d+$/.test(tag) || !pc) return openTouch();
+    const base = pc.endsWith("/") ? pc : pc + "/";
+    const pass = pcPass();
+    try {
+      const r = await fetch(base + "late?tag=" + encodeURIComponent(tag), { headers: pass ? { Authorization: "Bearer " + pass } : {}, signal: AbortSignal.timeout(10000) });
+      const v = await r.json().catch(() => ({}));
+      if (r.ok && v.text) return bubble("izuki", v.text);
+      if (r.status === 401) return bubble("izuki", "This phone isn't allowed on that PC any more, so its answer can't be opened here. Pair it again in Settings.", { error: true });
+    } catch {}
+    openTouch();
+  }
+  if (location.hash.startsWith("#late=")) setTimeout(() => openLate(decodeURIComponent(location.hash.slice(6))), 300);
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (e.data?.type === "open-late") openLate(String(e.data.tag || ""));
+    else if (e.data?.type === "open-touch") openTouch();
+  });
   /** Report a problem to Izuki's bug catcher (../shared/bugs.js). */
   const bug = (message, extra) => { try { window.izukiBugs?.report(message, extra); } catch {} };
   /** Note what just happened, to go with a later report. */
