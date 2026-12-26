@@ -337,6 +337,8 @@
     sel.value = base;
   }
 
+  const TYPE_BOXES = ["[data-typing]", "[data-user]", "[data-secret]"];
+
   function switchTo(link) {
     const p = pcs().find((x) => x.link === link);
     if (!p) return fillPcs();
@@ -346,6 +348,8 @@
     fillPcs();
     say("");
     filePath = "";
+    // Words, a username or a password typed for the last PC never go to this one.
+    for (const box of TYPE_BOXES) { const el = $(box); if (el) el.value = ""; }
     if (!pass) return showPair("This PC hasn't allowed this phone yet.");
     $(".pair").hidden = true;
     showTab(tab);
@@ -603,10 +607,14 @@
     // confirms is a password box, key by key, never through its clipboard.
     for (const [box, button, secret] of [["[data-typing]", "[data-send]", false], ["[data-user]", "[data-usersend]", false], ["[data-secret]", "[data-secretsend]", true]]) {
       const input = $(box);
+      // The PC these words were typed for: they go to that PC only.
+      let typedFor = base;
+      input.addEventListener("input", () => { typedFor = base; });
       const typeIt = () => {
         const text = input.value;
         if (!text) return;
         input.value = "";
+        if (typedFor !== base) return say("That was typed while another PC was open, so it wasn't sent. Type it again for this PC.");
         void send(secret ? { op: "type", text, secret } : { op: "type", text });
       };
       $(button).onclick = typeIt;
