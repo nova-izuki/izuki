@@ -49,7 +49,7 @@ import { QuickTouchCard } from "../QuickTouchCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
-import { brainReady, catchesKey, getProviderKey, PROVIDER_PAGES } from "../../lib/setup";
+import { brainReady, catchesKey, getProviderKey, isRetiredProvider, providerLabel, PROVIDER_PAGES } from "../../lib/setup";
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { setTuckKey, useTuckShortcut } from "../../lib/windowToggle";
@@ -87,7 +87,7 @@ const JUMPS: { label: string; id: string; tab?: TabId }[] = [
   { label: "❓ Help", id: "settings-help" },
   { label: "⬆️ Updates", id: "settings-updates" },
 ];
-/** Meta's Llama 4, free on these (Meta's own API is a US-only waitlist). */
+/** Meta's Llama 4, free on these (Meta's own API is closed). */
 const META_LLAMA: Record<string, string> = {
   groq: "meta-llama/llama-4-scout-17b-16e-instruct",
   nvidia: "meta/llama-4-maverick-17b-128e-instruct",
@@ -96,6 +96,8 @@ const META_LLAMA: Record<string, string> = {
 export function SettingsTab() {
   const settings = useIzuki((s) => s.settings);
   const patch = useIzuki((s) => s.patchSettings);
+  const activeProvider = settings.providers.find((p) => p.id === settings.active_provider);
+  const retiredActive = isRetiredProvider(settings.active_provider);
   const setTourOpen = useIzuki((s) => s.setTourOpen);
   const setSetupOpen = useIzuki((s) => s.setSetupOpen);
   const tuck = useTuckShortcut();
@@ -161,7 +163,7 @@ export function SettingsTab() {
       { label: "Izuki's permissions", id: "settings-permissions", keywords: "approval approve ask yes confirm permissions manual smart auto-approve auto approve remember don't ask again allowed revoke reset" },
       { label: "What Izuki did", id: "settings-activity", keywords: "history log actions activity audit what happened changes clicked" },
       { label: "Your data: copy or erase", id: "settings-mydata", keywords: "export download backup copy erase delete everything wipe reset data gdpr privacy" },
-      { label: "Meta Llama", id: "settings-brain", keywords: "meta llama facebook" },
+      { label: "Meta Llama (closed)", id: "settings-brain", keywords: "meta llama facebook closed retired" },
       { label: "Help & tour", id: "settings-help", keywords: "tour guide how" },
       { label: "Hold to dictate", id: "settings-shortcuts", keywords: "dictate dictation wispr flow talk to type voice typing type what I say speech to text hold a key tidy filler words um" },
     ];
@@ -175,6 +177,7 @@ export function SettingsTab() {
   }
 
   async function runProbe(id: ProviderId) {
+    if (isRetiredProvider(id)) return;
     setProbing(id);
     try {
       // The key you just pasted lives in the debounced write-through — flush
@@ -224,13 +227,21 @@ export function SettingsTab() {
         id="settings-brain"
         group="Brain"
         title="Izuki's brain"
-        hint="The AI Izuki thinks with. Tap one to set it up; the ticked one is in use."
+        hint={retiredActive ? "The AI Izuki thinks with. Your chosen brain is closed — pick a free one below." : "The AI Izuki thinks with. Tap one to set it up; the ticked one is in use."}
         right={
           <Badge tone="accent">
-            {settings.providers.find((p) => p.id === settings.active_provider)?.label ?? settings.active_provider}
+            {activeProvider ? providerLabel(activeProvider) : settings.active_provider}
           </Badge>
         }
       >
+        {retiredActive && (
+          <div role="alert" className="mb-2.5 rounded-[17px] border border-izk-hand/30 bg-izk-hand/10 p-3 text-[12px] leading-snug text-izk-ink">
+            <div className="font-semibold">Meta Llama is closed</div>
+            <p className="mt-0.5 text-[11.5px] text-izk-muted">
+              Meta shut down this API, so Izuki can't use it. Your saved key stays on this PC and won't be used. Pick another free brain below to keep going.
+            </p>
+          </div>
+        )}
         {!brainReady(settings) && (
           <div className="mb-2.5 rounded-[17px] border border-izk-teal/30 bg-izk-teal/10 p-3 text-[12px] leading-snug text-izk-ink">
             <div className="font-semibold">Make Izuki fast in 1 minute (free)</div>
@@ -247,7 +258,7 @@ export function SettingsTab() {
               <ExternalLink size={13} strokeWidth={2.4} /> Get a free Gemini key
             </button>
             <div className="mt-1.5 text-[10.5px] text-izk-muted">
-              Skip it and Izuki still answers with its free starter brain, just slower.
+              {retiredActive ? "Pick a free brain below to keep going." : "Skip it and Izuki still answers with its free starter brain, just slower."}
             </div>
           </div>
         )}
@@ -256,6 +267,7 @@ export function SettingsTab() {
             const active = settings.active_provider === p.id;
             const expanded = open === p.id;
             const local = LOCAL_PROVIDERS.includes(p.id);
+            const retired = isRetiredProvider(p.id);
             return (
               <div
                 key={p.id}
@@ -284,36 +296,52 @@ export function SettingsTab() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-[12.5px] font-semibold text-izk-ink">
-                        {p.label}
+                        {retired ? providerLabel(p) : p.label}
                       </span>
                       {local && <Badge tone="good">offline</Badge>}
+                      {retired && <Badge tone="neutral">closed</Badge>}
                     </span>
                     <span className="mt-[2px] block truncate font-mono text-[10px] text-izk-muted">
-                      {p.model}
+                      {retired ? "API closed — saved key kept" : p.model}
                     </span>
                   </span>
                   <span
                     role="button"
-                    tabIndex={0}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      patch({ active_provider: p.id });
-                      setProvider(p.id, { enabled: true });
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.stopPropagation();
-                        patch({ active_provider: p.id });
-                      }
-                    }}
+                    tabIndex={retired ? -1 : 0}
+                    aria-disabled={retired || undefined}
+                    aria-label={retired ? "Meta Llama is closed and cannot be chosen" : active ? "Current brain" : `Use ${providerLabel(p)} as Izuki's brain`}
+                    title={retired ? "Meta Llama is closed — pick another free brain" : undefined}
+                    onClick={
+                      retired
+                        ? (e) => e.stopPropagation()
+                        : (e) => {
+                            e.stopPropagation();
+                            patch({ active_provider: p.id });
+                            setProvider(p.id, { enabled: true });
+                          }
+                    }
+                    onKeyDown={
+                      retired
+                        ? undefined
+                        : (e) => {
+                            if (e.key === "Enter") {
+                              e.stopPropagation();
+                              patch({ active_provider: p.id });
+                            }
+                          }
+                    }
                     className={cx(
                       "flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-full border transition-all duration-200",
-                      active
-                        ? "border-transparent text-[#0b0a12]"
-                        : "border-white/14 text-transparent hover:border-white/30"
+                      retired
+                        ? active
+                          ? "cursor-not-allowed border-white/15 bg-white/10 text-izk-muted"
+                          : "cursor-not-allowed border-white/10 text-transparent opacity-40"
+                        : active
+                          ? "border-transparent text-[#0b0a12]"
+                          : "border-white/14 text-transparent hover:border-white/30"
                     )}
                     style={
-                      active ? { background: "linear-gradient(135deg,#7C5CFF,#4ECDC4)" } : undefined
+                      active && !retired ? { background: "linear-gradient(135deg,#7C5CFF,#4ECDC4)" } : undefined
                     }
                   >
                     <Check size={13} strokeWidth={3} />
@@ -322,6 +350,40 @@ export function SettingsTab() {
 
                 {expanded && (
                   <div className="flex flex-col gap-2 border-t border-white/8 p-2.5 pt-3">
+                    {retired ? (
+                      <>
+                        <p className="text-[11px] leading-snug text-izk-muted">
+                          Meta shut down its Llama API, so this brain can't be used. Izuki keeps your saved key on this PC and won't use it. Pick another free brain above (Gemini, Groq, OpenRouter, NVIDIA or Mistral).
+                        </p>
+                        {p.api_key.trim() ? (
+                          <div>
+                            <div className="mb-1 flex items-center justify-between">
+                              <span className="text-[10.5px] font-semibold tracking-[0.02em] text-izk-muted">Saved key (kept, not used)</span>
+                              <button
+                                type="button"
+                                onClick={() => setReveal((r) => ({ ...r, [p.id]: !r[p.id] }))}
+                                className="izk-no-drag text-izk-muted transition-colors hover:text-izk-ink"
+                                aria-label={reveal[p.id] ? "Hide saved key" : "Show saved key"}
+                              >
+                                {reveal[p.id] ? <EyeOff size={12} /> : <Eye size={12} />}
+                              </button>
+                            </div>
+                            <input
+                              className="izk-field izk-no-drag font-mono text-[11.5px]"
+                              type={reveal[p.id] ? "text" : "password"}
+                              value={p.api_key}
+                              readOnly
+                              aria-label="Saved Meta Llama key, kept on this PC but not used"
+                              spellCheck={false}
+                              autoComplete="off"
+                            />
+                          </div>
+                        ) : (
+                          <p className="text-[11px] leading-snug text-izk-muted">No key is saved for this brain.</p>
+                        )}
+                      </>
+                    ) : (
+                      <>
                     {p.id === "nvidia" && <NvidiaGuide provider={p} onModel={(m) => setProvider(p.id, { model: m })} />}
                     {p.api_key.trim() && keyWouldTravelPlain(p.base_url) && (
                       <p role="alert" className="text-[10.5px] leading-snug text-izk-danger">
@@ -360,8 +422,6 @@ export function SettingsTab() {
                                 ? "xai-… (from console.x.ai → API Keys)"
                               : p.id === "groq"
                                 ? "gsk_… (free from console.groq.com → API Keys — same key as the Human voice)"
-                              : p.id === "meta"
-                                ? "LLM|… (free from llama.developer.meta.com → API keys)"
                               : p.id === "mistral"
                                 ? "free from console.mistral.ai → API Keys (pick the free Experiment plan)"
                               : p.id === "nvidia"
@@ -462,6 +522,8 @@ export function SettingsTab() {
                         />
                       </div>
                     </details>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

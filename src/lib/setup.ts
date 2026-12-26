@@ -9,6 +9,13 @@ import type { FoundKey, ProviderId, Settings } from "./types";
 
 const LOCAL: ProviderId[] = ["ollama", "custom", "9router"];
 
+/** Brains whose public API is closed: keep the saved key, never offer, test or use them. */
+const RETIRED: ReadonlySet<ProviderId> = new Set<ProviderId>(["meta"]);
+export const isRetiredProvider = (id: ProviderId) => RETIRED.has(id);
+/** Honest display name, including for a brain whose API is closed. */
+export const providerLabel = (p: { id: ProviderId; label: string }) =>
+  isRetiredProvider(p.id) ? "Meta Llama (closed)" : p.label;
+
 const PROVIDER_OF: Partial<Record<FoundKey["kind"], ProviderId>> = {
   gemini: "gemini",
   openrouter: "openrouter",
@@ -21,7 +28,7 @@ const PROVIDER_OF: Partial<Record<FoundKey["kind"], ProviderId>> = {
 /** Can Izuki think — is its brain a local model, or one with a key? */
 export function brainReady(s: Settings): boolean {
   const p = s.providers.find((x) => x.id === s.active_provider);
-  if (!p) return false;
+  if (!p || isRetiredProvider(p.id)) return false;
   return LOCAL.includes(p.id) || !!p.api_key.trim();
 }
 
@@ -69,7 +76,6 @@ export const PROVIDER_PAGES: Partial<Record<ProviderId, { url: string; label: st
   nvidia: { url: KEY_PAGES.nvidia, label: "Get a free key" },
   openrouter: { url: "https://openrouter.ai/settings/keys", label: "Get a free key" },
   mistral: { url: "https://console.mistral.ai/api-keys", label: "Get a free key" },
-  meta: { url: "https://llama.developer.meta.com/", label: "Get a free key" },
   xai: { url: "https://console.x.ai/", label: "Get a key" },
   openai: { url: "https://platform.openai.com/api-keys", label: "Get a key" },
   anthropic: { url: "https://console.anthropic.com/settings/keys", label: "Get a key" },
@@ -82,9 +88,10 @@ export const catchesKey = (id: ProviderId) => id in PROVIDER_OF || id === "groq"
 
 /** Open the page for this brain's key; a key copied there is saved by itself when Izuki's window is back (KeyCatcher). */
 export function getProviderKey(id: ProviderId) {
+  if (isRetiredProvider(id)) return;
   const page = PROVIDER_PAGES[id];
   if (!page) return;
-  // Only the kinds keys.rs recognises on the clipboard (Mistral and Meta keys have no telltale prefix).
+  // Only the kinds keys.rs recognises on the clipboard (Mistral keys have no telltale prefix).
   if (catchesKey(id)) expectKey(id as FoundKey["kind"]);
   void openLink(page.url);
 }

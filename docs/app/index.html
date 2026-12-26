@@ -952,9 +952,9 @@
           <option value="groq">Groq — free, fastest</option>
           <option value="openrouter">OpenRouter — free models</option>
           <option value="mistral">Mistral — free plan</option>
-          <option value="meta">Meta Llama — free preview (US)</option>
         </select>
         <p class="note" id="brain-key-links" style="margin-top:6px"></p>
+        <p class="note" id="brain-closed-note" style="margin-top:4px" hidden>A saved Meta Llama key stays on this phone but is no longer used — Meta closed its API. Pick another free AI above to keep going.</p>
       </div>
       <div id="brain-extra" hidden>
         <div class="row" style="margin-top: 10px"><a class="chip" id="brain-get" href="#" target="_blank" rel="noopener">Get a free key ↗</a></div>
@@ -1525,7 +1525,9 @@
     // so it can't go stale the way a fixed ":free" name does.
     openrouter: { name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", model: "openrouter/free", get: "https://openrouter.ai/keys", hint: "sk-or-v1-…" },
     mistral: { name: "Mistral", url: "https://api.mistral.ai/v1/chat/completions", model: "mistral-small-latest", get: "https://console.mistral.ai/api-keys", hint: "your Mistral key (free Experiment plan)" },
-    meta: { name: "Meta Llama", url: "https://api.llama.com/compat/v1/chat/completions", model: "Llama-4-Maverick-17B-128E-Instruct-FP8", get: "https://llama.developer.meta.com/", hint: "LLM|… (free, US)" },
+    // Meta closed its Llama API. A saved key stays in brainKeys.meta (kept
+    // from older versions or PC sync) but is never offered or used.
+    meta: { name: "Meta Llama", closed: true },
   };
   let brain = store.get("brain", "gemini");
   // Characters: a personality and a Gemini voice each, like on the PC.
@@ -1556,6 +1558,13 @@
   const hearing = () => HEARING[speechLanguage] || HEARING.auto;
   let readAloud = store.get("readAloud", false);
   let brainKeys = store.get("brainKeys", {});
+  // Meta Llama's API is closed. Keep any saved Meta key, but never use it or
+  // leave it as the chosen brain: switch to a real free choice instead.
+  const closedBrain = (id) => !!BRAINS[id]?.closed;
+  if (!BRAINS[brain] || closedBrain(brain)) {
+    brain = key ? "gemini" : (Object.keys(brainKeys).find((k) => brainKeys[k] && BRAINS[k] && !closedBrain(k)) || "gemini");
+    store.set("brain", brain);
+  }
   /** Can Izuki answer at all — a Gemini key, or the chosen brain's key? */
   /** The person has their own AI key (Gemini, or the brain they picked). */
   const ownKey = () => !!key || (brain !== "gemini" && !!brainKeys[brain]);
@@ -2934,6 +2943,8 @@
   /** The chosen other brain (Groq, OpenRouter, Mistral): same prompt, streamed. */
   async function otherBrain(contents, onText, id, system) {
     const b = BRAINS[id || brain];
+    if (!b) throw new Error("That AI isn't available — pick another free AI in Settings.");
+    if (b.closed) throw new Error(b.name + " is closed — pick another free AI in Settings.");
     const k = brainKeys[id || brain];
     if (turnMeta) {
       turnMeta.provider = b.name;
@@ -2961,7 +2972,6 @@
         guard.alive(30000);
       } catch (e) {
         if (e.name === "AbortError") { bug(`${b.name}: no answer in time`); throw new Error(TOO_SLOW); }
-        if (b === BRAINS.meta) throw new Error("I can't reach Meta Llama from this phone — pick Groq or Gemini here (Meta works on the PC).");
         throw new Error("I can't reach my AI brain — are you online?");
       }
       if (!res.ok) {
@@ -3015,8 +3025,8 @@
     try {
       if (usesGemini()) {
         fetch(`https://generativelanguage.googleapis.com/v1beta/models/${LITE}`, { headers: { "x-goog-api-key": key }, cache: "no-store" }).catch(() => {});
-      } else {
-        const url = String(BRAINS[brain]?.url || "").replace(/\/chat\/completions.*$/, "/models");
+      } else if (BRAINS[brain] && !BRAINS[brain].closed) {
+        const url = String(BRAINS[brain].url || "").replace(/\/chat\/completions.*$/, "/models");
         if (url) fetch(url, { headers: { Authorization: "Bearer " + brainKeys[brain] }, cache: "no-store" }).catch(() => {});
       }
     } catch {}
@@ -6264,10 +6274,11 @@
     if (!s || typeof s !== "object") return false;
     if (s.gemini) { key = String(s.gemini); store.set("key", key); }
     if (s.brains && typeof s.brains === "object") {
+      // Keeps a saved Meta key too, so it is never lost, but it is never used.
       for (const [k, v] of Object.entries(s.brains)) if (BRAINS[k] && v) brainKeys[k] = String(v);
       store.set("brainKeys", brainKeys);
     }
-    if (!key && !brainKeys[brain]) { const first = Object.keys(brainKeys).find((k) => brainKeys[k]); if (first) { brain = first; store.set("brain", brain); } }
+    if (!key && !brainKeys[brain]) { const first = Object.keys(brainKeys).find((k) => brainKeys[k] && BRAINS[k] && !BRAINS[k].closed); if (first) { brain = first; store.set("brain", brain); } }
     try {
       if (s.composio) localStorage.setItem("izuki.composio", String(s.composio));
       if (s.composioUser) localStorage.setItem("izuki.composioUser", String(s.composioUser));
@@ -6547,7 +6558,7 @@
   (function fillKeyLinks() {
     const box = $("brain-key-links");
     if (!box) return;
-    const all = [["gemini", { name: "Gemini", get: "https://aistudio.google.com/apikey" }]].concat(Object.entries(BRAINS));
+    const all = [["gemini", { name: "Gemini", get: "https://aistudio.google.com/apikey" }]].concat(Object.entries(BRAINS).filter(([, b]) => !b.closed));
     box.textContent = "Get a key: ";
     all.forEach(([, b], i) => {
       if (i) box.append(" · ");
@@ -6562,8 +6573,10 @@
 
   function showBrain() {
     const b = BRAINS[$("brain").value];
-    $("brain-extra").hidden = !b;
-    if (!b) return;
+    const closed = !b || !!b.closed;
+    $("brain-extra").hidden = closed;
+    $("brain-closed-note").hidden = !brainKeys.meta;
+    if (closed) return;
     $("brain-get").href = b.get;
     $("brain-get").textContent = `Get a free ${b.name} key ↗`;
     $("brain-key-label").textContent = `${b.name} key`;
@@ -6573,13 +6586,14 @@
   }
   $("brain").onchange = () => {
     const v = $("brain").value;
-    // Gemini, or another brain that already has its key: switch straight away.
-    if (v === "gemini" || brainKeys[v]) { brain = v; store.set("brain", brain); }
+    // Gemini, or another free brain that already has its key: switch straight away.
+    if (v === "gemini" || (BRAINS[v] && !BRAINS[v].closed && brainKeys[v])) { brain = v; store.set("brain", brain); }
     showBrain();
   };
   $("save-brain").onclick = async () => {
     const id = $("brain").value, b = BRAINS[id], k = $("brain-key").value.trim();
     const out = $("brain-result");
+    if (!b || b.closed) { out.className = "bad"; out.textContent = (b && b.closed ? b.name + " is closed" : "That AI isn't available") + " — pick another free AI."; return; }
     if (!k) { out.className = "bad"; out.textContent = "Paste your key first."; return; }
     out.className = "note"; out.textContent = "Checking…";
     const old = brainKeys[id];
@@ -7635,7 +7649,7 @@
     const accent = document.documentElement.dataset.accent || "nova";
     set("orb", accent[0].toUpperCase() + accent.slice(1));
     set("key", key ? "✓ Connected" : "Add a key", key ? "good" : "todo");
-    const extra = Object.values(brainKeys || {}).filter(Boolean).length;
+    const extra = Object.entries(brainKeys || {}).filter(([k, v]) => v && BRAINS[k] && !BRAINS[k].closed).length;
     set("brains", thinkPc ? "Your PC" : extra ? `${extra} added` : "");
     const lang = $("speech-language");
     const picked = lang?.value === "auto" ? "Auto" : lang?.selectedOptions?.[0]?.textContent?.trim()?.slice(0, 22) || "";
