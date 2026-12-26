@@ -17,6 +17,7 @@ import { readMicLevel } from "../lib/audioVisual";
  * Everything animates on refs in one rAF loop — no React re-renders per frame.
  */
 export function VoiceOrb({ size = 36, mic = false }: { size?: number; mic?: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
   const inner = useRef<SVGPathElement>(null);
   const outer = useRef<SVGPathElement>(null);
   const halo = useRef<HTMLDivElement>(null);
@@ -26,7 +27,7 @@ export function VoiceOrb({ size = 36, mic = false }: { size?: number; mic?: bool
     let target = 0;
     let heardAt = -Infinity;
     let level = 0;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const off = on<number>(EV.voiceLevel, (v) => {
       target = Math.max(0, Math.min(1, Number(v) || 0));
       heardAt = performance.now();
@@ -49,8 +50,15 @@ export function VoiceOrb({ size = 36, mic = false }: { size?: number; mic?: bool
     };
 
     let raf = 0;
+    let timer = 0;
+    let inView = typeof IntersectionObserver === "undefined";
+    let alive = true;
+    const visible = () => alive && inView && !document.hidden;
     const t0 = performance.now();
     const frame = (now: number) => {
+      raf = 0;
+      if (!visible()) return;
+      const reduce = motion?.matches ?? false;
       const t = (now - t0) / 1000;
       const local = readMicLevel(now);
       const evLive = now - heardAt < 450;
@@ -59,9 +67,12 @@ export function VoiceOrb({ size = 36, mic = false }: { size?: number; mic?: bool
       // Quick rise on a syllable, softer fall in the gap; no fake pulse when
       // nothing is heard unless this orb is waiting in another window.
       const want = live ? heard : reduce ? 0 : 0.14 + 0.08 * Math.sin(t * 2.1);
-      level += (want - level) * (want > level ? 0.4 : 0.16);
+      const ease = want > level ? 0.4 : 0.16;
+      // Reduced motion still shows real mic level, but no drifting idle
+      // shape; at its slower paint cadence keep the meter responsive.
+      level += (want - level) * (reduce ? 1 - (1 - ease) ** 6 : ease);
 
-      const clock = reduce ? t * 0.15 : t;
+      const clock = reduce ? 0 : t;
       const breath = reduce ? 0.35 : 1;
       inner.current?.setAttribute("d", ring(size * 0.29, size * (0.015 + 0.115 * level) * breath, clock, 0));
       outer.current?.setAttribute("d", ring(size * 0.4, size * (0.01 + 0.085 * level) * breath, clock * 0.8, 1.7));
@@ -69,18 +80,40 @@ export function VoiceOrb({ size = 36, mic = false }: { size?: number; mic?: bool
         halo.current.style.transform = `scale(${(1 + level * 0.55).toFixed(3)})`;
         halo.current.style.opacity = (0.3 + level * 0.55).toFixed(3);
       }
-      raf = requestAnimationFrame(frame);
+      if (reduce) {
+        // The local mic reading is passive and has no change subscription;
+        // sample it slowly while visible rather than running 60 visual frames.
+        timer = window.setTimeout(() => { timer = 0; wake(); }, 100);
+      } else wake();
     };
-    raf = requestAnimationFrame(frame);
+    const wake = () => { if (visible() && !raf && !timer) raf = requestAnimationFrame(frame); };
+    const stop = () => {
+      if (raf) cancelAnimationFrame(raf);
+      if (timer) window.clearTimeout(timer);
+      raf = timer = 0;
+    };
+    const restart = () => { stop(); wake(); };
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => {
+      inView = !!entry?.isIntersecting;
+      restart();
+    });
+    if (root.current) observer?.observe(root.current);
+    document.addEventListener("visibilitychange", restart);
+    motion?.addEventListener("change", restart);
+    wake();
 
     return () => {
-      cancelAnimationFrame(raf);
+      alive = false;
+      stop();
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", restart);
+      motion?.removeEventListener("change", restart);
       void off.then((f) => f());
     };
   }, [size]);
 
   return (
-    <div className="izk-voice-orb relative" style={{ width: size, height: size }} aria-hidden="true">
+    <div ref={root} className="izk-voice-orb relative" style={{ width: size, height: size }} aria-hidden="true">
       <div
         ref={halo}
         className="izk-voice-orb-halo absolute inset-0 rounded-full"

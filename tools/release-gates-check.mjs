@@ -34,17 +34,17 @@ const before = (text, a, b) => {
   assert(text.indexOf(a) < text.indexOf(b), a + ' must precede ' + b);
 };
 const v = jobs(verify).map.get('web');
-for (const f of ['release-gates-check.mjs','smart-connect-readiness-check.cjs','smart-connect-ipc-check.cjs','talk-forget-check.mjs','settings-top-check.mjs','starter-commands-check.cjs','air-tour-check.mjs','air-arm-check.mjs']) {
+for (const f of ['release-gates-check.mjs','smart-connect-readiness-check.cjs','smart-connect-ipc-check.cjs','talk-forget-check.mjs','settings-top-check.mjs','starter-commands-check.cjs','air-tour-check.mjs','air-arm-check.mjs','voice-orb-visibility-check.mjs']) {
   assert(v.includes('node tools/' + f), 'exact reviewed fixture absent: ' + f);
   assert(fs.existsSync(path.join(root, 'tools', f)), 'missing fixture: ' + f);
 }
 assert(v.includes('IZUKI_TEST_BROWSER: /usr/bin/google-chrome') && v.includes('test -x "$IZUKI_TEST_BROWSER"'), 'browser availability is a fail-closed gate');
 assert(v.includes('IZUKI_W=430 IZUKI_H=900 node tools/settings-top-check.mjs'), 'narrow actual Settings fixture required');
-const airStep = v.split('\n      - name: ').find(s => s.startsWith('Local privacy, Settings, website and Air Control fixtures\n'));
+const airStep = v.split('\n      - name: ').find(s => s.startsWith('Local privacy, Settings, website, Air Control and voice visual fixtures\n'));
 assert(airStep && airStep.includes('IZUKI_TEST_BROWSER: /usr/bin/google-chrome'), 'Air fixtures must use the explicit Linux browser');
-for (const f of ['air-tour-check.mjs','air-arm-check.mjs']) {
+for (const f of ['air-tour-check.mjs','air-arm-check.mjs','voice-orb-visibility-check.mjs']) {
   before(airStep, 'test -x "$IZUKI_TEST_BROWSER"', 'node tools/' + f);
-  assert(airStep.includes('\n          node tools/' + f + '\n'), 'Air fixture is a required command, not an optional one');
+  assert(airStep.includes('\n          node tools/' + f + '\n'), 'Visual fixture is a required command, not an optional one');
 }
 assert(!airStep.includes('continue-on-error: true'), 'Air fixture failure may not be ignored');
 const m = jobs(mobile);

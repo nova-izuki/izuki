@@ -90,7 +90,7 @@ jobs:
           node tools/release-gates-check.mjs
           node tools/smart-connect-readiness-check.cjs
           node tools/smart-connect-ipc-check.cjs
-      - name: Local privacy, Settings, website and Air Control fixtures
+      - name: Local privacy, Settings, website, Air Control and voice visual fixtures
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome
         run: |
@@ -101,6 +101,7 @@ jobs:
           node tools/starter-commands-check.cjs
           node tools/air-tour-check.mjs
           node tools/air-arm-check.mjs
+          node tools/voice-orb-visibility-check.mjs
   windows:
     runs-on: windows-latest
     steps:

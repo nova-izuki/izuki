@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Voice orb visibility synthetic fixture</title></head><body><div id="root"></div>
+<script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';
+import {VoiceOrb} from '/src/components/VoiceOrb.tsx';import {EV,emit} from '/src/lib/ipc.ts';import {setMicLevel} from '/src/lib/audioVisual.ts';
+import '/src/styles.css';
+let hidden=false;Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
+window.setHiddenFake=v=>{hidden=v;document.dispatchEvent(new Event('visibilitychange'))};
+window.moveOffscreen=v=>{document.getElementById('root').style.transform=v?'translateX(-1000px)':''};
+window.counts={raf:0,paint:0};const nativeRAF=window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame=cb=>nativeRAF(t=>{window.counts.raf++;cb(t)});
+const setAttr=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(n==='d'&&this.classList.contains('izk-voice-orb-ring'))window.counts.paint++;return setAttr.call(this,n,v)};
+window.fakeLevel=level=>emit(EV.voiceLevel,level);window.fakeLocal=level=>setMicLevel(level);
+window.halo=()=>document.querySelector('.izk-voice-orb-halo').style.transform;
+const root=createRoot(document.getElementById('root'));root.render(React.createElement(VoiceOrb,{size:64,mic:true}));
+window.unmountOrb=()=>root.unmount();window.fixtureReady=true;
+</script></body></html>

@@ -37,6 +37,7 @@ const RECENT: { v: string; items: Item[] }[] = [
     { icon: "×", title: "Clear local Recall history", how: "Confirm Clear Recall history in Talk or privacy settings, even when tracking is off. It removes saved window titles, not your browser history, chats or screen-time totals. If Recall is on, it may note new windows." },
     { icon: "◷", title: "Air Control guided test", how: "The six-step guide counts detected steps, not skips or ordinary clicks. Camera changes start a fresh test and show measured tracking feedback when available." },
     { icon: "○", title: "Clearer Air start and stop", how: "Air checks the native reply and saved setting before claiming success. If stopping cannot be confirmed, retry Stop or use the emergency shortcut." },
+    { icon: "○", title: "A quieter voice orb", how: "The visual rests when hidden or offscreen, resumes when visible and respects reduced motion. Voice listening and wake settings are unchanged." },
   ] },
   { v: "1.0.266", items: [
     { icon: "📱", title: "A calmer, premium phone app", how: "The phone app has one quiet dark look with fine lines and line icons. The bright gradients and glows are gone, and every feature is where it was." },
