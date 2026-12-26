@@ -36,6 +36,7 @@
   let tab = "screen", filePath = "";
   // Opened for a sign-in: what "I'm signed in" does (the chat carries on).
   let signedIn = null;
+  let pairingAttempt = 0;
   let pend = { dx: 0, dy: 0 };
   /** A held button (press-and-hold drag): always let go of it, never leave it down on the PC. */
   let dragging = false;
@@ -111,8 +112,9 @@
     // The phone's main PC is always in the list; others are added here.
     const list = pcs();
     const mine = list.find((p) => p.link === base);
-    if (mine) pass = mine.pass || pass;
-    else savePcs([{ name: "My PC", link: base, pass }, ...list]);
+    // Assisted sign-in must use the pairing from the originating chat, not a stale saved one.
+    if (mine && !signedIn) pass = mine.pass || pass;
+    else if (!mine) savePcs([{ name: "My PC", link: base, pass }, ...list]);
     // A pass is kept for the PC that gave it (`link`, fixed when the pairing
     // was asked), never for whichever PC is on screen when the answer lands.
     const outer = opts.savePass || (() => {});
@@ -137,6 +139,7 @@
     releaseDrag();
     if (!root) return;
     root.hidden = true;
+    discardSignIn();
     // Nothing typed, and no picture, stays in the closed Remote.
     newSession();
     clearTimeout(shotTimer);
@@ -158,26 +161,31 @@
     const p = $(".pair");
     p.hidden = false;
     p.innerHTML = `<b>Pair this phone with your PC</b><span>${note || "Your PC only lets phones you allowed on it see or control it."} Tap below — a box pops up on your PC with a code. Check it matches, then press Yes there.</span><button data-pair>Pair this phone</button>`;
+    const shownSession = session, shownBase = base, shownPass = pass;
     p.querySelector("[data-pair]").onclick = async () => {
+      // A detached pairing button from another session cannot start a request.
+      if (session !== shownSession || base !== shownBase || pass !== shownPass) return;
+      const at = base, atSession = session, atPass = pass, attempt = ++pairingAttempt;
+      const persist = savePass;
+      const current = () => session === atSession && base === at && pass === atPass && attempt === pairingAttempt;
       const code = String(1000 + Math.floor(Math.random() * 9000));
       p.innerHTML = `<span>On your PC, check the box shows</span><div class="code">${code}</div><span>then press <b>Yes</b>. (Someone needs to be at the PC for this, once.)</span>`;
-      const at = base;
       try {
         const name = /iphone|ipad/i.test(navigator.userAgent) ? "iPhone" : "Android phone";
         const r = await fetch(at + "link", { signal: within(15000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, kind: "phone", code }) });
+        if (!current()) return;
         const v = await r.json();
+        if (!current()) return;
         if (!v.ok || !v.token) throw new Error(v.error || "The PC didn't allow it.");
-        savePass(v.token, at);
-        // Switched to another PC while that one answered: its pass is kept
-        // for it, and this screen (another PC's) is left alone.
-        if (base !== at) return;
+        // Only the still-current attempt may update its own saved pass and screen.
+        persist(v.token, at);
         pass = v.token;
         p.hidden = true;
         say("Paired ✓");
         refresh();
         pollStatus();
       } catch (e) {
-        if (base === at) showPair(String(e.message || e));
+        if (current()) showPair(String(e.message || e));
       }
     };
   }
@@ -387,11 +395,17 @@
     for (const sel of [".files", ".crumb", ".term", ".ai .doing", ".ai .stats"]) { const el = $(sel); if (el) el.textContent = ""; }
   }
 
+  function discardSignIn() {
+    signedIn = null;
+    if (root) $(".signin").hidden = true;
+  }
+
   function switchTo(link) {
     const p = pcs().find((x) => x.link === link);
     if (!p) return fillPcs();
     // A held button is let go on the PC that holds it, before the switch.
     releaseDrag();
+    discardSignIn();
     stopStream();
     base = p.link;
     pass = p.pass || "";
@@ -706,9 +720,10 @@
     }
     $("[data-signed]").onclick = () => {
       const done = signedIn;
-      signedIn = null;
+      if (!done) return;
+      discardSignIn();
       close();
-      done?.();
+      done();
     };
 
     // A tap on the screen view: the pointer goes there, and clicks.

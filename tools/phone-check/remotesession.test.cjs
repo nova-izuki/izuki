@@ -223,6 +223,31 @@ const A = 'https://relay.test/a/', B = 'https://relay.test/b/';
   assert.equal(talk[0].body.text, 'tidy my downloads');
   assert.equal(talk[0].body.waits, 90000, 'the PC knows the phone waits 90 s, not its 30 s default');
 
+  // Opening for A's sign-in then switching to B discards A's continuation.
+  let resumed = 0;
+  R.open(A, { pass: 'pass-a', savePass() {}, signIn() { resumed++; } });
+  await settle();
+  assert.equal(box('.signin').hidden, false, 'the originating login is offered on A');
+  choose(B); await settle();
+  assert.equal(box('.signin').hidden, true, 'A\'s sign-in panel is hidden immediately on B');
+  box('[data-signed]').onclick();
+  assert.equal(resumed, 0, 'even a stale button callback cannot resume A from B');
+  R.open(A, { pass: 'pass-a', savePass() {}, signIn() { resumed++; } }); await settle();
+  box('[data-signed]').onclick();
+  assert.equal(resumed, 1, 'the original PC still offers manual continuation');
+  R.open(A, { pass: 'pass-a', savePass() {}, signIn() { resumed++; } }); await settle();
+  R.close(); box('[data-signed]').onclick();
+  assert.equal(resumed, 1, 'a closed Remote never retains its continuation callback');
+
+  // A saved Remote entry may be stale; assisted sign-in must use the exact chat pairing.
+  stored['izuki.remotePcs'] = JSON.stringify([{ name: 'My PC', link: A, pass: 'old-pass' }, { name: 'Den PC', link: B, pass: 'pass-b' }]);
+  const atOpen = calls.length;
+  R.open(A, { pass: 'pass-a', savePass() {}, signIn() {} }); await settle();
+  const authCalls = calls.slice(atOpen).filter((c) => c.url.startsWith(A + 'remote') && c.headers.Authorization);
+  assert.ok(authCalls.length > 0, 'assisted sign-in checked the original PC');
+  assert.ok(authCalls.every((c) => c.headers.Authorization === 'Bearer pass-a'), 'assisted sign-in never uses a stale saved Remote pairing');
+  R.close();
+
   console.log('remotesession: ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
