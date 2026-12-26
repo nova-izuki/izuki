@@ -8,7 +8,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const html = fs.readFileSync(path.join(__dirname, '../../docs/app/index.html'), 'utf8');
+// Line endings as git stores them: a Windows checkout has CRLF.
+const html = fs.readFileSync(path.join(__dirname, '../../docs/app/index.html'), 'utf8').replace(/\r\n/g, '\n');
 const sw = fs.readFileSync(path.join(__dirname, '../../docs/app/sw.js'), 'utf8');
 const id = (pass) => createHash('sha256').update(pass).digest('hex').slice(0, 32); // webpush.rs pair_id
 const A = 'https://relay.test/a/', B = 'https://relay.test/b/';
