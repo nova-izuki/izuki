@@ -740,8 +740,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 .filter(|p| crate::remote::device(Some(p)).is_ok());
             let started = std::time::Instant::now();
             let password_stops = crate::automation::password_stops();
-            // How long the phone waits for this answer (older phones: 30 s).
-            let waits = asked["waits"].as_u64().unwrap_or(30_000);
+            let waits = asked["waits"].as_u64();
             let reply = if matches!(said.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()), "stop" | "stop it" | "cancel") {
                 crate::brain::cancel_task();
                 let _ = app.emit(crate::events::STOP_SPEAKING, ());
@@ -772,7 +771,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             // It stopped at a password box: the phone offers to sign in from there (remote.js).
             let sign_in = crate::automation::password_stops() > password_stops;
             // The phone stopped waiting: the answer reaches it as a notification instead.
-            if started.elapsed().as_millis() as u64 + 1_000 >= waits {
+            if phone_gave_up(waits, started.elapsed().as_millis() as u64) {
                 if let Some(title) = late_title(reply.outcome, sign_in) {
                     // Its own tag: two late jobs never replace each other's notice.
                     let tag = late_tag();
@@ -965,6 +964,13 @@ fn late_for<'a>(asker: Option<&'a str>, reply: &'a str) -> (Option<&'a str>, &'a
     }
 }
 
+/// The phone stopped waiting for this answer (within a second of its own
+/// limit), so it goes as a notification. `waits`: what the phone said it
+/// waits; older phones don't say and wait 30 s.
+fn phone_gave_up(waits: Option<u64>, elapsed_ms: u64) -> bool {
+    elapsed_ms + 1_000 >= waits.unwrap_or(30_000)
+}
+
 /// A late notice that says nothing of the reply.
 const LATE_GENERIC: &str = "Open Izuki on your phone to see it.";
 
@@ -1049,7 +1055,7 @@ fn think_messages(asked: &Value) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_tunnel_url, late_for, late_title, looks_like_a_complaint, think_messages};
+    use super::{find_tunnel_url, late_for, late_title, phone_gave_up, looks_like_a_complaint, think_messages};
     use crate::model::TaskOutcome;
     use serde_json::json;
 
@@ -1067,6 +1073,16 @@ mod tests {
         for o in [TaskOutcome::Unverified, TaskOutcome::Partial, TaskOutcome::NeedsUser, TaskOutcome::Blocked, TaskOutcome::Failed] {
             assert_ne!(late_title(o, false), Some("✅ Done on your PC"), "{o:?}");
         }
+    }
+
+    /// Remote's Ask waits 90 s: no notice while it still waits, one after.
+    #[test]
+    fn a_notice_only_once_the_phone_stopped_waiting() {
+        assert!(!phone_gave_up(Some(90_000), 40_000), "still waiting at 40 s: the answer goes back in the reply, no push");
+        assert!(!phone_gave_up(Some(90_000), 88_000));
+        assert!(phone_gave_up(Some(90_000), 89_500), "past its wait: the notice and the kept answer");
+        assert!(phone_gave_up(None, 29_500), "an older phone that doesn't say waits 30 s");
+        assert!(!phone_gave_up(None, 20_000));
     }
 
     #[test]

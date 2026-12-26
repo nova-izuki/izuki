@@ -656,7 +656,10 @@
       say("Asked — watch it work…");
       const at = session;
       try {
-        const r = await fetch(base + "talk", { signal: within(90000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+        // This phone's pass names its pairing, and `waits` tells the PC how long it
+        // waits here, so a longer job's whole answer reaches this phone later (call.rs).
+        const waits = 90000;
+        const r = await fetch(base + "talk", { signal: within(waits), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify({ text, waits }) });
         const v = await r.json();
         if (at !== session) return;
         say(v.text ? "Izuki: " + v.text : "");
