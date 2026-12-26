@@ -48,7 +48,7 @@ const ctx = {
   requestAnimationFrame: () => 0, matchMedia: () => ({ matches: false, addEventListener() {} }),
   fetch: (url, opts = {}) => {
     const body = JSON.parse(typeof opts.body === 'string' ? opts.body : '{}');
-    calls.push({ url, body });
+    calls.push({ url, body, headers: opts.headers || {} });
     const r = url.includes('remote/term') ? reply({ ok: true, needs_ok: !body.confirmed })
       : url.includes('remote/files/list') ? reply({ ok: true, path: 'C:\\A\\Docs', up: 'C:\\A', items: [{ name: 'only-on-a.txt', dir: false, size: 5 }] })
       : reply({ ok: true });
@@ -208,6 +208,20 @@ const A = 'https://relay.test/a/', B = 'https://relay.test/b/';
   await settle();
   assert.equal(ops(A, 'up').length, upsA + 1, 'A\'s held button is let go on A');
   assert.ok(!ops(B).slice(onB).some((c) => c.body.op === 'up' || c.body.op === 'down' || c.body.op === 'click'), 'B gets no press, release or click from it');
+
+  // 10. Ask Izuki from Remote: to the PC on screen, with that PC's own pass and how long the phone waits.
+  choose(B);
+  await settle();
+  box('[data-ask]').value = 'tidy my downloads';
+  const asked = calls.length;
+  box('[data-asksend]').onclick();
+  await settle();
+  const talk = calls.slice(asked).filter((c) => c.url.endsWith('talk'));
+  assert.equal(talk.length, 1, 'one request');
+  assert.equal(talk[0].url, B + 'talk', 'to the PC on screen');
+  assert.equal(talk[0].headers.Authorization, 'Bearer pass-b', 'with this PC\'s pass, so a late answer goes to this phone only');
+  assert.equal(talk[0].body.text, 'tidy my downloads');
+  assert.equal(talk[0].body.waits, 90000, 'the PC knows the phone waits 90 s, not its 30 s default');
 
   console.log('remotesession: ok');
   process.exit(0);
