@@ -1,6 +1,6 @@
 // Keeps Izuki's phone app opening instantly, even on a bad connection.
 // Only the app itself is cached — never a conversation or an AI reply.
-const CACHE = "izuki-phone-v174";
+const CACHE = "izuki-phone-v175";
 const SHELL = ["./", "index.html", "native.js", "readiness.js", "voicematch.js", "pairing.js", "orb.js", "pillars.js", "edge-glow.js", "apps.js", "drive.js", "autopilot.js", "agent.js", "pilot.js", "pilot.css", "cockpit.js", "cockpit.css", "remote.js", "touchgrass.js", "lecture.js", "../shared/bugs.js", "water-orb.js", "orb-motion.js", "orb-materials.js", "glass-orb.js", "toon.js", "speech.js", "tv.js", "tv.css", "vr.js", "companion.css", "platform.css", "android-glass.css", "izuki-os.css", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-512-maskable.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -47,7 +47,8 @@ self.addEventListener("push", (e) => {
     renotify: m.tag === "approval",
     icon: "icon-192.png",
     badge: "icon-192.png",
-    data: { open: "./#touch" },
+    // A late answer opens that answer (index.html #late=); anything else, PC Missions.
+    data: { open: /^\.\/#late=pc-job-\d+\.[0-9a-f]{32}$/.test(m.open || "") ? m.open : "./#touch" },
   }));
 });
 
@@ -60,7 +61,8 @@ self.addEventListener("notificationclick", (e) => {
     for (const w of wins) {
       if (new URL(w.url).pathname === new URL(target).pathname) {
         await w.focus();
-        w.postMessage({ type: "open-touch" });
+        const hash = new URL(target).hash;
+        w.postMessage(hash.startsWith("#late=") ? { type: "open-late", tag: hash.slice(6) } : { type: "open-touch" });
         return;
       }
     }
