@@ -120,6 +120,20 @@ fn noted_in_list(device: &str) {
     *last = Some((device.to_string(), std::time::Instant::now()));
 }
 
+/// Why a password from the phone wasn't typed.
+pub const SECRET_NOT_TYPED: &str = "I didn't type your password: the box with the keyboard on your PC isn't a password box I can confirm. Tap the password box in the live view first, or type it on the PC yourself.";
+
+/// A password is one line: Enter or Tab in it would act on the form.
+fn secret_ok(text: &str) -> Result<()> {
+    if text.chars().count() > 2000 {
+        bail!("I didn't type your password: it's longer than 2,000 characters, and a shortened one would be the wrong password.");
+    }
+    if text.contains(['\n', '\r', '\t']) {
+        bail!("I didn't type your password: it has a line break or tab in it. Type it without, then press Enter with the keys below.");
+    }
+    Ok(())
+}
+
 /// One thing from the phone: `{ "op": "move", "dx": 12, "dy": -4 }`, and so on.
 pub fn run(req: &Value, device: &str) -> Result<Value> {
     allowed()?;
@@ -191,8 +205,22 @@ pub fn run(req: &Value, device: &str) -> Result<Value> {
             Ok(json!({ "ok": true }))
         }
         "type" => {
-            let text: String = req["text"].as_str().unwrap_or("").chars().take(2000).collect();
-            if !text.is_empty() {
+            let sent = req["text"].as_str().unwrap_or("");
+            // A password is checked whole, never clipped: a shortened one
+            // would be set and reported as typed.
+            if req["secret"].as_bool().unwrap_or(false) {
+                secret_ok(sent)?;
+            }
+            let text: String = sent.chars().take(2000).collect();
+            if text.is_empty() {
+                return Ok(json!({ "ok": true }));
+            }
+            // A password goes only into the box the PC itself reports as a
+            // password box, set on that very box (no keystrokes that a focus
+            // change could send elsewhere, no clipboard). Unsure: not at all.
+            if req["secret"].as_bool().unwrap_or(false) {
+                crate::uia::set_focused_password(&text).map_err(|_| anyhow!("{SECRET_NOT_TYPED}"))?;
+            } else {
                 crate::automation::type_text(&text)?;
             }
             Ok(json!({ "ok": true }))
@@ -454,6 +482,18 @@ fn cursor() -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_password_with_enter_or_tab_in_it_is_never_typed() {
+        assert!(secret_ok("correct horse battery").is_ok());
+        assert!(secret_ok(&"x".repeat(2000)).is_ok());
+        assert!(secret_ok(&format!("{}\n", "x".repeat(2000))).is_err(), "a line break past the cut is still seen");
+        assert!(secret_ok(&"x".repeat(2001)).is_err(), "never clipped to fit");
+        for bad in ["pass\nword", "pass\rword", "pass\tword"] {
+            assert!(secret_ok(bad).is_err(), "{bad:?}");
+        }
+        assert!(SECRET_NOT_TYPED.contains("didn't type"));
+    }
 
     /// The real live view, read like the phone reads it: how many pictures
     /// arrive in 3 seconds (the PC changes enough — a clock — or every 3 s

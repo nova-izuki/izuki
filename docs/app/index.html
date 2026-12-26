@@ -1343,14 +1343,14 @@
   const $ = (id) => document.getElementById(id);
   // The phone as a remote for the PC (remote.js), through the linked PC's private link.
   document.getElementById("go-remote")?.addEventListener("click", () => {
-    if (pc) window.IzukiRemote?.open(pc, { pass: store.get("pcPass", ""), savePass: (p) => store.set("pcPass", p) });
+    if (pc) window.IzukiRemote?.open(pc, { pass: pcPass(), savePass: savePcPass });
     else alert("Link this phone to your PC first: on the PC, Izuki → Settings → Phone → Call Izuki from your phone, then scan the QR code.");
   });
   // 🌱 PC Missions (touchgrass.js): missions and approvals for the linked PC.
   const openTouch = (team, chat) => {
     if (!pc) return alert("Link this phone to your PC first: on the PC, Izuki → Settings → Phone → Call Izuki from your phone, then scan the QR code.");
-    const remote = () => window.IzukiRemote?.open(pc, { pass: store.get("pcPass", ""), savePass: (p) => store.set("pcPass", p) });
-    window.IzukiTouch?.open(pc, { pass: store.get("pcPass", ""), onPair: remote, team: team === true, chat: chat === true, speak: (t) => speak(t, null, true) });
+    const remote = () => window.IzukiRemote?.open(pc, { pass: pcPass(), savePass: savePcPass });
+    window.IzukiTouch?.open(pc, { pass: pcPass(), onPair: remote, team: team === true, chat: chat === true, speak: (t) => speak(t, null, true) });
   };
   document.getElementById("go-touch")?.addEventListener("click", () => openTouch());
   // 👥 The team room lives in PC Missions (touchgrass.js); this opens it there.
@@ -1363,7 +1363,47 @@
   });
   // A tapped notification opens PC Missions (#touch, or a message from the worker).
   if (location.hash === "#touch") setTimeout(openTouch, 300);
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open-touch") openTouch(); });
+  // A late answer's notification: the whole answer, from the PC that kept it
+  // for this phone's pairing (the notice itself holds 300 characters). The
+  // notice names that pairing by a hash of its pass (webpush.rs pair_id), so
+  // the answer is asked of the PC that sent it, even after a switch.
+  const pairId = async (pass) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pass)))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+  let lateSeq = 0;
+  async function openLate(ref) {
+    const m = /^(pc-job-\d+)\.([0-9a-f]{32})$/.exec(ref);
+    if (!m) return openTouch();
+    const seq = ++lateSeq, [, tag, id] = m;
+    let others = [];
+    try { others = JSON.parse(localStorage.getItem("izuki.remotePcs") || "[]") || []; } catch {}
+    let from = null;
+    for (const p of [{ link: pc, pass: pcPass() }, ...others]) if (p?.link && p.pass && (await pairId(p.pass)) === id) { from = p; break; }
+    // A newer notice was opened meanwhile: only that one shows.
+    if (seq !== lateSeq) return;
+    // Only what's known: this phone no longer holds that pairing (the PC may still allow it).
+    if (!from) return bubble("izuki", "This phone no longer has the pairing for the PC that sent that answer, so it can't be opened here. Open Izuki on that PC to see it, or pair this phone with it again.", { error: true });
+    const base = from.link.endsWith("/") ? from.link : from.link + "/";
+    let r = null, v = {};
+    try {
+      r = await fetch(base + "late?tag=" + encodeURIComponent(tag), { headers: { Authorization: "Bearer " + from.pass }, signal: AbortSignal.timeout(10000) });
+      v = await r.json().catch(() => ({}));
+    } catch {}
+    if (seq !== lateSeq) return;
+    if (r?.ok && v.text) {
+      // Said which PC it's from when that isn't the one this chat is linked to now.
+      const text = pcKey(from.link) === pcKey(pc) ? v.text : `From ${from.name || "another PC"}: ${v.text}`;
+      history.push({ role: "model", text });
+      saveAll();
+      return bubble("izuki", text);
+    }
+    if (r?.status === 401) return bubble("izuki", "This phone isn't allowed on that PC any more, so its answer can't be opened here. Pair it again in Settings.", { error: true });
+    if (r?.status === 404) return bubble("izuki", "That answer isn't kept on your PC any more (it keeps the last 20 for a week).", { error: true });
+    bubble("izuki", "Can't reach the PC that has that answer right now. Try again once it's on.", { error: true });
+  }
+  if (location.hash.startsWith("#late=")) setTimeout(() => openLate(decodeURIComponent(location.hash.slice(6))), 300);
+  navigator.serviceWorker?.addEventListener("message", (e) => {
+    if (e.data?.type === "open-late") openLate(String(e.data.tag || ""));
+    else if (e.data?.type === "open-touch") openTouch();
+  });
   /** Report a problem to Izuki's bug catcher (../shared/bugs.js). */
   const bug = (message, extra) => { try { window.izukiBugs?.report(message, extra); } catch {} };
   /** Note what just happened, to go with a later report. */
@@ -1565,6 +1605,18 @@
   /** Can Izuki turn a recording into words (Gemini hears it; Groq's Whisper does too)? */
   const canHear = () => !!key || !!brainKeys.groq;
   let pc = store.get("pc", "");
+  // The PC's pass belongs to the exact PC link that gave it: switching to
+  // another link (typed, pasted or scanned) never sends it there.
+  const pcKey = (link) => String(link || "").trim().replace(/\/+$/, "");
+  if (store.get("pcPass", "") && !store.get("pcPassFor", "") && pc) store.set("pcPassFor", pcKey(pc));
+  const pcPass = () => (pc && store.get("pcPassFor", "") === pcKey(pc) ? store.get("pcPass", "") : "");
+  // `link`: the PC the pass came from, fixed when it was asked. Kept as this
+  // phone's main pass only while that is still the linked PC.
+  const savePcPass = (p, link) => {
+    if (!link || pcKey(link) !== pcKey(pc)) return;
+    store.set("pcPass", p);
+    store.set("pcPassFor", pcKey(link));
+  };
   let thinkPc = store.get("thinkPc", false);
   let history = store.get("history", []);   // [{role:"user"|"model", text}]
   // Home is a real place, not merely an empty conversation. A user can
@@ -3660,15 +3712,21 @@
    * questions are handled here, and only an "on my PC" request tries again. */
   let pcAway = 0;
   /** Ask the linked PC (its Call Izuki page) — never waiting forever. */
-  async function askPc(said) {
+  /** The phone chat before the newest message, for the PC (call.rs /talk "context"): "do it on my PC" then knows what "it" is. */
+  const chatBefore = (h) => h.slice(0, -1).slice(-6).map((t) => ({ role: t.role === "user" ? "user" : "model", text: String(t.text || "").slice(0, 1500) }));
+  async function askPc(said, context) {
     const base = pc.endsWith("/") ? pc : pc + "/";
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), wantsWebRead(said) ? 90000 : 30000);
+    const waits = wantsWebRead(said) ? 90000 : 30000;
+    let late = false;
+    const timer = setTimeout(() => { late = true; controller.abort(); }, waits);
     const outer = requestAbort;
     const off = () => controller.abort();
     outer?.signal.addEventListener("abort", off, { once: true });
     try {
-      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: said }), signal: controller.signal });
+      // The pairing pass says which phone asked, so a late answer is pushed to this phone only.
+      const pass = pcPass();
+      const r = await fetch(base + "talk", { method: "POST", headers: { "Content-Type": "application/json", ...(pass ? { Authorization: "Bearer " + pass } : {}) }, body: JSON.stringify(context?.length ? { text: said, context, waits } : { text: said, waits }), signal: controller.signal });
       if (!r.ok) throw new Error("pc");
       pcAway = 0;
       // Awaited here, so the deadline and Stop still cover reading the answer.
@@ -3676,6 +3734,14 @@
     } catch (e) {
       // Never reached it at all (blocked, or no answer): not the PC's fault.
       // Stopped by the person or the deadline: that isn't the PC being away.
+      if (outer?.signal.aborted) throw new Error("stopped");
+      // Out of time, but the PC still answers: it's working on it, not away.
+      // Stop still counts while the PC is asked (and after it answers).
+      const health = outer && AbortSignal.any ? AbortSignal.any([outer.signal, AbortSignal.timeout(4000)]) : AbortSignal.timeout(4000);
+      if (late && await fetch(base + "health", { signal: health }).then((h) => h.ok, () => false)) {
+        if (outer?.signal.aborted) throw new Error("stopped");
+        throw new Error("still");
+      }
       if (outer?.signal.aborted) throw new Error("stopped");
       if (e instanceof TypeError || e?.name === "AbortError") { pcAway = Date.now() + 3 * 60_000; throw new Error("unreachable"); }
       throw e;
@@ -3785,6 +3851,8 @@
     if (wantsReminder(said) || wantsWebRead(said) || wantsAccount(said) || wantsPcStyle(said)) return false;
     return wantsPhoneJob(said);
   }
+  // "Do it for me on my PC", "set it up on my computer": a job for the PC, never left to the model's tag.
+  const PC_DO_IT = /\b(?:do|handle|finish|fill|take care of|go ahead|work on|continue|try|set (?:it|that|this|them|everything) up|sort (?:it|that|this) out)\b/i;
   const requestLane = (said, haveApps, havePc) => {
     // A web read uses the backend, with no mouse/device-control ambiguity.
     if (wantsWebRead(said)) return havePc ? "pc" : "web-unavailable";
@@ -3795,6 +3863,8 @@
     // A window placement names an app ("maximize Discord") but is about the
     // PC's screen, not the Discord account: it goes to the PC first.
     if (havePc && wantsPcStyle(said)) return "pc";
+    // "Finish the Gmail draft on my PC": the PC was named, so the PC does it.
+    if (havePc && pcTarget(said) && PC_DO_IT.test(said)) return "pc";
     if (wantsAccount(said)) return haveApps ? "apps" : havePc ? "pc" : "chat";
     return havePc && wantsPc(said) ? pcTarget(said) ? "pc" : "clarify" : "chat";
   };
@@ -3808,7 +3878,7 @@
    */
   async function viaPc(said, out, opts = {}) {
     try {
-      const v = await askPc(said);
+      const v = await askPc(said, opts.context);
       const text = String(v?.text || "").trim();
       if (!text) {
         // Never dress an empty answer up as "Done." — nothing happened.
@@ -3828,11 +3898,20 @@
         a.textContent = "Connect " + name;
         return a;
       });
+      // Stopped at a sign-in: you sign in from here, through the Remote, and it carries on.
+      if (v.sign_in === true || SIGN_IN_NEEDED.test(text)) chips.push(signInChip(said));
       out.remove();
       bubble("izuki", text, { chips, meta: opts.meta });
       return text;
     } catch (e) {
       if (e?.message === "stopped") { out.remove(); throw e; }
+      if (e?.message === "still") {
+        // Permission alone doesn't mean the PC has this phone's subscription: no promise.
+        const told = "Your PC is still working on that. With 🔔 notifications on for this phone, you'll get a buzz when it's done.";
+        out.remove();
+        bubble("izuki", told);
+        return told;
+      }
       const text = e?.message === "unreachable"
         ? "I can't reach your PC from this network — school and work Wi-Fi often block the link to it. Switch this phone to mobile data for PC tasks; everything else I can do right here."
         : "I couldn't reach your PC — is it on, with Izuki open? The link also changes when Izuki restarts, so paste the new one in Settings.";
@@ -3840,6 +3919,27 @@
       bubble("izuki", text, { error: true });
       return text;
     }
+  }
+
+  // The PC stopped at a sign-in (viaPc): you sign in from here, through the Remote.
+  const SIGN_IN_NEEDED = /\b(?:needs? (?:you to )?(?:sign|log) ?in|(?:sign|log) ?in first|(?:sign|log) in (?:there|yourself|on (?:the|your) PC)|your password|password box)\b/i;
+  function signInChip(said) {
+    const b = document.createElement("button");
+    b.className = "chip primary";
+    b.textContent = "🔑 Sign in from here";
+    b.onclick = () => window.IzukiRemote?.open(pc, {
+      pass: pcPass(),
+      savePass: savePcPass,
+      // Never re-sent on its own: the job may have moved on, or another PC may
+      // be picked now. The request comes back to the box for you to send.
+      signIn: () => {
+        text.value = `I've signed in on my PC. Continue: ${said}`;
+        text.dispatchEvent(new Event("input", { bubbles: true }));
+        text.focus();
+        setStatus("Signed in — check the request, then tap Send to carry on.");
+      },
+    });
+    return b;
   }
 
   // ------------------------------------------------------------ attachments
@@ -4498,7 +4598,7 @@
           out.remove();
           bubble("izuki", reply, { chips });
         } else {
-          reply = await viaPc(said, out);
+          reply = await viaPc(said, out, { context: chatBefore(history) });
         }
         history.push({ role: "model", text: reply });
         saveAll();
@@ -4534,7 +4634,7 @@
         if (pcTarget(said) && !phoneTarget(said) && pc) {
           out.textContent = "On it — asking your PC…";
           stage("Working on your PC…");
-          reply = await viaPc(said, out);
+          reply = await viaPc(said, out, { context: chatBefore(history) });
         } else {
           reply = "Which device should I use — your phone or your PC? Please include the device with your request.";
           out.textContent = reply;
@@ -8133,17 +8233,26 @@
     const code = String(1000 + Math.floor(Math.random() * 9000));
     out.className = "note";
     out.textContent = `A box is popping up on your PC — check it shows ${code}, then press Yes.`;
+    // Switched PCs while the box was up: the answer is the old PC's, so none of it is used.
+    const switched = () => {
+      if (pcKey(pc) === pcKey(base)) return false;
+      out.className = "note";
+      out.textContent = "You switched PCs while this was waiting, so nothing was copied. Try again on this PC.";
+      return true;
+    };
     try {
       const r = await fetch(base + "link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: isIOS ? "iPhone" : "Android phone", kind: "phone", code }) });
       const v = await r.json();
+      if (switched()) return;
       if (!v.ok) throw new Error(v.error || "The PC didn't allow it.");
       window.IzukiCore?.applySetup(v.setup);
       // The PC's pass for this phone (Remote uses it: only allowed phones can control the PC).
-      if (v.token) store.set("pcPass", v.token);
+      if (v.token) savePcPass(v.token, base);
       out.className = "ok";
       out.textContent = "Done — this phone has your setup now.";
       try { $("composio").value = window.izukiApps?.key() || ""; } catch {}
     } catch (e) {
+      if (switched()) return;
       out.className = "bad";
       out.textContent = e instanceof TypeError ? "I couldn't reach your PC — is Izuki open there?" : String(e.message || e);
     }
