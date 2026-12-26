@@ -17,6 +17,11 @@
   let root = null, base = "", live = true, shotTimer = 0, shotUrl = "", inFlight = false;
   let pass = "", savePass = () => {}, streamCtl = null, statusTimer = 0, quality = "balanced";
   let seen = { frames: 0, at: performance.now(), fps: 0 };
+  // One session per PC view: every open, close and switch starts a new one.
+  // An answer from an older session is dropped (no screen change, no next
+  // step), and no tap-to-click or sign-in typing goes out before this
+  // session's own first picture.
+  let session = 0, fresh = false;
   const QUALITY = {
     saver: { w: 640, fps: 3, q: 45, label: "Data saver" },
     balanced: { w: 960, fps: 6, q: 55, label: "Balanced" },
@@ -114,6 +119,7 @@
       savePcs(pcs().map((x) => (x.link === link ? { ...x, pass: p } : x)));
     };
     if (!root) build();
+    newSession();
     fillPcs();
     root.hidden = false;
     $(".signin").hidden = !signedIn;
@@ -129,8 +135,8 @@
     releaseDrag();
     if (!root) return;
     root.hidden = true;
-    // A sign-in typed but never sent doesn't stay in the closed Remote.
-    root.querySelectorAll("[data-user], [data-secret]").forEach((box) => { box.value = ""; });
+    // Nothing typed, and no picture, stays in the closed Remote.
+    newSession();
     clearTimeout(shotTimer);
     clearTimeout(statusTimer);
     stopStream();
@@ -187,13 +193,16 @@
   }
 
   async function send(body) {
+    const at = session;
     try {
       const r = await fetch(base + "remote", { signal: within(10000), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
       const v = await r.json();
+      if (at !== session) return { ok: false, stale: true };
       if (!v.ok) explain(v.error);
       else if ($(".note").textContent.startsWith("Turn on") || $(".note").textContent.startsWith("Can't reach")) say("");
       return v;
     } catch {
+      if (at !== session) return { ok: false, stale: true };
       say("Can't reach your PC — is Izuki open with the phone link on?");
       return { ok: false };
     }
@@ -225,6 +234,7 @@
     img.onload = () => old && URL.revokeObjectURL(old);
     img.src = url;
     shotUrl = url;
+    fresh = true;
     $(".shot .wait").hidden = true;
     seen.frames++;
     const now = performance.now();
@@ -248,6 +258,7 @@
     clearTimeout(shotTimer);
     stopStream();
     if (!root || root.hidden || !live || !pass) return;
+    const at = session;
     const q = QUALITY[quality];
     const ctl = new AbortController();
     streamCtl = ctl;
@@ -255,11 +266,12 @@
     try {
       r = await fetch(`${base}remote/stream?w=${q.w}&fps=${q.fps}&q=${q.q}`, { headers: auth(), signal: ctl.signal, cache: "no-store" });
     } catch {
-      if (ctl.signal.aborted) return;
+      if (ctl.signal.aborted || at !== session) return;
       say("Can't reach your PC — is Izuki open with the phone link on?");
       shotTimer = setTimeout(refresh, 3000);
       return;
     }
+    if (at !== session) return;
     if (r.status === 401) return explain((await r.json().catch(() => ({}))).error || "pair");
     if (r.status === 404 || !r.body) return poll();
     if (!r.ok) {
@@ -286,6 +298,7 @@
           if (!m) { buf = buf.subarray(end + 4); continue; }
           const len = Number(m[1]);
           if (buf.length < end + 4 + len) break;
+          if (at !== session) return;
           show(buf.slice(end + 4, end + 4 + len));
           buf = buf.subarray(end + 4 + len);
         }
@@ -293,39 +306,47 @@
     } catch {
       /* stopped, or the connection dropped */
     }
-    if (!ctl.signal.aborted && root && !root.hidden && live) shotTimer = setTimeout(refresh, 1500);
+    if (!ctl.signal.aborted && at === session && root && !root.hidden && live) shotTimer = setTimeout(refresh, 1500);
   }
 
   // An older PC with no live stream: a picture every 1.5 s, as before.
   async function poll() {
     clearTimeout(shotTimer);
     if (!root || root.hidden || !live) return;
+    const at = session;
     try {
       const w = Math.min(1280, Math.round(innerWidth * (devicePixelRatio || 1)));
       const r = await fetch(base + "remote/screen?w=" + w, { signal: within(10000), cache: "no-store", headers: auth() });
-      if (r.ok) {
-        const blob = await r.blob();
+      const blob = r.ok ? await r.blob() : null;
+      // Another PC (or Remote closed) since: this picture is dropped, and so is its next poll.
+      if (at !== session) return;
+      if (blob) {
         const url = URL.createObjectURL(blob);
         $(".shot img").src = url;
         $(".shot .wait").hidden = true;
         if (shotUrl) URL.revokeObjectURL(shotUrl);
         shotUrl = url;
+        fresh = true;
       } else explain((await r.text()).trim());
     } catch {
+      if (at !== session) return;
       say("Can't reach your PC — is Izuki open with the phone link on?");
     }
     shotTimer = setTimeout(poll, 1500);
   }
 
   // A terminal command may rightly run for minutes (the PC sets no deadline): no limit for it.
+  // null: the answer came from an older session (another PC); its caller drops it.
   async function post(path, body) {
+    const at = session;
     try {
       const r = await fetch(base + path, { signal: path === "remote/term" ? undefined : within(15000), method: "POST", headers: { "Content-Type": "application/json", ...auth() }, body: JSON.stringify(body) });
       const v = await r.json();
+      if (at !== session) return null;
       if (r.status === 401 || v.error === "pair") explain("pair");
       return v;
     } catch {
-      return { ok: false, error: "Can't reach your PC." };
+      return at !== session ? null : { ok: false, error: "Can't reach your PC." };
     }
   }
 
@@ -339,6 +360,21 @@
 
   const TYPE_BOXES = ["[data-typing]", "[data-user]", "[data-secret]"];
 
+  function newSession() {
+    session++;
+    fresh = false;
+    stopStream();
+    clearTimeout(shotTimer);
+    for (const box of TYPE_BOXES) { const el = $(box); if (el) el.value = ""; }
+    // The last PC's picture goes at once: a tap is never aimed at it.
+    const img = $(".shot img");
+    if (img) img.src = "";
+    if (shotUrl) URL.revokeObjectURL(shotUrl);
+    shotUrl = "";
+    const wait = $(".shot .wait");
+    if (wait) wait.hidden = false;
+  }
+
   function switchTo(link) {
     const p = pcs().find((x) => x.link === link);
     if (!p) return fillPcs();
@@ -349,7 +385,7 @@
     say("");
     filePath = "";
     // Words, a username or a password typed for the last PC never go to this one.
-    for (const box of TYPE_BOXES) { const el = $(box); if (el) el.value = ""; }
+    newSession();
     if (!pass) return showPair("This PC hasn't allowed this phone yet.");
     $(".pair").hidden = true;
     showTab(tab);
@@ -374,8 +410,10 @@
     const box = $(".files");
     if (!path) {
       try {
+        const at = session;
         const r = await fetch(base + "remote/files/roots", { signal: within(15000), headers: auth() });
         const v = await r.json();
+        if (at !== session) return;
         if (r.status === 401) return explain("pair");
         filePath = "";
         root.dataset.up = "";
@@ -412,6 +450,7 @@
       const name = prompt("New name:", now);
       if (!name || name === now) return;
       const v = await post("remote/files/rename", { path: decodeURIComponent(b.dataset.ren), name });
+      if (!v) return;
       if (v.ok === false) return say(v.error);
       listFiles(filePath);
     }));
@@ -441,8 +480,10 @@
     clearTimeout(statusTimer);
     if (!root || root.hidden || !pass) return;
     try {
+      const at = session;
       const r = await fetch(base + "remote/status", { signal: within(10000), headers: auth(), cache: "no-store" });
       const v = await r.json();
+      if (at !== session) return;
       if (v.ok === false) {
         if (v.error === "pair") return explain("pair");
       } else {
@@ -529,6 +570,7 @@
       const name = prompt("New folder name:");
       if (!name || !filePath) return;
       const v = await post("remote/files/mkdir", { dir: filePath, name });
+      if (!v) return;
       if (v.ok === false) return say(v.error);
       listFiles(filePath);
     };
@@ -554,6 +596,8 @@
       const out = $(".term");
       if (!confirmed) out.textContent += `\n> ${cmd}\n`;
       const v = await post("remote/term", { cmd, confirmed });
+      // Asked on another PC: never confirmed here and run on this one.
+      if (!v) return;
       if (v.ok === false) out.textContent += (v.error === "terminal_off" ? "The terminal is off. Turn on “Let my phone use the terminal” on your PC (Settings → Phone)." : "Error: " + v.error) + "\n";
       else if (v.needs_ok) {
         if (confirm(`This could change things on your PC:\n\n${cmd}\n\nRun it?`)) return runCmd(true, cmd);
@@ -608,13 +652,15 @@
     for (const [box, button, secret] of [["[data-typing]", "[data-send]", false], ["[data-user]", "[data-usersend]", false], ["[data-secret]", "[data-secretsend]", true]]) {
       const input = $(box);
       // The PC these words were typed for: they go to that PC only.
-      let typedFor = base;
-      input.addEventListener("input", () => { typedFor = base; });
+      let typedFor = session;
+      input.addEventListener("input", () => { typedFor = session; });
       const typeIt = () => {
         const text = input.value;
         if (!text) return;
+        // A username or password waits for this PC's own picture first.
+        if (box !== "[data-typing]" && !fresh) return say("Wait for this PC's screen to show, then press Type.");
         input.value = "";
-        if (typedFor !== base) return say("That was typed while another PC was open, so it wasn't sent. Type it again for this PC.");
+        if (typedFor !== session) return say("That was typed while another PC was open, so it wasn't sent. Type it again for this PC.");
         void send(secret ? { op: "type", text, secret } : { op: "type", text });
       };
       $(button).onclick = typeIt;
@@ -638,8 +684,11 @@
       const nx = (e.clientX - box.left - (box.width - w) / 2) / w;
       const ny = (e.clientY - box.top - (box.height - h) / 2) / h;
       if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return;
+      // Only on this PC's own picture; and a point answered after a switch never becomes a click.
+      if (!fresh) return;
+      const at = session;
       // Click only where the pointer really went: never at its old spot after a failed move.
-      void send({ op: "point", nx, ny }).then((v) => v.ok && send({ op: "click", button: "left" }));
+      void send({ op: "point", nx, ny }).then((v) => v.ok && at === session && send({ op: "click", button: "left" }));
     });
 
     // The trackpad.

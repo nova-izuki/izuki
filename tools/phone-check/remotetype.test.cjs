@@ -31,13 +31,14 @@ const created = [];
 const sent = [];
 const ctx = {
   console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, AbortController, URL, URLSearchParams,
-  performance: { now: () => 0 }, navigator: { userAgent: 'iPhone' },
+  performance: { now: () => 0 }, navigator: { userAgent: 'iPhone' }, innerWidth: 400, devicePixelRatio: 2,
   localStorage: { getItem: (k) => stored[k] ?? null, setItem: (k, v) => { stored[k] = String(v); } },
   document: { createElement: () => { const e = el(); created.push(e); return e; }, head: el(), body: el(), addEventListener() {}, visibilityState: 'visible' },
   requestAnimationFrame: () => 0, matchMedia: () => ({ matches: false, addEventListener() {} }),
   fetch: (url, opts = {}) => {
     if (url.endsWith('/remote')) sent.push({ url, body: JSON.parse(opts.body || '{}') });
-    return Promise.resolve({ ok: true, json: async () => ({ ok: true }), blob: async () => ({}), headers: { get: () => null } });
+    // No live stream here: the older picture-by-picture view, with a real picture.
+    return Promise.resolve({ ok: true, status: 200, body: null, json: async () => ({ ok: true }), blob: async () => new Blob(['jpeg']), text: async () => '', headers: { get: () => null } });
   },
 };
 ctx.window = ctx;
@@ -54,6 +55,8 @@ vm.runInContext(src, ctx);
   const choose = (link) => root.children['[data-pc]'].onchange({ target: { value: link } });
   const typed = () => sent.filter((c) => c.body.op === 'type');
 
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  await settle(); // A's first picture
   // Typed for A, sent while A is open: it goes to A.
   type('[data-user]', 'sam@example.test');
   box('[data-usersend]').onclick();
@@ -80,7 +83,8 @@ vm.runInContext(src, ctx);
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(!typed().some((c) => c.url.startsWith('https://relay.test/b/')), 'a value typed for A, still in the box on B, is refused');
 
-  // Typed for B while B is open: it goes to B.
+  // Typed for B while B is open (after B's own picture): it goes to B.
+  await settle();
   type('[data-typing]', 'hello B');
   box('[data-send]').onclick();
   await new Promise((r) => setTimeout(r, 10));
