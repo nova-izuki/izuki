@@ -125,6 +125,8 @@ mod fix_qa;
 mod action_graph;
 #[cfg(all(test, windows))]
 mod effect_ledger;
+#[cfg(all(test, windows))]
+mod reflex_restart_tests;
 pub mod touch;
 pub mod vitals;
 pub mod dawctl;
