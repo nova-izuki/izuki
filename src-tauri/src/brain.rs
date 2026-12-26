@@ -2999,6 +2999,29 @@ fn todo_line(todo: &[(String, bool)]) -> String {
 /// The snag left when Izuki waited ten minutes for you to come back to its tab.
 const TAB_WAIT_OVER: &str = "tab_wait_over: you stayed on another tab";
 
+/// The same failure again, often enough that trying on is a loop: three
+/// times, or twice for a step only the mouse could do in Background mode.
+/// seen: every failure of this task so far, this one included.
+fn stuck(why: &str, seen: &[String]) -> bool {
+    let times = seen.iter().filter(|s| s.as_str() == why).count();
+    times >= 3 || (why == BACKGROUND_ONLY && times >= 2)
+}
+
+/// What the person is told when the same way keeps failing (stopped early).
+fn stuck_summary(why: &str) -> String {
+    if why == BACKGROUND_ONLY {
+        return "This step needs your mouse or keyboard, and Background mode leaves those alone, so I've stopped instead of trying again. Switch to Automatic or Focus (Settings → While it works) and say “keep going”.".into();
+    }
+    let plain = why.split_once(": ").map_or(why, |(_, rest)| rest);
+    format!("I tried that three times and it didn't work ({plain}), so I've stopped rather than keep trying the same way. Tell me how to continue, or say “keep going” to try again.")
+}
+
+/// A step that needed the mouse or keys, in Background mode: never taken.
+const BACKGROUND_ONLY: &str = "background: that step needs the real mouse or keyboard, and Background mode never \
+    touches the person's cursor, keys or active window. Do it another way that needs neither: press the control by \
+    its name, act in the web page itself, or open it in Izuki's own browser. If there is no such way, stop and tell \
+    the person this step needs Focus mode (Settings: While it works).";
+
 /// How long the chosen brain gets before a backup is asked as well.
 // Every hedge is an extra request against a free quota; 2 s fired a second
 // (and third) brain on nearly every look and burned through the daily
@@ -3572,6 +3595,68 @@ thread_local! {
     /// until the next fresh look (two "Send" steps in one plan must not both
     /// press), then forgotten so the next item's Delete can be pressed.
     static FINAL_CONFIRMED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// A step that changes things was sent in this task, but what it did is
+    /// unknown (unconfirmed, or typing that landed wrong). From then on
+    /// nothing more that changes anything is sent in this task, by any
+    /// route and however the model names it: the same control can come back
+    /// under another kind of click, another label or no label at all. Only
+    /// the person's own words, a new request, clear it.
+    static UNSURE_SENT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// How a step held back by an unknown earlier result starts.
+const UNSURE_REPEAT: &str = "unsure_repeat:";
+
+/// Izuki's last word when a task ends with such a step unresolved.
+const UNSURE_STOPPED: &str = "I did a step but couldn't tell what it did, so I've stopped before doing anything else that could repeat or undo it. Check whether it went through, then tell me in your own words what to do next (for example \"it went through, now …\" or \"it didn't, try it again\").";
+
+/// Steps that change something in an app or on the PC. Looking, scrolling
+/// and Izuki's own on-screen pointing and drawing don't.
+fn changes_things(action: Intent) -> bool {
+    !matches!(action, Intent::Watch | Intent::Scroll | Intent::Hover | Intent::Point | Intent::Draw | Intent::Stroke)
+}
+
+/// A failure that came after the step was sent, so it may have acted.
+fn uncertain_dispatch(why: &str) -> bool {
+    why.starts_with(crate::ext::UNCONFIRMED) || why.starts_with("typed_mismatch:")
+}
+
+/// Strict Background: no recovery may use the person's keys, mouse or active
+/// window, or whatever app is in front (closing a popup with Esc, a rescue
+/// press by name, putting a window back in front, a click by words).
+fn front_fallbacks_allowed() -> bool {
+    !crate::automation::background_mode()
+}
+
+/// Remember the first step whose result is unknown.
+fn note_unsure(step: &ActionStep) {
+    if changes_things(step.action) {
+        UNSURE_SENT.with(|u| {
+            u.borrow_mut().get_or_insert_with(|| match step.snapped_to.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+                Some(name) => format!("{} “{name}”", describe_step(step)),
+                None => describe_step(step),
+            });
+        });
+    }
+}
+
+/// A resumed task whose saved steps include one that may have happened
+/// starts held, like the run that stopped after it.
+fn hold_after_unsure(done: &[String]) {
+    if let Some(what) = done.iter().find_map(|l| l.strip_prefix(MAYBE_DONE)) {
+        UNSURE_SENT.with(|u| *u.borrow_mut() = Some(what.chars().take(200).collect()));
+    }
+}
+
+/// The step whose unknown result holds everything else back, if any.
+fn unsure_sent() -> Option<String> {
+    UNSURE_SENT.with(|u| u.borrow().clone())
+}
+
+/// Why `action` may not be sent now (`None`: it may).
+fn held_by_unsure(action: Intent) -> Option<String> {
+    let what = unsure_sent().filter(|_| changes_things(action))?;
+    Some(format!("{UNSURE_REPEAT} “{what}” was sent but it isn't known what it did, so nothing more is done until the person says what happened"))
 }
 
 /// Start a new task with no stale re-plan signal or final-action memory.
@@ -3580,6 +3665,7 @@ fn clear_replan_state() {
     STEP_REPLAN.with(|f| f.set(false));
     FINAL_TRIED.with(|f| f.borrow_mut().clear());
     FINAL_CONFIRMED.with(|f| f.borrow_mut().clear());
+    UNSURE_SENT.with(|u| *u.borrow_mut() = None);
 }
 
 /// Ask the task loop for a fresh look after a failed step.
@@ -4059,6 +4145,12 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         request_step_replan();
                         return false;
                     }
+                    // An earlier step's result is unknown: nothing more that
+                    // changes things is sent, whatever this step is called.
+                    if let Some(why) = held_by_unsure(step.action) {
+                        *STEP_SNAG.lock() = Some(why);
+                        return false;
+                    }
                     // A double-click on Send, Pay or Delete is two presses.
                     if step.action == Intent::DoubleClick {
                         if let Some(attempt) = final_tried_key(step) {
@@ -4150,6 +4242,16 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             request_step_replan();
                             return false;
                         }
+                        // Background mode: maximising, restoring or minimising a
+                        // window can bring it forward or rearrange the person's
+                        // screen, so it's never done there, by any route.
+                        if let Some(why) = background_window_button(crate::automation::background_mode(), which) {
+                            eprintln!("[agent] {why}");
+                            if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
+                            *STEP_SNAG.lock() = Some(why);
+                            request_step_replan();
+                            return false;
+                        }
                         // Asked for: maximise or minimise that window directly, not by
                         // clicking a button some apps draw themselves (uia::press_window_button).
                         // Only on the window the step was planned on.
@@ -4222,6 +4324,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             // nothing new came up is still a failed step, and the
                             // next look must re-plan instead of claiming success.
                             if detail.contains("nothing new came to the front") {
+                                note_unsure(step);
                                 if let Some(evidence) = evidence { let _ = evidence.finish(crate::mission_journal::EvidenceOutcome::Unknown); }
                                 *STEP_SNAG.lock() = Some(format!("{}{}", crate::ext::UNCONFIRMED, detail));
                                 request_step_replan();
@@ -4240,7 +4343,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                                 }
                             }
                             final_press_confirmed(final_attempt.as_ref());
-                            if let Some(raw) = front_before {
+                            if let Some(raw) = front_before.filter(|_| front_fallbacks_allowed()) {
                                 // (The minimise animation takes a moment.)
                                 std::thread::sleep(Duration::from_millis(350));
                                 if let Some(title) = uia::restore_if_minimised(raw) {
@@ -4297,6 +4400,16 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                             );
                             return false;
                         }
+                        // Background mode never borrows the window, the mouse or
+                        // the keys, even when the person pauses: another way, or say so.
+                        Err(e) if e.to_string().starts_with("needs_front:") && crate::automation::background_mode() => {
+                            if let Some(attempt) = &final_attempt {
+                                forget_final_tried(attempt);
+                            }
+                            let _ = app.emit(events::STATUS, StatusEvent::working("That step needs the mouse — finding a way that leaves your cursor alone…"));
+                            *STEP_SNAG.lock() = Some(BACKGROUND_ONLY.into());
+                            return false;
+                        }
                         Err(e) if e.to_string().starts_with("needs_front:") => {
                             if let Some(attempt) = &final_attempt {
                                 forget_final_tried(attempt);
@@ -4328,8 +4441,7 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         // the way a person tries again differently instead of
                         // clicking the same spot four times.
                         Err(e) if matches!(step.action, Intent::Click | Intent::DoubleClick)
-                            && e.to_string().starts_with("target_changed:")
-                            && !e.to_string().contains("covers")
+                            && may_recover_click(&e.to_string())
                             && !crate::ext::in_tab_mode()
                             && final_attempt.is_none()
                             && final_already_tried(step).is_none()
@@ -4345,6 +4457,9 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
                         }
                         Err(e) => {
                             let why = e.to_string();
+                            if uncertain_dispatch(&why) {
+                                note_unsure(step);
+                            }
                             if pre_action_failure(&why) {
                                 if let Some(attempt) = &final_attempt {
                                     forget_final_tried(attempt);
@@ -4380,6 +4495,14 @@ fn run_steps_blocking(app: &AppHandle, store: &Arc<Store>, steps: &[ActionStep],
 /// page through the browser extension, 2) through Windows' accessibility
 /// (no mouse), 3) by its words on screen (OCR). Only when exactly one thing
 /// matches: two candidates is a guess, and then the brain looks again.
+/// A failed click may be pressed another way (recover_click) only when it
+/// surely wasn't sent (the target moved before the press, nothing covering
+/// it), and never in strict Background: there every press goes through the
+/// one guarded dispatcher, once, and its outcome stands.
+fn may_recover_click(why: &str) -> bool {
+    front_fallbacks_allowed() && why.starts_with("target_changed:") && !why.contains("covers") && !uncertain_dispatch(why)
+}
+
 fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
     let name = step.snapped_to.as_deref().or(step.grounding.as_ref().map(|g| g.name.as_str()))?.trim().to_string();
     if name.chars().count() < 2 {
@@ -4422,6 +4545,12 @@ fn recover_click(app: &AppHandle, step: &ActionStep) -> Option<&'static str> {
 
 /// When Izuki last moved the mouse or typed (shared across a task's rounds).
 static LAST_OWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// The person isn't using the mouse or keys right now: untouched since
+/// Izuki's own last move, or for `quiet` (Izuki's own input doesn't count).
+pub(crate) fn person_paused(quiet: Duration) -> bool {
+    crate::buddy::idle_duration() >= quiet || LAST_OWN.lock().is_some_and(|own| !person_touched(own))
+}
 
 /// The person touched the keyboard or mouse after Izuki's own last move.
 fn person_touched(own: std::time::Instant) -> bool {
@@ -5240,7 +5369,7 @@ fn run_task(
     // that arrived in 1.2 s and waited ~30 s for brains that then failed.
     let wants_action = (!resumed.is_empty() || crate::companion::asks_to_do(&prompt)) && !direct_answer_requested(&prompt);
 
-    let focus = matches!(settings.execution_mode, crate::settings::ExecutionMode::Focus);
+    let focus = matches!(settings.execution_mode, crate::settings::ExecutionMode::Focus) && !settings.execution_auto;
 
     // Look first, before any Izuki UI goes up, so the model sees the user's
     // screen rather than Izuki's own overlay. (A drawing brings the screen
@@ -5337,7 +5466,7 @@ fn run_task(
     // control, so a skill learned here can later be replayed with no AI.
     let mut learned: Vec<String> = done_so_far.clone();
     *PENDING_UNCONFIRMED.lock() = None;
-    let _ledger = RunLedger::new(my_task);
+    let _ledger = RunLedger::new(my_task, &prompt);
     // Steps that brought up windows the task never mentioned.
     let mut detours = 0u32;
     // When a progress line was last said (they're spaced out).
@@ -5436,6 +5565,14 @@ fn run_task(
     // A new task starts with no failed-step debt and no final action blocked
     // by a previous task's attempt.
     clear_replan_state();
+    // Picked up after a step whose result is unknown: a bare "keep going"
+    // doesn't say what happened, so nothing that changes things is sent.
+    hold_after_unsure(&done_so_far);
+    // Taking the checkpoint removed it from disk: put the held task back at
+    // once, so however this run ends it can't lose the mark.
+    if unsure_sent().is_some() {
+        checkpoint_running(&crate::store::data_dir(), &prompt, &done_so_far, None, &alive);
+    }
     // "Delete these three files": the same Delete may be pressed again for
     // the next file, a fresh look later. Otherwise never twice in a task.
     let several = asks_for_several(&prompt);
@@ -5510,7 +5647,8 @@ fn run_task(
             if let Some(popup) = crate::uia::shell_popup_in_front() {
                 let p = prompt.to_lowercase();
                 let wanted = ["start menu", "search", "windows menu", "notification", "start button"].iter().any(|w| p.contains(w));
-                if !wanted {
+                // Strict Background never presses a real key: the popup may be the person's own.
+                if !wanted && unsure_sent().is_none() && front_fallbacks_allowed() {
                     eprintln!("[agent] a step opened {popup} by mistake — closing it");
                     if crate::execution::charge(crate::execution::Work::Action).is_err() { break; }
                     let _ = crate::automation::press_key("esc");
@@ -5544,7 +5682,7 @@ fn run_task(
             let mut rescued = false;
             // (In a tab you aren't looking at, the screenshot is your tab:
             // "nothing changed" means nothing, and pressing again would click twice.)
-            if unchanged && !crate::ext::in_tab_mode() {
+            if unchanged && !crate::ext::in_tab_mode() && unsure_sent().is_none() && front_fallbacks_allowed() {
                 // Never a Send, Pay or Delete: its first press may have gone
                 // through even though the screen looks the same.
                 if let Some((name, target)) = last_click.take().filter(|(n, _)| final_phrase(n).is_none()) {
@@ -6127,7 +6265,7 @@ fn run_task(
             idle_rounds = 0;
             held_back = None;
         }
-        if round == 0 && steps.is_empty() && gate.is_none() && !wants_action {
+        if round == 0 && steps.is_empty() && gate.is_none() && !wants_action && unsure_sent().is_none() {
             // A question, or nothing to do: answered in the summary.
             if focus && !teaching {
                 let _ = overlay::hide_overlay(app);
@@ -6316,7 +6454,7 @@ fn run_task(
         // A click that couldn't happen (something on top, a greyed-out
         // button) isn't the end: tell the brain, and it deals with it.
         let snag = STEP_SNAG.lock().take();
-        if let Some(why) = snag.as_deref().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)) {
+        if let Some(why) = snag.as_deref().filter(|w| uncertain_dispatch(w)) {
             *PENDING_UNCONFIRMED.lock() = Some(why.to_string());
         }
         retrying = snag.as_deref().is_some_and(|why| why.starts_with("target_changed:")
@@ -6360,6 +6498,19 @@ fn run_task(
             last_plan = Some(plan);
             break;
         }
+        // The same way failing again doesn't start working: stop early with
+        // the reason (a step only the mouse could do, twice in Background
+        // mode; any one failure three times) instead of trying until the
+        // step limit.
+        if let Some(why) = snag.as_deref().filter(|why| stuck(why, &snags_seen)) {
+            set_unfinished((prompt.clone(), done_so_far.clone()));
+            let mut plan = last_plan.take().unwrap_or_default();
+            plan.summary = stuck_summary(why);
+            plan.mood = Some("calm".into());
+            final_word = Some(plan.summary.clone());
+            last_plan = Some(plan);
+            break;
+        }
         if snag.as_deref() == Some(TAB_WAIT_OVER) {
             set_unfinished((prompt.clone(), done_so_far.clone()));
             let mut plan = last_plan.take().unwrap_or_default();
@@ -6372,11 +6523,16 @@ fn run_task(
             eprintln!("[agent] a step failed — {why}");
             // After a failure, look at the real screen, not just the page's list.
             PICTURE_NEXT.store(true, std::sync::atomic::Ordering::SeqCst);
-            if why.starts_with("final_repeat:") {
+            if why.starts_with("final_repeat:") || why.starts_with(UNSURE_REPEAT) {
                 remember_final_warning(&mut done_so_far);
                 set_unfinished((prompt.clone(), done_so_far.clone()));
                 let mut plan = last_plan.take().unwrap_or_default();
-                plan.summary = "I was about to press a Send/Pay/Delete-style button again, but I already tried it once. I've stopped so it can't happen twice. Check whether the first attempt went through, then tell me how to continue.".into();
+                plan.summary = if why.starts_with(UNSURE_REPEAT) {
+                    UNSURE_STOPPED
+                } else {
+                    "I was about to press a Send/Pay/Delete-style button again, but I already tried it once. I've stopped so it can't happen twice. Check whether the first attempt went through, then tell me how to continue."
+                }
+                .into();
                 plan.mood = Some("careful".into());
                 final_word = Some(plan.summary.clone());
                 last_plan = Some(plan);
@@ -6395,9 +6551,9 @@ fn run_task(
                  carry on from where you were. Do not redo steps already done."
                     .to_string()
             } else if why.starts_with(crate::ext::UNCONFIRMED) {
-                format!("Your last action may already have happened, but it wasn't confirmed — {why}. Check this fresh screenshot for whether it did (a new page, a ticked box, the typed text) before anything else, and do NOT repeat it if it did.")
+                format!("Your last action may already have happened, but it wasn't confirmed — {why}. Check this fresh screenshot for whether it did (a new page, a ticked box, the typed text) before anything else. Nothing more that changes anything can be done in this task until the person says what happened: report what the screen shows, and ask them.")
             } else if why.starts_with("typed_mismatch:") {
-                format!("Your typing didn't land as intended — {why}. Look at the field in this fresh screenshot: if it holds wrong or extra text, select it all and type the intended text again (once). Make sure the right field is focused first; never type into a different box.")
+                format!("Your typing didn't land as intended — {why}. Look at the field in this fresh screenshot and say what it holds. Nothing more that changes anything can be done in this task until the person says what to do, so don't plan to retype it: tell them what's wrong and ask.")
             } else if why.starts_with("play_not_started:") {
                 format!("The video didn't start — {why}. In this fresh screenshot, click the intended video result (or the page's play button) instead of searching again. Don't retype the search.")
             } else if why.starts_with("target_changed:") {
@@ -6431,7 +6587,7 @@ fn run_task(
             }
             step_replans += 1;
         }
-        if let Some(raw) = working_in.filter(|_| !asked_to_minimise(&prompt)) {
+        if let Some(raw) = working_in.filter(|_| !asked_to_minimise(&prompt) && unsure_sent().is_none() && front_fallbacks_allowed()) {
             if let Some(title) = uia::restore_if_minimised(raw) {
                 eprintln!("[agent] a step minimised the window it was working in (\"{title}\") — put it back");
                 let note = format!(
@@ -6545,6 +6701,14 @@ fn run_task(
     // It worked and was checked (its own list finished too): keep how, for
     // next time. Not checked: the skills it used get the failure, and where
     // (a person's Stop counts as stepping in; a newer task replacing it, neither).
+    // A step whose result is still unknown: never done, whatever the model
+    // said, nothing learned from the run either way, and the last word says so.
+    let unresolved = unsure_sent().is_some() || snag_unsure().is_some();
+    if unresolved {
+        completed = false;
+        // Always this word: an earlier one (a promise, "done") must not hide the unknown step.
+        final_word = Some(UNSURE_STOPPED.into());
+    }
     let checked = completed && alive() && todo.iter().all(|(_, d)| *d);
     // Only a skill the run actually followed counts. A skill recalled for a
     // near request that the run did not take was offered, not used; and a run
@@ -6552,7 +6716,7 @@ fn run_task(
     // blames none. A lock screen ends the task too, but it is nobody's Stop.
     let stopped = automation::stopped_by_person();
     let followed: Vec<i64> = skills.iter().filter(|r| crate::recipes::followed(r, &done_so_far) || crate::recipes::followed(r, &learned)).map(|r| r.id).collect();
-    if !checked && !followed.is_empty() && (alive() || stopped) {
+    if !checked && !unresolved && !followed.is_empty() && (alive() || stopped) {
         let at = done_so_far.last().map(|l| format!("after step {}: {}", done_so_far.len(), l)).unwrap_or_else(|| "before its first step".into());
         crate::recipes::failed(&followed, stopped, &at);
     }
@@ -6640,6 +6804,7 @@ fn run_task(
             plan.summary = format!("{} {line}", plan.summary.trim_end());
         }
     }
+    if unresolved { plan.outcome = crate::model::TaskOutcome::NeedsUser; }
     if !alive() { plan.outcome = crate::model::TaskOutcome::Cancelled; }
     // The task is over: the chips its last look pointed at come down, so a
     // stale “Save button” never outlives the conversation.
@@ -6989,7 +7154,7 @@ fn task_alive(task: u64) -> bool { task_is_current(task, TASK_GEN.load(std::sync
 /// Did this failure happen before the pointer or keyboard touched the control?
 /// A final action that never started can be retried safely.
 fn pre_action_failure(why: &str) -> bool {
-    ["needs_front:", "target_changed:", "disabled:", "covered:"]
+    ["needs_front:", "target_changed:", "target_lost:", "disabled:", "covered:"]
         .iter()
         .any(|prefix| why.starts_with(prefix))
 }
@@ -6999,10 +7164,19 @@ fn pre_action_failure(why: &str) -> bool {
 /// failure is re-planned unless it is a deliberate hard stop. The caller still
 /// bounds how many times that can happen. A password-field refusal is a hard
 /// stop too.
+/// Why a window's maximise or minimise button isn't pressed in Background mode.
+fn background_window_button(background: bool, which: &str) -> Option<String> {
+    background.then(|| {
+        format!("needs_front: Background mode never uses a window's {which} button or shortcut — it would bring the window forward or move your windows. Carry on without it, or switch to Focus mode to {which} it.")
+    })
+}
+
 fn recoverable_step_snag(why: &str) -> bool {
     let why = why.to_lowercase();
     !(why.starts_with("stopped")
         || why.starts_with("password_box:")
+        // The window it held is gone: stop, never carry on in another one.
+        || why.starts_with("target_lost:")
         || why.contains("pc is locked")
         || why.contains("password box"))
 }
@@ -7049,6 +7223,17 @@ mod step_snag_tests {
         assert!(recoverable_step_snag("target_changed: the button moved"));
         assert!(!recoverable_step_snag("your PC is locked"));
         assert!(!recoverable_step_snag("password_box: never type there"));
+        assert!(!recoverable_step_snag(crate::uia::TARGET_LOST), "a lost window stops the task");
+        assert!(pre_action_failure(crate::uia::TARGET_LOST), "nothing was done in it");
+    }
+
+    #[test]
+    fn background_mode_never_presses_a_window_button() {
+        for which in ["maximise", "minimise"] {
+            let why = background_window_button(true, which).expect("refused");
+            assert!(why.starts_with("needs_front:") && why.contains(which), "{why}");
+            assert_eq!(background_window_button(false, which), None, "Focus mode may");
+        }
     }
 
     #[test]
@@ -7060,6 +7245,72 @@ mod step_snag_tests {
         assert!(!recoverable_step_snag("password_box: never type there"));
         assert!(!recoverable_step_snag("Izuki never types into password boxes"));
         assert!(!recoverable_step_snag("your PC is locked"));
+    }
+
+    /// Once a step that changes things was sent and its result is unknown,
+    /// nothing else that changes things is sent in that task: not the same
+    /// control under another kind of click, a renamed or unnamed one, other
+    /// text or keys, nor in a task resumed with a bare "keep going". Only a
+    /// new request clears it; a failure before sending never sets it.
+    #[test]
+    fn after_an_unknown_result_nothing_more_is_changed() {
+        let step = |v: serde_json::Value| serde_json::from_value::<ActionStep>(v).unwrap();
+        let named = |action: &str, name: Option<&str>| {
+            let mut s = step(serde_json::json!({ "action": action, "x": 10, "y": 10 }));
+            s.snapped_to = name.map(str::to_string);
+            s
+        };
+        let mutations = [
+            named("auto", Some("Continue")),
+            named("double_click", Some("Continue")),
+            named("right_click", None),
+            named("click", Some("Next step")),
+            named("click", None),
+            step(serde_json::json!({ "action": "type", "text_to_type": "something else" })),
+            step(serde_json::json!({ "action": "key", "key": "enter" })),
+            step(serde_json::json!({ "action": "do", "text_to_type": "start notepad" })),
+            step(serde_json::json!({ "action": "open_url", "text_to_type": "https://example.com/confirm" })),
+            step(serde_json::json!({ "action": "drag", "x": 1, "y": 1, "x2": 5, "y2": 5 })),
+        ];
+        clear_replan_state();
+        for m in &mutations {
+            assert!(held_by_unsure(m.action).is_none(), "nothing held yet: {:?}", m.action);
+        }
+        // A press that came back unconfirmed: every route that changes things is held.
+        assert!(uncertain_dispatch(&format!("{}pressed \"Continue\" in the background, but nothing in the app changed", crate::ext::UNCONFIRMED)));
+        note_unsure(&named("click", Some("Continue")));
+        for m in &mutations {
+            let why = held_by_unsure(m.action).unwrap_or_else(|| panic!("{:?} must be held", m.action));
+            assert!(why.starts_with(UNSURE_REPEAT) && why.contains("Continue"), "{why}");
+        }
+        for look in ["scroll", "hover", "point", "watch"] {
+            assert!(held_by_unsure(named(look, None).action).is_none(), "{look} changes nothing");
+        }
+        // The first unknown step is the one named; a new request clears it.
+        note_unsure(&named("click", Some("Other")));
+        assert!(unsure_sent().unwrap().contains("Continue"));
+        clear_replan_state();
+        assert!(held_by_unsure(Intent::Click).is_none(), "the person's new request starts clear");
+        // Typing that landed wrong was sent: it holds too.
+        assert!(uncertain_dispatch("typed_mismatch: the box shows \"helo\" instead of \"hello\""));
+        note_unsure(&step(serde_json::json!({ "action": "type", "text_to_type": "hello" })));
+        assert!(held_by_unsure(Intent::Type).is_some() && held_by_unsure(Intent::Click).is_some());
+        // A failure before anything was sent never holds anything.
+        clear_replan_state();
+        for before in ["needs_front: the window isn't in front", "target_changed: the button moved", "disabled: \"Send\" is greyed out", "covered: a pop-up is on top"] {
+            assert!(!uncertain_dispatch(before), "{before}");
+        }
+        // A scroll that may not have moved holds nothing.
+        note_unsure(&named("scroll", None));
+        assert!(unsure_sent().is_none());
+        // Resumed with a bare "keep going" after a stop (or a crash mid-step).
+        clear_replan_state();
+        hold_after_unsure(&["Opened Gmail".into()]);
+        assert!(unsure_sent().is_none(), "nothing unknown was saved");
+        hold_after_unsure(&[format!("{MAYBE_DONE}Click Send"), "Opened Gmail".into()]);
+        assert!(held_by_unsure(Intent::Auto).unwrap().contains("Click Send"));
+        clear_replan_state();
+        assert!(recoverable_step_snag(&format!("{UNSURE_REPEAT} x")), "it stops the task, it isn't a hard error");
     }
 
     #[test]
@@ -7545,13 +7796,43 @@ const MAYBE_DONE: &str = "MAY ALREADY HAVE HAPPENED, NOT CONFIRMED: ";
 
 /// The done list to save: an unconfirmed step first (the list is capped from
 /// the end), marked so it's never read as done or as not done.
-fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String> {
-    if let Some(why) = pending.map(str::trim).filter(|w| !w.is_empty()) {
-        let why = why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim();
-        done.retain(|l| !l.starts_with(MAYBE_DONE));
-        done.insert(0, format!("{MAYBE_DONE}{}", why.chars().take(300).collect::<String>()));
+/// Every step whose result is still unknown stays marked, each once: the
+/// task's held step, the one in flight, any carried from an earlier stop.
+fn with_unconfirmed(mut done: Vec<String>, pending: &[Option<&str>]) -> Vec<String> {
+    let mut marks: Vec<String> = Vec::new();
+    for why in pending.iter().flatten().map(|w| w.trim()).filter(|w| !w.is_empty()) {
+        let line = format!("{MAYBE_DONE}{}", why.strip_prefix(crate::ext::UNCONFIRMED).unwrap_or(why).trim().chars().take(300).collect::<String>());
+        if !marks.contains(&line) {
+            marks.push(line);
+        }
     }
-    done
+    for line in done.iter().filter(|l| l.starts_with(MAYBE_DONE)) {
+        if !marks.contains(line) {
+            marks.push(line.clone());
+        }
+    }
+    done.retain(|l| !l.starts_with(MAYBE_DONE));
+    marks.extend(done);
+    marks
+}
+
+/// The last step's failure, if it came after the step was sent.
+fn snag_unsure() -> Option<String> {
+    STEP_SNAG.lock().clone().filter(|w| uncertain_dispatch(w))
+}
+
+/// What a running checkpoint saves: written ahead of `about_to`, and with
+/// the task's held step every time, so a later round that only looked never
+/// drops it.
+fn running_save(done: &[String], about_to: Option<&str>) -> Vec<String> {
+    let (held, snag) = (unsure_sent(), snag_unsure());
+    with_unconfirmed(done.to_vec(), &[held.as_deref(), about_to, snag.as_deref()])
+}
+
+/// What a stop saves for "keep going": the same marks.
+fn stop_save(done: Vec<String>) -> Vec<String> {
+    let (held, pending, snag) = (unsure_sent(), PENDING_UNCONFIRMED.lock().take(), snag_unsure());
+    with_unconfirmed(done, &[held.as_deref(), pending.as_deref(), snag.as_deref()])
 }
 
 /// What a resumed task is told before its first look, when it stopped with a
@@ -7559,7 +7840,7 @@ fn with_unconfirmed(mut done: Vec<String>, pending: Option<&str>) -> Vec<String>
 fn resume_note(done: &[String]) -> Option<String> {
     let unsure: Vec<&str> = done.iter().filter_map(|l| l.strip_prefix(MAYBE_DONE)).collect();
     (!unsure.is_empty()).then(|| format!(
-        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT do it again; carry on from there. If it clearly didn't, do it once.",
+        "This task stopped right after a step whose result wasn't confirmed: {}. Before anything else, check this fresh screenshot for whether it happened (a new page, a sent message, a ticked box, the typed text). If it did, do NOT do it again. Either way, nothing more that changes anything can be done in this task until the person says what happened: report what the screen shows and ask them.",
         unsure.join("; ")
     ))
 }
@@ -7577,8 +7858,7 @@ fn checkpoint_running(dir: &std::path::Path, objective: &str, done: &[String], a
     if !alive() {
         return;
     }
-    let unsure = about_to.map(str::to_string).or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
-    if let Err(error) = crate::resume::save(dir, objective, &with_unconfirmed(done.to_vec(), unsure.as_deref())) {
+    if let Err(error) = crate::resume::save(dir, objective, &running_save(done, about_to)) {
         eprintln!("[agent] couldn't save the running checkpoint: {error}");
     }
     // Stopped while it was being written: Stop already forgot this task.
@@ -7588,16 +7868,19 @@ fn checkpoint_running(dir: &std::path::Path, objective: &str, done: &[String], a
 }
 
 /// Removes the running checkpoint when its task ends normally. Kept when the
-/// task stopped and saved its own, when a newer task owns the file, or when
-/// the run panicked (that is what it is for).
+/// task stopped and saved its own, when a newer task owns the file, when the
+/// run panicked (that is what it is for), and when a step's result is still
+/// unknown: then it becomes the task waiting for the person, however the run
+/// returned.
 struct RunLedger {
     task: u64,
     stop_saves: u64,
+    objective: String,
 }
 
 impl RunLedger {
-    fn new(task: u64) -> Self {
-        Self { task, stop_saves: STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst) }
+    fn new(task: u64, objective: &str) -> Self {
+        Self { task, stop_saves: STOP_SAVES.load(std::sync::atomic::Ordering::SeqCst), objective: objective.to_string() }
     }
 }
 
@@ -7607,10 +7890,29 @@ impl Drop for RunLedger {
         if !ledger_ended_normally(self, std::thread::panicking(), stop_saves, task_now) {
             return;
         }
+        if let Some(task) = keep_if_unresolved(&crate::store::data_dir(), &self.objective) {
+            hold_unfinished(task);
+            return;
+        }
         if let Err(error) = crate::resume::clear(&crate::store::data_dir()) {
             eprintln!("[agent] couldn't remove the running checkpoint: {error}");
         }
     }
+}
+
+/// A run ending with a step whose result is unknown saves itself as stopped,
+/// with every mark, and returns that task; otherwise `None` and nothing is
+/// written.
+fn keep_if_unresolved(dir: &std::path::Path, objective: &str) -> Option<(String, Vec<String>)> {
+    if unsure_sent().is_none() && snag_unsure().is_none() {
+        return None;
+    }
+    let done = crate::resume::load(dir).map(|t| t.done).unwrap_or_default();
+    let task = (objective.to_string(), stop_save(done));
+    if let Err(error) = crate::resume::save(dir, &task.0, &task.1) {
+        eprintln!("[agent] couldn't save the unresolved task: {error}");
+    }
+    Some(task)
 }
 
 fn ledger_ended_normally(ledger: &RunLedger, panicking: bool, stop_saves: u64, task_now: u64) -> bool {
@@ -7620,11 +7922,15 @@ fn ledger_ended_normally(ledger: &RunLedger, panicking: bool, stop_saves: u64, t
 /// A task stopped partway: kept (with when) for "keep going".
 fn set_unfinished(task: (String, Vec<String>)) {
     STOP_SAVES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let pending = PENDING_UNCONFIRMED.lock().take().or_else(|| STEP_SNAG.lock().clone().filter(|w| w.starts_with(crate::ext::UNCONFIRMED)));
-    let task = (task.0, with_unconfirmed(task.1, pending.as_deref()));
+    let task = (task.0, stop_save(task.1));
     if let Err(error) = crate::resume::save(&crate::store::data_dir(), &task.0, &task.1) {
         eprintln!("[agent] couldn't save the keep-going checkpoint: {error}");
     }
+    hold_unfinished(task);
+}
+
+/// The stopped task, in memory, for "keep going".
+fn hold_unfinished(task: (String, Vec<String>)) {
     *UNFINISHED.lock() = Some(task);
     *UNFINISHED_AT.lock() = Some(std::time::Instant::now());
     UNFINISHED_FROM_DISK.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -9074,6 +9380,23 @@ mod honesty_tests {
         assert_eq!(after_input_wait(false, Duration::from_secs(2), Some(7), Some(7)), Yielded::Moved);
     }
 
+    /// The same way failing again isn't tried until the step limit: three
+    /// of one failure stops, twice for a step only the mouse could do in
+    /// Background mode; different failures are different tries.
+    #[test]
+    fn the_same_failure_again_stops_early() {
+        use crate::brain::{stuck, stuck_summary, BACKGROUND_ONLY};
+        let covered = "covered: a popup is over the Save button".to_string();
+        assert!(!stuck(&covered, &[covered.clone(), covered.clone()]));
+        assert!(stuck(&covered, &[covered.clone(), "disabled: Next".into(), covered.clone(), covered.clone()]));
+        assert!(!stuck(&covered, &[covered.clone(), "covered: a popup is over Next".into(), covered.clone()]), "a different spot is a different try");
+        let bg = BACKGROUND_ONLY.to_string();
+        assert!(!stuck(&bg, &[bg.clone()]), "one: another way is tried");
+        assert!(stuck(&bg, &[bg.clone(), bg.clone()]), "two: no third");
+        assert!(stuck_summary(&bg).contains("Automatic or Focus"));
+        assert!(stuck_summary(&covered).starts_with("I tried that three times and it didn't work (a popup is over the Save button)"));
+    }
+
     #[test]
     fn same_window_input_still_requires_a_verifiable_target() {
         let mut step: ActionStep = serde_json::from_value(serde_json::json!({"action":"click", "x":120, "y":240})).unwrap();
@@ -9594,7 +9917,7 @@ mod ledger_tests {
     #[test]
     fn an_unconfirmed_step_survives_a_restart_and_is_checked_before_repeating() {
         let done = vec!["Opened Gmail".to_string(); 70];
-        let saved = with_unconfirmed(done, Some("unconfirmed: clicked Send, but the page didn't confirm in time"));
+        let saved = with_unconfirmed(done, &[Some("unconfirmed: clicked Send, but the page didn't confirm in time")]);
         assert!(saved[0].starts_with(MAYBE_DONE) && saved[0].ends_with("clicked Send, but the page didn't confirm in time"), "first, so the 64-item cap never drops it");
         // Through the real checkpoint file, as after a restart.
         let dir = std::env::temp_dir().join(format!("izuki-ledger-{}", std::process::id()));
@@ -9604,11 +9927,14 @@ mod ledger_tests {
         let note = resume_note(&back.done).expect("a resumed task is told");
         assert!(note.contains("clicked Send") && note.contains("do NOT"), "{note}");
         assert!(!note.contains("  "), "one sentence, no runs of spaces: {note}");
-        // Nothing unconfirmed: nothing extra, and an older mark is replaced, not stacked.
+        // Nothing unconfirmed: nothing extra. An older unknown is kept beside a
+        // newer one (neither was resolved), and the same one isn't doubled.
         assert!(resume_note(&["Opened Gmail".into()]).is_none());
-        let twice = with_unconfirmed(saved, Some("unconfirmed: typed the address"));
-        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
-        assert_eq!(with_unconfirmed(vec!["a".into()], None), vec!["a".to_string()]);
+        let twice = with_unconfirmed(saved.clone(), &[Some("unconfirmed: typed the address")]);
+        assert_eq!(twice.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 2);
+        let again = with_unconfirmed(saved, &[Some("unconfirmed: clicked Send, but the page didn't confirm in time")]);
+        assert_eq!(again.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 1);
+        assert_eq!(with_unconfirmed(vec!["a".into()], &[None]), vec!["a".to_string()]);
     }
 
     #[test]
@@ -9663,9 +9989,142 @@ mod ledger_tests {
         assert!(note.contains("Click + (Add box)") && note.contains("do NOT do it again"), "{note}");
     }
 
+    fn unknown_send() -> crate::model::ActionStep {
+        serde_json::from_value(serde_json::json!({ "action": "click", "x": 40, "y": 40, "snapped_to": "Send" })).unwrap()
+    }
+
+    /// A step's result is unknown; later rounds only look, one more step is
+    /// in flight, then the task stops. Every save through the real checkpoint
+    /// file still names the unknown step, and the next run (a fresh thread,
+    /// as after a restart) resumed with a bare "keep going" starts held.
+    #[test]
+    fn an_unknown_result_survives_later_rounds_stops_and_a_restart() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-sticky-{}", std::process::id()));
+        let _ = crate::resume::clear(&dir);
+        let alive = || true;
+        super::clear_replan_state();
+        super::note_unsure(&unknown_send());
+        // A later round that only looked: nothing in flight, no snag.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], None, &alive);
+        let saved = crate::resume::load(&dir).expect("saved");
+        assert!(saved.done[0].starts_with(MAYBE_DONE) && saved.done[0].contains("Send"), "{:?}", saved.done);
+        // Another step in flight: both are marked.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], Some("Scroll down"), &alive);
+        let saved = crate::resume::load(&dir).unwrap();
+        assert_eq!(saved.done.iter().filter(|l| l.starts_with(MAYBE_DONE)).count(), 2, "{:?}", saved.done);
+        // The stop's own save keeps it too.
+        crate::resume::save(&dir, "Email Sam the report", &super::stop_save(vec!["Opened Gmail".into()])).unwrap();
+        let stopped = crate::resume::load(&dir).unwrap();
+        assert!(stopped.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")), "{:?}", stopped.done);
+        super::clear_replan_state();
+        // The next run, on another thread: nothing in memory, only the file.
+        let done = stopped.done.clone();
+        let held = std::thread::spawn(move || {
+            assert!(super::held_by_unsure(crate::model::Intent::Click).is_none(), "a fresh run starts clear");
+            super::hold_after_unsure(&done);
+            (super::held_by_unsure(crate::model::Intent::Auto), super::held_by_unsure(crate::model::Intent::Scroll))
+        })
+        .join()
+        .unwrap();
+        assert!(held.0.is_some_and(|w| w.contains("Send")), "resumed held");
+        assert!(held.1.is_none(), "looking still works");
+        // Resumed, still unresolved, and it stops again: the mark is carried, once.
+        let again = super::with_unconfirmed(stopped.done.clone(), &[None]);
+        assert_eq!(again.iter().filter(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")).count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore = "child process for an_unknown_result_survives_a_real_process_kill"]
+    fn note_an_unknown_look_again_then_die() {
+        let dir = std::path::PathBuf::from(std::env::var("IZUKI_LEDGER_STICKY_DIR").expect("the parent sets the folder"));
+        super::clear_replan_state();
+        super::note_unsure(&unknown_send());
+        // A later round that only looked writes its checkpoint, then the process dies.
+        super::checkpoint_running(&dir, "Email Sam the report", &["Opened Gmail".into()], None, &|| true);
+        std::process::abort();
+    }
+
+    /// A real process notes an unknown result, writes a later read-only
+    /// round's checkpoint and is killed; the next process resumes held.
+    #[test]
+    fn an_unknown_result_survives_a_real_process_kill() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-sticky-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "brain::ledger_tests::note_an_unknown_look_again_then_die", "--ignored", "--nocapture"])
+            .env("IZUKI_LEDGER_STICKY_DIR", &dir)
+            .output()
+            .expect("spawn the child process");
+        assert!(!child.status.success(), "the child must die mid-task");
+        let saved = crate::resume::load(&dir).expect("the checkpoint outlives the process");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(saved.done.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")), "{:?}", saved.done);
+        let held = std::thread::spawn(move || {
+            super::hold_after_unsure(&saved.done);
+            super::held_by_unsure(crate::model::Intent::Type)
+        })
+        .join()
+        .unwrap();
+        assert!(held.is_some(), "the next process starts held");
+    }
+
+    /// The model says "done" (or plans nothing) after a step whose result is
+    /// unknown and the run returns normally: the end keeps the task, marked,
+    /// as one waiting for the person, and a fresh resume of it starts held.
+    /// Without an unknown step, the same end keeps nothing.
+    #[test]
+    fn an_unknown_result_outlives_a_normal_end_and_a_fresh_resume() {
+        let dir = std::env::temp_dir().join(format!("izuki-ledger-normal-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (dir_a, dir_b) = (dir.clone(), dir.clone());
+        // Run 1: Send's result is unknown, a later round only looked, then the
+        // model returned done with no steps.
+        let kept = std::thread::spawn(move || {
+            super::clear_replan_state();
+            super::note_unsure(&unknown_send());
+            super::checkpoint_running(&dir_a, "Email Sam the report", &["Opened Gmail".into()], None, &|| true);
+            super::keep_if_unresolved(&dir_a, "Email Sam the report")
+        })
+        .join()
+        .unwrap()
+        .expect("an unresolved run is kept");
+        assert!(kept.1.iter().any(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")), "{:?}", kept.1);
+        let saved = crate::resume::load(&dir).expect("still on disk after the normal end");
+        assert_eq!(saved.done, kept.1);
+        // Run 2, as after a restart: "keep going" takes the file (removing it),
+        // the run starts held and saves it back, then returns normally again
+        // with nothing done (an empty plan, an answer, a model error).
+        let again = std::thread::spawn(move || {
+            let taken = crate::resume::load(&dir_b).unwrap();
+            crate::resume::clear(&dir_b).unwrap();
+            super::clear_replan_state();
+            super::hold_after_unsure(&taken.done);
+            let held = super::held_by_unsure(crate::model::Intent::Click).is_some();
+            super::checkpoint_running(&dir_b, &taken.objective, &taken.done, None, &|| true);
+            (held, super::keep_if_unresolved(&dir_b, &taken.objective))
+        })
+        .join()
+        .unwrap();
+        assert!(again.0, "the resumed run is held");
+        let resaved = crate::resume::load(&dir).expect("kept through the second normal end");
+        assert_eq!(resaved.done.iter().filter(|l| l.starts_with(MAYBE_DONE) && l.contains("Send")).count(), 1, "{:?}", resaved.done);
+        assert!(again.1.is_some());
+        // A run with nothing unknown ends without keeping anything.
+        let clean = std::env::temp_dir().join(format!("izuki-ledger-normal-clean-{}", std::process::id()));
+        let none = std::thread::spawn(move || {
+            super::clear_replan_state();
+            super::keep_if_unresolved(&clean, "Open Gmail")
+        })
+        .join()
+        .unwrap();
+        assert!(none.is_none(), "a resolved run leaves its checkpoint to be removed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn only_a_normal_end_removes_the_running_checkpoint() {
-        let ledger = super::RunLedger { task: 7, stop_saves: 2 };
+        let ledger = super::RunLedger { task: 7, stop_saves: 2, objective: String::new() };
         assert!(super::ledger_ended_normally(&ledger, false, 2, 7));
         assert!(!super::ledger_ended_normally(&ledger, true, 2, 7), "a crash keeps it");
         assert!(!super::ledger_ended_normally(&ledger, false, 3, 7), "a stop saved its own");
@@ -9833,3 +10292,44 @@ mod own_words_tests {
     }
 }
 
+
+#[cfg(test)]
+mod strict_background_tests {
+    /// Strict Background turns off every recovery that would use the
+    /// person's keys, mouse, active window or the app in front; the other
+    /// modes keep them.
+    #[test]
+    fn strict_background_allows_no_front_fallback() {
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(true)));
+        assert!(!super::front_fallbacks_allowed());
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(false)));
+        assert!(super::front_fallbacks_allowed());
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
+    }
+
+    /// No second press by another route: never in strict Background (a
+    /// moved target, a denied page or a failed recovery included), and in no
+    /// mode after a press whose result is unknown or that was blocked.
+    #[test]
+    fn a_failed_click_is_pressed_again_only_when_it_surely_never_went() {
+        let moved = "target_changed: the button moved before the press";
+        let blocked = [
+            format!("{}the press went out but nothing confirmed it", crate::ext::UNCONFIRMED),
+            "typed_mismatch: the box shows other text".to_string(),
+            "target_changed: a dialog covers it".to_string(),
+            "site_blocked: this page isn't allowed in the background".to_string(),
+            "recovery failed: no single match".to_string(),
+        ];
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(true)));
+        assert!(!super::may_recover_click(moved), "strict Background: one guarded press only");
+        for why in &blocked {
+            assert!(!super::may_recover_click(why), "{why}");
+        }
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(false)));
+        assert!(super::may_recover_click(moved), "Focus/Automatic: a press that surely didn't go may be retried another way");
+        for why in &blocked {
+            assert!(!super::may_recover_click(why), "{why}");
+        }
+        crate::automation::TEST_BACKGROUND.with(|b| b.set(None));
+    }
+}

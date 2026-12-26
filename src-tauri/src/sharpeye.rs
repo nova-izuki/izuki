@@ -260,7 +260,8 @@ pub fn label_of(what: &str) -> Option<String> {
 /// written there — never a risky word the plan didn't ask for.
 fn confirm_by_text(what: &str, x: i32, y: i32, half_w: i32, half_h: i32) -> Option<(i32, i32)> {
     let label = label_of(what)?;
-    if unasked_risk(&label, what) {
+    // Strict Background reads only the held window, never the real screen there.
+    if unasked_risk(&label, what) || crate::automation::background_mode() {
         return None;
     }
     let area = crate::model::Rect { x: x - half_w, y: y - half_h, w: half_w * 2, h: half_h * 2 };
