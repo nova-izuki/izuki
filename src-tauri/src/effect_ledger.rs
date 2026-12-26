@@ -131,6 +131,11 @@ impl IdempotencyLedger for FileLedger {
             Err(e) if e.0.starts_with("busy") => return Ok(ReserveOutcome::BusyOrConflict),
             Err(e) => return Err(e),
         };
+        // A Stop or the deadline that came while waiting for the lock: still
+        // nothing reserved. (Only here: a late release or unknown must land.)
+        if ctx.is_cancelled() || ctx.expired() {
+            return Err(LedgerError("stopped or out of time before reserving".into()));
+        }
         let path = self.path(effect_key);
         match Self::read(&path) {
             Some(Entry::Completed { .. }) => Ok(ReserveOutcome::AlreadyCompleted),
@@ -377,6 +382,30 @@ mod tests {
         l.commit_unknown("send:busy", t, "stopped after dispatch", &stopping).unwrap();
         assert!(matches!(state(&d, "send:busy"), Some(Entry::Unknown { .. })));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A run waiting for the lock is stopped, and the lock comes free right
+    /// after: the wait may well end by getting the lock, but nothing is
+    /// reserved for the stopped run. Repeated, since the order of its wake
+    /// and the unlock varies.
+    #[test]
+    fn a_stop_then_an_unlock_reserves_nothing() {
+        for round in 0..20 {
+            let d = dir("stop-unlock");
+            let holder = FileLedger::new(&d);
+            let held = holder.lock("send:late", &ctx()).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let run = ExecutionContext::new("mission", Instant::now() + Duration::from_secs(60), Arc::clone(&stop));
+            let wd = d.clone();
+            let waiting = std::thread::spawn(move || FileLedger::new(&wd).try_reserve("send:late", &run));
+            std::thread::sleep(Duration::from_millis(30));
+            stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            drop(held);
+            let got = waiting.join().unwrap();
+            assert!(!matches!(got, Ok(ReserveOutcome::Reserved { .. })), "round {round}: reserved for a stopped run: {got:?}");
+            assert_eq!(state(&d, "send:late"), None, "round {round}: nothing written");
+            let _ = fs::remove_dir_all(&d);
+        }
     }
 
     /// Child for the kill test: takes the effect's lock, reserves, and dies
