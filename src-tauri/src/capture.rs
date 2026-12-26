@@ -570,6 +570,7 @@ mod background_look_tests {
     /// never the window in front instead (it may be the person's own).
     #[test]
     fn a_lost_held_window_is_never_replaced_by_the_one_in_front() {
+        let _one = crate::uia::HOLD_TEST.lock();
         crate::automation::TEST_BACKGROUND.with(|b| b.set(Some(true)));
         // A handle no window has: held, then lost.
         crate::uia::hold_window(Some(0x7ffe_1234));
