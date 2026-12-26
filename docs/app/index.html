@@ -1379,7 +1379,8 @@
     for (const p of [{ link: pc, pass: pcPass() }, ...others]) if (p?.link && p.pass && (await pairId(p.pass)) === id) { from = p; break; }
     // A newer notice was opened meanwhile: only that one shows.
     if (seq !== lateSeq) return;
-    if (!from) return bubble("izuki", "That answer came from a PC this phone isn't paired with any more, so it can't be opened here.", { error: true });
+    // Only what's known: this phone no longer holds that pairing (the PC may still allow it).
+    if (!from) return bubble("izuki", "This phone no longer has the pairing for the PC that sent that answer, so it can't be opened here. Open Izuki on that PC to see it, or pair this phone with it again.", { error: true });
     const base = from.link.endsWith("/") ? from.link : from.link + "/";
     let r = null, v = {};
     try {

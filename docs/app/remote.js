@@ -102,6 +102,8 @@
   .izr .files .item svg{width:16px;height:16px;flex:none;color:#a39e94}`;
 
   function open(pcLink, opts = {}) {
+    // A button still held is let go on the PC holding it, before `base` moves on.
+    releaseDrag();
     base = pcLink.endsWith("/") ? pcLink : pcLink + "/";
     pass = opts.pass || "";
     signedIn = opts.signIn || null;
@@ -479,8 +481,13 @@
     try {
       const r = await fetch(base + "remote/files/get?p=" + encodeURIComponent(path), { headers: auth() });
       if (at !== session) return;
-      if (!r.ok) return say((await r.json().catch(() => ({}))).error || "Couldn't download that.");
+      if (!r.ok) {
+        const v = await r.json().catch(() => ({}));
+        return at === session && say(v.error || "Couldn't download that.");
+      }
       const blob = await r.blob();
+      // The file finished arriving after a switch: it's not saved or reported on this PC's view.
+      if (at !== session) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -490,6 +497,7 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
       say(`Downloaded ${name} ✓`);
     } catch {
+      if (at !== session) return;
       say("The download stopped — check the connection.");
     }
   }

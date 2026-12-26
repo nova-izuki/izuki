@@ -3,7 +3,9 @@
 // switch never becomes a click; a late picture from the old PC is never
 // shown or tapped; a terminal "Run it?" from the old PC never runs on the
 // new one; an old PC's folder listing, trackpad movement, held press or tap
-// never lands on the new one. Runs remote.js with a stand-in page and PC; no real PC or data.
+// never lands on the new one; a download whose file arrives after a switch
+// isn't saved; a button held when Remote reopens on another PC is let go on
+// the PC that holds it. Runs remote.js with a stand-in page and PC; no real PC or data.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -16,7 +18,7 @@ function el() {
     get(o, k) {
       if (k in o) return o[k];
       if (k === 'querySelector') return (s) => (o.children[s] ??= el());
-      if (k === 'querySelectorAll') return () => [];
+      if (k === 'querySelectorAll') return (s) => o.all?.[s] || [];
       if (k === 'addEventListener') return (type, fn) => { (o.listeners[type] ||= []).push(fn); };
       if (k === 'getBoundingClientRect') return () => ({ left: 0, top: 0, width: 160, height: 90 });
       if (k === 'classList') return { add() {}, remove() {}, toggle() {}, contains: () => false };
@@ -35,7 +37,8 @@ const created = [];
 const calls = [];
 const held = [];
 let hold = null;
-const reply = (body, extra = {}) => ({ ok: true, status: 200, body: null, json: async () => body, blob: async () => new Blob(['jpeg']), text: async () => '', headers: { get: () => null }, ...extra });
+let blobGate = null; // set: a file's bytes wait until the test lets them through
+const reply = (body, extra = {}) => ({ ok: true, status: 200, body: null, json: async () => body, blob: async () => { await blobGate; return new Blob(['jpeg']); }, text: async () => '', headers: { get: () => null }, ...extra });
 const ctx = {
   console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, AbortController, URL, URLSearchParams, Blob,
   performance: { now: () => 0 }, navigator: { userAgent: 'iPhone' }, innerWidth: 400, devicePixelRatio: 2,
@@ -168,6 +171,43 @@ const A = 'https://relay.test/a/', B = 'https://relay.test/b/';
   fire('pointerup', {});
   await settle();
   assert.equal(ops(B, 'down').length + ops(B, 'click').length, 0, 'a press from A never holds or clicks on B');
+
+  // 8. A file from A finishes arriving after the switch to B: not saved, not reported on B.
+  choose(A);
+  await settle();
+  const file = { dataset: { get: encodeURIComponent('C:\\A\\Docs\\a.txt'), name: 'a.txt' } };
+  box('.files').all = { '[data-get]': [file] };
+  root.dataset.up = 'C:\\A\\Docs';
+  box('[data-up]').onclick();
+  await settle();
+  assert.equal(typeof file.onclick, 'function', 'A\'s file is listed');
+  let letThrough;
+  blobGate = new Promise((r) => { letThrough = r; });
+  file.onclick({ target: { closest: () => null } });
+  await settle();
+  assert.ok(calls.some((c) => c.url.startsWith(A + 'remote/files/get')), 'the download was asked of A');
+  choose(B);
+  letThrough();
+  await settle();
+  blobGate = null;
+  box('.files').all = {};
+  assert.ok(!created.some((e) => e.download === 'a.txt'), 'A\'s file is not saved once B is on screen');
+  assert.notEqual(box('.note').textContent, 'Downloaded a.txt ✓', 'and not reported on B');
+
+  // 9. A button held on A, then Remote opened straight on B: it's let go on A, never pressed or let go on B.
+  choose(A);
+  await settle();
+  const downs = ops(A, 'down').length;
+  fire('pointerdown', {});
+  await new Promise((r) => setTimeout(r, 500)); // held: picked up to drag
+  assert.equal(ops(A, 'down').length, downs + 1, 'A\'s button is down');
+  const upsA = ops(A, 'up').length, onB = ops(B).length;
+  R.open(B, { pass: 'pass-b', savePass() {} });
+  await settle();
+  fire('pointerup', {});
+  await settle();
+  assert.equal(ops(A, 'up').length, upsA + 1, 'A\'s held button is let go on A');
+  assert.ok(!ops(B).slice(onB).some((c) => c.body.op === 'up' || c.body.op === 'down' || c.body.op === 'click'), 'B gets no press, release or click from it');
 
   console.log('remotesession: ok');
   process.exit(0);
