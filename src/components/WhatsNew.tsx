@@ -28,6 +28,11 @@ interface Item {
  * the pop-up shows the newest group and folds the rest under "Earlier updates".
  */
 const RECENT: { v: string; items: Item[] }[] = [
+  { v: "1.0.267", items: [
+    { icon: "📲", title: "\"Do it on my PC\" from your phone", how: "Ask your phone about something, then say \"do it for me on my PC\". The PC gets the chat so far, and a long job's whole answer comes back as a notification." },
+    { icon: "📬", title: "Who's waiting on your reply?", how: "Ask \"what emails do I need to reply to?\" and Izuki lists the people you haven't answered yet. It only reads; nothing is sent." },
+    { icon: "🔒", title: "Safer PC links", how: "Remote keeps each PC separate, the TV ignores answers from a PC it's no longer linked to, and Meta's closed Llama API is switched off (your key is kept)." },
+  ] },
   { v: "1.0.266", items: [
     { icon: "📱", title: "A calmer, premium phone app", how: "The phone app has one quiet dark look with fine lines and line icons. The bright gradients and glows are gone, and every feature is where it was." },
     { icon: "🪟", title: "Maximise works on every app", how: "Say \"maximise the Freebuff window\". Apps that draw their own title bar now maximise and minimise too." },
