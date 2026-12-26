@@ -153,7 +153,8 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
     };
     match path.as_str() {
         "/izuki/setup" => {
-            let _ = req.respond(reply(json!({ "ok": true, "setup": setup() })));
+            // `last`: where this device's events start (older ones aren't for it).
+            let _ = req.respond(reply(json!({ "ok": true, "setup": setup(), "last": EVENT_SEQ.load(Ordering::SeqCst) })));
         }
         "/izuki/events" => {
             let after: u64 = url.split("after=").nth(1).and_then(|v| v.split('&').next()).and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -218,7 +219,8 @@ pub fn link_request(name: &str, kind: &str, code: &str) -> Value {
             store.set_settings(s);
             crate::state::settings_changed_elsewhere();
             eprintln!("[link] linked {kind} \"{name}\"");
-            json!({ "ok": true, "token": token, "setup": setup() })
+            // `last`: jobs already queued before this link are never this link's.
+            json!({ "ok": true, "token": token, "setup": setup(), "last": EVENT_SEQ.load(Ordering::SeqCst) })
         }
         Some(false) => json!({ "ok": false, "error": "The PC said no." }),
         None => json!({ "ok": false, "error": "Nobody answered on the PC — try again and press Allow there." }),
