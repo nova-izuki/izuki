@@ -87,6 +87,15 @@ is("asked for now, apps linked: the apps lane", requestLane("who's waiting on me
 is("who's waiting on my reply goes to the apps lane", wantsAccount("who's waiting on me?"), true);
 delete globalThis.izukiApps;
 
+console.log("\"do it on my PC\" goes to the PC, with the chat before it:");
+for (const s of ["Do it for me on my pc", "do it on my pc", "can you do that on my computer", "do this for me on my pc pls", "set it up on my pc", "go ahead on my pc",
+  "take care of it on my laptop"]) is(JSON.stringify(s), requestLane(s, true, true), "pc");
+is("no PC linked: it stays a chat", requestLane("do it on my pc", true, false), "chat");
+is("an account named, but the PC asked to do it: the PC", requestLane("go ahead and finish the Gmail draft on my PC", true, true), "pc");
+is("an account named, no PC asked: still the apps lane", requestLane("finish the Gmail draft", true, true), "apps");
+is("after signing in from the phone, it carries on on the PC", requestLane("I've signed in on my PC. Continue: open the school portal and get my form", true, true), "pc");
+is("on my phone stays the phone", requestLane("do it on my phone", true, true), "phone");
+
 console.log("ordinary chat stays on the phone:");
 for (const s of [
   "how are you", "what's the weather", "tell me a joke", "play some music",

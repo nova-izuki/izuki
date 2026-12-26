@@ -2165,6 +2165,10 @@ pub fn link_forget(name: String) {
     s.linked_devices.retain(|d| d.name != name);
     store.set_settings(s);
     crate::state::settings_changed_elsewhere();
+    // Forgotten first: what's left is never sent to (it must belong to a linked device).
+    if let Err(e) = crate::webpush::unsubscribe(&name) {
+        eprintln!("[link] couldn't clear \"{name}\" notifications: {e}");
+    }
 }
 
 /// "Open Netflix on the TV" and friends. What to say back.

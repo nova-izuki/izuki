@@ -25,6 +25,13 @@ const ABORT_ACTIVE: u64 = 1 << 63;
 /// A person asked to stop. A lock screen also ends the task, but it is nobody's
 /// Stop: it must not count as the person stepping in.
 static STOP_BY_PERSON: AtomicBool = AtomicBool::new(false);
+/// How many times a step stopped at a password box, so the phone can offer
+/// to sign in from there (call.rs).
+static PASSWORD_STOPS: AtomicU64 = AtomicU64::new(0);
+
+pub fn password_stops() -> u64 {
+    PASSWORD_STOPS.load(Ordering::SeqCst)
+}
 static ABORT_CLOCK: OnceLock<Instant> = OnceLock::new();
 
 fn stop_clock_ms() -> u64 {
@@ -1342,6 +1349,7 @@ fn execute_step(step: &ActionStep, move_ms: u64, magnetic: bool, dry_run: bool, 
             // driving the keyboard is a free one. The box is asked what it
             // is, right after it takes the keyboard.
             if crate::uia::focused_is_password() {
+                PASSWORD_STOPS.fetch_add(1, Ordering::SeqCst);
                 return Err(anyhow!(
                     "password_box: that's a password box — Izuki never types into one. Ask the user to type it themselves, then carry on"
                 ));
@@ -1490,7 +1498,13 @@ fn execute_behind(step: &ActionStep, win: isize) -> Result<String> {
         Intent::Type if identity.is_some() || name.is_some() || x != 0 || y != 0 => {
             behind_site_gate(win)?;
             let text = step.text_to_type.as_deref().unwrap_or_default();
-            uia::act_behind(win, uia::Behind::Type { name, identity, x, y, text })?
+            // A password box behind your window counts like one in front: the
+            // phone that asked then offers to sign in from there.
+            uia::act_behind(win, uia::Behind::Type { name, identity, x, y, text }).inspect_err(|e| {
+                if e.to_string().starts_with("password_box:") {
+                    PASSWORD_STOPS.fetch_add(1, Ordering::SeqCst);
+                }
+            })?
         }
         Intent::Scroll => {
             let (amount, axis) = scroll_direction(step.key.as_deref(), step.scroll_amount.unwrap_or(3));
