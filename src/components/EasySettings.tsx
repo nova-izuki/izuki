@@ -106,15 +106,16 @@ export function EasySettings() {
       />
       <Choice
         title="How should Izuki work while it does something?"
-        value={settings.execution_mode}
-        onChange={(v) => set({ execution_mode: v as Settings["execution_mode"] })}
+        value={settings.execution_auto ? "auto" : settings.execution_mode}
+        onChange={(v) => set(v === "auto" ? { execution_auto: true } : { execution_mode: v as Settings["execution_mode"], execution_auto: false })}
         options={[
-          ["background", "Focus Lock: stays in the background when it can"],
+          ["auto", "Automatic: the least disruptive way for each step"],
           ["focus", "Focus: watch each step on screen"],
+          ["background", "Background: never uses your mouse, keys or window"],
         ]}
       >
         <p className="text-[11px] leading-snug text-izk-muted">
-          Focus Lock is the quiet one: Izuki works through the page or the app's own controls when it can. A step with no background route may still use the screen.
+          Automatic uses the page or the app's own controls first; it moves your mouse only when nothing else works and you have paused. Focus shows the hand on screen and may use your mouse and keys. Background is strict: if a step needs the real mouse or keyboard, Izuki first tries another way; if none works, it stops and says so.
         </p>
       </Choice>
       <Choice
