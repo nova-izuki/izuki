@@ -535,10 +535,11 @@ async function askPc(pc) {
     if (!v.ok) throw new Error(v.error || "The PC didn't allow it.");
     setLink({ ip: pc.ip, name: pc.name, token: v.token });
     core()?.applySetup(v.setup);
+    const from = typeof v.last === "number" ? v.last : undefined;
     sheet(`<h2>Linked! 🎉</h2><p>Your AI, your apps and what Izuki knows about you are on this TV now — it works even when the PC is off. And “Hey Nova, … on the TV” on your PC comes here.</p><button id="tv-x">Great</button>`);
     $("tv-x").onclick = closeSheet;
     refresh();
-    follow();
+    follow(from);
   } catch (e) {
     if (ask !== pairing || link !== before) return;
     sheet(`<h2>Didn't link</h2><p>${escapeHtml(String(e?.message || e))}</p><button id="tv-again">Try again</button><button id="tv-x">Close</button>`);
@@ -553,27 +554,42 @@ function deviceName() {
 
 /** Follow the PC: its jobs for this TV, and fresh setup now and then. One
  * loop per link: it ends when the link changes, and a new link starts its
- * own, with its own event cursor (another PC's numbers mean nothing here). */
+ * own. The PC keeps its last 40 events, older jobs included, so a loop
+ * starts after the PC's event number when this link began (`start`, from
+ * pairing) or when it starts following (from setup): a job sent before
+ * that is never run, even on a re-pair with the same PC. */
 let followed = null;
-async function follow() {
+async function follow(start) {
   const at = link;
   if (!at || followed === at) return;
   followed = at;
-  let after = 0;
-  try { const v = await pcHttp("/izuki/setup"); if (v.ok) core()?.applySetup(v.setup); } catch {}
+  let after = typeof start === "number" ? start : null;
+  try {
+    const v = await pcHttp("/izuki/setup");
+    if (v.ok) core()?.applySetup(v.setup);
+    if (after === null && typeof v.last === "number") after = v.last;
+  } catch {}
   while (link === at) {
     try {
-      const v = await pcHttp(`/izuki/events?after=${after}`, { timeout: 30000 });
+      const v = await pcHttp(`/izuki/events?after=${after ?? 0}`, { timeout: 30000 });
       if (v.error === "not linked") { setLink(null); refresh(); break; }
+      if (after === null) {
+        // An older PC that doesn't say where it is: its first answer only
+        // tells where to start; none of those jobs run.
+        after = Math.max(typeof v.last === "number" ? v.last : 0, ...(v.events || []).map((ev) => Number(ev.n) || 0));
+        continue;
+      }
       for (const ev of v.events || []) {
         if (link !== at) break;
         after = Math.max(after, ev.n);
         if (ev.state === "tvdo" && ev.text) {
+          // shortcut: a job already running when the link changes isn't
+          // cancelled (tvDo has no stop); only its answer is dropped.
           const said = (await tvDo(ev.text)) || "I couldn't do that on the TV.";
+          if (link !== at) break;
           void say(said);
         }
       }
-      if (typeof v.last === "number" && after === 0) after = v.last;
     } catch { if (link === at) await new Promise((r) => setTimeout(r, 8000)); }
   }
   if (followed === at) followed = null;
@@ -621,7 +637,12 @@ function tiles() {
   $("tv-link").onclick = () => {
     if (!link) return linkPc();
     sheet(`<h2>Linked to ${escapeHtml(link.name)}</h2><p>Your setup comes from this PC, and it can send me TV jobs.</p><button id="tv-sync">Copy the setup again</button><button id="tv-unlink">Unlink</button><button id="tv-x">Close</button>`);
-    $("tv-sync").onclick = async () => { try { const v = await pcHttp("/izuki/setup"); if (v.ok) core()?.applySetup(v.setup); } catch {} closeSheet(); refresh(); };
+    // Closes only its own sheet: a late answer never closes a newer pairing.
+    $("tv-sync").onclick = async () => {
+      const at = link, open = pairing;
+      try { const v = await pcHttp("/izuki/setup"); if (v.ok) core()?.applySetup(v.setup); } catch {}
+      if (link === at && pairing === open) { closeSheet(); refresh(); }
+    };
     // Unlinked here at once; the PC is told after, and its late answer can't undo a newer link.
     $("tv-unlink").onclick = async () => { const at = link; setLink(null); closeSheet(); refresh(); try { await pcHttp("/izuki/unlink", { method: "POST", body: {} }, at); } catch {} };
     $("tv-x").onclick = closeSheet;
