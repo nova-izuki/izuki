@@ -83,6 +83,37 @@ const shot = async (name) => {
     await pause(600);
     await shot('settings-top-before.png');
 
+    // Search is one route, not two conflicting navigation panels. The old
+    // full rail stayed visible over filtered-out cards and suggested a dead mate.
+    const typeSearch = async (value) => {
+      const input = `document.querySelector('input[aria-label="Search settings"]')`;
+      await evaluate(`(() => { const e=${input}; e.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)}); e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+      await pause(200);
+    };
+    const initialChips = await evaluate(`document.querySelectorAll('.izk-jump-chip').length`);
+    assert.equal(initialChips,32,'Full rail enumerates the real shared section registry');
+    const missingAnchors = await evaluate(`[...document.querySelectorAll('[data-jump]')].map(b=>b.dataset.jump).filter(id=>!id.startsWith('style-')&&!document.getElementById(id))`);
+    assert.deepEqual(missingAnchors,[],'Every on-page jump has a real destination');
+    await typeSearch('boost');
+    assert.equal(await evaluate(`document.querySelector('.izk-jumpbar')?.getClientRects().length || 0`),0,'Search must not leave full navigation to hidden sections');
+    assert.equal(await evaluate(`document.querySelector('#settings-boost').getClientRects().length > 0`),true,'Keyword search shows its actual PC Care section');
+    await typeSearch('desktop mate');
+    assert(!await evaluate(`[...document.querySelectorAll('[data-settings-result]')].some(b=>b.dataset.settingsResult==='settings-mate')`),'No dead Desktop mate result');
+    await typeSearch('browser extension');
+    const destination = await evaluate(`[...document.querySelectorAll('[data-settings-result]')].find(b=>b.dataset.settingsResult==='settings-extension')?.dataset.settingsResult`);
+    assert.equal(destination,'settings-extension','Browser result targets the actual card');
+    await evaluate(`document.querySelector('[data-settings-result="settings-extension"]').click()`);
+    await pause(400);
+    assert.equal(await evaluate(`document.querySelector('input[aria-label="Search settings"]').value`),'','Picking a result clears search');
+    assert.equal(await evaluate(`document.activeElement.closest('#settings-extension')?.id`),'settings-extension','Keyboard focus lands on selected section');
+    await typeSearch('privacy');
+    await evaluate(`document.querySelector('[data-izk-clear-search]').click()`);
+    await pause(120);
+    assert.equal(await evaluate(`document.activeElement.getAttribute('aria-label')`),'Search settings','Clear restores input focus');
+    assert(await evaluate(`document.querySelectorAll('.izk-jump-chip').length >= ${initialChips}`),'Full navigation returns after clearing');
+    await evaluate(`document.querySelector('#settings-main').scrollTo({top:0,behavior:'instant'})`);
+    await pause(150);
+
     const atRest = await evaluate(`(() => {
       const main = document.querySelector('#settings-main').getBoundingClientRect();
       const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
@@ -133,11 +164,11 @@ const shot = async (name) => {
     assert(stuck.barTop >= stuck.mainTop - 0.5, `the stuck bar is clipped at the top: ${JSON.stringify(stuck)}`);
     assert(stuck.barBottom <= stuck.mainTop + 120, `the stuck bar is too tall: ${JSON.stringify(stuck)}`);
 
-    // All 20 opens the bar into wrapped rows so no section needs sideways scrolling.
+    // All registered sections open the bar into wrapped rows so no section needs sideways scrolling.
     const toggle = await evaluate(`(() => { const b = document.querySelector('.izk-jump-toggle'); if (!b) return null; const r = b.getBoundingClientRect(); return { expanded: b.getAttribute('aria-expanded'), text: b.textContent.replace(/\\s+/g, ' ').trim(), inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 }; })()`);
     assert(toggle, 'the overflowing Settings bar shows an expand key');
     assert.equal(toggle.expanded, 'false', 'the Settings bar starts folded');
-    assert.match(toggle.text, /All 20/, 'the expand key says All 20');
+    assert.match(toggle.text, /All 32/, 'the expand key counts all 32 sections');
     assert(toggle.inside, `the expand key stays inside the window: ${JSON.stringify(toggle)}`);
     await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
     await pause(600);

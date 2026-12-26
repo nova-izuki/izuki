@@ -29,6 +29,7 @@ interface Item {
  */
 const RECENT: { v: string; items: Item[] }[] = [
   { v: "1.0.267", items: [
+    { icon: "⌕", title: "Find a setting more easily", how: "Search Settings by name or keyword. The full navigation bar steps aside while you search. Clear the search to bring it back.", try: { label: "Open Settings", tab: "settings" } },
     { icon: "📲", title: "\"Do it on my PC\" from your phone", how: "Ask your phone about something, then say \"do it for me on my PC\". The PC gets the chat so far. Long jobs can send a result notification when enabled." },
     { icon: "📬", title: "Who's waiting on your reply?", how: "Ask \"what emails do I need to reply to?\" and Izuki lists recent emails that may need your reply. The check only reads." },
     { icon: "🔒", title: "Safer PC links", how: "Remote clears old PC input and ignores stale pairing replies. Sign-in continuations stay bound to their original PC. The TV checks its link, and Meta’s closed API is off (your key stays)." },
