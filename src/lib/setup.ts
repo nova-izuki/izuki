@@ -5,13 +5,9 @@
  */
 import { api, IS_TAURI } from "./ipc";
 import { useIzuki } from "./store";
-import type { FoundKey, ProviderId, Settings } from "./types";
-
-const LOCAL: ProviderId[] = ["ollama", "custom", "9router"];
-
-/** Brains whose public API is closed: keep the saved key, never offer, test or use them. */
-const RETIRED: ReadonlySet<ProviderId> = new Set<ProviderId>(["meta"]);
-export const isRetiredProvider = (id: ProviderId) => RETIRED.has(id);
+import type { FoundKey, ProviderConfig, ProviderId, Settings } from "./types";
+import { canProbeProvider, createProviderChecks, isRetiredProvider, sameConnection } from "./providerReadiness";
+export { isRetiredProvider } from "./providerReadiness";
 /** Honest display name, including for a brain whose API is closed. */
 export const providerLabel = (p: { id: ProviderId; label: string }) =>
   isRetiredProvider(p.id) ? "Meta Llama (closed)" : p.label;
@@ -23,13 +19,46 @@ const PROVIDER_OF: Partial<Record<FoundKey["kind"], ProviderId>> = {
   nvidia: "nvidia",
   anthropic: "anthropic",
   openai: "openai",
+  groq: "groq",
 };
 
-/** Can Izuki think — is its brain a local model, or one with a key? */
+/** Historical name: this checks configuration, not live provider availability. */
 export function brainReady(s: Settings): boolean {
-  const p = s.providers.find((x) => x.id === s.active_provider);
-  if (!p || isRetiredProvider(p.id)) return false;
-  return LOCAL.includes(p.id) || !!p.api_key.trim();
+  const p = s.providers.find(x => x.id === s.active_provider);
+  return !!p?.enabled && canProbeProvider(p);
+}
+
+const checks = createProviderChecks({
+  current: id => useIzuki.getState().settings.providers.find(p => p.id === id),
+  saved: id => api.getProviderProbeConfig(id),
+  flush: () => useIzuki.getState().flushSettings(),
+  probe: (id, revision) => api.probeProviderAtRevision(id, revision),
+});
+let selectionRevision = 0;
+const applyOperations = new Map<ProviderId, symbol>();
+useIzuki.subscribe((next, previous) => {
+  if (next.settings.providers !== previous.settings.providers) checks.invalidate(next.settings.providers);
+  if (next.settings.active_provider !== previous.settings.active_provider ||
+      next.settings.brain_mode !== previous.settings.brain_mode ||
+      next.settings.fallback_provider !== previous.settings.fallback_provider) selectionRevision++;
+});
+
+export const subscribeProviderChecks = checks.subscribe;
+export const providerChecksVersion = checks.version;
+export const providerConnectionState = (p?: ProviderConfig, includeDisabled = false) => checks.state(p, includeDisabled);
+export const checkProviderConnection = (id: ProviderId, allowDisabled = false) => checks.check(id, allowDisabled);
+export const configuredProviderCandidates = (s: Settings) => s.providers.filter(p => p.enabled && canProbeProvider(p));
+export const verifiedProviderCount = (s: Settings) => configuredProviderCandidates(s).filter(p => checks.state(p).stage === "ready").length;
+
+/** Manual, one-click connection check. Re-read enabled configuration before each request. */
+export async function checkConfiguredConnections() {
+  const candidates = configuredProviderCandidates(useIzuki.getState().settings).map(p => ({ ...p }));
+  for (const candidate of candidates) {
+    const p = useIzuki.getState().settings.providers.find(x => x.id === candidate.id);
+    if (p?.enabled && canProbeProvider(p) && sameConnection(candidate, p)) {
+      await checkProviderConnection(p.id);
+    }
+  }
 }
 
 /** Whether this exact key is already saved somewhere. */
@@ -113,18 +142,42 @@ export async function applyKey(found: FoundKey): Promise<{ ok: boolean; text: st
   const provider = PROVIDER_OF[found.kind];
   let result: { ok: boolean; text: string };
   if (provider) {
-    // It becomes the brain when there isn't a working one yet.
     const becomeBrain = !brainReady(s) || s.active_provider === provider;
+    const selectedAtStart = selectionRevision;
+    const operation = Symbol();
+    applyOperations.set(provider, operation);
     st.patchSettings({
       providers: s.providers.map((p) => (p.id === provider ? { ...p, api_key: found.key, enabled: true } : p)),
-      ...(becomeBrain ? { active_provider: provider } : {}),
+      ...(provider === "groq" ? { groq_api_key: found.key } : {}),
     });
-    await st.flushSettings();
-    const r = await api.probeProvider(provider).catch((e) => String(e));
-    const ok = r.toLowerCase().startsWith("ok");
-    result = ok
-      ? { ok, text: becomeBrain ? `${found.label} works — Izuki can think now! 🧠` : `${found.label} works — added as another brain.` }
-      : { ok, text: `Saved your ${found.label}, but checking it said: ${r}` };
+    // Bind the newly copied key before the first await. The checker flushes
+    // and snapshots synchronously, so A can never borrow B's later result.
+    const applied = useIzuki.getState().settings.providers.find(p => p.id === provider);
+    const stillApplies = () => applyOperations.get(provider) === operation &&
+      sameConnection(applied, useIzuki.getState().settings.providers.find(p => p.id === provider));
+    const checked = await checkProviderConnection(provider);
+    const hasCurrentReceipt = () => checks.isCurrentReceipt(provider, checked);
+    const backendReceiptCurrent = checked.ok && await checks.verifyCurrentReceipt(provider, checked);
+    const now = useIzuki.getState().settings;
+    // A valid result may fill a missing selection, but must not undo a newer
+    // manual choice (even A-to-B-to-A), disable, or a second pasted key.
+    if (backendReceiptCurrent && hasCurrentReceipt() && stillApplies() && becomeBrain && selectionRevision === selectedAtStart &&
+        now.active_provider === s.active_provider && !brainReady(now) &&
+        providerConnectionState(now.providers.find(p => p.id === provider)).stage === "ready") {
+      st.patchSettings({ active_provider: provider });
+      await st.flushSettings();
+    }
+    // Selection's second settings flush can yield to a disable/re-enable or
+    // a newer check. Do not use a historical ok or someone else's receipt.
+    const finalReceiptCurrent = checked.ok && backendReceiptCurrent && await checks.verifyCurrentReceipt(provider, checked);
+    result = !stillApplies() || (checked.ok && (!finalReceiptCurrent || !hasCurrentReceipt()))
+      ? { ok: false, text: "This connection was changed or replaced while checking. Check the current connection instead." }
+      : checked.ok
+        ? { ok: true, text: provider === "groq"
+            ? "Groq connection checked. Voice and hearing have not been tested."
+            : found.label + " connection checked. Actual answer availability can vary." }
+        : { ok: false, text: found.label + ": " + checked.text };
+    if (applyOperations.get(provider) === operation) applyOperations.delete(provider);
   } else if (found.kind === "composio") {
     st.patchSettings({ composio_api_key: found.key });
     await st.flushSettings();
@@ -132,22 +185,6 @@ export async function applyKey(found: FoundKey): Promise<{ ok: boolean; text: st
       .appsTest(found.key)
       .then(() => ({ ok: true, text: "Composio key works — now tap an app to sign in. 🔌" }))
       .catch((e) => ({ ok: false, text: `Saved your Composio key, but checking it said: ${String(e)}` }));
-  } else if (found.kind === "groq") {
-    // One Groq key does it all: hearing, the Human voice, and a fast free
-    // brain (the brain too when there isn't a working one yet).
-    const becomeBrain = !brainReady(s);
-    st.patchSettings({
-      groq_api_key: found.key,
-      providers: s.providers.map((p) => (p.id === "groq" ? { ...p, api_key: found.key, enabled: true } : p)),
-      ...(becomeBrain ? { active_provider: "groq" as ProviderId } : {}),
-    });
-    await st.flushSettings();
-    result = {
-      ok: true,
-      text: becomeBrain
-        ? "Groq key added — Izuki can think now, and the Human voice and sharper hearing are ready. 🧠🎙️"
-        : "Groq key added — the Human voice, sharper hearing and a fast backup brain are ready. 🎙️",
-    };
   } else {
     st.patchSettings({ telegram_token: found.key });
     await st.flushSettings();

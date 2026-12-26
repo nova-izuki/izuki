@@ -8,9 +8,10 @@ use parking_lot::RwLock;
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::model::{Flow, Watcher};
-use crate::settings::Settings;
+use crate::settings::{ProviderConfig, ProviderId, Settings};
 
 pub fn data_dir() -> PathBuf {
     let base = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -83,8 +84,30 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 pub struct Store {
     dir: PathBuf,
     settings: RwLock<Settings>,
+    // Only provider connection changes increment this epoch. It is read and
+    // advanced under the same settings lock. The externally visible opaque
+    // revision includes a random store-instance ID, never a key or hash.
+    provider_epoch: AtomicU64,
+    provider_instance: uuid::Uuid,
     flows: RwLock<Vec<Flow>>,
     watchers: RwLock<Vec<Watcher>>,
+}
+
+// A probe owns the exact admitted configuration, including its secret, only
+// in memory. Do not serialize, derive Debug, or return it from IPC.
+pub(crate) struct ProviderProbeSnapshot {
+    config: ProviderConfig,
+    epoch: u64,
+}
+
+fn same_probe_provider(left: &ProviderConfig, right: &ProviderConfig) -> bool {
+    left.id == right.id && left.base_url == right.base_url && left.model == right.model
+        && left.api_key == right.api_key && left.enabled == right.enabled
+}
+
+fn same_probe_providers(left: &Settings, right: &Settings) -> bool {
+    left.providers.len() == right.providers.len() &&
+        left.providers.iter().zip(&right.providers).all(|(a, b)| same_probe_provider(a, b))
 }
 
 impl Store {
@@ -115,6 +138,7 @@ impl Store {
         Self {
             dir,
             settings: RwLock::new(settings),
+            provider_epoch: AtomicU64::new(0), provider_instance: uuid::Uuid::new_v4(),
             flows: RwLock::new(flows),
             watchers: RwLock::new(watchers),
         }
@@ -128,6 +152,61 @@ impl Store {
 
     pub fn settings(&self) -> Settings {
         self.settings.read().clone()
+    }
+
+    fn provider_revision(&self, epoch: u64) -> String {
+        format!("{}:{epoch}", self.provider_instance)
+    }
+
+    // Read just the provider config already visible to Settings, and its
+    // revision atomically. No separate revision getter can race the read.
+    pub(crate) fn provider_probe_config(&self, id: ProviderId) -> Option<(ProviderConfig, String)> {
+        let guard = self.settings.read();
+        let epoch = self.provider_epoch.load(Ordering::Relaxed);
+        Some((guard.provider(id)?.clone(), self.provider_revision(epoch)))
+    }
+
+    pub(crate) fn provider_probe_snapshot(&self, id: ProviderId) -> Option<ProviderProbeSnapshot> {
+        self.provider_probe_snapshot_at(id, None)
+    }
+
+    pub(crate) fn provider_probe_snapshot_at(&self, id: ProviderId, expected: Option<&str>) -> Option<ProviderProbeSnapshot> {
+        let guard = self.settings.read();
+        let epoch = self.provider_epoch.load(Ordering::Relaxed);
+        if expected.is_some_and(|revision| revision != self.provider_revision(epoch)) {
+            return None;
+        }
+        let config = guard.provider(id)?.clone();
+        Some(ProviderProbeSnapshot { config, epoch })
+    }
+
+    pub(crate) fn probe_snapshot_revision(&self, snapshot: &ProviderProbeSnapshot) -> String {
+        self.provider_revision(snapshot.epoch)
+    }
+
+    pub(crate) fn probe_snapshot_current(&self, snapshot: &ProviderProbeSnapshot) -> bool {
+        let guard = self.settings.read();
+        self.provider_epoch.load(Ordering::Relaxed) == snapshot.epoch
+            && guard.provider(snapshot.config.id).is_some_and(|p| same_probe_provider(p, &snapshot.config))
+    }
+
+    /// Before dispatch and after completion, reject a provider change even
+    /// if it changed back to its old values. Never hold the settings lock
+    /// across potentially slow I/O; an admitted probe may be in progress
+    /// when the user edits settings, but its stale result cannot claim OK.
+    pub(crate) fn checked_provider_probe<T>(
+        &self,
+        snapshot: &ProviderProbeSnapshot,
+        probe: impl FnOnce(&ProviderConfig) -> Result<T>,
+    ) -> Result<T> {
+        if !self.probe_snapshot_current(snapshot) {
+            anyhow::bail!("AI connection changed before checking. Try again.");
+        }
+        let result = probe(&snapshot.config);
+        if !self.probe_snapshot_current(snapshot) {
+            anyhow::bail!("AI connection changed while checking. Try again.");
+        }
+        result
     }
 
     pub fn set_settings(&self, mut next: Settings) -> Settings {
@@ -184,6 +263,9 @@ impl Store {
             next.voice_wake_enabled = false;
             next.start_with_windows = false;
         }
+        if !same_probe_providers(&guard, &next) {
+            self.provider_epoch.fetch_add(1, Ordering::Relaxed);
+        }
         *guard = next.clone();
         drop(guard);
         let _ = write_json(&self.dir.join("settings.json"), &next);
@@ -198,6 +280,9 @@ impl Store {
         let mut next = guard.clone();
         let out = f(&mut next);
         next.heal();
+        if !same_probe_providers(&guard, &next) {
+            self.provider_epoch.fetch_add(1, Ordering::Relaxed);
+        }
         *guard = next.clone();
         drop(guard);
         let _ = write_json(&self.dir.join("settings.json"), &next);
@@ -388,6 +473,145 @@ impl Store {
 }
 
 #[cfg(test)]
+mod provider_probe_epoch_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct Fixture(Store);
+    impl Fixture {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("izuki-probe-test-{}", uuid::Uuid::new_v4()));
+            fs::create_dir_all(&dir).unwrap();
+            let mut settings = Settings::default();
+            settings.heal();
+            let fixture = Self(Store {
+                dir,
+                settings: RwLock::new(settings),
+                provider_epoch: AtomicU64::new(0), provider_instance: uuid::Uuid::new_v4(),
+                flows: RwLock::new(vec![]),
+                watchers: RwLock::new(vec![]),
+            });
+            fixture.key("fixture-A");
+            fixture
+        }
+
+        fn key(&self, key: &str) {
+            let mut settings = self.0.settings();
+            let p = settings.providers.iter_mut().find(|p| p.id == ProviderId::Gemini).unwrap();
+            p.api_key = key.into();
+            p.enabled = true;
+            self.0.set_settings(settings);
+        }
+
+        fn snapshot(&self) -> ProviderProbeSnapshot {
+            self.0.provider_probe_snapshot(ProviderId::Gemini).unwrap()
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            // Only this synthetic fixture's uniquely created temporary directory.
+            fs::remove_dir_all(&self.0.dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn caller_revision_rejects_unseen_aba_before_admission_and_other_store() {
+        let fixture = Fixture::new();
+        let (config, revision) = fixture.0.provider_probe_config(ProviderId::Gemini).unwrap();
+        assert_eq!(config.api_key, "fixture-A");
+        assert!(!revision.contains("fixture-A"));
+        let other = Fixture::new();
+        assert!(other.0.provider_probe_snapshot_at(ProviderId::Gemini, Some(&revision)).is_none());
+        fixture.key("fixture-B");
+        fixture.key("fixture-A");
+        let called = Cell::new(false);
+        let admitted = fixture.0.provider_probe_snapshot_at(ProviderId::Gemini, Some(&revision));
+        if let Some(snapshot) = admitted {
+            let _ = fixture.0.checked_provider_probe(&snapshot, |_| { called.set(true); Ok("fake") });
+        }
+        assert!(!called.get(), "stale expected revision must cause no dispatch");
+        let (_, current) = fixture.0.provider_probe_config(ProviderId::Gemini).unwrap();
+        assert_ne!(current, revision);
+        let snapshot = fixture.0.provider_probe_snapshot_at(ProviderId::Gemini, Some(&current)).unwrap();
+        assert_eq!(fixture.0.probe_snapshot_revision(&snapshot), current);
+        assert_eq!(fixture.0.checked_provider_probe(&snapshot, |_| Ok("ok fake")).unwrap(), "ok fake");
+    }
+
+    #[test]
+    fn queued_aba_stops_before_fake_probe() {
+        let fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        fixture.key("fixture-B");
+        fixture.key("fixture-A");
+        let called = Cell::new(false);
+        let result = fixture.0.checked_provider_probe(&snapshot, |_| {
+            called.set(true);
+            Ok("ok fake")
+        });
+        assert!(result.is_err());
+        assert!(!called.get(), "no dispatch for stale admitted configuration");
+    }
+
+    #[test]
+    fn inflight_aba_invalidates_the_result_even_when_values_return() {
+        let fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        let mut calls = 0;
+        let result = fixture.0.checked_provider_probe(&snapshot, |config| {
+            calls += 1;
+            assert_eq!(config.api_key, "fixture-A");
+            // Mutations inside this fake transport also prove no settings
+            // lock is held across the callback.
+            fixture.key("fixture-B");
+            fixture.key("fixture-A");
+            Ok("ok fake")
+        });
+        assert_eq!(calls, 1);
+        assert!(result.is_err());
+        let fresh = fixture.0.checked_provider_probe(&fixture.snapshot(), |_| Ok("ok new fake"));
+        assert_eq!(fresh.unwrap(), "ok new fake");
+    }
+
+    #[test]
+    fn worker_success_can_be_stale_by_the_time_async_return_checks_it() {
+        let fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        assert_eq!(fixture.0.checked_provider_probe(&snapshot, |_| Ok("ok fake")).unwrap(), "ok fake");
+        // A completed worker's result is not proof the admitted revision is
+        // still current when the async IPC command is about to return it.
+        fixture.key("fixture-B");
+        fixture.key("fixture-A");
+        assert!(!fixture.0.probe_snapshot_current(&snapshot));
+    }
+
+    #[test]
+    fn enabled_toggle_also_invalidates_and_other_settings_do_not() {
+        let fixture = Fixture::new();
+        let snapshot = fixture.snapshot();
+        let mut settings = fixture.0.settings();
+        settings.flows_keep_days = settings.flows_keep_days.saturating_add(1);
+        fixture.0.set_settings(settings);
+        fixture.0.change_sites(|s| s.sites_allowed.push("fixture.invalid".into()));
+        assert_eq!(fixture.0.checked_provider_probe(&snapshot, |_| Ok("ok fake")).unwrap(), "ok fake");
+
+        let snapshot = fixture.snapshot();
+        // The other settings writer must invalidate provider edits too.
+        fixture.0.change_sites(|s| {
+            s.providers.iter_mut().find(|p| p.id == ProviderId::Gemini).unwrap().enabled = false;
+        });
+        fixture.0.change_sites(|s| {
+            s.providers.iter_mut().find(|p| p.id == ProviderId::Gemini).unwrap().enabled = true;
+        });
+        let called = Cell::new(false);
+        assert!(fixture.0.checked_provider_probe(&snapshot, |_| {
+            called.set(true);
+            Ok("ok fake")
+        }).is_err());
+        assert!(!called.get());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn clearing_flows_is_scoped_and_recoverable() {
@@ -396,7 +620,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         // Keep everything: these test flows are dated 1970.
         let settings = Settings { flows_keep_days: 0, ..Settings::default() };
-        let store = Store { dir: dir.clone(), settings: RwLock::new(settings), flows: RwLock::new(vec![]), watchers: RwLock::new(vec![]) };
+        let store = Store { dir: dir.clone(), settings: RwLock::new(settings), provider_epoch: AtomicU64::new(0), provider_instance: uuid::Uuid::new_v4(), flows: RwLock::new(vec![]), watchers: RwLock::new(vec![]) };
         let flow = |id: &str| serde_json::from_value::<Flow>(serde_json::json!({"id":id,"name":id,"steps":[],"prompt":id,"created_at":1})).unwrap();
         store.add_flow(flow("keep")); store.add_flow(flow("clear"));
         let token = store.archive_flows(&["clear".into()]).unwrap();
@@ -416,7 +640,7 @@ mod tests {
         assert!(!crate::instance::owns_desktop(), "tests run as a test copy");
         let dir = std::env::temp_dir().join(format!("izuki-wake-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
-        let store = Store { dir: dir.clone(), settings: RwLock::new(Settings::default()), flows: RwLock::new(vec![]), watchers: RwLock::new(vec![]) };
+        let store = Store { dir: dir.clone(), settings: RwLock::new(Settings::default()), provider_epoch: AtomicU64::new(0), provider_instance: uuid::Uuid::new_v4(), flows: RwLock::new(vec![]), watchers: RwLock::new(vec![]) };
         let saved = store.set_settings(Settings { quick_touch_activation: "hey".into(), voice_wake_enabled: true, ..Settings::default() });
         assert!(!saved.voice_wake_enabled);
         assert!(!store.settings().voice_wake_enabled);

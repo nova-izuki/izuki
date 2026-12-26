@@ -1364,19 +1364,7 @@ pub fn probe(cfg: &ProviderConfig) -> Result<String> {
                 })
                 .unwrap_or_default();
 
-            if names.is_empty() {
-                return Ok("ok — Ollama is running, but no models are pulled yet. Try: ollama pull moondream".into());
-            }
-            let has = names.iter().any(|n| n.starts_with(&cfg.model));
-            if has {
-                Ok(format!("ok — {} is ready", cfg.model))
-            } else {
-                Ok(format!(
-                    "ok — Ollama is running, but {} is not pulled. Available: {}",
-                    cfg.model,
-                    names.join(", ")
-                ))
-            }
+            Ok(ollama_model_probe_summary(&cfg.model, &names))
         }
         ProviderId::NineRouter => {
             // 9Router holds its own upstream credentials in its local
@@ -1446,6 +1434,73 @@ pub fn probe(cfg: &ProviderConfig) -> Result<String> {
         }
     }
 }
+
+fn ollama_model_probe_summary(model: &str, names: &[String]) -> String {
+    // A bare model denotes its :latest tag, not every tag or every name
+    // beginning with those letters. The last path component detects the tag
+    // without confusing a registry's port with a model tag.
+    fn normalized(name: &str) -> Option<String> {
+        let name = name.trim();
+        let leaf = name.rsplit('/').next()?;
+        if leaf.is_empty() || name.chars().any(char::is_whitespace) {
+            return None;
+        }
+        match leaf.split_once(':') {
+            Some((base, tag)) if !base.is_empty() && !tag.is_empty() && !tag.contains(':') => Some(name.to_string()),
+            Some(_) => None,
+            None => Some(format!("{name}:latest")),
+        }
+    }
+
+    if names.is_empty() {
+        return "Ollama is running, but no models are pulled yet. Try: ollama pull moondream".into();
+    }
+    let has = normalized(model).as_ref().is_some_and(|expected| {
+        names.iter().any(|name| normalized(name).as_ref() == Some(expected))
+    });
+    if has {
+        format!("ok — {model} is ready")
+    } else {
+        format!("Ollama is running, but {model} is not pulled. Available: {}", names.join(", "))
+    }
+}
+#[cfg(test)]
+mod ollama_probe_tests {
+    use super::ollama_model_probe_summary as summary;
+
+    fn names(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn bare_model_means_exact_latest_not_prefix_or_another_tag() {
+        assert!(summary("moondream", &names(&["moondream:latest"])).starts_with("ok"));
+        assert!(!summary("moondream", &names(&["moondream2:latest"])).starts_with("ok"));
+        assert!(!summary("moondream", &names(&["moondream:8b"])).starts_with("ok"));
+        assert!(!summary("llama3", &names(&["llama3.2:latest"])).starts_with("ok"));
+        assert!(!summary("foo:1", &names(&["foo:10"])).starts_with("ok"));
+    }
+
+    #[test]
+    fn exact_tag_and_namespace_and_default_tag_stay_distinct() {
+        assert!(summary("foo:8b", &names(&["foo:8b"])).starts_with("ok"));
+        assert!(summary("foo:latest", &names(&["foo"])).starts_with("ok"));
+        assert!(summary("localhost:5000/team/foo", &names(&["localhost:5000/team/foo:latest"])).starts_with("ok"));
+        assert!(!summary("foo", &names(&["team/foo:latest"])).starts_with("ok"));
+        assert!(!summary("team/foo", &names(&["other/foo:latest"])).starts_with("ok"));
+        assert!(!summary("foo:", &names(&["foo:"])).starts_with("ok"));
+        assert!(!summary("", &names(&["foo:latest"])).starts_with("ok"));
+    }
+
+    #[test]
+    fn empty_or_missing_list_never_says_ok() {
+        let none = summary("foo", &[]);
+        assert!(!none.starts_with("ok") && none.contains("no models"));
+        let missing = summary("foo:latest", &names(&["other:latest"]));
+        assert!(!missing.starts_with("ok") && missing.contains("other:latest"));
+    }
+}
+
 
 /// "ok — …" when `model` is among `ids` (or there's no list to check),
 /// otherwise which ones the account does have.

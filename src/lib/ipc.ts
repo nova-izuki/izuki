@@ -1528,6 +1528,14 @@ export const api = {
 
   probeProvider: (id: string) =>
     call<string>("probe_provider", { id }, () => "Not running inside Izuki."),
+  getProviderProbeConfig: (id: string) =>
+    call<{config: import("./types").ProviderConfig; revision: string}>("get_provider_probe_config", { id }, () => {
+      const config = MOCK_SETTINGS.providers.find(p => p.id === id);
+      if (!config) throw new Error("Provider not configured");
+      return {config, revision:"preview-only"};
+    }),
+  probeProviderAtRevision: (id: string, expectedRevision: string) =>
+    call<{revision: string; response: string}>("probe_provider_at_revision", { id, expectedRevision }, () => { throw new Error("Not running inside Izuki."); }),
 
   /** Try the likely free models on this provider's key for real; the ones that answered, best first. */
   freeModelsSearch: (id: string) =>

@@ -2832,6 +2832,37 @@
       .ticker-track { animation: none !important; }
       body *, body *::before, body *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
     }
+
+    /* Role prompts: static, crisp and lightweight; no live AI or animation. */
+    #use-cases [hidden] { display: none !important; }
+    .starter-shell { margin-top: 32px; padding: clamp(16px, 3.5vw, 34px); border-radius: 20px; border: 1px solid rgba(214,228,255,.18); background: linear-gradient(145deg,#152039,#0a101e 62%); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+    .starter-roles { border: 0; padding: 0; margin: 0 0 26px; min-inline-size: 0; }
+    .starter-roles legend { margin: 0 0 12px; color: #b9c9e1; font-size: 13px; font-weight: 650; }
+    .starter-options { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+    .starter-options label { display: block; position: relative; cursor: pointer; min-width: 0; }
+    .starter-options input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    .starter-options span { display: grid; place-items: center; min-height: 44px; padding: 8px 6px; color: #cbd7eb; background: #111b2e; border: 1px solid #33415b; border-radius: 10px; font-size: 14px; font-weight: 650; }
+    .starter-options input:checked + span { color: #0b182c; background: #dbe9ff; border-color: #dbe9ff; }
+    .starter-options input:focus-visible + span { outline: 2px solid #bcd8ff; outline-offset: 3px; }
+    .starter-panel { display: grid; grid-template-columns: minmax(0,.85fr) minmax(0,1.4fr); gap: clamp(16px,4vw,46px); align-items: start; }
+    .starter-panel + .starter-panel { margin-top: 24px; }
+    .starter-shell.starter-ready .starter-panel { margin-top: 0; }
+    .starter-intro { min-width: 0; padding: 8px 0; }
+    .starter-eyebrow { color: #bcd8ff; font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .10em; }
+    .starter-intro h3 { color: #f0f5ff; font-size: clamp(24px,3vw,36px); line-height: 1.16; margin: 12px 0; }
+    .starter-intro p { color: #b9c9e1; font-size: 15px; line-height: 1.55; margin: 0 0 18px; }
+    .starter-intro a { color: #c7dcff; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+    .starter-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+    .starter-list li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 11px 12px; border: 1px solid #344057; background: #121c30; border-radius: 12px; min-width: 0; }
+    .starter-list b { display: block; color: #eff5ff; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; user-select: text; }
+    .starter-list small { display: block; color: #b9c9e1; margin-top: 3px; font-size: 12px; line-height: 1.5; }
+    .starter-list button { min-width: 60px; min-height: 44px; padding: 8px; border-radius: 9px; border: 1px solid #52617b; background: #1f2c43; color: #edf4ff; font-size: 13px; font-weight: 650; cursor: pointer; }
+    .starter-list button:hover { background: #334765; }
+    .starter-foot { margin-top: 20px; padding-top: 15px; border-top: 1px solid #344057; color: #b9c9e1; font-size: 12.5px; line-height: 1.6; }
+    .starter-foot strong { color: #eff5ff; }
+    .starter-foot [role="status"] { min-height: 1.6em; margin-top: 6px; color: #dbe9ff; overflow-wrap: anywhere; }
+    @media (max-width: 700px) { .starter-panel { grid-template-columns: 1fr; gap: 13px; } .starter-options { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+    @media (max-width: 360px) { .starter-list li { padding: 10px 8px; gap: 6px; } .starter-list button { min-width: 48px; } }
   </style>
 </head>
 <body>
@@ -3393,30 +3424,133 @@
 
     <!-- ========== use cases ========== -->
     <section id="use-cases" aria-labelledby="use-title">
-      <div class="kicker rv">Built for real days</div>
-      <h2 class="rv" id="use-title">Three ways people use Izuki.</h2>
-      <p class="sub rv">The same assistant adapts to the work in front of you — without turning your desktop into another dashboard.</p>
-      <div class="use-grid">
-        <article class="use-card rv">
-          <span class="no">01 / STUDY</span>
-          <h3>Coursework, without the scramble.</h3>
-          <p>Pull deadlines from Blackboard, explain what is on screen with a pen, and turn notes into flashcards. It coaches through quizzes; it does not take them for you.</p>
-          <a href="#everything">See study capabilities →</a>
+      <div class="kicker">Made for your day</div>
+      <h2 id="use-title">What can Izuki do for me?</h2>
+      <p class="sub">Pick what you do. Discover five example commands to try in the Windows app.</p>
+      <div class="starter-shell" data-starter>
+        <fieldset class="starter-roles" data-starter-roles hidden>
+          <legend>Choose your role</legend>
+          <div class="starter-options">
+            <label><input type="radio" name="starter-role" value="student" checked><span>Student</span></label>
+            <label><input type="radio" name="starter-role" value="creator"><span>Creator</span></label>
+            <label><input type="radio" name="starter-role" value="developer"><span>Developer</span></label>
+            <label><input type="radio" name="starter-role" value="everyday"><span>Everyday</span></label>
+          </div>
+        </fieldset>
+        <article class="starter-panel" data-starter-panel="student" aria-labelledby="starter-student">
+          <div class="starter-intro">
+            <span class="starter-eyebrow">Student / 05 commands</span>
+            <h3 id="starter-student">Study without the scramble.</h3>
+            <p>Move from coursework to notes and review, at your own pace.</p>
+            <a href="#everything">Explore all capabilities <span aria-hidden="true">→</span></a>
+          </div>
+          <ol class="starter-list">
+            <li><div><b data-starter-text>Blackboard due dates</b><small>Requires your connected Blackboard calendar.</small></div><button type="button" data-starter-copy aria-label="Copy command: Blackboard due dates" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Can I get flashcards for Week 2?</b><small>Use the name of your saved Izuki note; AI needed.</small></div><button type="button" data-starter-copy aria-label="Copy command: Can I get flashcards for Week 2?" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Explain this page to me</b><small>Open the page first; screen access and AI needed.</small></div><button type="button" data-starter-copy aria-label="Copy command: Explain this page to me" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Switch to focus layout</b><small>Arrange your workspace for fewer distractions.</small></div><button type="button" data-starter-copy aria-label="Copy command: Switch to focus layout" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Remind me at 6pm to study</b><small>Change the time and task to fit your day.</small></div><button type="button" data-starter-copy aria-label="Copy command: Remind me at 6pm to study" hidden>Copy</button></li>
+          </ol>
         </article>
-        <article class="use-card rv" style="--d:.06s">
-          <span class="no">02 / WORK</span>
-          <h3>A faster desk.</h3>
-          <p>Summarize email, draft replies, edit real Word, Excel and PDF files, and keep meeting notes. Consequential actions are reviewed before they run.</p>
-          <a href="#everything">See work capabilities →</a>
+        <article class="starter-panel" data-starter-panel="creator" aria-labelledby="starter-creator">
+          <div class="starter-intro">
+            <span class="starter-eyebrow">Creator / 05 commands</span>
+            <h3 id="starter-creator">Stay in your creative flow.</h3>
+            <p>Control the workspace around your music, video or design project.</p>
+            <a href="#everything">Explore all capabilities <span aria-hidden="true">→</span></a>
+          </div>
+          <ol class="starter-list">
+            <li><div><b data-starter-text>Play the beat</b><small>Toggles playback in a supported music app, such as FL Studio; bring it into focus.</small></div><button type="button" data-starter-copy aria-label="Copy command: Play the beat" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Save the project in REAPER</b><small>Requires REAPER in front, FL Studio closed and an open project; follow any save prompt.</small></div><button type="button" data-starter-copy aria-label="Copy command: Save the project in REAPER" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Save my window layout</b><small>Keep your current creative workspace arrangement.</small></div><button type="button" data-starter-copy aria-label="Copy command: Save my window layout" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Set the volume to 30</b><small>Adjust the PC's sound output, not the track mix.</small></div><button type="button" data-starter-copy aria-label="Copy command: Set the volume to 30" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Open Snipping Tool</b><small>Opens Windows' capture tool; choose what to capture.</small></div><button type="button" data-starter-copy aria-label="Copy command: Open Snipping Tool" hidden>Copy</button></li>
+          </ol>
         </article>
-        <article class="use-card rv" style="--d:.12s">
-          <span class="no">03 / YOUR PC</span>
-          <h3>A machine that keeps up.</h3>
-          <p>Save window layouts, find what is slowing the PC down, keep long jobs awake and control common settings by voice.</p>
-          <a href="#everything">See PC capabilities →</a>
+        <article class="starter-panel" data-starter-panel="developer" aria-labelledby="starter-developer">
+          <div class="starter-intro">
+            <span class="starter-eyebrow">Developer / 05 commands</span>
+            <h3 id="starter-developer">Make the desk work for you.</h3>
+            <p>Get quick access to the tools you use and save your workspace.</p>
+            <a href="#everything">Explore all capabilities <span aria-hidden="true">→</span></a>
+          </div>
+          <ol class="starter-list">
+            <li><div><b data-starter-text>Save this layout as coding</b><small>Remember your current window arrangement.</small></div><button type="button" data-starter-copy aria-label="Copy command: Save this layout as coding" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Load my coding setup</b><small>Requires a previously saved Coding layout.</small></div><button type="button" data-starter-copy aria-label="Copy command: Load my coding setup" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Open Task Manager</b><small>Inspect processes in Windows.</small></div><button type="button" data-starter-copy aria-label="Copy command: Open Task Manager" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Snap left</b><small>Move the active window to the left side.</small></div><button type="button" data-starter-copy aria-label="Copy command: Snap left" hidden>Copy</button></li>
+            <li><div><b data-starter-text>What's slowing my PC?</b><small>Check likely causes of slowdowns on your PC.</small></div><button type="button" data-starter-copy aria-label="Copy command: What's slowing my PC?" hidden>Copy</button></li>
+          </ol>
         </article>
+        <article class="starter-panel" data-starter-panel="everyday" aria-labelledby="starter-everyday">
+          <div class="starter-intro">
+            <span class="starter-eyebrow">Everyday / 05 commands</span>
+            <h3 id="starter-everyday">Little things, handled.</h3>
+            <p>Keep your lists, reminders and everyday computer tasks in one place.</p>
+            <a href="#everything">Explore all capabilities <span aria-hidden="true">→</span></a>
+          </div>
+          <ol class="starter-list">
+            <li><div><b data-starter-text>Add milk, eggs and bread to my shopping list</b><small>Adds items to Izuki's list.</small></div><button type="button" data-starter-copy aria-label="Copy command: Add milk, eggs and bread to my shopping list" hidden>Copy</button></li>
+            <li><div><b data-starter-text>What's on my list?</b><small>Read the items on your Izuki list.</small></div><button type="button" data-starter-copy aria-label="Copy command: What's on my list?" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Remind me at 6pm to call Mum</b><small>Pick your own time and task.</small></div><button type="button" data-starter-copy aria-label="Copy command: Remind me at 6pm to call Mum" hidden>Copy</button></li>
+            <li><div><b data-starter-text>What time is it?</b><small>Read the PC clock.</small></div><button type="button" data-starter-copy aria-label="Copy command: What time is it?" hidden>Copy</button></li>
+            <li><div><b data-starter-text>Open Notepad</b><small>Open the built-in Windows text editor.</small></div><button type="button" data-starter-copy aria-label="Copy command: Open Notepad" hidden>Copy</button></li>
+          </ol>
+        </article>
+        <div class="starter-foot">
+          <p><strong>Command preview.</strong> This page only shows examples; it never runs them. Some commands need a connected service, an active app, permissions or a configured AI. These examples are not sent to an AI or server.</p>
+          <p data-starter-status role="status" aria-live="polite"></p>
+        </div>
       </div>
     </section>
+    <script>
+    (() => {
+      const shelf = document.querySelector("[data-starter]");
+      if (!shelf) return;
+      const roles = shelf.querySelector("[data-starter-roles]");
+      const panels = [...shelf.querySelectorAll("[data-starter-panel]")];
+      const status = shelf.querySelector("[data-starter-status]");
+      let request = 0;
+      const choose = () => {
+        const selected = roles.querySelector("input:checked");
+        if (!selected) return;
+        request++;
+        status.textContent = "";
+        for (const button of shelf.querySelectorAll("[data-starter-copy]")) button.textContent = "Copy";
+        for (const panel of panels) panel.hidden = panel.dataset.starterPanel !== selected.value;
+      };
+      roles.addEventListener("change", choose);
+      for (const button of shelf.querySelectorAll("[data-starter-copy]")) {
+        button.hidden = false;
+        button.addEventListener("click", async () => {
+          const command = button.closest("li").querySelector("[data-starter-text]");
+          const text = command.textContent;
+          const current = ++request;
+          for (const other of shelf.querySelectorAll("[data-starter-copy]")) other.textContent = "Copy";
+          status.textContent = "";
+          try {
+            if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+            await navigator.clipboard.writeText(text);
+            if (current === request) { button.textContent = "Copied"; status.textContent = "Copied: " + text; }
+          } catch {
+            if (current !== request) return;
+            const selection = window.getSelection();
+            if (selection) {
+              const range = document.createRange();
+              range.selectNodeContents(command);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
+            button.textContent = selection ? "Selected" : "Select text";
+            status.textContent = selection ? "Clipboard unavailable. Command selected; copy it manually." : "Clipboard unavailable. Select the command and copy it manually.";
+          }
+        });
+      }
+      choose();
+      shelf.classList.add("starter-ready");
+      roles.hidden = false;
+    })();
+    </script>
 
     <!-- ========== everything ========== -->
     <section id="everything" aria-labelledby="fx-title">

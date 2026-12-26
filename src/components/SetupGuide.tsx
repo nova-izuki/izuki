@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { Brain, Cloud, CheckCircle2, CodeXml, ExternalLink, Globe, HeartHandshake, Link2, Loader2, Mic, Palette, Plug, Smartphone, AudioLines, Tv, Workflow, X, Compass, Settings2 } from "lucide-react";
 import { cx } from "./ui";
 import { useIzuki } from "../lib/store";
-import { applyKey, brainReady, getKey, isRetiredProvider, providerLabel } from "../lib/setup";
+import { applyKey, checkConfiguredConnections, configuredProviderCandidates, getKey, isRetiredProvider, providerLabel, providerConnectionState, providerChecksVersion, subscribeProviderChecks, verifiedProviderCount } from "../lib/setup";
 import { api } from "../lib/ipc";
 import { OfflineAiCard } from "./OfflineAiCard";
 
@@ -20,12 +20,21 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
   const [pasting, setPasting] = useState(false);
   const [pasteMsg, setPasteMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const brain = brainReady(settings);
+  // Check results live in the same session as clipboard and Settings tests.
+  useSyncExternalStore(subscribeProviderChecks, providerChecksVersion, providerChecksVersion);
   const activeProvider = settings.providers.find((p) => p.id === settings.active_provider);
   const brainName = activeProvider ? providerLabel(activeProvider) : "";
   const retiredActive = isRetiredProvider(settings.active_provider);
-  /** Brains with a key of their own — a second one is the cure for waiting. */
-  const brainsWithKeys = settings.providers.filter((p) => p.api_key.trim() && !isRetiredProvider(p.id)).length;
+  const brain = providerConnectionState(activeProvider).stage === "ready";
+  const candidates = configuredProviderCandidates(settings);
+  const checkedCount = verifiedProviderCount(settings);
+  const [checkingConnections, setCheckingConnections] = useState(false);
+  const checkingAny = checkingConnections || candidates.some(p => providerConnectionState(p).stage === "checking");
+  const checkConnections = async () => {
+    setCheckingConnections(true);
+    try { await checkConfiguredConnections(); }
+    finally { setCheckingConnections(false); }
+  };
   const apps = !!settings.composio_api_key.trim();
   const flows = (settings.n8n_hooks ?? []).filter((h) => h.name && h.url).length;
   const patch = useIzuki((s) => s.patchSettings);
@@ -65,7 +74,7 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
   })();
   const tv = !!settings.tv_host || settings.linked_devices.some((d) => d.kind === "tv");
   const linked = settings.linked_devices.length > 0;
-  const steps = [brain, brainsWithKeys > 1, true, apps, handsFree, knowsVoices, codes, tv, linked, ext, settings.buddy_speaks, flows > 0];
+  const steps = [brain, checkedCount > 1, true, apps, handsFree, knowsVoices, codes, tv, linked, ext, settings.buddy_speaks, flows > 0];
   const doneCount = steps.filter(Boolean).length;
 
   // Pasted instead: the same recognising as the clipboard, via the backend.
@@ -90,12 +99,12 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             <Step
               icon={<Brain size={16} />}
               title="A spare brain"
-              done={brainsWithKeys > 1}
-              doneText={`${brainsWithKeys} brains — when one is busy the next one answers`}
-              text="Free AI has a limit per minute, and one key on its own is the whole reason Izuki ever makes you wait. A second free key (Groq is the quickest) means when one is busy the other answers. It still costs nothing."
+              done={checkedCount > 1}
+              doneText={checkedCount + " connections checked. Switching follows your chosen routing mode."}
+              text="A spare connection may help if your selected AI cannot answer. Each service has its own plan and limits."
             >
               <button type="button" onClick={() => getKey("groq")} className="izk-pill inline-flex h-[30px] items-center gap-1.5 px-3 text-[11.5px]">
-                <ExternalLink size={13} /> {brainsWithKeys > 1 ? "Add another" : "Get a free spare"}
+                <ExternalLink size={13} /> {checkedCount > 1 ? "Add another" : "Get a Groq key"}
               </button>
             </Step>
           )}
@@ -308,12 +317,10 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             <Settings2 size={18} className="relative z-10 text-izk-ink" />
           </span>
           <div className="min-w-0 flex-1">
-            {brain && (
-              <div className="mb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-izk-muted">Smart Connect</div>
-            )}
+            <div className="mb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-izk-muted">Smart Connect</div>
             <h2 className="text-[16px] font-bold text-izk-ink">{brain ? "Get Izuki connected" : "How should Izuki think?"}</h2>
             <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">
-              {brain ? "Everything Izuki can connect to, in one place. Each service has its own plan and limits — tap a button, copy the key on the page that opens, and come back. Izuki picks it up by itself, and nothing is switched on unless you choose it." : "Izuki needs an AI to think with. Pick one; both are free."}
+              Choose an AI connection, then check it. The app is free; providers have their own plans and limits. A copied key can be saved and checked for you.
             </p>
             {brain && <div className="mt-2 flex items-center gap-2">
               <div className="izk-setup-progress h-[6px] flex-1 overflow-hidden rounded-full bg-white/8">
@@ -333,6 +340,48 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+          {(candidates.length > 0 || (activeProvider && !retiredActive)) && (
+            <section aria-label="AI connection status" className="rounded-[16px] border border-white/10 bg-white/[0.04] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <b className="text-[13px] text-izk-ink">AI connections</b>
+                <span className="text-[11px] text-izk-muted">{checkedCount} of {candidates.length} checked</span>
+              </div>
+              <p className="mt-1 text-[11px] leading-snug text-izk-muted">
+                A check tests a saved connection, not an AI reply or future availability.
+              </p>
+              {!candidates.some(p => p.id === settings.active_provider) && activeProvider && !retiredActive && (
+                <p role="status" className="mt-2 text-[11px] text-izk-muted">
+                  Selected: {brainName}. {providerConnectionState(activeProvider).text}
+                </p>
+              )}
+              <div className="mt-2 flex flex-col gap-2" aria-live="polite">
+                {candidates.map(p => {
+                  const check = providerConnectionState(p);
+                  const label = check.stage === "ready" ? "Connection checked" :
+                    check.stage === "checking" ? "Checking..." :
+                    check.stage === "needs_attention" ? "Needs attention" : "Saved";
+                  return (
+                    <div key={p.id} className="rounded-[10px] border border-white/8 bg-white/[0.03] px-2.5 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                        <span className="font-semibold text-izk-ink">{providerLabel(p)}{p.id === settings.active_provider ? " (selected)" : ""}</span>
+                        <span className={cx("font-semibold", check.stage === "ready" ? "text-izk-good" : check.stage === "needs_attention" ? "text-izk-danger" : "text-izk-muted")}>{label}</span>
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] leading-snug text-izk-muted">{check.text}</p>
+                      {check.stage === "ready" && p.id !== settings.active_provider && (
+                        <button type="button" onClick={() => patch({ active_provider: p.id })} className="izk-pill mt-1.5 h-[28px] px-3 text-[11px]">Use this AI</button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {!!candidates.length && (
+                <button type="button" disabled={checkingAny} onClick={() => void checkConnections()} className="izk-btn-primary mt-2 inline-flex h-[34px] items-center gap-1.5 px-3 text-[12px] disabled:opacity-60">
+                  {checkingAny && <Loader2 size={13} className="animate-spin" aria-hidden />}
+                  {checkingAny ? "Checking connections..." : "Check connections"}
+                </button>
+              )}
+            </section>
+          )}
           {brain ? (
             <>
           <Step
@@ -340,18 +389,12 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             title="A brain"
             need
             done={brain}
-            doneText={`Thinking with ${brainName}`}
-            text="What Izuki thinks with. Google's Gemini is free — sign in with Google and press “Create API key”."
+            doneText={"Connection checked: " + brainName}
+            text="Choose a connection and check it first."
           >
-            {brain ? (
-              <button type="button" onClick={() => go("settings")} className="izk-pill h-[30px] px-3 text-[11.5px]">
-                Change brain
-              </button>
-            ) : (
-              <button type="button" onClick={() => getKey("gemini")} className="izk-btn-primary inline-flex h-[34px] items-center gap-1.5 px-4 text-[12.5px]">
-                <ExternalLink size={13} /> Get my free brain
-              </button>
-            )}
+            <button type="button" onClick={() => go("settings")} className="izk-pill h-[30px] px-3 text-[11.5px]">
+              Change brain
+            </button>
           </Step>
 
           {others}
@@ -361,7 +404,7 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
             <>
               {retiredActive && (
                 <div role="status" className="rounded-[14px] border border-izk-hand/30 bg-izk-hand/10 px-3 py-2 text-[11.5px] leading-snug text-izk-ink">
-                  Meta Llama is closed. Its saved key stays on this PC and won't be used. Pick a free brain here.
+                  Meta Llama is closed. Its saved key stays on this PC and won't be used. Pick another connection below.
                 </div>
               )}
               <div className="izk-setup-choice rounded-[16px] border border-izk-violet/40 bg-izk-violet/10 p-3">
@@ -371,12 +414,12 @@ export function SetupGuide({ onClose }: { onClose: () => void }) {
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 text-[13px] font-semibold text-izk-ink">
-                      Free online AI
+                      Online AI (free-tier option)
                       <span className="rounded-full bg-izk-violet/25 px-1.5 py-[1px] text-[9.5px] font-bold uppercase tracking-wide text-izk-violet">recommended</span>
                     </div>
-                    <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">The fastest and smartest. Google's page opens: sign in, press “Create API key”, copy it and come back. Izuki does the rest.</p>
+                    <p className="mt-0.5 text-[11.5px] leading-snug text-izk-muted">Google's page opens: sign in, create a key, copy it and come back. Izuki saves and checks it. Usage and model limits depend on the provider.</p>
                     <button type="button" onClick={() => getKey("gemini")} className="izk-btn-primary izk-no-drag mt-2 inline-flex h-[34px] items-center gap-1.5 px-4 text-[12.5px]">
-                      <ExternalLink size={13} /> Get my free key
+                      <ExternalLink size={13} /> Get a Gemini key
                     </button>
                   </div>
                 </div>

@@ -1,7 +1,7 @@
 import type { TabId } from "../../lib/store";
 import { OfflineAiCard } from "../OfflineAiCard";
 import { EasySettings } from "../EasySettings";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Brain,
   Check,
@@ -49,7 +49,7 @@ import { QuickTouchCard } from "../QuickTouchCard";
 import { useIzuki } from "../../lib/store";
 import { api } from "../../lib/ipc";
 import { setChatLook } from "../../lib/tone";
-import { brainReady, catchesKey, getProviderKey, isRetiredProvider, providerLabel, PROVIDER_PAGES } from "../../lib/setup";
+import { brainReady, catchesKey, checkProviderConnection, getProviderKey, isRetiredProvider, providerLabel, providerConnectionState, providerChecksVersion, subscribeProviderChecks, PROVIDER_PAGES } from "../../lib/setup";
 import { rank } from "../../lib/search";
 import { canonicalShortcut, MODIFIER_KEYS, shortcutFromKey } from "../../lib/hotkeys";
 import { setTuckKey, useTuckShortcut } from "../../lib/windowToggle";
@@ -102,8 +102,7 @@ export function SettingsTab() {
   const setSetupOpen = useIzuki((s) => s.setSetupOpen);
   const tuck = useTuckShortcut();
   const [open, setOpen] = useState<ProviderId | null>(settings.active_provider);
-  const [probing, setProbing] = useState<ProviderId | null>(null);
-  const [probe, setProbe] = useState<Record<string, string>>({});
+  useSyncExternalStore(subscribeProviderChecks, providerChecksVersion, providerChecksVersion);
   const [reveal, setReveal] = useState<Record<string, boolean>>({});
   // Three rows in Execution are one decision: how much Izuki checks before it
   // clicks. "Auto" sets them together, never touches an AI key or the
@@ -178,25 +177,15 @@ export function SettingsTab() {
 
   async function runProbe(id: ProviderId) {
     if (isRetiredProvider(id)) return;
-    setProbing(id);
-    try {
-      // The key you just pasted lives in the debounced write-through — flush
-      // it first so the backend isn't probed against a stale, empty key.
-      await useIzuki.getState().flushSettings();
-      const res = await api.probeProvider(id);
-      setProbe((p) => ({ ...p, [id]: res }));
-      // It works and there's no working brain yet: make it the brain now —
-      // one less thing to find.
-      const now = useIzuki.getState().settings;
-      if (res.toLowerCase().startsWith("ok") && !brainReady(now)) {
-        patch({ active_provider: id });
-        setProvider(id, { enabled: true });
-      }
-    } catch (e) {
-      setProbe((p) => ({ ...p, [id]: String(e) }));
-    } finally {
-      setProbing(null);
-    }
+    // This explicit test can check a disabled provider. Testing never
+    // changes the selected preference or enables it; only Select does.
+    await checkProviderConnection(id, true);
+  }
+
+  function chooseProvider(id: ProviderId) {
+    if (isRetiredProvider(id)) return;
+    const now = useIzuki.getState().settings;
+    patch({ active_provider: id, providers: now.providers.map(p => p.id === id ? { ...p, enabled: true } : p) });
   }
 
   return (
@@ -268,6 +257,7 @@ export function SettingsTab() {
             const expanded = open === p.id;
             const local = LOCAL_PROVIDERS.includes(p.id);
             const retired = isRetiredProvider(p.id);
+            const connection = providerConnectionState(p, true);
             return (
               <div
                 key={p.id}
@@ -298,8 +288,9 @@ export function SettingsTab() {
                       <span className="truncate text-[12.5px] font-semibold text-izk-ink">
                         {retired ? providerLabel(p) : p.label}
                       </span>
-                      {local && <Badge tone="good">offline</Badge>}
-                      {retired && <Badge tone="neutral">closed</Badge>}
+                      {local && <Badge tone="neutral">local option</Badge>}
+                                            {retired && <Badge tone="neutral">closed</Badge>}
+                      {active && !retired && <Badge tone="neutral">{!p.enabled ? "disabled" : connection.stage === "ready" ? "checked" : "selected"}</Badge>}
                     </span>
                     <span className="mt-[2px] block truncate font-mono text-[10px] text-izk-muted">
                       {retired ? "API closed — saved key kept" : p.model}
@@ -309,15 +300,14 @@ export function SettingsTab() {
                     role="button"
                     tabIndex={retired ? -1 : 0}
                     aria-disabled={retired || undefined}
-                    aria-label={retired ? "Meta Llama is closed and cannot be chosen" : active ? "Current brain" : `Use ${providerLabel(p)} as Izuki's brain`}
+                    aria-label={retired ? "Meta Llama is closed and cannot be chosen" : active ? "Selected AI preference" : `Use ${providerLabel(p)} as Izuki's brain`}
                     title={retired ? "Meta Llama is closed — pick another free brain" : undefined}
                     onClick={
                       retired
                         ? (e) => e.stopPropagation()
                         : (e) => {
                             e.stopPropagation();
-                            patch({ active_provider: p.id });
-                            setProvider(p.id, { enabled: true });
+                            chooseProvider(p.id);
                           }
                     }
                     onKeyDown={
@@ -326,7 +316,7 @@ export function SettingsTab() {
                         : (e) => {
                             if (e.key === "Enter") {
                               e.stopPropagation();
-                              patch({ active_provider: p.id });
+                              chooseProvider(p.id);
                             }
                           }
                     }
@@ -438,10 +428,10 @@ export function SettingsTab() {
                       <button
                         type="button"
                         onClick={() => void runProbe(p.id)}
-                        disabled={probing === p.id}
+                        disabled={connection.stage === "checking"}
                         className="izk-pill izk-no-drag h-[30px] px-3 text-[11.5px]"
                       >
-                        {probing === p.id ? (
+                        {connection.stage === "checking" ? (
                           <Loader2 size={12} className="animate-spin" />
                         ) : (
                           <Search size={12} strokeWidth={2.4} />
@@ -467,32 +457,25 @@ export function SettingsTab() {
                       )}
                       <button
                         type="button"
-                        disabled={active}
-                        onClick={() => {
-                          patch({ active_provider: p.id });
-                          setProvider(p.id, { enabled: true });
-                        }}
+                        disabled={active && p.enabled}
+                        onClick={() => chooseProvider(p.id)}
                         className={cx(
                           "izk-pill izk-no-drag h-[30px] shrink-0 px-3 text-[11.5px]",
                           active && "border-izk-good/40 text-izk-good"
                         )}
-                        title={active ? "Izuki is thinking with this one" : "Make this Izuki's brain"}
+                        title={active ? "Selected AI preference" : "Select this AI preference (check the connection separately)"}
                       >
                         <Check size={12} strokeWidth={2.6} />
-                        {active ? "In use" : "Use this brain"}
+                        {active && p.enabled ? (connection.stage === "ready" ? "Selected (checked)" : "Selected (not checked)") : connection.stage === "ready" ? "Select this AI" : "Select (not checked)"}
                       </button>
                     </div>
-                    {probe[p.id] && (
-                      <p
-                        className={cx(
-                          "select-text break-words text-[10.5px] leading-snug",
-                          probe[p.id].toLowerCase().startsWith("ok") ? "text-izk-good" : "text-izk-danger"
-                        )}
-                      >
-                        {probe[p.id]}
-                        {probe[p.id].toLowerCase().startsWith("ok") && !active && " — tap “Use this brain” to switch to it."}
-                      </p>
-                    )}
+                    <p role="status" className={cx("break-words text-[10.5px] leading-snug",
+                      connection.stage === "ready" ? "text-izk-good" :
+                      connection.stage === "needs_attention" ? "text-izk-danger" : "text-izk-muted")}>
+                      {connection.text}
+                      {connection.stage === "ready" && !p.enabled && " This provider is disabled; selecting it enables it and requires a fresh check."}
+                      {connection.stage === "ready" && !active && " Select this AI to switch to it."}
+                    </p>
                     {/* Model and address: right by default, only for people who know they want another. */}
                     <details className="text-[11px] text-izk-muted">
                       <summary className="izk-no-drag cursor-pointer">Advanced (model and address)</summary>
