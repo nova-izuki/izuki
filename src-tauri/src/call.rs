@@ -775,7 +775,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
             if started.elapsed().as_millis() as u64 + 1_000 >= waits {
                 if let Some(title) = late_title(reply.outcome, sign_in) {
                     // Its own tag: two late jobs never replace each other's notice.
-                    let tag = format!("pc-job-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+                    let tag = late_tag();
                     // To that pairing only, re-checked now (send_to_pairing); if
                     // it's gone, or never turned notifications on, a line with
                     // nothing of the reply in it.
@@ -982,6 +982,18 @@ struct LateReply {
     at: u64,
 }
 
+/// A tag no other late job has: the time in ms, moved on by one when two
+/// jobs end in the same ms.
+fn late_tag() -> String {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let prev = LAST.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |last| Some(now.max(last + 1))).unwrap_or(0);
+    format!("pc-job-{}", now.max(prev + 1))
+}
+
+/// One late answer written at a time: two jobs ending together both stay.
+static LATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -993,6 +1005,7 @@ fn late_list(dir: &std::path::Path, now: u64) -> Vec<LateReply> {
 
 /// Keep `text` for the pairing `pass`, under the notice's `tag`.
 fn keep_late(dir: &std::path::Path, pass: &str, tag: &str, text: &str, now: u64) -> std::io::Result<()> {
+    let _one = LATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = late_list(dir, now);
     list.push(LateReply { pair: crate::webpush::pair_id(pass), tag: tag.into(), text: text.chars().take(20_000).collect(), at: now });
     let drop = list.len().saturating_sub(LATE_KEEP);
@@ -1131,7 +1144,7 @@ mod tests {
 
 #[cfg(test)]
 mod late_reply_tests {
-    use super::{keep_late, late_answer, LATE_KEEP};
+    use super::{keep_late, late_answer, late_tag, LATE_KEEP};
 
     /// A long late answer is kept whole for the pairing that asked, and only
     /// that pairing gets it, only while it's still linked.
@@ -1153,6 +1166,34 @@ mod late_reply_tests {
         }
         assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-100", 2_000, linked), Err(404), "only the last few are kept");
         assert!(late_answer(&dir, Some("pass-a"), &format!("pc-job-{}", 100 + LATE_KEEP + 4), 2_000, linked).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Jobs that end together each keep their own answer under their own tag.
+    #[test]
+    fn late_answers_ending_together_are_all_kept() {
+        let dir = std::env::temp_dir().join(format!("izuki-late-{}", rand::random::<u64>()));
+        let tags: Vec<String> = (0..12).map(|_| late_tag()).collect();
+        let mut sorted = tags.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), tags.len(), "no two jobs share a tag, even in the same ms");
+        assert!(tags.iter().all(|t| t.strip_prefix("pc-job-").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))), "the phone's worker only opens pc-job-<digits>");
+        let go = std::sync::Arc::new(std::sync::Barrier::new(tags.len()));
+        let done: Vec<_> = tags
+            .iter()
+            .map(|t| {
+                let (dir, t, go) = (dir.clone(), t.clone(), go.clone());
+                std::thread::spawn(move || {
+                    go.wait();
+                    keep_late(&dir, "pass-a", &t, &format!("answer {t}"), 5_000).unwrap();
+                })
+            })
+            .collect();
+        done.into_iter().for_each(|h| h.join().unwrap());
+        for t in &tags {
+            assert_eq!(late_answer(&dir, Some("pass-a"), t, 5_000, |_| true).as_deref(), Ok(format!("answer {t}").as_str()), "{t} was lost");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

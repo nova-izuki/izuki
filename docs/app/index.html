@@ -1364,18 +1364,39 @@
   // A tapped notification opens PC Missions (#touch, or a message from the worker).
   if (location.hash === "#touch") setTimeout(openTouch, 300);
   // A late answer's notification: the whole answer, from the PC that kept it
-  // for this phone's pairing (the notice itself holds 300 characters).
-  async function openLate(tag) {
-    if (!/^pc-job-\d+$/.test(tag) || !pc) return openTouch();
-    const base = pc.endsWith("/") ? pc : pc + "/";
-    const pass = pcPass();
+  // for this phone's pairing (the notice itself holds 300 characters). The
+  // notice names that pairing by a hash of its pass (webpush.rs pair_id), so
+  // the answer is asked of the PC that sent it, even after a switch.
+  const pairId = async (pass) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pass)))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+  let lateSeq = 0;
+  async function openLate(ref) {
+    const m = /^(pc-job-\d+)\.([0-9a-f]{32})$/.exec(ref);
+    if (!m) return openTouch();
+    const seq = ++lateSeq, [, tag, id] = m;
+    let others = [];
+    try { others = JSON.parse(localStorage.getItem("izuki.remotePcs") || "[]") || []; } catch {}
+    let from = null;
+    for (const p of [{ link: pc, pass: pcPass() }, ...others]) if (p?.link && p.pass && (await pairId(p.pass)) === id) { from = p; break; }
+    // A newer notice was opened meanwhile: only that one shows.
+    if (seq !== lateSeq) return;
+    if (!from) return bubble("izuki", "That answer came from a PC this phone isn't paired with any more, so it can't be opened here.", { error: true });
+    const base = from.link.endsWith("/") ? from.link : from.link + "/";
+    let r = null, v = {};
     try {
-      const r = await fetch(base + "late?tag=" + encodeURIComponent(tag), { headers: pass ? { Authorization: "Bearer " + pass } : {}, signal: AbortSignal.timeout(10000) });
-      const v = await r.json().catch(() => ({}));
-      if (r.ok && v.text) return bubble("izuki", v.text);
-      if (r.status === 401) return bubble("izuki", "This phone isn't allowed on that PC any more, so its answer can't be opened here. Pair it again in Settings.", { error: true });
+      r = await fetch(base + "late?tag=" + encodeURIComponent(tag), { headers: { Authorization: "Bearer " + from.pass }, signal: AbortSignal.timeout(10000) });
+      v = await r.json().catch(() => ({}));
     } catch {}
-    openTouch();
+    if (seq !== lateSeq) return;
+    if (r?.ok && v.text) {
+      // Said which PC it's from when that isn't the one this chat is linked to now.
+      const text = pcKey(from.link) === pcKey(pc) ? v.text : `From ${from.name || "another PC"}: ${v.text}`;
+      history.push({ role: "model", text });
+      saveAll();
+      return bubble("izuki", text);
+    }
+    if (r?.status === 401) return bubble("izuki", "This phone isn't allowed on that PC any more, so its answer can't be opened here. Pair it again in Settings.", { error: true });
+    if (r?.status === 404) return bubble("izuki", "That answer isn't kept on your PC any more (it keeps the last 20 for a week).", { error: true });
+    bubble("izuki", "Can't reach the PC that has that answer right now. Try again once it's on.", { error: true });
   }
   if (location.hash.startsWith("#late=")) setTimeout(() => openLate(decodeURIComponent(location.hash.slice(6))), 300);
   navigator.serviceWorker?.addEventListener("message", (e) => {

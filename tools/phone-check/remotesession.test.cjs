@@ -2,7 +2,8 @@
 // start fresh. A draft never carries over; a pointer move answered after a
 // switch never becomes a click; a late picture from the old PC is never
 // shown or tapped; a terminal "Run it?" from the old PC never runs on the
-// new one. Runs remote.js with a stand-in page and PC; no real PC or data.
+// new one; an old PC's folder listing, trackpad movement, held press or tap
+// never lands on the new one. Runs remote.js with a stand-in page and PC; no real PC or data.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -45,7 +46,9 @@ const ctx = {
   fetch: (url, opts = {}) => {
     const body = JSON.parse(typeof opts.body === 'string' ? opts.body : '{}');
     calls.push({ url, body });
-    const r = url.includes('remote/term') ? reply({ ok: true, needs_ok: !body.confirmed }) : reply({ ok: true });
+    const r = url.includes('remote/term') ? reply({ ok: true, needs_ok: !body.confirmed })
+      : url.includes('remote/files/list') ? reply({ ok: true, path: 'C:\\A\\Docs', up: 'C:\\A', items: [{ name: 'only-on-a.txt', dir: false, size: 5 }] })
+      : reply({ ok: true });
     if (hold && hold({ url, body })) return new Promise((go) => held.push({ url, body, go: () => go(r) }));
     return Promise.resolve(r);
   },
@@ -122,6 +125,50 @@ const A = 'https://relay.test/a/', B = 'https://relay.test/b/';
   await settle();
   hold = null;
   assert.ok(!calls.some((c) => c.url.startsWith(B) && c.url.includes('remote/term')), 'A\'s command is never confirmed and run on B');
+  // 5. A's subfolder answers after the switch to B: its files never show on B, and Up stays on B.
+  choose(A);
+  await settle();
+  root.dataset.up = 'C:\\A\\Docs';
+  hold = ({ url }) => url.includes('remote/files/list');
+  box('[data-up]').onclick();
+  await settle();
+  assert.equal(held.length, 1, 'the folder was asked of A');
+  choose(B);
+  held.shift().go();
+  await settle();
+  hold = null;
+  assert.ok(!String(box('.files').innerHTML || '').includes('only-on-a'), 'A\'s files are not listed on B');
+  assert.notEqual(box('.crumb').textContent, 'C:\\A\\Docs', 'A\'s folder path is not shown on B');
+  assert.equal(root.dataset.up || '', '', 'Up on B never opens A\'s folder');
+
+  // 6. Trackpad movement gathered while A's move is on its way: none of it goes to B.
+  choose(A);
+  await settle();
+  const pad = box('.pad');
+  const fire = (type, e) => { for (const fn of pad.listeners[type] || []) fn({ pointerId: 1, clientX: 0, clientY: 0, ...e }); };
+  hold = ({ body }) => body.op === 'move';
+  fire('pointerdown', {});
+  fire('pointermove', { clientX: 10 });
+  fire('pointermove', { clientX: 30 });
+  fire('pointerup', { clientX: 30 });
+  await settle();
+  assert.equal(held.length, 1, 'one move to A, the rest gathered');
+  choose(B);
+  held.shift().go();
+  await settle();
+  hold = null;
+  assert.equal(ops(B, 'move').length, 0, 'A\'s gathered movement never moves B\'s pointer');
+
+  // 7. A press begun on A, then the switch to B: B's button is never held down or clicked.
+  choose(A);
+  await settle();
+  fire('pointerdown', {});
+  choose(B);
+  await new Promise((r) => setTimeout(r, 500)); // past the hold-to-drag wait
+  fire('pointerup', {});
+  await settle();
+  assert.equal(ops(B, 'down').length + ops(B, 'click').length, 0, 'a press from A never holds or clicks on B');
+
   console.log('remotesession: ok');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

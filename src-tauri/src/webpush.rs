@@ -190,7 +190,8 @@ fn send_list_as(list: Vec<Sub>, title: &str, body: &str, tag: &str, private: Opt
         return;
     }
     // A late answer's notice opens that answer in full (call.rs /late), for its pairing only.
-    let open = private.as_ref().filter(|_| tag.starts_with("pc-job-")).map(|_| format!("./#late={tag}"));
+    // `id` (a hash of the pass, never the pass) tells the phone which of its PCs to ask.
+    let open = private.as_ref().filter(|_| tag.starts_with("pc-job-")).map(|id| format!("./#late={tag}.{id}"));
     let payload = json!({ "title": title, "body": body.chars().take(300).collect::<String>(), "tag": tag, "open": open }).to_string();
     std::thread::spawn(move || {
         let mut gone = Vec::new();

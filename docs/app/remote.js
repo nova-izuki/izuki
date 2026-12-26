@@ -215,10 +215,12 @@
     if (inFlight) return;
     const go = () => {
       if (!pend.dx && !pend.dy) return;
-      const d = pend;
+      const d = pend, at = session;
       pend = { dx: 0, dy: 0 };
       inFlight = true;
       send({ op: "move", dx: d.dx, dy: d.dy }).finally(() => {
+        // Another PC's view now: its own movement already started afresh.
+        if (at !== session) return;
         inFlight = false;
         go();
       });
@@ -358,11 +360,15 @@
     sel.value = base;
   }
 
-  const TYPE_BOXES = ["[data-typing]", "[data-user]", "[data-secret]"];
+  const TYPE_BOXES = ["[data-typing]", "[data-user]", "[data-secret]", "[data-cmd]", "[data-ask]"];
 
   function newSession() {
     session++;
     fresh = false;
+    pend = { dx: 0, dy: 0 };
+    inFlight = false;
+    dragging = false;
+    filePath = "";
     stopStream();
     clearTimeout(shotTimer);
     for (const box of TYPE_BOXES) { const el = $(box); if (el) el.value = ""; }
@@ -373,17 +379,22 @@
     shotUrl = "";
     const wait = $(".shot .wait");
     if (wait) wait.hidden = false;
+    // The last PC's folders, terminal output and status go too.
+    if (!root) return;
+    root.dataset.up = "";
+    for (const sel of [".files", ".crumb", ".term", ".ai .doing", ".ai .stats"]) { const el = $(sel); if (el) el.textContent = ""; }
   }
 
   function switchTo(link) {
     const p = pcs().find((x) => x.link === link);
     if (!p) return fillPcs();
+    // A held button is let go on the PC that holds it, before the switch.
+    releaseDrag();
     stopStream();
     base = p.link;
     pass = p.pass || "";
     fillPcs();
     say("");
-    filePath = "";
     // Words, a username or a password typed for the last PC never go to this one.
     newSession();
     if (!pass) return showPair("This PC hasn't allowed this phone yet.");
@@ -408,12 +419,14 @@
   // file to download it; the pencil renames.
   async function listFiles(path) {
     const box = $(".files");
+    // Answers and taps belong to the PC they came from, never the one on screen now.
+    const at = session;
+    const mine = () => at === session;
     if (!path) {
       try {
-        const at = session;
         const r = await fetch(base + "remote/files/roots", { signal: within(15000), headers: auth() });
         const v = await r.json();
-        if (at !== session) return;
+        if (!mine()) return;
         if (r.status === 401) return explain("pair");
         filePath = "";
         root.dataset.up = "";
@@ -421,12 +434,14 @@
         const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
         box.innerHTML = (v.roots || []).map((x) => `<div class="item" data-open="${encodeURIComponent(x.path)}">${FOLDER}<span class="nm">${esc(x.name)}</span></div>`).join("");
       } catch {
+        if (!mine()) return;
         box.textContent = "Can't reach your PC.";
       }
     } else {
       try {
         const r = await fetch(base + "remote/files/list?p=" + encodeURIComponent(path), { signal: within(15000), headers: auth() });
         const v = await r.json();
+        if (!mine()) return;
         if (r.status === 401) return explain("pair");
         if (v.ok === false) return say(v.error === "locked" ? "Your PC is locked." : v.error);
         filePath = v.path;
@@ -440,12 +455,14 @@
             }).join("")
           : `<div class="item"><span class="nm">Empty folder</span></div>`;
       } catch {
+        if (!mine()) return;
         box.textContent = "Can't reach your PC.";
       }
     }
-    box.querySelectorAll("[data-open]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("[data-ren]")) listFiles(decodeURIComponent(el.dataset.open)); }));
-    box.querySelectorAll("[data-get]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("[data-ren]")) download(decodeURIComponent(el.dataset.get), decodeURIComponent(el.dataset.name)); }));
+    box.querySelectorAll("[data-open]").forEach((el) => (el.onclick = (e) => { if (mine() && !e.target.closest("[data-ren]")) listFiles(decodeURIComponent(el.dataset.open)); }));
+    box.querySelectorAll("[data-get]").forEach((el) => (el.onclick = (e) => { if (mine() && !e.target.closest("[data-ren]")) download(decodeURIComponent(el.dataset.get), decodeURIComponent(el.dataset.name)); }));
     box.querySelectorAll("[data-ren]").forEach((b) => (b.onclick = async () => {
+      if (!mine()) return;
       const now = decodeURIComponent(b.dataset.name);
       const name = prompt("New name:", now);
       if (!name || name === now) return;
@@ -457,9 +474,11 @@
   }
 
   async function download(path, name) {
+    const at = session;
     say(`Downloading ${name}…`);
     try {
       const r = await fetch(base + "remote/files/get?p=" + encodeURIComponent(path), { headers: auth() });
+      if (at !== session) return;
       if (!r.ok) return say((await r.json().catch(() => ({}))).error || "Couldn't download that.");
       const blob = await r.blob();
       const a = document.createElement("a");
@@ -576,17 +595,22 @@
     };
     $("[data-upload]").onclick = () => $("[data-file]").click();
     $("[data-file]").onchange = async (e) => {
-      for (const f of [...e.target.files]) {
+      // Every file goes to the PC and folder it was picked for; a switch stops the rest.
+      const at = session, to = base, dir = filePath, files = [...e.target.files];
+      e.target.value = "";
+      for (const f of files) {
+        if (at !== session) return;
         say(`Uploading ${f.name}…`);
         try {
-          const r = await fetch(`${base}remote/files/put?dir=${encodeURIComponent(filePath)}&name=${encodeURIComponent(f.name)}`, { method: "POST", headers: auth(), body: f });
+          const r = await fetch(`${to}remote/files/put?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(f.name)}`, { method: "POST", headers: auth(), body: f });
           const v = await r.json();
+          if (at !== session) return;
           say(v.ok === false ? `${f.name}: ${v.error}` : `Uploaded ${f.name} ✓`);
         } catch {
+          if (at !== session) return;
           say(`${f.name}: the upload stopped — check the connection.`);
         }
       }
-      e.target.value = "";
       listFiles(filePath);
     };
     const cmdBox = $("[data-cmd]");
@@ -622,11 +646,14 @@
       if (!text) return;
       askBox.value = "";
       say("Asked — watch it work…");
+      const at = session;
       try {
         const r = await fetch(base + "talk", { signal: within(90000), method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
         const v = await r.json();
+        if (at !== session) return;
         say(v.text ? "Izuki: " + v.text : "");
       } catch {
+        if (at !== session) return;
         say("Can't reach your PC — is Izuki open with the phone link on?");
       }
       pollStatus();
@@ -694,8 +721,10 @@
     // The trackpad.
     const pad = $(".pad");
     const touches = new Map();
-    let start = 0, moved = 0, maxFingers = 0, holdTimer = 0, lastScrollY = null, scrollAcc = 0;
+    // gestureAt: the PC view a touch began on; it never acts on another.
+    let start = 0, moved = 0, maxFingers = 0, holdTimer = 0, lastScrollY = null, scrollAcc = 0, gestureAt = -1;
     pad.addEventListener("pointerdown", (e) => {
+      if (!touches.size) gestureAt = session;
       pad.setPointerCapture?.(e.pointerId);
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       maxFingers = Math.max(maxFingers, touches.size);
@@ -706,7 +735,7 @@
         moved = 0;
         // Press and hold, still: pick it up to drag.
         holdTimer = setTimeout(() => {
-          if (moved < 8 && touches.size === 1) {
+          if (moved < 8 && touches.size === 1 && gestureAt === session) {
             dragging = true;
             navigator.vibrate?.(20);
             void send({ op: "down", button: "left" });
@@ -716,7 +745,7 @@
     });
     pad.addEventListener("pointermove", (e) => {
       const t = touches.get(e.pointerId);
-      if (!t) return;
+      if (!t || gestureAt !== session) return;
       const dx = e.clientX - t.x, dy = e.clientY - t.y;
       t.x = e.clientX;
       t.y = e.clientY;
@@ -751,7 +780,7 @@
       const quick = performance.now() - start < 260 && moved < 10;
       if (dragging) {
         releaseDrag();
-      } else if (quick) {
+      } else if (quick && gestureAt === session) {
         void send({ op: "click", button: maxFingers >= 2 ? "right" : "left" });
       }
       maxFingers = 0;

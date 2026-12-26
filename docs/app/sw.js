@@ -48,7 +48,7 @@ self.addEventListener("push", (e) => {
     icon: "icon-192.png",
     badge: "icon-192.png",
     // A late answer opens that answer (index.html #late=); anything else, PC Missions.
-    data: { open: /^\.\/#late=pc-job-\d+$/.test(m.open || "") ? m.open : "./#touch" },
+    data: { open: /^\.\/#late=pc-job-\d+\.[0-9a-f]{32}$/.test(m.open || "") ? m.open : "./#touch" },
   }));
 });
 
