@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, emit, EV, on } from "../lib/ipc";
 import { useIzuki } from "../lib/store";
 import { cx } from "./ui";
+import { airPowerMessage, remoteAirCommit, turnAirOff, turnAirOn, useAirPower } from "../lib/airPower";
 
 type AirMode = "hand" | "eye";
 
@@ -29,7 +30,9 @@ const HAND_MOVES: Array<[string, string]> = [
  * verifies simultaneous input.
  */
 export function AirToggle({ variant = "chip", className }: { variant?: "chip" | "mini" | "panel"; className?: string }) {
-  const [onNow, setOn] = useState<boolean | null>(null);
+  const [savedOn, setOn] = useState<boolean | null>(null);
+  const power = useAirPower();
+  const onNow = power === "arming" ? false : savedOn;
   const [mode, setMode] = useState<AirMode>("hand");
   const [open, setOpen] = useState(false);
   const [guide, setGuide] = useState(false);
@@ -37,30 +40,30 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
   const box = useRef<HTMLSpanElement>(null);
   /** The button that opens the picker: Escape gives focus back to it. */
   const trigger = useRef<HTMLButtonElement>(null);
-  /** The latest value, so quick double taps flip from where the last tap left it. */
-  const current = useRef<boolean | null>(null);
   /** The latest mode pick: an older one whose release finished late isn't saved. */
   const pick = useRef(0);
-  current.current = onNow;
 
   useEffect(() => {
     let alive = true;
-    const read = () =>
+    let readId = 0;
+    const read = () => {
+      const mine = ++readId;
       void api
         .getSettings()
         .then((s) => {
-          if (!alive) return;
+          if (!alive || mine !== readId) return;
           setOn(!!s.air_enabled);
           setMode(s.air_control_mode === "eye" ? "eye" : "hand");
         })
         .catch(() => undefined);
+    };
     read();
     const off = on<void>(EV.settingsChanged, read);
     return () => {
       alive = false;
       void off.then((f) => f());
     };
-  }, []);
+  }, [power]);
 
   useEffect(() => {
     if (!open) return;
@@ -86,18 +89,13 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
 
   /** Air off: the stop lets go of anything Air still holds, and it's saved off. */
   const turnOff = () => {
-    current.current = false;
-    setOn(false);
-    void api.airStop().catch(() => undefined);
-    void emit(EV.patchSettings, { air_enabled: false });
+    turnAirOff(remoteAirCommit);
   };
 
   const flip = () => {
-    if (current.current) return turnOff();
-    current.current = true;
-    setOn(true);
-    // Turning it on is the explicit re-arm after an emergency stop.
-    void api.airArm().catch(() => undefined).finally(() => void emit(EV.patchSettings, { air_enabled: true }));
+    if (power === "stopping") return;
+    if (onNow || power === "arming" || power === "stop-error") return turnOff();
+    turnAirOn(remoteAirCommit);
   };
 
   const stopNow = () => {
@@ -126,7 +124,9 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
 
   const lane = mode === "eye" ? "Eye" : "Hand";
   const icon = mode === "eye" ? "👁️" : "🖐️";
-  const title = `${lane} control is ${onNow ? "on" : "selected"}. Click for mode and power.`;
+  const title = `${airPowerMessage(power) || (lane + " control is " + (onNow ? "on" : "selected"))}. Click for mode and power.`;
+  const statusLabel = power === "arming" ? "Starting" : power === "stopping" ? "Stopping" : power === "stop-error" ? "Stop unconfirmed" : onNow ? "ON" : "OFF";
+  const actionLabel = power === "arming" ? "Cancel start" : power === "stop-error" ? "Stop again" : power === "stopping" ? "Stopping" : onNow ? "Turn off" : "Turn on";
   const menu = open && (
     <span
       role="group"
@@ -138,7 +138,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
     >
       <span className="flex items-center justify-between gap-2 px-2 pb-1 pt-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-izk-muted">
         <span>AIR control</span>
-        <span className={onNow ? "text-izk-teal" : "text-izk-muted/70"}>{onNow ? "ON" : "OFF"}</span>
+        <span className={onNow ? "text-izk-teal" : "text-izk-muted/70"}>{statusLabel}</span>
       </span>
       {MODES.map((m) => {
         const disabled = m.key === "both";
@@ -190,14 +190,15 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
         type="button"
         // One power button: on, it's the stop (it lets go of anything Air
         // holds and turns it off); off, it turns the chosen mode on.
-        onClick={onNow ? stopNow : flip}
+        disabled={power === "stopping"}
+        onClick={power === "idle" && onNow ? stopNow : flip}
         className={cx(
           "flex w-full items-center gap-2 rounded-[8px] px-2 py-2 text-left text-[11px] font-medium",
           onNow ? "text-rose-300 hover:bg-rose-500/10" : "text-izk-ink hover:bg-white/8"
         )}
       >
         <span className="w-[18px] text-center" aria-hidden="true">{onNow ? "■" : "▶"}</span>
-        {onNow ? `Stop ${lane} control` : `Turn ${lane} control on`}
+        {power === "arming" || power === "stopping" || power === "stop-error" ? actionLabel : onNow ? `Stop ${lane} control` : `Turn ${lane} control on`}
       </button>
       <button
         type="button"
@@ -208,6 +209,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
         Air settings
         <span className="ml-auto text-[10px] text-izk-muted" aria-hidden="true">→</span>
       </button>
+      {power !== "idle" && <span role="status" className="block p-2 text-[10px] text-izk-muted">{airPowerMessage(power)}</span>}
       <span className="block px-2 pb-1 pt-1 text-[9px] leading-snug text-izk-muted">
         Hand and Eye together isn't available yet.
       </span>
@@ -230,20 +232,22 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
             <span aria-hidden="true">{icon}</span>
             <span className="truncate">{lane} control</span>
             <span className={cx("rounded-full px-1.5 py-0.5 text-[9px] font-bold tracking-wide", onNow ? "bg-sky-400/20 text-sky-200" : "bg-white/8 text-izk-muted")}>
-              {onNow ? "ON" : "OFF"}
+              {statusLabel}
             </span>
           </span>
           <button
             type="button"
             onClick={flip}
+            disabled={power === "stopping"}
             className={cx(
               "izk-pill shrink-0 px-2.5 py-1 text-[10.5px] font-semibold",
               onNow ? "border-sky-300/40 text-sky-100" : "text-izk-ink"
             )}
           >
-            {onNow ? "Turn off" : "Turn on"}
+            {actionLabel}
           </button>
         </span>
+        {power !== "idle" && <span role="status" className="mt-1 block text-[10px] text-izk-muted">{airPowerMessage(power)}</span>}
         <span className="mt-2 grid grid-cols-3 gap-1.5" role="group" aria-label="AIR control mode">
           {MODES.map((m) => {
             const disabled = m.key === "both";
@@ -342,7 +346,7 @@ export function AirToggle({ variant = "chip", className }: { variant?: "chip" | 
           onNow ? "border-sky-300/60 bg-sky-400/20" : "border-white/10 bg-white/6 hover:bg-white/12"
         )}
       >
-        {icon} <span>{onNow ? `${lane} on` : lane}</span> <span aria-hidden="true" className="text-[8px] opacity-65">▾</span>
+        {icon} <span>{power === "arming" || power === "stopping" || power === "stop-error" ? statusLabel : onNow ? `${lane} on` : lane}</span> <span aria-hidden="true" className="text-[8px] opacity-65">▾</span>
       </button>
       {menu}
     </span>

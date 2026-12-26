@@ -64,6 +64,10 @@ interface IzukiState {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+// A local explicit game preference write (even the same value) owns the
+// next game intent. Older pending Air starts must not restore over it.
+let airGameRevision = 0;
+export const airGameIntentRevision = () => airGameRevision;
 
 export const useIzuki = create<IzukiState>((set, get) => ({
   tab: "draw",
@@ -73,6 +77,7 @@ export const useIzuki = create<IzukiState>((set, get) => ({
   settingsLoaded: false,
 
   patchSettings: (patch) => {
+    if (Object.prototype.hasOwnProperty.call(patch, "air_game")) airGameRevision++;
     const next = { ...get().settings, ...patch };
     set({ settings: next });
     // Debounced write-through so dragging a slider does not hammer the disk.
@@ -85,6 +90,7 @@ export const useIzuki = create<IzukiState>((set, get) => ({
 
   reloadSettings: async () => {
     const s = await api.getSettings();
+    if (s.air_game !== get().settings.air_game) airGameRevision++;
     set({ settings: s, settingsLoaded: true });
   },
 

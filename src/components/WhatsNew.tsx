@@ -35,6 +35,8 @@ const RECENT: { v: string; items: Item[] }[] = [
     { icon: "🔒", title: "Safer PC links", how: "Remote clears old PC input and ignores stale pairing replies. Sign-in continuations stay bound to their original PC. The TV checks its link, and Meta’s closed API is off (your key stays)." },
     { icon: "◷", title: "Clearer Screen Time", how: "Ask about one supported app or site on this PC, for today, yesterday, this week, last week or the last 7 days. It reports recorded time only, and says when it has no matching record." },
     { icon: "×", title: "Clear local Recall history", how: "Confirm Clear Recall history in Talk or privacy settings, even when tracking is off. It removes saved window titles, not your browser history, chats or screen-time totals. If Recall is on, it may note new windows." },
+    { icon: "◷", title: "Air Control guided test", how: "The six-step guide counts detected steps, not skips or ordinary clicks. Camera changes start a fresh test and show measured tracking feedback when available." },
+    { icon: "○", title: "Clearer Air start and stop", how: "Air checks the native reply and saved setting before claiming success. If stopping cannot be confirmed, retry Stop or use the emergency shortcut." },
   ] },
   { v: "1.0.266", items: [
     { icon: "📱", title: "A calmer, premium phone app", how: "The phone app has one quiet dark look with fine lines and line icons. The bright gradients and glows are gone, and every feature is where it was." },

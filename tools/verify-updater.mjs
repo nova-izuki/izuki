@@ -58,6 +58,10 @@ for (const target of ['windows-x86_64', 'windows-x86_64-msi', 'windows-x86_64-ns
   const base = `https://github.com/${repo}/releases/download/v${version}/`;
   if (!entry.url.startsWith(base)) { problems.push(`${target}: points at ${entry.url}, not this release`); continue; }
   const name = decodeURIComponent(entry.url.slice(base.length));
+  const msi = "Izuki_" + version + "_x64_en-US.msi";
+  const nsis = "Izuki_" + version + "_x64-setup.exe";
+  const expected = target === 'windows-x86_64-msi' ? [msi] : target === 'windows-x86_64-nsis' ? [nsis] : [msi, nsis];
+  if (!expected.includes(name)) { problems.push(`${target}: unexpected package filename ${name}`); continue; }
   const file = path.join(dir, name);
   if (!fs.existsSync(file)) { problems.push(`${target}: ${name} is not in the release`); continue; }
   const sigFile = `${file}.sig`;
