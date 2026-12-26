@@ -2153,8 +2153,8 @@ pub fn copy_again(index: usize) -> bool {
 
 /// Forget everything Recall noted.
 #[tauri::command]
-pub fn recall_forget() {
-    crate::recall::forget();
+pub fn recall_forget() -> R<()> {
+    crate::recall::forget().map_err(err)
 }
 
 /// The status screen's live numbers (CPU, memory, space, battery, online).

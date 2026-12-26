@@ -32,6 +32,8 @@ const RECENT: { v: string; items: Item[] }[] = [
     { icon: "📲", title: "\"Do it on my PC\" from your phone", how: "Ask your phone about something, then say \"do it for me on my PC\". The PC gets the chat so far. Long jobs can send a result notification when enabled." },
     { icon: "📬", title: "Who's waiting on your reply?", how: "Ask \"what emails do I need to reply to?\" and Izuki lists recent emails that may need your reply. The check only reads." },
     { icon: "🔒", title: "Safer PC links", how: "Remote clears old PC input and ignores stale pairing replies. Sign-in continuations stay bound to their original PC. The TV checks its link, and Meta’s closed API is off (your key stays)." },
+    { icon: "◷", title: "Clearer Screen Time", how: "Ask about one supported app or site on this PC, for today, yesterday, this week, last week or the last 7 days. It reports recorded time only, and says when it has no matching record." },
+    { icon: "×", title: "Clear local Recall history", how: "Confirm Clear Recall history in Talk or privacy settings, even when tracking is off. It removes saved window titles, not your browser history, chats or screen-time totals. If Recall is on, it may note new windows." },
   ] },
   { v: "1.0.266", items: [
     { icon: "📱", title: "A calmer, premium phone app", how: "The phone app has one quiet dark look with fine lines and line icons. The bright gradients and glows are gone, and every feature is where it was." },
