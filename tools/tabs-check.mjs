@@ -489,12 +489,20 @@ const noSideways = async (width) => {
     assert.match(bottomChip.text, /Automations/i, `the last section is marked at the bottom of Apps (got ${bottomChip.text})`);
     assert.ok(bottomChip.inRail, 'the active chip is scrolled into the rail at the bottom');
 
-    // --- Settings: twenty sections in one row; a jump opens and lands below it.
+    // --- Settings: all 32 registered sections in one row; a jump opens and lands below it.
     await clickDock('Settings');
     await clickSub('Settings');
     await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
-    await wait(`document.querySelectorAll('.izk-jump-chip').length === 20`);
+    await wait(`document.querySelectorAll('.izk-jump-chip').length === 32`);
     await pause(500);
+    const expectedSettingsJumps = [
+      'settings-easy','settings-brain','settings-offline-ai','settings-shortcuts','settings-quick-touch','settings-execution','settings-permissions','settings-theme',
+      'settings-layout','settings-look','settings-glow','settings-air','settings-system','settings-autonomous','settings-boost','style-looks','style-layouts',
+      'settings-flstudio','settings-phone','settings-android','settings-discord','settings-tv','settings-extension','settings-access','settings-sites','settings-activity',
+      'settings-mydata','settings-help','settings-bug','settings-updates','settings-follow','settings-support',
+    ];
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].map(b=>b.dataset.jump)`), expectedSettingsJumps, 'Settings rail lists all registered sections in order');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].map(b=>b.dataset.jump).filter(id=>!id.startsWith('style-')&&!document.getElementById(id))`), [], 'All on-page Settings jumps have destinations');
     const settingsBar = await evaluate(`(() => { const n = document.querySelector('.izk-jumpbar'); return { h: n.getBoundingClientRect().height, rows: new Set([...document.querySelectorAll('.izk-jump-chip')].map((c) => Math.round(c.getBoundingClientRect().top))).size }; })()`);
     assert.equal(settingsBar.rows, 1, 'all Settings sections stay on one row');
     assert.ok(settingsBar.h <= 50, `the Settings section rail stays slim (got ${settingsBar.h}px)`);
@@ -523,24 +531,30 @@ const noSideways = async (width) => {
     let settingsBottom = { text: '', inRail: false };
     for (let i = 0; i < 30; i++) {
       settingsBottom = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); return { text: a ? a.textContent.trim() : '', inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1 }; })()`);
-      if (/Updates/i.test(settingsBottom.text) && settingsBottom.inRail) break;
+      if (/Support Izuki/i.test(settingsBottom.text) && settingsBottom.inRail) break;
       await pause(150);
     }
-    assert.match(settingsBottom.text, /Updates/i, `the last Settings chip is marked at the bottom (got ${settingsBottom.text})`);
+    assert.match(settingsBottom.text, /Support Izuki/i, `the last Settings chip is marked at the bottom (got ${settingsBottom.text})`);
     assert.ok(settingsBottom.inRail, `the active Settings chip scrolls into the rail (${JSON.stringify(settingsBottom)})`);
-    // The farthest Settings jump works from the top too.
+    // The farthest Settings jump is now Support, not Updates. Both targets
+    // must still be reachable from the top. The scroll spy deliberately marks
+    // Support at the very bottom, even when Updates is near the same scroll limit.
     await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
     await pause(400);
-    await evaluate(`[...document.querySelectorAll('.izk-jump-chip')].find((b) => b.textContent.includes('Updates'))?.click()`);
-    await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.textContent?.trim().includes('Updates')`, 5000);
-    let updates = { text: '', inRail: false };
+    await evaluate(`document.querySelector('[data-jump="settings-updates"]').click()`);
+    await wait(`(() => { const c=document.querySelector('.nova-content').getBoundingClientRect(); const r=document.querySelector('#settings-updates').getBoundingClientRect(); const n=document.querySelector('.izk-jumpbar').getBoundingClientRect(); return r.bottom > n.bottom && r.top < c.bottom; })()`, 5000);
+    await evaluate(`document.querySelector('.nova-content').scrollTo({ top: 0, behavior: 'instant' })`);
+    await pause(400);
+    await evaluate(`document.querySelector('[data-jump="settings-support"]').click()`);
+    await wait(`document.querySelector('.izk-jump-chip[aria-current="location"]')?.dataset?.jump === 'settings-support'`, 5000);
+    let support = { id: '', inRail: false, visible: false };
     for (let i = 0; i < 30; i++) {
-      updates = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); return { text: a.textContent.trim(), inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1 }; })()`);
-      if (/Updates/i.test(updates.text) && updates.inRail) break;
+      support = await evaluate(`(() => { const a = document.querySelector('.izk-jump-chip[aria-current="location"]'); const rail = document.querySelector('.izk-jumpbar-rail').getBoundingClientRect(); const r = a.getBoundingClientRect(); const c = document.querySelector('.nova-content').getBoundingClientRect(); const section = document.querySelector('#settings-support').getBoundingClientRect(); const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect(); return { id: a.dataset.jump, inRail: r.left >= rail.left - 1 && r.right <= rail.right + 1, visible: section.bottom > bar.bottom && section.top < c.bottom }; })()`);
+      if (support.id === 'settings-support' && support.inRail && support.visible) break;
       await pause(150);
     }
-    assert.match(updates.text, /Updates/i, 'clicking Updates marks it');
-    assert.ok(updates.inRail, 'the clicked Updates chip scrolls into the rail');
+    assert.equal(support.id, 'settings-support', 'clicking the farthest Settings section marks it');
+    assert.ok(support.inRail && support.visible, `the clicked Support chip stays in the rail and its section is visible (${JSON.stringify(support)})`);
     await noSideways(1280);
 
     // Talk still shows both tabs and keeps its own page.
