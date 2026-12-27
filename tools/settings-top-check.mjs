@@ -170,8 +170,12 @@ const shot = async (name) => {
     assert.equal(toggle.expanded, 'false', 'the Settings bar starts folded');
     assert.match(toggle.text, /All 32/, 'the expand key counts all 32 sections');
     assert(toggle.inside, `the expand key stays inside the window: ${JSON.stringify(toggle)}`);
+    const beforeExpandScroll = await evaluate("document.querySelector('#settings-main').scrollTop");
     await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
     await pause(600);
+    const afterExpandScroll = await evaluate("document.querySelector('#settings-main').scrollTop");
+    assert(Math.abs(afterExpandScroll - beforeExpandScroll) < 10,
+      `expanding the rail must not scroll the page: ${beforeExpandScroll} -> ${afterExpandScroll}`);
     const opened = await evaluate(`(() => {
       const rail = document.querySelector('.izk-jumpbar-rail');
       const rr = rail.getBoundingClientRect();
@@ -233,7 +237,24 @@ const shot = async (name) => {
     // 2) Click a real section control below the bar: it must act, and the bar
     // folds on that same click (not on the press, which would move the page
     // away under the pointer).
-    await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 300, behavior: 'instant' })`);
+    // Pick a real control below the rail before expanding; the previous fixed
+    // scroll offset happened to rely on the browser shifting the page on open.
+    const positioned = await evaluate(`(() => {
+      const main = document.querySelector('#settings-main');
+      const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
+      const y = main.getBoundingClientRect().top + bar.height + 30;
+      const control = [...main.querySelectorAll('button[aria-expanded]')].find(x => {
+        const r = x.getBoundingClientRect();
+        const target = main.scrollTop + r.top - y;
+        return !x.closest('.izk-jumpbar') && !x.disabled && x.getClientRects().length &&
+          r.left > 40 && r.right < innerWidth - 40 && r.height <= 40 &&
+          target > 100 && target <= main.scrollHeight - main.clientHeight;
+      });
+      if (!control) return false;
+      main.scrollTo({top: main.scrollTop + control.getBoundingClientRect().top - y, behavior:'instant'});
+      return true;
+    })()`);
+    assert(positioned, 'a real control can be positioned below the expanded rail');
     await pause(350);
     await reopen();
     const control = await evaluate(`(() => {
@@ -249,6 +270,9 @@ const shot = async (name) => {
     })()`);
     assert.ok(control && control.x > 0 && control.y > 0, 'the fixture shows a section control below the open bar');
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: control.x, y: control.y, button: 'left', buttons: 1, clickCount: 1 });
+    await pause(180);
+    assert.equal((await foldedState()).expanded, 'true', 'focus transfer during the outside press cannot move the click target before release');
+    assert.equal(await evaluate('window.__autoFoldEl?.getAttribute("aria-expanded")'), await evaluate('window.__autoFoldBefore'), 'the outside control has not acted before release');
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: control.x, y: control.y, button: 'left', buttons: 0, clickCount: 1 });
     await pause(450);
     auto = await foldedState();

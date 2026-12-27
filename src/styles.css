@@ -1329,6 +1329,12 @@ html[data-backdrop="tabbed"] .izk-card {
 }
 /* All N: the same glass bar opens into wrapped rows so every section is on
    screen at once instead of hiding behind sideways scrolling. */
+/* Do not let browser scroll anchoring move the page when this sticky bar
+   grows. That layout-only scroll can otherwise dismiss the expanded bar.
+   User scroll and outside/focus dismissal remain handled by JumpBar. */
+main:has(.izk-jumpbar[data-expanded="true"]) {
+  overflow-anchor: none;
+}
 .izk-jumpbar[data-expanded="true"] {
   align-items: flex-start;
 }
