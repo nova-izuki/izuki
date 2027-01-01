@@ -1338,9 +1338,15 @@ main:has(.izk-jumpbar[data-expanded="true"]) {
 .izk-jumpbar[data-expanded="true"] {
   align-items: flex-start;
 }
+/* A narrow window (or wide fonts) can wrap all N into more rows than fit:
+   the open rows stop at under half the window and scroll inside, so the
+   page below stays visible and clickable. */
 .izk-jumpbar[data-expanded="true"] .izk-jumpbar-rail {
   flex-wrap: wrap;
-  overflow: visible;
+  max-height: 45vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 1px 2px 1px 1px;
   row-gap: 4px;
 }

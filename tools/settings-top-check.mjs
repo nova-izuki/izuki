@@ -183,7 +183,9 @@ const shot = async (name) => {
       const tr = document.querySelector('.izk-jump-toggle').getBoundingClientRect();
       return {
         rows: new Set(rects.map((r) => Math.round(r.top))).size,
-        allInside: rects.every((r) => r.left >= rr.left - 1 && r.right <= rr.right + 1 && r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5),
+        // Sideways, every chip fits; downwards, inside the open rows or, once they're
+        // capped on a narrow window, reached by scrolling those rows (never sideways).
+        allInside: rects.every((r) => r.left >= rr.left - 1 && r.right <= rr.right + 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5 && ((r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1) || (/auto|scroll/.test(getComputedStyle(rail).overflowY) && r.bottom - rr.top + rail.scrollTop <= rail.scrollHeight + 1))),
         arrows: document.querySelectorAll('.izk-jump-arrow').length,
         scrollW: rail.scrollWidth, clientW: rail.clientWidth,
         overflow: getComputedStyle(rail).overflowX,
@@ -227,6 +229,10 @@ const shot = async (name) => {
 
     // 1) Scroll the page under the open bar.
     await reopen();
+    // The open rows never cover most of Settings, and every section can still be reached.
+    const open = await evaluate(`(() => { const b = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const r = document.querySelector('.izk-jumpbar-rail'); return { height: b.height, inner: innerHeight, reachable: r.scrollHeight <= r.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(r).overflowY) }; })()`);
+    assert.ok(open.height <= open.inner * 0.5, `the open Settings bar leaves most of the window visible: ${JSON.stringify(open)}`);
+    assert.ok(open.reachable, 'every section in the open bar can be reached');
     await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 0, behavior: 'instant' })`);
     await pause(450);
     let auto = await foldedState();
