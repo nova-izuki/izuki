@@ -1350,6 +1350,13 @@ main:has(.izk-jumpbar[data-expanded="true"]) {
   padding: 1px 2px 1px 1px;
   row-gap: 4px;
 }
+/* Only capped rows that really scroll vertically contain the wheel: otherwise
+   a wheel past their end would chain to the page and fold the open bar away
+   before its last rows can be seen. When all chips fit, the wheel still falls
+   through to the page as before. */
+.izk-jumpbar[data-expanded="true"] .izk-jumpbar-rail[data-scrolls-y="true"] {
+  overscroll-behavior: contain;
+}
 .izk-jumpbar-rail {
   position: relative;
   display: flex;

@@ -46,7 +46,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
   /** The part of the page you are looking at now. */
   const [activeId, setActiveId] = useState("");
   /** More chips than fit: wide wins the All N key; the edge arrows show when the rail can move that way. */
-  const [edges, setEdges] = useState({ left: false, right: false, wide: false });
+  const [edges, setEdges] = useState({ left: false, right: false, wide: false, scrollsY: false });
   /** All sections open in wrapped rows instead of sideways scrolling. */
   const [expanded, setExpanded] = useState(false);
   /** The gradient pill under the active chip. */
@@ -80,7 +80,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     const wide = need > rail.clientWidth + 0.5;
     const left = !expanded && rail.scrollLeft > 2;
     const right = !expanded && wide && rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
-    setEdges((prev) => (prev.left === left && prev.right === right && prev.wide === wide ? prev : { left, right, wide }));
+    // Open rows capped by the viewport scroll vertically; only then must the
+    // wheel stay inside them instead of chaining to the page and folding the bar.
+    const scrollsY = expanded && rail.scrollHeight > rail.clientHeight + 1;
+    setEdges((prev) => (prev.left === left && prev.right === right && prev.wide === wide && prev.scrollsY === scrollsY ? prev : { left, right, wide, scrollsY }));
   }, [expanded]);
 
   const placeThumb = useCallback(() => {
@@ -432,6 +435,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
           ref={railRef}
           id={railId}
           className="izk-jumpbar-rail"
+          data-scrolls-y={edges.scrollsY ? "true" : undefined}
           onScroll={sync}
           onKeyDown={onRailKeys}
         >

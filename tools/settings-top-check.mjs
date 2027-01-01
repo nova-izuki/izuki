@@ -233,6 +233,21 @@ const shot = async (name) => {
     const open = await evaluate(`(() => { const b = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const r = document.querySelector('.izk-jumpbar-rail'); return { height: b.height, inner: innerHeight, reachable: r.scrollHeight <= r.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(r).overflowY) }; })()`);
     assert.ok(open.height <= open.inner * 0.5, `the open Settings bar leaves most of the window visible: ${JSON.stringify(open)}`);
     assert.ok(open.reachable, 'every section in the open bar can be reached');
+    // Scrolling inside the capped open rows must not chain to the page and fold the bar.
+    const railWheel = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + Math.min(40, b.height / 2), max: r.scrollHeight - r.clientHeight, page: document.querySelector('#settings-main').scrollTop }; })()`);
+    if (railWheel.max > 0) {
+      for (let i = 0; i < 6; i++) await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: railWheel.x, y: railWheel.y, deltaX: 0, deltaY: 300 });
+      let railTop = 0;
+      for (let i = 0; i < 20 && !railTop; i++) {
+        await pause(50);
+        railTop = await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollTop`);
+      }
+      const afterWheel = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); const b = document.querySelector('.izk-jumpbar'); const m = document.querySelector('#settings-main'); return { top: r.scrollTop, max: r.scrollHeight - r.clientHeight, expanded: b.dataset.expanded === 'true', page: m.scrollTop }; })()`);
+      assert.ok(afterWheel.top > 0 && afterWheel.top <= afterWheel.max, `the capped open rows scroll inside on wheel: ${JSON.stringify({ railWheel, afterWheel })}`);
+      assert.equal(afterWheel.expanded, true, 'wheel scrolling the open rows does not fold the bar');
+      assert.equal(afterWheel.page, railWheel.page, 'wheel over the open rows does not scroll the page under it');
+      await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollTo({ top: 0, behavior: 'instant' })`);
+    }
     await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 0, behavior: 'instant' })`);
     await pause(450);
     let auto = await foldedState();
