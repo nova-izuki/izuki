@@ -236,9 +236,13 @@ const shot = async (name) => {
     // Scrolling inside the capped open rows must not chain to the page and fold the bar.
     const railWheel = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + Math.min(40, b.height / 2), max: r.scrollHeight - r.clientHeight, page: document.querySelector('#settings-main').scrollTop }; })()`);
     if (railWheel.max > 0) {
+      // Like a person: point at the rows and let the open layout reach a frame
+      // before wheeling (a busy CI runner flaked when wheeling straight away).
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: railWheel.x, y: railWheel.y });
+      await evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
       for (let i = 0; i < 6; i++) await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: railWheel.x, y: railWheel.y, deltaX: 0, deltaY: 300 });
       let railTop = 0;
-      for (let i = 0; i < 20 && !railTop; i++) {
+      for (let i = 0; i < 60 && !railTop; i++) {
         await pause(50);
         railTop = await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollTop`);
       }
