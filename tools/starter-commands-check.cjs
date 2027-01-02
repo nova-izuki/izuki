@@ -12,6 +12,20 @@ const edge = process.env.IZUKI_TEST_BROWSER || 'C:/Program Files (x86)/Microsoft
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.woff2':'font/woff2','.mp4':'video/mp4'};
 let browser, server, ws, profile;
+// Frame the shelf itself, not its section heading. Earlier page content may
+// still settle after changing emulated width, so require stable in-view bounds.
+async function positionPreview(evaluate, pause, attempts=20) {
+  let last, bounds;
+  for (let i=0;i<attempts;i++) {
+    bounds=await evaluate("(()=>{const r=document.querySelector('[data-starter]').getBoundingClientRect(); return {top:r.top,bottom:r.bottom,height:innerHeight}})()");
+    const fits=bounds.top>=70&&bounds.bottom<=bounds.height;
+    if(fits&&last&&Math.abs(last.top-bounds.top)<1&&Math.abs(last.bottom-bounds.bottom)<1&&last.height===bounds.height) return bounds;
+    last=fits?bounds:null;
+    if(!fits) await evaluate("(()=>{const r=document.querySelector('[data-starter]').getBoundingClientRect();scrollBy({top:r.top-Math.max(70,(innerHeight-r.height)/2),behavior:'instant'});})()");
+    await pause(100);
+  }
+  assert.fail('preview not visible or stable: '+JSON.stringify(bounds));
+}
 (async () => {
   server = http.createServer((req,res) => {
     let file;
@@ -102,13 +116,15 @@ let browser, server, ws, profile;
     await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     await choose(role);
     await pause(250);
-    await evaluate("document.querySelector('#use-cases').scrollIntoView({block:'start',behavior:'instant'});scrollBy({top:-90,behavior:'instant'});");
-    await pause(350);
-    const bounds=await evaluate("(()=>{const r=document.querySelector('[data-starter]').getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:innerHeight}})()");
+    const bounds=await positionPreview(evaluate,pause);
     assert(bounds.top>=70&&bounds.bottom<=bounds.height, 'preview not visible: '+JSON.stringify(bounds));
     const shot=await call('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(root,'.work','starter-'+name+'.png'),Buffer.from(shot.data,'base64'));
   }
+  // Negative control: scrolling cannot turn a truly over-tall shelf into a pass.
+  await evaluate("document.querySelector('[data-starter]').style.minHeight=(innerHeight+100)+'px'");
+  try { await assert.rejects(positionPreview(evaluate,pause,3),/preview not visible or stable/); }
+  finally { await evaluate("document.querySelector('[data-starter]').style.removeProperty('min-height')"); }
   // No JS: the role content remains usable, no inert copy/select controls.
   await call('Emulation.setScriptExecutionDisabled',{value:true});
   await call('Page.reload');
