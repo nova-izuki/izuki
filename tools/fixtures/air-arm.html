@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Air arm fixture</title></head><body><div id="root"></div><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';
+import {AccessCard} from '/src/components/PrivacyCards.tsx';
+import {AirCard} from '/src/components/AirCard.tsx';import {AirToggle} from '/src/components/AirToggle.tsx';
+import {api,emit,EV,on,MOCK_SETTINGS} from '/src/lib/ipc.ts';import {useIzuki} from '/src/lib/store.ts';
+import {voiceAirPower,voiceAirGame} from '/src/lib/airVoicePower.ts';
+import '/src/styles.css';
+Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{enumerateDevices:async()=>[],getUserMedia:async()=>{throw Error('unexpected synthetic camera request')},addEventListener(){},removeEventListener(){}}});
+let settings={...MOCK_SETTINGS,air_enabled:false,air_control_mode:'hand'};
+window.pendingArms=[];window.stopCount=0;window.enableWrites=0;window.failStop=false;window.refuseGame=false;window.voiceCurrent=true;window.voiceReply=null;window.holdGameRead=false;window.pendingGameReads=[];window.failGameRestore=false;
+api.accountsHealth=async()=>({apps:[]});api.extInfo=async()=>({connected:false});
+api.getSettings=async()=>{const snap={...settings};if(window.holdGameRead&&snap.air_enabled&&snap.air_game)return new Promise(resolve=>window.pendingGameReads.push(()=>resolve(snap)));return snap};
+window.releaseGameReads=()=>{window.holdGameRead=false;for(const finish of window.pendingGameReads.splice(0))finish()};
+window.explicitGame=async v=>{const st=useIzuki.getState();st.patchSettings({air_game:v});await st.flushSettings()};
+api.saveSettings=async s=>{if(window.failGameRestore&&!s.air_game)throw Error('synthetic game restore rejected');if(s.air_enabled)window.enableWrites++;settings={...s,...(window.refuseGame?{air_game:false}:{})};return {...settings}};
+api.airArm=()=>new Promise((resolve,reject)=>window.pendingArms.push({resolve,reject}));
+api.airStop=async()=>{window.stopCount++;if(window.failStop)throw Error('synthetic stop rejected');settings={...settings,air_enabled:false}; await emit(EV.settingsChanged);};
+window.resolveArm=i=>window.pendingArms[i].resolve();window.rejectArm=i=>window.pendingArms[i].reject(Error('synthetic arm rejected'));
+window.enabled=()=>settings.air_enabled;window.gameEnabled=()=>!!settings.air_game;
+window.startVoice=(enabled,game=false)=>{window.voiceCurrent=true;window.voiceReply=null;void (game?voiceAirGame(enabled,()=>window.voiceCurrent):voiceAirPower(enabled,()=>window.voiceCurrent)).then(r=>window.voiceReply=r)};
+window.externalStop=()=>emit(EV.airSafety,{stopped:true,paused:null,ready:true,stop_key:"Ctrl+Shift+Q",eye_mouse:false});
+useIzuki.setState({settings:{...settings},settingsLoaded:true});
+await on(EV.patchSettings,p=>useIzuki.getState().patchSettings(p));
+createRoot(document.getElementById('root')).render(React.createElement('div',null,
+ React.createElement('div',{id:'card'},React.createElement(AirCard)),React.createElement('div',{id:'chip'},React.createElement(AirToggle,{variant:'panel'})),React.createElement('div',{id:'privacy'},React.createElement(AccessCard))));
+window.airFixtureReady=true;
+</script></body></html>

@@ -8,6 +8,7 @@ import { listCameras, rankCameras, saveCamera, savedCamera } from "../lib/camera
 import { EYE_SENSITIVITIES, type EyeStatusPayload } from "../lib/eyeControl";
 import { EyeGuide } from "./EyeGuide";
 import type { AirSafety } from "../lib/types";
+import { airPowerMessage, turnAirOff, turnAirOn, useAirPower } from "../lib/airPower";
 
 const MOVES: Array<[string, string]> = [
   ["✋ Move your hand", "moves the pointer"],
@@ -96,6 +97,8 @@ function EyeStopPanel({ stopKey, talkKey }: { stopKey: string; talkKey: string }
 export function AirCard() {
   const settings = useIzuki((s) => s.settings);
   const patch = useIzuki((s) => s.patchSettings);
+  const power = useAirPower();
+  const commit = async (enabled: boolean) => { patch({ air_enabled: enabled }); await useIzuki.getState().flushSettings(); };
   /** A mode switch is letting go of Eye's input: a second tap waits for it. */
   const switching = useRef(false);
   const select = "izk-field izk-no-drag max-w-[190px] py-1 text-[11.5px]";
@@ -211,14 +214,16 @@ export function AirCard() {
     >
       <Row label="Air control" hint="Your camera turns on only while this is on. Hand Control is selected by default." icon={mode === "eye" ? <Eye size={14} strokeWidth={2.3} /> : <Hand size={14} strokeWidth={2.3} />}>
         <Toggle
-          checked={settings.air_enabled}
+          checked={settings.air_enabled && power !== "arming"}
+          disabled={power === "stopping" || power === "stop-error"}
+          label="Air control"
           onChange={(v) => {
-            // Turning it on is the explicit re-arm after an emergency stop.
-            if (v) void api.airArm().catch(() => undefined).finally(() => patch({ air_enabled: true }));
-            else patch({ air_enabled: false });
+            if (power === "arming" || !v) turnAirOff(commit);
+            else turnAirOn(commit);
           }}
         />
       </Row>
+      {power !== "idle" && <div role="status" className="mb-2 text-[11px] text-izk-muted">{airPowerMessage(power)} {power === "arming" || power === "stop-error" ? <button type="button" onClick={() => turnAirOff(commit)} className="underline text-rose-300">{power === "arming" ? "Cancel start" : "Stop again"}</button> : null}</div>}
 
       <div className="mb-3 rounded-2xl border border-white/10 bg-white/[0.035] p-2.5">
         <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -318,13 +323,10 @@ export function AirCard() {
             <button
               type="button"
               className="izk-btn-primary izk-no-drag h-[28px] px-3 text-[11.5px]"
+              disabled={power === "arming" || power === "stopping" || power === "stop-error"}
               onClick={() => {
-                if (settings.air_enabled) {
-                  void emit(EV.airTour);
-                } else {
-                  try { localStorage.setItem("izuki.air.tour", "1"); } catch { /* tour opens from the button next time */ }
-                  void api.airArm().catch(() => undefined).finally(() => patch({ air_enabled: true }));
-                }
+                if (settings.air_enabled) void emit(EV.airTour);
+                else turnAirOn(commit, true);
               }}
             >
               Start the test

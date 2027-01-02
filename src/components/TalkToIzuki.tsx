@@ -353,7 +353,7 @@ export function TalkToIzuki() {
         <Group>Memory</Group>
         <Row
           label="Screen time"
-          hint="Ask “how long was I on YouTube today?” — Izuki counts minutes per app and big site (only names and minutes, never what was on screen), on this PC, for two weeks. It's on the status screen too."
+          hint="Ask “how long was I on YouTube today?” — Izuki records app and recognized site time on this PC for two weeks, not total activity or phone use. Ask about today, yesterday, this week, last week or the last 7 days — daily totals only."
         >
           <Toggle checked={settings.screen_time_enabled} onChange={(v) => patch({ screen_time_enabled: v })} />
         </Row>
@@ -372,17 +372,15 @@ export function TalkToIzuki() {
           label="Recall (what was on my screen)"
           hint="Ask “what was that site I was on this morning?” or “what was I doing at 3?”. Izuki notes only the titles of the windows you had open — never what's in them, never private or sign-in windows — keeps a week, on this PC only. Off until you turn it on."
         >
-          <Toggle checked={settings.recall_enabled} onChange={(v) => patch({ recall_enabled: v })} />
+          <Toggle label="Recall" checked={settings.recall_enabled} onChange={(v) => patch({ recall_enabled: v })} />
         </Row>
-        {settings.recall_enabled && (
-          <div className="-mt-1 flex items-center justify-end gap-2">
-            <ForgetRecallButton
-              label="Forget everything Recall noted"
-              className="izk-pill izk-no-drag px-2.5 py-1 text-[11px] disabled:opacity-50"
-              noteBeside
-            />
-          </div>
-        )}
+        <div className="-mt-1 flex items-center justify-end gap-2">
+          <ForgetRecallButton
+            label="Forget everything Recall noted"
+            className="izk-pill izk-no-drag px-2.5 py-1 text-[11px] disabled:opacity-50"
+            noteBeside
+          />
+        </div>
         <Group>Desktop chat and action hand</Group>
         <Row
           label="Floating chat bubble"

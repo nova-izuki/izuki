@@ -35,6 +35,9 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
   const navRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  // A pointer press outside can move focus before its click is delivered.
+  // Keep the wrapped rail stable until that pointer has released.
+  const outsidePress = useRef<number | null>(null);
   const railId = useId();
   const jumpsRef = useRef(jumps);
   jumpsRef.current = jumps;
@@ -43,7 +46,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
   /** The part of the page you are looking at now. */
   const [activeId, setActiveId] = useState("");
   /** More chips than fit: wide wins the All N key; the edge arrows show when the rail can move that way. */
-  const [edges, setEdges] = useState({ left: false, right: false, wide: false });
+  const [edges, setEdges] = useState({ left: false, right: false, wide: false, scrollsY: false });
   /** All sections open in wrapped rows instead of sideways scrolling. */
   const [expanded, setExpanded] = useState(false);
   /** The gradient pill under the active chip. */
@@ -77,7 +80,10 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
     const wide = need > rail.clientWidth + 0.5;
     const left = !expanded && rail.scrollLeft > 2;
     const right = !expanded && wide && rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2;
-    setEdges((prev) => (prev.left === left && prev.right === right && prev.wide === wide ? prev : { left, right, wide }));
+    // Open rows capped by the viewport scroll vertically; only then must the
+    // wheel stay inside them instead of chaining to the page and folding the bar.
+    const scrollsY = expanded && rail.scrollHeight > rail.clientHeight + 1;
+    setEdges((prev) => (prev.left === left && prev.right === right && prev.wide === wide && prev.scrollsY === scrollsY ? prev : { left, right, wide, scrollsY }));
   }, [expanded]);
 
   const placeThumb = useCallback(() => {
@@ -182,17 +188,45 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
       }
       setExpanded(false);
     };
+    let releaseTimer: number | undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
+      window.clearTimeout(releaseTimer);
+      const bar = navRef.current;
+      outsidePress.current = bar && event.target instanceof Node && !bar.contains(event.target)
+        ? event.pointerId : null;
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (outsidePress.current !== event.pointerId) return;
+      // Let the browser deliver the click to the original target first.
+      // If the gesture produced no click, close after release only if focus left.
+      window.clearTimeout(releaseTimer);
+      releaseTimer = window.setTimeout(() => {
+        outsidePress.current = null;
+        const bar = navRef.current;
+        if (bar && !bar.contains(document.activeElement)) setExpanded(false);
+      }, 0);
+    };
     const onClick = (event: MouseEvent) => {
       const bar = navRef.current;
       if (bar && event.target instanceof Node && bar.contains(event.target)) return;
+      outsidePress.current = null;
       setExpanded(false);
     };
     root?.addEventListener("scroll", onScroll, { passive: true });
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerEnd, true);
+    document.addEventListener("pointercancel", onPointerEnd, true);
     document.addEventListener("click", onClick, true);
     return () => {
       cancelAnimationFrame(frame1);
       cancelAnimationFrame(frame2);
       root?.removeEventListener("scroll", onScroll);
+      window.clearTimeout(releaseTimer);
+      outsidePress.current = null;
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerEnd, true);
+      document.removeEventListener("pointercancel", onPointerEnd, true);
       document.removeEventListener("click", onClick, true);
     };
   }, [expanded]);
@@ -368,7 +402,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
         className="izk-no-drag izk-jumpbar"
         onBlur={(event) => {
           const next = event.relatedTarget;
-          if (expanded && next instanceof Node && !event.currentTarget.contains(next)) setExpanded(false);
+          if (expanded && outsidePress.current === null && next instanceof Node && !event.currentTarget.contains(next)) setExpanded(false);
         }}
       >
         {showToggle && (
@@ -401,6 +435,7 @@ export function JumpBar({ jumps, topId }: { jumps: { label: string; id: string; 
           ref={railRef}
           id={railId}
           className="izk-jumpbar-rail"
+          data-scrolls-y={edges.scrollsY ? "true" : undefined}
           onScroll={sync}
           onKeyDown={onRailKeys}
         >

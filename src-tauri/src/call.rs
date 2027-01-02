@@ -382,7 +382,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 }
                 (tiny_http::Method::Get, "/touch/status") => {
                     let mut v = crate::touch::status();
-                    v["push_on"] = json!(crate::touch::push_on(&device));
+                    v["push_on"] = json!(crate::touch::push_on(&device, pass.as_deref().unwrap_or_default()));
                     json_reply(req, v)
                 }
                 (tiny_http::Method::Post, "/touch") => {
@@ -390,8 +390,8 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                     let _ = req.as_reader().take(16 * 1024).read_to_string(&mut body);
                     let asked = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
                     // Approving runs an app tool (network): off this server thread.
-                    let (app2, dev) = (app.clone(), device.clone());
-                    let out = std::thread::spawn(move || crate::touch::act(&app2, &asked, &dev)).join();
+                    let (app2, dev, pass2) = (app.clone(), device.clone(), pass.clone().unwrap_or_default());
+                    let out = std::thread::spawn(move || crate::touch::act(&app2, &asked, &dev, &pass2)).join();
                     match out {
                         Ok(Ok(v)) => json_reply(req, v),
                         Ok(Err(e)) => json_reply(req, json!({ "ok": false, "error": e.to_string() })),
@@ -657,6 +657,19 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
         // Your notes, for the phone to read and study from. Read-only, and
         // only over the same paired link everything else here uses.
         // One note in full, for reading and studying from.
+        // A late answer in full, for the pairing that asked, while it's still linked.
+        (tiny_http::Method::Get, Some("/late")) => {
+            let pass = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string));
+            match late_answer(&crate::store::data_dir(), pass.as_deref(), &param("tag"), now_secs(), |p| crate::remote::device(Some(p)).is_ok()) {
+                Ok(text) => json_reply(req, json!({ "ok": true, "text": text })),
+                Err(401) => respond(req, 401, "application/json", json!({ "ok": false, "error": "pair" }).to_string().into_bytes()),
+                Err(code) => respond(req, code, "application/json", json!({ "ok": false }).to_string().into_bytes()),
+            }
+        }
         (tiny_http::Method::Get, Some("/note")) => {
             // `url` above has the query stripped, so read the raw one.
             let wanted = req.url().split_once('?').map(|(_, q)| q).unwrap_or("").split('&').find_map(|p| p.strip_prefix("id=")).unwrap_or("").to_string();
@@ -706,10 +719,28 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 return json_reply(req, json!({ "text": "", "links": [] }));
             }
             eprintln!("[call] heard: {}", said.chars().take(80).collect::<String>());
+            // The phone's chat just before this, so "do it on my PC" knows what "it" is.
+            if let Some(ctx) = asked["context"].as_array() {
+                let turns: Vec<(String, String)> = ctx
+                    .iter()
+                    .filter_map(|t| Some((t["role"].as_str()?.to_string(), t["text"].as_str()?.to_string())))
+                    .collect();
+                crate::companion::add_phone_chat(&turns);
+            }
             // The phone may only call this a look if this PC really captured its
             // screen while answering. Read before and after, so the receipt is a
             // capture (or none), never the words of a reply.
             let looks_before = crate::capture::looks_here();
+            // Which paired phone asked (its pass), so a late answer goes to it alone.
+            let asker = req
+                .headers()
+                .iter()
+                .find(|h| h.field.equiv("Authorization"))
+                .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_string))
+                .filter(|p| crate::remote::device(Some(p)).is_ok());
+            let started = std::time::Instant::now();
+            let password_stops = crate::automation::password_stops();
+            let waits = asked["waits"].as_u64();
             let reply = if matches!(said.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()), "stop" | "stop it" | "cancel") {
                 crate::brain::cancel_task();
                 let _ = app.emit(crate::events::STOP_SPEAKING, ());
@@ -737,6 +768,32 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                 None => (None, None),
             };
             let captured = crate::capture::looks_here() > looks_before;
+            // It stopped at a password box: the phone offers to sign in from there (remote.js).
+            let sign_in = crate::automation::password_stops() > password_stops;
+            // The phone stopped waiting: the answer reaches it as a notification instead.
+            if phone_gave_up(waits, started.elapsed().as_millis() as u64) {
+                if let Some(title) = late_title(reply.outcome, sign_in) {
+                    // Its own tag: two late jobs never replace each other's notice.
+                    let tag = late_tag();
+                    // To that pairing only, re-checked now (send_to_pairing); if
+                    // it's gone, or never turned notifications on, a line with
+                    // nothing of the reply in it.
+                    let sent = match late_for(asker.as_deref(), &reply.text) {
+                        (Some(pass), body) => {
+                            // The notice holds 300 characters: the whole answer waits on
+                            // this PC for the phone that asked, opened from the notice.
+                            if let Err(e) = keep_late(&crate::store::data_dir(), pass, &tag, &reply.text, now_secs()) {
+                                eprintln!("[call] couldn't keep the late answer for the phone: {e}");
+                            }
+                            crate::webpush::send_to_pairing(pass, title, body, &tag)
+                        }
+                        (None, _) => false,
+                    };
+                    if !sent {
+                        crate::webpush::send_all(title, LATE_GENERIC, &tag);
+                    }
+                }
+            }
             json_reply(
                 req,
                 json!({
@@ -747,6 +804,7 @@ fn handle(app: &AppHandle, mut req: tiny_http::Request) {
                     // Older phones ignore it; a phone that reads it never has to
                     // guess whether the PC could see anything.
                     "screen": { "device": "pc", "captured": captured },
+                    "sign_in": sign_in,
                 }),
             )
         }
@@ -880,6 +938,100 @@ fn cors<R: std::io::Read>(r: &mut tiny_http::Response<R>) {
 /// system line first, then the last 24 turns, each cut to 8,000 characters.
 /// Only "user" and "assistant" (the phone says "model") survive, so a phone
 /// can't slip in a second system prompt halfway.
+/// The notification for a phone job that outlasted the phone's wait. A Stop
+/// needs none: the person pressed it.
+fn late_title(outcome: crate::model::TaskOutcome, sign_in: bool) -> Option<&'static str> {
+    use crate::model::TaskOutcome::*;
+    match outcome {
+        Cancelled => None,
+        _ if sign_in => Some("🔑 Your PC needs you to sign in"),
+        NeedsUser | Blocked => Some("✋ Your PC needs you"),
+        Failed => Some("Your PC couldn't finish that"),
+        Partial => Some("Your PC did part of that"),
+        // Nothing checked it worked: never "Done".
+        Unverified => Some("Your PC replied"),
+        Verified => Some("✅ Done on your PC"),
+    }
+}
+
+/// Who a late answer goes to, and what it says. Only the paired phone that
+/// asked sees the reply; when the asker isn't known, every phone gets a line
+/// with nothing of the reply in it.
+fn late_for<'a>(asker: Option<&'a str>, reply: &'a str) -> (Option<&'a str>, &'a str) {
+    match asker {
+        Some(pass) => (Some(pass), reply),
+        None => (None, LATE_GENERIC),
+    }
+}
+
+/// The phone stopped waiting for this answer (within a second of its own
+/// limit), so it goes as a notification. `waits`: what the phone said it
+/// waits; older phones don't say and wait 30 s.
+fn phone_gave_up(waits: Option<u64>, elapsed_ms: u64) -> bool {
+    elapsed_ms + 1_000 >= waits.unwrap_or(30_000)
+}
+
+/// A late notice that says nothing of the reply.
+const LATE_GENERIC: &str = "Open Izuki on your phone to see it.";
+
+/// Late answers kept for the phone that asked: a few, for a week, private to
+/// its pairing (never the pass itself, only its id).
+const LATE_FILE: &str = "late_replies.json";
+const LATE_KEEP: usize = 20;
+const LATE_DAYS: u64 = 7;
+
+#[derive(Serialize, serde::Deserialize, Clone)]
+struct LateReply {
+    pair: String,
+    tag: String,
+    text: String,
+    at: u64,
+}
+
+/// A tag no other late job has: the time in ms, moved on by one when two
+/// jobs end in the same ms.
+fn late_tag() -> String {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let prev = LAST.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |last| Some(now.max(last + 1))).unwrap_or(0);
+    format!("pc-job-{}", now.max(prev + 1))
+}
+
+/// One late answer written at a time: two jobs ending together both stay.
+static LATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn late_list(dir: &std::path::Path, now: u64) -> Vec<LateReply> {
+    let list: Vec<LateReply> = std::fs::read(dir.join(LATE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    list.into_iter().filter(|l| now.saturating_sub(l.at) < LATE_DAYS * 86_400).collect()
+}
+
+/// Keep `text` for the pairing `pass`, under the notice's `tag`.
+fn keep_late(dir: &std::path::Path, pass: &str, tag: &str, text: &str, now: u64) -> std::io::Result<()> {
+    let _one = LATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = late_list(dir, now);
+    list.push(LateReply { pair: crate::webpush::pair_id(pass), tag: tag.into(), text: text.chars().take(20_000).collect(), at: now });
+    let drop = list.len().saturating_sub(LATE_KEEP);
+    list.drain(..drop);
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{LATE_FILE}.{:016x}.tmp", rand::random::<u64>()));
+    std::fs::write(&tmp, serde_json::to_vec(&list).unwrap_or_default())?;
+    std::fs::rename(&tmp, dir.join(LATE_FILE)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// The kept answer for `tag`, only to the same pairing and only while it's
+/// still linked (`paired`): 401 for no or a forgotten pass, 404 otherwise.
+fn late_answer(dir: &std::path::Path, pass: Option<&str>, tag: &str, now: u64, paired: impl Fn(&str) -> bool) -> Result<String, u16> {
+    let pass = pass.filter(|p| paired(p)).ok_or(401u16)?;
+    let id = crate::webpush::pair_id(pass);
+    late_list(dir, now).into_iter().rev().find(|l| l.tag == tag && l.pair == id).map(|l| l.text).ok_or(404)
+}
+
 fn think_messages(asked: &Value) -> Vec<Value> {
     let cut = |s: &str| s.chars().take(8000).collect::<String>();
     let mut out = Vec::new();
@@ -903,8 +1055,43 @@ fn think_messages(asked: &Value) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_tunnel_url, looks_like_a_complaint, think_messages};
+    use super::{find_tunnel_url, late_for, late_title, phone_gave_up, looks_like_a_complaint, think_messages};
+    use crate::model::TaskOutcome;
     use serde_json::json;
+
+    #[test]
+    fn a_late_phone_job_says_how_it_ended() {
+        assert_eq!(late_title(TaskOutcome::Cancelled, false), None);
+        assert_eq!(late_title(TaskOutcome::Cancelled, true), None, "a Stop is the person's own");
+        assert_eq!(late_title(TaskOutcome::NeedsUser, false), Some("✋ Your PC needs you"));
+        assert_eq!(late_title(TaskOutcome::Blocked, false), Some("✋ Your PC needs you"));
+        assert_eq!(late_title(TaskOutcome::Failed, false), Some("Your PC couldn't finish that"));
+        assert_eq!(late_title(TaskOutcome::Failed, true), Some("🔑 Your PC needs you to sign in"));
+        assert_eq!(late_title(TaskOutcome::Verified, false), Some("✅ Done on your PC"));
+        assert_eq!(late_title(TaskOutcome::Partial, false), Some("Your PC did part of that"));
+        assert_eq!(late_title(TaskOutcome::Unverified, false), Some("Your PC replied"), "unchecked is never Done");
+        for o in [TaskOutcome::Unverified, TaskOutcome::Partial, TaskOutcome::NeedsUser, TaskOutcome::Blocked, TaskOutcome::Failed] {
+            assert_ne!(late_title(o, false), Some("✅ Done on your PC"), "{o:?}");
+        }
+    }
+
+    /// Remote's Ask waits 90 s: no notice while it still waits, one after.
+    #[test]
+    fn a_notice_only_once_the_phone_stopped_waiting() {
+        assert!(!phone_gave_up(Some(90_000), 40_000), "still waiting at 40 s: the answer goes back in the reply, no push");
+        assert!(!phone_gave_up(Some(90_000), 88_000));
+        assert!(phone_gave_up(Some(90_000), 89_500), "past its wait: the notice and the kept answer");
+        assert!(phone_gave_up(None, 29_500), "an older phone that doesn't say waits 30 s");
+        assert!(!phone_gave_up(None, 20_000));
+    }
+
+    #[test]
+    fn a_late_answer_reaches_only_the_phone_that_asked() {
+        assert_eq!(late_for(Some("Ada's phone"), "Your form is in Downloads."), (Some("Ada's phone"), "Your form is in Downloads."));
+        let (to, body) = late_for(None, "Your form is in Downloads.");
+        assert_eq!(to, None);
+        assert!(!body.contains("form"), "an unknown asker gets nothing of the reply");
+    }
 
     #[test]
     fn a_phone_question_reaches_the_brains_as_plain_turns() {
@@ -968,5 +1155,61 @@ mod tests {
         ] {
             assert!(!looks_like_a_complaint(line), "{line}");
         }
+    }
+}
+
+#[cfg(test)]
+mod late_reply_tests {
+    use super::{keep_late, late_answer, late_tag, LATE_KEEP};
+
+    /// A long late answer is kept whole for the pairing that asked, and only
+    /// that pairing gets it, only while it's still linked.
+    #[test]
+    fn a_long_late_answer_opens_whole_for_its_own_pairing_only() {
+        let dir = std::env::temp_dir().join(format!("izuki-late-{}", rand::random::<u64>()));
+        let long = "The report is ready. ".repeat(60); // well past the notice's 300 characters
+        keep_late(&dir, "pass-a", "pc-job-1", &long, 1_000).unwrap();
+        let linked = |p: &str| p == "pass-a" || p == "pass-b";
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-1", 1_010, linked).unwrap(), long, "whole, not cut at 300");
+        assert_eq!(late_answer(&dir, Some("pass-b"), "pc-job-1", 1_010, linked), Err(404), "another phone's pairing never gets it");
+        assert_eq!(late_answer(&dir, None, "pc-job-1", 1_010, linked), Err(401), "no pass, nothing");
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-1", 1_010, |p| p == "pass-b"), Err(401), "a forgotten (revoked) pairing gets nothing");
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-1", 1_000 + 8 * 86_400, linked), Err(404), "gone after a week");
+        let raw = std::fs::read_to_string(dir.join(super::LATE_FILE)).unwrap();
+        assert!(!raw.contains("pass-a"), "the pass itself is never written");
+        for i in 0..LATE_KEEP + 5 {
+            keep_late(&dir, "pass-a", &format!("pc-job-{}", 100 + i), "x", 2_000).unwrap();
+        }
+        assert_eq!(late_answer(&dir, Some("pass-a"), "pc-job-100", 2_000, linked), Err(404), "only the last few are kept");
+        assert!(late_answer(&dir, Some("pass-a"), &format!("pc-job-{}", 100 + LATE_KEEP + 4), 2_000, linked).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Jobs that end together each keep their own answer under their own tag.
+    #[test]
+    fn late_answers_ending_together_are_all_kept() {
+        let dir = std::env::temp_dir().join(format!("izuki-late-{}", rand::random::<u64>()));
+        let tags: Vec<String> = (0..12).map(|_| late_tag()).collect();
+        let mut sorted = tags.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), tags.len(), "no two jobs share a tag, even in the same ms");
+        assert!(tags.iter().all(|t| t.strip_prefix("pc-job-").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))), "the phone's worker only opens pc-job-<digits>");
+        let go = std::sync::Arc::new(std::sync::Barrier::new(tags.len()));
+        let done: Vec<_> = tags
+            .iter()
+            .map(|t| {
+                let (dir, t, go) = (dir.clone(), t.clone(), go.clone());
+                std::thread::spawn(move || {
+                    go.wait();
+                    keep_late(&dir, "pass-a", &t, &format!("answer {t}"), 5_000).unwrap();
+                })
+            })
+            .collect();
+        done.into_iter().for_each(|h| h.join().unwrap());
+        for t in &tags {
+            assert_eq!(late_answer(&dir, Some("pass-a"), t, 5_000, |_| true).as_deref(), Ok(format!("answer {t}").as_str()), "{t} was lost");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

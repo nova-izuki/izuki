@@ -684,6 +684,8 @@ pub fn run() {
             commands::preview_plan,
             commands::panic_stop,
             commands::probe_provider,
+            commands::get_provider_probe_config,
+            commands::probe_provider_at_revision,
             commands::free_models_search,
             commands::ghost_predict,
             commands::read_clipboard,

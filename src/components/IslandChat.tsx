@@ -61,13 +61,14 @@ function loadAsks(): SavedAsk[] {
   }
 }
 
-function storeAsks(list: SavedAsk[]): SavedAsk[] {
+function storeAsks(list: SavedAsk[], requireStorage = false): SavedAsk[] {
   const pinned = list.filter((c) => c.pinned);
   const rest = list.filter((c) => !c.pinned).sort((a, b) => b.at - a.at).slice(0, KEEP_ASKS);
   const kept = [...pinned, ...rest].sort((a, b) => b.at - a.at);
   try {
     localStorage.setItem(ISLAND_CHATS_KEY, JSON.stringify(kept));
-  } catch {
+  } catch (error) {
+    if (requireStorage) throw error;
     /* storage full / private — the chat still works, it just isn't kept */
   }
   return kept;
@@ -97,7 +98,28 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
   const [files, setFiles] = useState<AskFile[]>([]);
   const [menu, setMenu] = useState(false);
   const [saved, setSaved] = useState<SavedAsk[]>(() => loadAsks());
+  const savedRef = useRef(saved);
   const [allChats, setAllChats] = useState(false);
+  type Confirmation = { kind: "one"; chat: SavedAsk; until: number } | { kind: "all"; list: SavedAsk[]; until: number };
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const confirmationRef = useRef<Confirmation | null>(null);
+  const confirm = (next: Confirmation | null) => {
+    confirmationRef.current = next;
+    setConfirmation(next);
+  };
+  // A single synchronous write path: external answer events and user clicks
+  // may be batched together by React. Neither may read an older render's list.
+  const commitSaved = (list: SavedAsk[], requireStorage = false) => {
+    const kept = storeAsks(list, requireStorage);
+    savedRef.current = kept;
+    setSaved(kept);
+    const pending = confirmationRef.current;
+    // Bulk consent is for exactly that list; one-chat consent is for exactly
+    // that record, even if an unrelated reply adds a different chat.
+    if (pending?.kind === "all" || (pending?.kind === "one" && !kept.includes(pending.chat))) confirm(null);
+  };
+  const deleting = confirmation?.kind === "one" ? confirmation.chat.id : null;
+  const clearing = confirmation?.kind === "all";
   const [note, setNote] = useState<string | null>(null);
   /** Deep thinking: slower, reasoned answers (remembered between uses). */
   const [deep, setDeep] = useState(() => {
@@ -130,6 +152,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
     setTurns(next);
   };
   const reset = () => {
+    confirm(null);
     sessionFiles.current = [];
     fileGeneration.current++; readingNow.current = false; setReadingFiles(false);
     if (current.current) void api.pageAskCancel(current.current);
@@ -163,11 +186,10 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
     const id = chatId.current ?? Date.now();
     chatId.current = id;
     try { localStorage.setItem(ACTIVE_ASK_KEY, String(id)); } catch { /* optional persistence */ }
-    setSaved((list) => {
-      const was = list.find((c) => c.id === id);
-      const chat: SavedAsk = { id, title: was?.title ?? (first.length > 40 ? first.slice(0, 39) + "…" : first), where: was?.where ?? (page || "Your screen"), turns: log.slice(-16), at: Date.now(), pinned: was?.pinned };
-      return storeAsks([chat, ...list.filter((c) => c.id !== id)]);
-    });
+    const list = savedRef.current;
+    const was = list.find((c) => c.id === id);
+    const chat: SavedAsk = { id, title: was?.title ?? (first.length > 40 ? first.slice(0, 39) + "…" : first), where: was?.where ?? (page || "Your screen"), turns: log.slice(-16), at: Date.now(), pinned: was?.pinned };
+    commitSaved([chat, ...list.filter((c) => c.id !== id)]);
   };
 
   useEffect(() => {
@@ -210,6 +232,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
     setError(null);
     setCopied(false);
     setMenu(false);
+    confirm(null);
     setAllChats(false);
     setNote(null);
     setWorking(true);
@@ -231,6 +254,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
   };
   useEffect(() => {
     const cancel = () => {
+      confirm(null);
       if (current.current) void api.pageAskCancel(current.current);
       current.current = 0;
       setWorking(false);
@@ -239,6 +263,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
     return () => window.removeEventListener("izuki:island-chat-cancel", cancel);
   }, []);
   const close = () => {
+    confirm(null);
     stop();
     onHoldRef.current?.(false);
     onClose();
@@ -255,6 +280,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
     setAsked(lastQ);
     setFull(lastA);
     setError(null);
+    confirm(null);
     setAllChats(false);
     setNote(c.where && c.where !== (page || "Your screen") ? `Asked on “${c.where}”` : null);
   };
@@ -269,21 +295,59 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
     // Restored once. Page changes and layout changes preserve this instance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const pin = (c: SavedAsk) => setSaved((list) => storeAsks(list.map((x) => (x.id === c.id ? { ...x, pinned: !x.pinned } : x))));
-  const forget = (c: SavedAsk) => {
-    if (chatId.current === c.id) reset();
-    setSaved((list) => storeAsks(list.filter((x) => x.id !== c.id)));
+  const pin = (c: SavedAsk) => {
+    confirm(null);
+    commitSaved(savedRef.current.map((x) => (x.id === c.id ? { ...x, pinned: !x.pinned } : x)));
   };
-  /** Clear all means all, including pinned threads. Confirm with a second tap. */
-  const [clearing, setClearing] = useState(false);
-  const clearAll = () => {
-    if (!clearing) {
-      setClearing(true);
-      return;
+  useEffect(() => {
+    if (!confirmation) return;
+    const cancel = () => {
+      if (confirmationRef.current === confirmation) confirm(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
+    const timer = window.setTimeout(cancel, Math.max(0, confirmation.until - Date.now()));
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [confirmation]);
+  const armDelete = (c: SavedAsk) => {
+    const pending = confirmationRef.current;
+    if (pending?.kind === "one" && pending.chat === c) { confirm(null); return; }
+    if (savedRef.current.includes(c)) confirm({ kind: "one", chat: c, until: Date.now() + 8000 });
+  };
+  const forget = (c: SavedAsk, rendered: Confirmation | null) => {
+    const pending = confirmationRef.current;
+    if (pending !== rendered || pending?.kind !== "one" || pending.chat !== c || pending.until <= Date.now() || !savedRef.current.includes(c)) return;
+    confirm(null);
+    try {
+      // Persist before discarding the active conversation.
+      commitSaved(savedRef.current.filter((x) => x.id !== c.id), true);
+      if (chatId.current === c.id) reset();
+      setNote(null);
+    } catch {
+      setNote("Couldn't delete this saved chat. It is still here. Try again.");
     }
-    setClearing(false);
-    reset();
-    setSaved(storeAsks([]));
+  };
+  const armClear = () => {
+    const pending = confirmationRef.current;
+    if (pending?.kind === "all") { confirm(null); return; }
+    // An old render must not solicit consent for a list it hasn't displayed.
+    if (savedRef.current === saved && saved.length) confirm({ kind: "all", list: saved, until: Date.now() + 8000 });
+  };
+  const clearAll = (rendered: Confirmation | null) => {
+    const pending = confirmationRef.current;
+    if (pending !== rendered || pending?.kind !== "all" || pending.list !== savedRef.current || pending.until <= Date.now()) return;
+    confirm(null);
+    try {
+      commitSaved([], true);
+      reset();
+    } catch {
+      setNote("Couldn't delete saved chats. They are still here. Try again.");
+    }
   };
   // "Do it for me": the steps go to the screen agent, which does them with
   // Stop on the Island the whole way.
@@ -360,7 +424,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
               {c.title}
             </button>
           ))}
-          <button type="button" onClick={() => setAllChats((v) => !v)} aria-label="All saved chats" title="All saved chats" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white">
+          <button type="button" onClick={() => { confirm(null); setAllChats((v) => !v); }} aria-label="All saved chats" aria-expanded={allChats} title="All saved chats" className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white">
             <History size={12} />
           </button>
         </div>
@@ -372,16 +436,26 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
               <span>{saved.length} saved</span>
               <button
                 type="button"
-                onClick={clearAll}
-                onBlur={() => setClearing(false)}
-                className={"rounded-full px-2 py-0.5 font-semibold transition " + (clearing ? "bg-rose-500/80 text-white" : "text-white/60 hover:bg-white/10 hover:text-rose-300")}
+                onClick={armClear}
+                aria-expanded={clearing}
+                className="rounded-full px-2 py-0.5 font-semibold text-white/70 transition hover:bg-white/10 hover:text-rose-300"
               >
-                {clearing ? `Clear all ${saved.length}? Tap again` : "Clear all history"}
+                Clear all history
               </button>
             </div>
           )}
+          {clearing && (
+            <div className="m-1 rounded-lg border border-rose-300/25 bg-rose-500/10 p-2">
+              <p className="text-[11px] leading-relaxed text-white/90">Permanently delete all {saved.length} saved Island chats from this PC, including pinned chats? You can't undo this.</p>
+              <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+                <button type="button" onClick={() => confirm(null)} className="rounded-md bg-white/10 px-2 py-1.5 text-[11px] text-white/90 hover:bg-white/20">Cancel</button>
+                <button type="button" onClick={() => clearAll(confirmation)} aria-label="Permanently delete all Island chats" className="rounded-md bg-rose-700 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-600">Delete all</button>
+              </div>
+            </div>
+          )}
           {saved.map((c) => (
-            <div key={c.id} className="group flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-white/[0.06]">
+            <div key={c.id} className="rounded-lg px-1.5 py-1 hover:bg-white/[0.06]">
+              <div className="group flex items-center gap-1">
               <button type="button" onClick={() => open(c)} className="min-w-0 flex-1 text-left">
                 <div className="truncate text-[12px] text-white/90">{c.title}</div>
                 <div className="truncate text-[10.5px] text-white/45">
@@ -391,9 +465,19 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
               <button type="button" onClick={() => pin(c)} aria-label={c.pinned ? "Unpin" : "Pin"} title={c.pinned ? "Unpin" : "Pin — kept for good"} className={"flex h-6 w-6 items-center justify-center rounded-full hover:bg-white/10 " + (c.pinned ? "text-amber-300" : "text-white/45")}>
                 <Pin size={11} />
               </button>
-              <button type="button" onClick={() => forget(c)} aria-label="Delete chat" title="Delete" className="flex h-6 w-6 items-center justify-center rounded-full text-white/45 hover:bg-white/10 hover:text-rose-300">
-                <X size={11} />
+              <button type="button" onClick={() => armDelete(c)} aria-label={"Delete " + c.title} aria-expanded={deleting === c.id} title="Delete saved chat (asks first)" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-rose-300">
+                <X size={13} />
               </button>
+              </div>
+              {deleting === c.id && (
+                <div className="mt-1 rounded-lg border border-rose-300/25 bg-rose-500/10 p-2">
+                  <p className="text-[11px] leading-relaxed text-white/90">Permanently delete this saved chat from this PC? You can't undo this.</p>
+                  <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+                    <button type="button" onClick={() => confirm(null)} className="rounded-md bg-white/10 px-2 py-1.5 text-[11px] text-white/90 hover:bg-white/20">Cancel</button>
+                    <button type="button" onClick={() => forget(c, confirmation)} aria-label={"Permanently delete " + c.title} className="rounded-md bg-rose-700 px-2 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-600">Delete</button>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -487,7 +571,7 @@ export function AskPage({ page, onHold, onClose, onDetach, onDragHandle }: { pag
         </div>
       )}
       {readingFiles && <div role="status" className="text-[11px] text-white/60">Reading your files…</div>}
-      {note && <div className="text-[11px] text-amber-200/90">{note}</div>}
+      {note && <div role="status" className="text-[11px] text-amber-200/90">{note}</div>}
       {!asked && (
         <div className="flex flex-wrap gap-1.5">
           {ideas.map((q) => (

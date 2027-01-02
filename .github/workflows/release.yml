@@ -66,6 +66,16 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: The release tag and version files agree
+        shell: pwsh
+        env:
+          IZUKI_RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node tools/check-versions.mjs --release
+          if ($LASTEXITCODE -ne 0) { throw "Version check failed" }
+          $version = node -p "require('./package.json').version"
+          if ($LASTEXITCODE -ne 0 -or "v$version" -cne $env:IZUKI_RELEASE_TAG) { throw "Release tag does not match package.json" }
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -156,7 +166,11 @@ jobs:
           $version = $tag -replace '^v', ''
           # Smallest believable size for each (a failed upload or an empty
           # build is a few bytes, not a missing name).
-          $need = @{ 'Izuki-Companion-Android-preview.apk' = 1MB; 'Izuki-Companion-iPhone-sideload.ipa' = 1MB; 'Izuki-Setup.exe' = 10MB; 'Izuki-portable.exe' = 10MB }
+          $msi = "Izuki_${version}_x64_en-US.msi"
+          $nsis = "Izuki_${version}_x64-setup.exe"
+          $need = @{ 'Izuki-Companion-Android-preview.apk' = 1MB; 'Izuki-Companion-iPhone-sideload.ipa' = 1MB; 'Izuki-Setup.exe' = 10MB; 'Izuki-portable.exe' = 10MB; 'latest.json' = 1 }
+          $need[$msi] = 10MB; $need[$nsis] = 10MB
+          $need["$msi.sig"] = 1; $need["$nsis.sig"] = 1
           $ready = $false
           for ($attempt = 0; $attempt -lt 180; $attempt++) {
             $sizes = @{}
@@ -170,12 +184,12 @@ jobs:
           # A working installer alone is not a working automatic update: check
           # latest.json and every signature the way the app will.
           New-Item -ItemType Directory -Force updater-check | Out-Null
-          gh release download $tag --dir updater-check --pattern latest.json --pattern '*.sig' --pattern '*_x64-setup.exe' --pattern '*_x64_en-US.msi' --pattern 'Izuki-Setup.exe'
+          gh release download $tag --dir updater-check --pattern latest.json --pattern "$msi.sig" --pattern "$nsis.sig" --pattern "$nsis" --pattern "$msi" --pattern 'Izuki-Setup.exe'
           if ($LASTEXITCODE -ne 0) { throw "Could not download the updater files to check them; keeping this release a draft" }
           node tools/verify-updater.mjs updater-check $version
           if ($LASTEXITCODE -ne 0) { throw "The updater files did not verify; keeping this release a draft" }
           # The website's download must be this release's own installer.
-          $setup = Get-ChildItem updater-check -Filter "*_x64-setup.exe" | Select-Object -First 1
+          $setup = Get-Item -LiteralPath "updater-check/$nsis"
           if (-not $setup -or (Get-FileHash $setup.FullName).Hash -ne (Get-FileHash updater-check/Izuki-Setup.exe).Hash) { throw "Izuki-Setup.exe is not this release's installer" }
           # Never publish behind a newer release (it would move the website's
           # download backwards).

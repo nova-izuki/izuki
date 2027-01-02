@@ -5,6 +5,7 @@ import { expandShortWords } from "../lib/shortWords";
 import { useDictation } from "../hooks/useDictation";
 import { isNoteStudyPrompt } from "../lib/notes";
 import { AIR_SLOTS, actionLabel, airBindings, parseAirVoice, slotLabel } from "../lib/airActions";
+import { voiceAirPower, voiceAirGame } from "../lib/airVoicePower";
 import { autoFacts, matchLocalCommand, type LocalCommand } from "../lib/voiceCommands";
 import { observedBlock, withObservedContext, type ObservedContext } from "../lib/observedContext";
 import { answerOnScreenPrompt, answersInBackground, cancelChat, chatLane, directionsTask, forcedDoIt, looksLikeDirections, MISSION_ADD, needsApps, needsScreen, recentHistory, remember, TUTOR_START, wantsBackground, wantsDirectAnswer, wantsToWatch, type LaneResult } from "../lib/conversation";
@@ -1118,11 +1119,10 @@ export function VoiceEngine() {
     if (airSwitch) {
       const word = (airSwitch[2] || airSwitch[3] || airSwitch[4] || airSwitch[1] || "").toLowerCase();
       const onNow = word !== "off" && word !== "stop";
-      // Asking for it is the explicit re-arm after an emergency stop.
-      if (onNow) await api.airArm().catch(() => undefined);
-      useIzuki.getState().patchSettings({ air_enabled: onNow });
+      const line = await voiceAirPower(onNow, () => requestSeq === at);
+      if (requestSeq !== at) return;
       startSession(from === "voice", "speaking");
-      await respond(onNow ? "Air control's on — wave your hand at the camera." : "Air control's off.", "cheerful");
+      await respond(line, "cheerful");
       void afterReply(at, false);
       return;
     }
@@ -1179,9 +1179,8 @@ export function VoiceEngine() {
         st.patchSettings({ air_mode: airVoice.mode });
         line = `Air control's on ${airVoice.mode} now.`;
       } else if (airVoice.kind === "game") {
-        if (airVoice.on) await api.airArm().catch(() => undefined);
-        st.patchSettings({ air_game: airVoice.on, ...(airVoice.on ? { air_enabled: true } : {}) });
-        line = airVoice.on ? "Game controls on — lean your hand to move, pinch to jump. Make a fist to pause." : "Game controls off — your hand moves the pointer again.";
+        line = await voiceAirGame(airVoice.on, () => requestSeq === at);
+        if (requestSeq !== at) return;
       } else if (airVoice.kind === "reset") {
         st.patchSettings({ air_bindings: {} });
         line = "Your air gestures are back to normal.";

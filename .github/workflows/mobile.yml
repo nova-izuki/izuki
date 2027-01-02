@@ -168,6 +168,18 @@ jobs:
           echo "Android 7-8 see the public key, Android 9+ the private one ($new_phones)."
           "$tools/apksigner" lineage --in "$apk" --print-certs -v
           echo "rotated=yes" >> "$GITHUB_OUTPUT"
+      - name: Verify Android package integrity
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          version=$(node -p "require('./package.json').version")
+          build=$(node --input-type=module -e "import {expectedBuild} from './tools/check-versions.mjs'; import fs from 'node:fs'; console.log(expectedBuild(JSON.parse(fs.readFileSync('package.json','utf8')).version))")
+          "$tools/apksigner" verify --print-certs "$apk"
+          package=$("$tools/aapt2" dump badging "$apk" | grep '^package:')
+          printf '%s\n' "$package" | grep -Fq "name='com.novaizuki.mobile'"
+          printf '%s\n' "$package" | grep -Fq "versionCode='$build'"
+          printf '%s\n' "$package" | grep -Fq "versionName='$version'"
       - uses: actions/upload-artifact@v4
         with:
           name: Izuki-Companion-Android-preview
@@ -271,12 +283,12 @@ jobs:
           disable-animations: true
           script: bash tools/android-screen-check.sh apk/app-debug.apk testapk/app-debug-androidTest.apk
 
-  # The APK joins the release only once it's built and, when rotated, proven.
-  # Publishing waits for it (release.yml), so a failed check leaves a draft.
+  # The APK joins the release only after the actual screen check and, when
+  # rotated, the update check. A failed or cancelled check leaves a draft.
   android-release-asset:
     name: Attach the Android APK to the release
-    needs: [android, android-rotation-check]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.android.result == 'success' && (needs.android-rotation-check.result == 'success' || needs.android-rotation-check.result == 'skipped') }}
+    needs: [android, android-rotation-check, android-screen-check]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.android.result == 'success' && needs.android-screen-check.result == 'success' && (needs.android-rotation-check.result == 'success' || needs.android-rotation-check.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -327,6 +339,25 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R "$app_path" build/ipa/Payload/
           (cd build/ipa && zip -qry ../Izuki-Companion-iPhone-sideload.ipa Payload)
+      - name: Verify iPhone package integrity
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          build=$(node --input-type=module -e "import {expectedBuild} from './tools/check-versions.mjs'; import fs from 'node:fs'; console.log(expectedBuild(JSON.parse(fs.readFileSync('package.json','utf8')).version))")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            node tools/check-versions.mjs --release
+            test "v$version" = "$GITHUB_REF_NAME"
+          fi
+          ipa=build/Izuki-Companion-iPhone-sideload.ipa
+          unzip -tq "$ipa"
+          app=$(find build/ipa/Payload -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$app"
+          plist=$(mktemp)
+          trap 'rm -f "$plist"' EXIT
+          unzip -p "$ipa" "Payload/$(basename "$app")/Info.plist" > "$plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = "com.novaizuki.mobile"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$build"
       - uses: actions/upload-artifact@v4
         with:
           name: Izuki-Companion-iPhone-sideload-IPA

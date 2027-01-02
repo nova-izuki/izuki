@@ -85,6 +85,23 @@ jobs:
         env:
           IZUKI_TEST_BROWSER: /usr/bin/google-chrome
       - run: npm run test:chat-text
+      - name: Release gate wiring and exact connection fixtures
+        run: |
+          node tools/release-gates-check.mjs
+          node tools/smart-connect-readiness-check.cjs
+          node tools/smart-connect-ipc-check.cjs
+      - name: Local privacy, Settings, website, Air Control and voice visual fixtures
+        env:
+          IZUKI_TEST_BROWSER: /usr/bin/google-chrome
+        run: |
+          test -x "$IZUKI_TEST_BROWSER"
+          node tools/talk-forget-check.mjs
+          node tools/settings-top-check.mjs
+          IZUKI_W=430 IZUKI_H=900 node tools/settings-top-check.mjs
+          node tools/starter-commands-check.cjs
+          node tools/air-tour-check.mjs
+          node tools/air-arm-check.mjs
+          node tools/voice-orb-visibility-check.mjs
   windows:
     runs-on: windows-latest
     steps:

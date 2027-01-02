@@ -1329,14 +1329,33 @@ html[data-backdrop="tabbed"] .izk-card {
 }
 /* All N: the same glass bar opens into wrapped rows so every section is on
    screen at once instead of hiding behind sideways scrolling. */
+/* Do not let browser scroll anchoring move the page when this sticky bar
+   grows. That layout-only scroll can otherwise dismiss the expanded bar.
+   User scroll and outside/focus dismissal remain handled by JumpBar. */
+main:has(.izk-jumpbar[data-expanded="true"]) {
+  overflow-anchor: none;
+}
 .izk-jumpbar[data-expanded="true"] {
   align-items: flex-start;
 }
+/* A narrow window (or wide fonts) can wrap all N into more rows than fit:
+   the open rows stop at under half the window and scroll inside, so the
+   page below stays visible and clickable. */
 .izk-jumpbar[data-expanded="true"] .izk-jumpbar-rail {
   flex-wrap: wrap;
-  overflow: visible;
+  max-height: 45vh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 1px 2px 1px 1px;
   row-gap: 4px;
+}
+/* Only capped rows that really scroll vertically contain the wheel: otherwise
+   a wheel past their end would chain to the page and fold the open bar away
+   before its last rows can be seen. When all chips fit, the wheel still falls
+   through to the page as before. */
+.izk-jumpbar[data-expanded="true"] .izk-jumpbar-rail[data-scrolls-y="true"] {
+  overscroll-behavior: contain;
 }
 .izk-jumpbar-rail {
   position: relative;

@@ -68,7 +68,7 @@ assert.ok(trimmed.length < clip.length && trimmed.length >= 16000, "quiet margin
   assert.deepEqual(heard, ["open calendar"], "a verified spoken wake can carry an inline command");
   // Execute the actual ask() transcription branch. A provider can return
   // partial words after its stream is aborted; they must not become actions.
-  const askStart = html.indexOf("  async function ask(said, audio)");
+  const askStart = html.indexOf("  async function ask(said, audio, resumeOrigin = null)");
   const askEnd = html.indexOf("  function replyTools()", askStart);
   assert.ok(askStart > 0 && askEnd > askStart);
   for (const reason of ["timeout", "cancelled"]) {

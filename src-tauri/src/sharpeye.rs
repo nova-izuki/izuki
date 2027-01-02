@@ -294,7 +294,7 @@ fn secure(base: &str) -> bool {
 }
 
 fn client() -> Option<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(4)).timeout(Duration::from_secs(8)).build().ok()
+    reqwest::blocking::Client::builder().redirect(crate::transport::redirects()).connect_timeout(Duration::from_secs(4)).timeout(Duration::from_secs(8)).build().ok()
 }
 
 fn ask_gemini(req: &VisionRequest, what: &str) -> Option<(f64, f64)> {

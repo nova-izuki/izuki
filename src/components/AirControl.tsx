@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { api, emit, EV, on } from "../lib/ipc";
 import { boostCameraForLowLight, cameraBrightness, listCameras, openCamera, rankCameras, saveCamera, savedCamera } from "../lib/camera";
@@ -197,8 +197,9 @@ export function AirControl({
   customs.current = gestures;
   const recording = useRef<{ name: string; action: string; frames: number[][]; until: number } | null>(null);
   /** What the guided test watches: the last hand, and what's been done. */
-  const live = useRef<AirLive>({ lm: null, hand: false, moved: 0, scrolls: 0, pauses: 0, clicked: false, dragged: false, pinches: 0, calls: 0, engine: "", camera: "", looks: 0, looksAt: 0, rate: 0, ms: 0, fps: 0, gesture: "", pinch: 1, tour: false, mirror: false, snap: null });
+  const live = useRef<AirLive>({ lm: null, hand: false, moved: 0, scrolls: 0, pauses: 0, drags: 0, pinches: 0, calls: 0, engine: "", camera: "", looks: 0, looksAt: 0, rate: 0, ms: 0, fps: 0, gesture: "", pinch: 1, tour: false, mirror: false, snap: null });
   const [tour, setTour] = useState(false);
+  const [tourKey, setTourKey] = useState(0);
   live.current.mirror = mirror;
   // Closing the camera window drops its last picture.
   useEffect(() => {
@@ -206,19 +207,31 @@ export function AirControl({
   }, [mirror]);
   /** Bumped to reopen the camera: another one picked, or one plugged in / out. */
   const [camKey, setCamKey] = useState(0);
+  const cameraGeneration = useRef(0);
+  const restartCamera = useCallback(() => {
+    // Invalidate the old attempt immediately, before React runs its cleanup.
+    cameraGeneration.current++;
+    Object.assign(live.current, { lm: null, hand: false, snap: null, camera: "", fps: 0, rate: 0, ms: 0, engine: "", looks: 0, looksAt: 0, gesture: "", pinch: 1 });
+    if (video.current) video.current.srcObject = null;
+    setStatus("Starting the camera.");
+    setTourKey(k => k + 1);
+    setCamKey(cameraGeneration.current);
+  }, []);
   useEffect(() => {
-    const reopen = () => setCamKey((k) => k + 1);
+    let active = true;
+    const reopen = () => { if (active) restartCamera(); };
     const off = on<void>(EV.airCamera, reopen);
     // A webcam plugged in (or pulled out): start again with the best one.
     // (Only cameras — a headset or mic switching doesn't restart it.)
     let t: ReturnType<typeof setTimeout> | undefined;
     let seen = "";
-    void listCameras().then((c) => (seen = c.map((d) => d.deviceId).join("|"))).catch(() => undefined);
+    void listCameras().then((c) => { if (active) seen = c.map((d) => d.deviceId).join("|"); }).catch(() => undefined);
     const changed = () => {
       clearTimeout(t);
       t = setTimeout(() => {
         void listCameras()
           .then((c) => {
+            if (!active) return;
             const now = c.map((d) => d.deviceId).join("|");
             // Plugging in a webcam should not tear down a working camera and
             // reload the hand model. Only reopen when a camera we knew about
@@ -235,11 +248,12 @@ export function AirControl({
     };
     navigator.mediaDevices?.addEventListener?.("devicechange", changed);
     return () => {
+      active = false;
       clearTimeout(t);
       navigator.mediaDevices?.removeEventListener?.("devicechange", changed);
       void off.then((f) => f());
     };
-  }, []);
+  }, [restartCamera]);
   // The guided test: the first time Air control is on, or when Settings asks.
   useEffect(() => {
     let first = false;
@@ -252,8 +266,9 @@ export function AirControl({
     }
     if (first) setTour(true);
     const off = on<void>(EV.airTour, () => {
-      // A fresh test: every step starts undone (the camera and hand stay known).
-      Object.assign(live.current, { moved: 0, clicked: false, scrolls: 0, pauses: 0 });
+      // Restart even when the guide is already open. A new guide takes a
+      // fresh baseline from monotonic counters, not old completed steps.
+      setTourKey(k => k + 1);
       setTour(true);
     });
     return () => void off.then((f) => f());
@@ -272,12 +287,14 @@ export function AirControl({
 
   useEffect(() => {
     let alive = true;
+    const current = () => alive && cameraGeneration.current === camKey;
     let stream: MediaStream | null = null;
     let landmarker: HandLandmarker | null = null;
     /** The hand tracker on its own thread (airWorker.ts) — the overlay never waits on it. */
     let tracker: Worker | null = null;
     /** The tracker thread while it's still getting ready (closed if Air is turned off meanwhile). */
     let starting: Worker | null = null;
+    let cancelWorkerStart: (() => void) | null = null;
     /** A picture is with the tracker: newer ones wait (the latest one goes next). */
     let trackerBusy = false;
     /** The picture now being looked at, shown in the guide once its hand comes back. */
@@ -325,6 +342,7 @@ export function AirControl({
     let ownDown: HTMLElement | null = null;
     /** Where the hand was when the pinch began (the drag step measures the hand itself). */
     let pinchFrom: { x: number; y: number } | null = null;
+    let dragMeasured = false;
     let other: "middle" | "ring" | "pinky" | null = null;
     let otherAt = 0;
     /** The 3D app in front (Blender, Unity…), checked every 1.5 s while the
@@ -500,6 +518,7 @@ export function AirControl({
     };
 
     const frame = () => {
+      if (!current()) return;
       raf = requestAnimationFrame(frame);
       lastRaf = performance.now();
       if (!streaming) look();
@@ -507,7 +526,7 @@ export function AirControl({
     // Screen refreshes stop when Windows thinks the overlay isn't showing —
     // then a plain timer keeps the hand tracked (the loop never just stops).
     const backup = () => {
-      if (streaming || performance.now() - lastRaf < 400) return;
+      if (!current() || streaming || performance.now() - lastRaf < 400) return;
       if (!timerSaid) {
         timerSaid = true;
         void api.log("[air] screen refresh paused — looking on a timer instead").catch(() => undefined);
@@ -516,6 +535,7 @@ export function AirControl({
     };
 
     const look = (pic?: VideoFrame) => {
+      if (!current()) return;
       const v = video.current;
       const now = performance.now();
       const handRecently = now - lastHand < 2000;
@@ -588,7 +608,10 @@ export function AirControl({
         if (trackerBusy) return;
         trackerBusy = true;
         const t = tracker;
-        const send = (frame: VideoFrame | ImageBitmap) => t.postMessage({ type: "look", frame, t: now }, [frame]);
+        const send = (frame: VideoFrame | ImageBitmap) => {
+          if (!current()) { frame.close(); return; }
+          t.postMessage({ type: "look", frame, t: now }, [frame]);
+        };
         if (pic) send(pic.clone());
         else void createImageBitmap(v).then(send).catch(() => (trackerBusy = false));
         return;
@@ -613,6 +636,7 @@ export function AirControl({
 
     /** A hand came back from a look (or none did): move, click, scroll… */
     const use = (lm: Pt[] | undefined, now: number) => {
+      if (!current()) return;
       const L = live.current;
       L.lm = lm ?? null;
       L.looks++;
@@ -1006,6 +1030,7 @@ export function AirControl({
         pinchAt = now;
         dragging = false;
         L.pinches++;
+        dragMeasured = false;
         pinchFrom = { x: raw.x, y: raw.y };
         dragOut = false;
         ownDown = own;
@@ -1090,7 +1115,12 @@ export function AirControl({
       } else if (pinchDown && !pendingDouble && now - pinchAt > 250) {
         // A drag: the pinch held while the hand itself moves (measured from
         // the hand, not the ring, which holds still for a moment at first).
-        if (pinchFrom && Math.hypot(raw.x - pinchFrom.x, raw.y - pinchFrom.y) > 0.05) L.dragged = true;
+        if (!dragMeasured && pinchFrom && Math.hypot(raw.x - pinchFrom.x, raw.y - pinchFrom.y) > 0.05) {
+          // Test evidence only: count each detected drag once, without
+          // changing the actual drag, pointer or button behavior.
+          dragMeasured = true;
+          L.drags++;
+        }
         dragging = true;
         mode = dragOut ? "Drag" : "Pinch — move to drag";
         if (pend3d && !grip3d && dragOut) {
@@ -1173,6 +1203,7 @@ export function AirControl({
     };
 
     (async () => {
+      if (!current()) return;
       try {
         // A camera that never answers (a hidden "allow camera?" box, a driver
         // stuck) shouldn't leave Air control silently waiting forever.
@@ -1190,12 +1221,12 @@ export function AirControl({
             fail(new Error("the camera didn't answer in 12 s"));
           }, 12_000))),
         ]).finally(() => clearTimeout(late));
-        live.current.camera = cam.label || "camera";
-        void api.log(`[air] camera: ${cam.label || "camera"}`).catch(() => undefined);
-        if (!alive) {
+        if (!current()) {
           cam.stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        live.current.camera = cam.label || "camera";
+        void api.log(`[air] camera: ${cam.label || "camera"}`).catch(() => undefined);
         stream = cam.stream;
         const v = video.current!;
         v.srcObject = stream;
@@ -1204,12 +1235,13 @@ export function AirControl({
         // Every stage gets a time limit and a log line: on a slow PC the hand
         // model sometimes never finished loading, with nothing to say why.
         await within(v.play(), 8000, "the camera picture didn't start");
+        if (!current()) return;
         // Best-effort exposure/focus for dim rooms. The live picture decides
         // whether extra exposure is needed, so a bright room is left alone.
         // This does not change the hand model or its gesture thresholds.
         void boostCameraForLowLight(stream, v)
           .then((boosted) => {
-            if (boosted) void api.log("[air] low-light camera settings applied").catch(() => undefined);
+            if (current() && boosted) void api.log("[air] low-light camera settings applied").catch(() => undefined);
           })
           .catch(() => undefined);
         setStatus("Getting hand tracking ready…");
@@ -1226,20 +1258,31 @@ export function AirControl({
             void api.log(`[air] no tracker thread (${e instanceof Error ? e.message : e})`).catch(() => undefined);
             return resolve(null);
           }
+          let settled = false;
+          const finish = (result: string | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(late);
+            cancelWorkerStart = null;
+            resolve(result);
+          };
           const late = setTimeout(() => {
-            void api.log("[air] the tracker thread took over 60 s to get ready — using the page instead").catch(() => undefined);
+            if (current()) void api.log("[air] the tracker thread took over 60 s to get ready — using the page instead").catch(() => undefined);
             w.terminate();
-            resolve(null);
+            finish(null);
           }, 60_000);
+          cancelWorkerStart = () => { w.terminate(); finish(null); };
           w.onmessage = (e: MessageEvent) => {
+            if (!current()) { cancelWorkerStart?.(); return; }
+            if (settled && tracker !== w) return;
             const m = e.data as { type: string; engine?: string; ms?: number; lm?: Pt[] | null; message?: string };
             if (m.type === "ready") {
               clearTimeout(late);
               tracker = w;
-              resolve(`${m.engine} (on its own thread, ready in ${m.ms} ms)`);
+              finish(`${m.engine} (on its own thread, ready in ${m.ms} ms)`);
             } else if (m.type === "hand") {
               trackerBusy = false;
-              if (!alive) return;
+              if (!current()) return;
               live.current.ms = Math.round(live.current.ms ? live.current.ms * 0.8 + (m.ms ?? 0) * 0.2 : m.ms ?? 0);
               if (snapNext && (live.current.tour || live.current.mirror)) {
                 const shown = live.current.snap;
@@ -1255,7 +1298,7 @@ export function AirControl({
                 clearTimeout(late);
                 void api.log(`[air] tracker thread couldn't start: ${m.message}`).catch(() => undefined);
                 w.terminate();
-                resolve(null);
+                finish(null);
               } else if (!detectSaid) {
                 detectSaid = true;
                 void api.log(`[air] hand model error: ${m.message}`).catch(() => undefined);
@@ -1263,16 +1306,18 @@ export function AirControl({
             }
           };
           w.onerror = (e) => {
+            if (!current()) { cancelWorkerStart?.(); return; }
+            if (settled && tracker !== w) return;
             clearTimeout(late);
             void api.log(`[air] tracker thread failed: ${e.message}`).catch(() => undefined);
             w.terminate();
             if (tracker === w) tracker = null;
             trackerBusy = false;
-            resolve(null);
+            finish(null);
           };
           w.postMessage({ type: "start", base });
         });
-        if (!alive) {
+        if (!current()) {
           // (Set from the worker's reply, which TypeScript can't follow.)
           (tracker as Worker | null)?.terminate();
           return;
@@ -1283,6 +1328,7 @@ export function AirControl({
         } else {
           // No worker: the processor, right here (slower, but it always works).
           const files = await within(FilesetResolver.forVisionTasks(base), 45_000, "the hand-tracking engine didn't load");
+          if (!current()) return;
           const making = HandLandmarker.createFromOptions(files, {
             baseOptions: { modelAssetPath: `${base}/hand_landmarker.task`, delegate: "CPU" },
             runningMode: "VIDEO",
@@ -1299,12 +1345,12 @@ export function AirControl({
             gaveUpModel = true;
             throw e;
           });
-          live.current.engine = "processor";
-          void api.log(`[air] hand tracking ready on the processor (in the page), ${took()}`).catch(() => undefined);
-          if (!alive) {
+          if (!current()) {
             made.close();
             return;
           }
+          live.current.engine = "processor";
+          void api.log(`[air] hand tracking ready on the processor (in the page), ${took()}`).catch(() => undefined);
           landmarker = made;
         }
         readyAt = performance.now();
@@ -1322,16 +1368,17 @@ export function AirControl({
             streaming = true;
             void api.log("[air] reading the camera directly").catch(() => undefined);
             void (async () => {
-              while (alive) {
+              while (current()) {
                 const { value, done } = await r.read();
                 if (done || !value) break;
                 try {
-                  look(value);
+                  if (current()) look(value);
                 } finally {
                   value.close();
                 }
               }
             })().catch((e) => {
+              if (!current()) return;
               streaming = false;
               void api.log(`[air] direct camera stopped (${e instanceof Error ? e.message : e}) — using the video instead`).catch(() => undefined);
             });
@@ -1348,7 +1395,7 @@ export function AirControl({
           void api
             .airFront()
             .then((f) => {
-              if (!f || !alive) return;
+              if (!f || !current()) return;
               const key = `${f.app}|${f.blocked}|${f.unknown}`;
               const was = frontBlocked;
               frontBlocked = f.blocked;
@@ -1365,6 +1412,7 @@ export function AirControl({
             .catch(() => undefined);
         }, 1500);
       } catch (e) {
+        if (!current()) return;
         const why = e instanceof Error ? e.message : String(e);
         void api.log(`[air] couldn't start: ${why}`).catch(() => undefined);
         setStatus(
@@ -1385,6 +1433,7 @@ export function AirControl({
       void reader?.cancel().catch(() => undefined);
       tracker?.postMessage({ type: "stop" });
       tracker?.terminate();
+      cancelWorkerStart?.();
       starting?.terminate();
       if (pinchDown && endPinch3d()) void api.airButton(false, false);
       stream?.getTracks().forEach((t) => t.stop());
@@ -1394,7 +1443,7 @@ export function AirControl({
 
   return (
     <>
-      {tour && <AirTour video={video} live={live} onClose={() => setTour(false)} onCamera={() => setCamKey((k) => k + 1)} />}
+      {tour && <AirTour key={tourKey} video={video} live={live} status={status} onClose={() => setTour(false)} onCamera={restartCamera} />}
       {mirror && !tour && <AirMirror video={video} live={live} />}
       <AirKeyboard />
       <video ref={video} muted playsInline style={{ position: "fixed", left: -4, top: -4, width: 2, height: 2, opacity: 0, pointerEvents: "none" }} />
@@ -1413,9 +1462,8 @@ type AirLive = {
   moved: number;
   scrolls: number;
   pauses: number;
-  clicked: boolean;
-  /** Pinched, held and moved (a drag). */
-  dragged: boolean;
+  /** Number of distinct pinched-and-moved drags detected. */
+  drags: number;
   /** Pinches so far. */
   pinches: number;
   /** 🤙 calls so far. */
@@ -1444,8 +1492,8 @@ type AirLive = {
 const BONES = HAND_BONES;
 
 /** Counters a step is measured from (so "Try again" starts it fresh). */
-type Base = { moved: number; scrolls: number; pauses: number; clicked: boolean; dragged: boolean; pinches: number };
-const baseOf = (l: AirLive): Base => ({ moved: l.moved, scrolls: l.scrolls, pauses: l.pauses, clicked: l.clicked, dragged: l.dragged, pinches: l.pinches });
+type Base = { moved: number; scrolls: number; pauses: number; drags: number; pinches: number };
+const baseOf = (l: AirLive): Base => ({ moved: l.moved, scrolls: l.scrolls, pauses: l.pauses, drags: l.drags, pinches: l.pinches });
 
 /**
  * The guided test's steps, in plain words. Each: what to do, with which
@@ -1491,7 +1539,7 @@ const STEPS: Array<{
     how: "Touch the tip of your thumb to the tip of your pointing finger, then open them again — like picking up a grain of rice. Try it on the pink “Pinch me” button below.",
     demo: "🤏",
     move: "pinch",
-    done: (l, b) => (l.clicked && !b.clicked) || l.pinches > b.pinches,
+    done: (l, b) => l.pinches > b.pinches,
     progress: (l) => (l.lm ? 1 - l.pinch : 0),
     now: (l) => (!l.lm ? "Show me your hand" : l.gesture === "pinch" || l.gesture === "drag" ? "Pinched! ✓" : l.pinch < 0.45 ? "Closer… almost touching" : "Thumb and pointing finger apart"),
   },
@@ -1501,7 +1549,7 @@ const STEPS: Array<{
     how: "Pinch your thumb and pointing finger together and keep them together. Move your hand a little — that drags. Open your fingers to let go.",
     demo: "🤏",
     move: "drag",
-    done: (l, b) => l.dragged && !b.dragged,
+    done: (l, b) => l.drags > b.drags,
     progress: (l) => (l.gesture === "drag" ? 0.6 : l.gesture === "pinch" ? 0.3 : 0),
     now: (l) => (!l.lm ? "Show me your hand" : l.gesture === "drag" ? "Dragging — move a little, then open your fingers" : l.gesture === "pinch" ? "Pinched — now move your hand to drag" : "Pinch and hold"),
   },
@@ -1533,10 +1581,11 @@ const STEPS: Array<{
  * and Back / Try again / Skip. The camera view shows the very picture your
  * hand was found in, with the dots on it — so they sit on your fingers.
  */
-function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HTMLVideoElement | null>; live: React.MutableRefObject<AirLive>; onClose: () => void; onCamera: () => void }) {
+function AirTour({ video, live, status, onClose, onCamera }: { video: React.RefObject<HTMLVideoElement | null>; live: React.MutableRefObject<AirLive>; status: string; onClose: () => void; onCamera: () => void }) {
   const preview = useRef<HTMLCanvasElement>(null);
   const [, tick] = useState(0);
   const [at, setAt] = useState(0);
+  const [verified, setVerified] = useState(0);
   const tipsRef = useRef<number[]>([4, 8]);
   const base = useRef<Base>(baseOf(live.current));
   const [cheer, setCheer] = useState(false);
@@ -1635,8 +1684,11 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
   // (Two effects: one that also cleared its own timer when `cheer` changed
   // left the guide stuck on "that worked".)
   useEffect(() => {
-    if (done && !cheer) setCheer(true);
-  }, [done, cheer]);
+    if (done && !cheer) {
+      setVerified(v => v | (1 << at));
+      setCheer(true);
+    }
+  }, [done, cheer, at]);
   useEffect(() => {
     if (!cheer) return;
     const t = setTimeout(() => {
@@ -1647,10 +1699,16 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
     return () => clearTimeout(t);
   }, [cheer, live]);
   const go = (to: number) => {
+    const next = Math.max(0, Math.min(STEPS.length, to));
     base.current = baseOf(live.current);
     setCheer(false);
-    setAt(Math.max(0, Math.min(STEPS.length, to)));
+    // Retrying a step needs fresh evidence; starting over clears the test.
+    if (finished && next === 0) setVerified(0);
+    else if (next <= at) setVerified(v => v & ~(1 << next));
+    setAt(next);
   };
+  const detected = STEPS.filter((_, i) => verified & (1 << i)).length;
+  const allDetected = detected === STEPS.length;
   const progress = finished ? 1 : Math.max(0, Math.min(1, step.progress(l, base.current)));
 
   return (
@@ -1662,9 +1720,10 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
       <canvas ref={preview} width={320} height={240} className="w-full rounded-xl bg-black" />
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[10.5px] text-white/60">
         <span className="max-w-[170px] truncate">📷 {l.camera || "starting…"}</span>
-        {l.rate ? <span>{l.rate} looks/s</span> : null}
-        {l.ms ? <span>{l.ms} ms each</span> : null}
+        {l.fps ? <span>{l.fps} camera FPS</span> : null}
+        {l.rate ? <span>{l.rate} tracking checks/s</span> : null}
       </div>
+      <div data-air-test-status role="status" className="mt-1.5 rounded-lg bg-white/5 px-2 py-1.5 text-[11px] leading-snug text-white/80">{status}</div>
       {cams.length > 1 && (
         <select
           aria-label="Camera"
@@ -1685,10 +1744,10 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
 
       {/* Where you are */}
       <div className="mt-2.5 flex items-center gap-2 text-[11px] text-white/70">
-        <span>{finished ? "All done" : `Step ${at + 1} of ${STEPS.length}`}</span>
+        <span>{finished ? "Test finished" : `Step ${at + 1} of ${STEPS.length}`}</span>
         <div className="flex flex-1 gap-1" aria-hidden>
           {STEPS.map((_, i) => (
-            <span key={i} className={"h-1.5 flex-1 rounded-full " + (i < at ? "bg-emerald-400" : i === at ? "bg-cyan-400" : "bg-white/15")} />
+            <span key={i} className={"h-1.5 flex-1 rounded-full " + ((verified & (1 << i)) ? "bg-emerald-400" : i === at ? "bg-cyan-400" : i < at ? "bg-amber-400/55" : "bg-white/15")} />
           ))}
         </div>
       </div>
@@ -1714,7 +1773,7 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
           {at === 2 && (
             <button
               type="button"
-              onClick={() => (live.current.clicked = true)}
+              title="Use a hand pinch; an ordinary mouse click does not count"
               className="mt-2 w-full rounded-xl bg-fuchsia-500 py-3 text-[13px] font-bold text-white shadow-lg hover:bg-fuchsia-400"
             >
               Pinch me
@@ -1727,8 +1786,9 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
           </div>
         </div>
       ) : (
-        <div className="mt-2 rounded-xl bg-emerald-500/15 p-3 text-[12px] leading-relaxed text-emerald-100">
-          <b className="block text-[13px]">All working! 🎉</b>
+        <div role="status" className={"mt-2 rounded-xl p-3 text-[12px] leading-relaxed " + (allDetected ? "bg-emerald-500/15 text-emerald-100" : "bg-amber-500/12 text-amber-100") }>
+          <b className="block text-[13px]">{detected} of {STEPS.length} steps detected</b>
+          <p className="mt-1">{allDetected ? "Gesture detection passed in this guide. Try it in the app to check real actions." : "Not every gesture was detected. Skip doesn't count as a pass. Check the camera and try again."}</p>
           <ul className="mt-1 space-y-0.5">
             <li>✋ Open hand — move the ring</li>
             <li>🤏 Thumb + pointing finger — click (hold to drag)</li>
@@ -1741,7 +1801,7 @@ function AirTour({ video, live, onClose, onCamera }: { video: React.RefObject<HT
           <p className="mt-1.5 text-emerald-100/80">The ring too jumpy or too slow? Settings → Air control → How it follows your hand.</p>
           <div className="mt-2 flex gap-1.5">
             <button type="button" onClick={() => go(0)} className="flex-1 rounded-lg bg-white/10 py-1.5 font-semibold">Do it again</button>
-            <button type="button" onClick={onClose} className="flex-1 rounded-lg bg-emerald-500 py-1.5 font-semibold text-white">Done</button>
+            <button type="button" onClick={onClose} className={"flex-1 rounded-lg py-1.5 font-semibold text-white " + (allDetected ? "bg-emerald-500" : "bg-white/15")}>Done</button>
           </div>
         </div>
       )}

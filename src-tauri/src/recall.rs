@@ -46,6 +46,9 @@ pub fn spawn() {
         let mut last = String::new();
         loop {
             std::thread::sleep(Duration::from_secs(8));
+            // Serialize the sample itself with Forget; a sample captured before
+            // clearing cannot be written back afterward.
+            let _g = LOCK.lock();
             let on = crate::state::try_store().is_some_and(|s| s.settings().recall_enabled);
             if !on {
                 continue;
@@ -60,7 +63,6 @@ pub fn spawn() {
                 continue;
             }
             last = key;
-            let _g = LOCK.lock();
             let mut all = read();
             all.push(Seen { at: now_ms(), app: app.trim_end_matches(".exe").to_string(), title: title.chars().take(200).collect() });
             let keep = now_ms().saturating_sub(KEEP_DAYS * 86_400_000);
@@ -82,9 +84,17 @@ fn private(app: &str, title: &str) -> bool {
         || a.contains("izuki")
 }
 
-pub fn forget() {
+fn forget_path(path: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn forget() -> std::io::Result<()> {
     let _g = LOCK.lock();
-    write(&[]);
+    forget_path(&path())
 }
 
 /// "What was that site…", "what was I doing at 3", "what did I have open
@@ -202,6 +212,28 @@ fn tidy(title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forget_only_recall_file_and_reports_storage_error() {
+        // A unique synthetic directory, never the actual store.
+        let root = std::env::temp_dir().join(format!("izuki-recall-forget-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir(&root).unwrap();
+        let recall = root.join("recall.json");
+        let unrelated = root.join("screentime.json");
+        std::fs::write(&recall, b"[{\"title\":\"Mock title\"}]").unwrap();
+        std::fs::write(&unrelated, b"mock totals").unwrap();
+        forget_path(&recall).unwrap();
+        assert!(!recall.exists());
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"mock totals");
+        forget_path(&recall).unwrap(); // already absent is a success
+        std::fs::create_dir(&recall).unwrap();
+        assert!(forget_path(&recall).is_err(), "storage failure must reach the caller");
+        assert!(recall.is_dir());
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"mock totals");
+        std::fs::remove_dir(&recall).unwrap();
+        std::fs::remove_file(&unrelated).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn answers_from_what_was_on_screen() {

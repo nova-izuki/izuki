@@ -49,17 +49,18 @@ pub fn is_local(base_url: &str) -> bool {
 /// Redirects for clients that can carry keys. A request that started where a
 /// key may not go was keyless (`check_key_route` refused the keyed ones
 /// before sending), so its redirects are followed as usual. Otherwise a
-/// redirect is followed only to where a key may go, and never from a remote
-/// server onto this PC (that client may use a proxy, which would carry the
-/// key off the PC). Stopping fails the request; the key isn't forwarded.
+/// redirect is followed only within the same origin (scheme, host and port):
+/// the transport drops `Authorization` on a cross-origin hop but not custom
+/// key headers such as `x-goog-api-key`, `x-api-key` or `xi-api-key`.
+/// Stopping fails the request; the key isn't forwarded.
 pub fn redirects() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
-        let first = attempt.previous().first().map(|u| u.as_str().to_string());
-        let keyless = first.as_deref().is_some_and(|u| !key_may_go(u));
-        let onto_this_pc = first.as_deref().is_some_and(|u| !is_local(u)) && is_local(attempt.url().as_str());
+        let first = attempt.previous().first().cloned();
+        let keyless = first.as_ref().is_some_and(|u| !key_may_go(u.as_str()));
+        let same_origin = first.as_ref().is_some_and(|u| u.origin() == attempt.url().origin());
         if attempt.previous().len() >= 10 {
             attempt.error("too many redirects")
-        } else if keyless || (key_may_go(attempt.url().as_str()) && !onto_this_pc) {
+        } else if keyless || same_origin {
             attempt.follow()
         } else {
             attempt.stop()

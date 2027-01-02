@@ -34,6 +34,16 @@ pub struct Sub {
     pub p256dh: String,
     /// The phone's auth secret (base64url, 16 bytes).
     pub auth: String,
+    /// Which pairing it belongs to ([`pair_id`] of its pass): a name can be
+    /// reused by a new phone, a pass can't. Empty for ones made before this.
+    #[serde(default)]
+    pub pair: String,
+}
+
+/// A pairing's lasting identity, without keeping the pass itself here.
+pub fn pair_id(token: &str) -> String {
+    let d = ring::digest::digest(&ring::digest::SHA256, token.as_bytes());
+    d.as_ref()[..16].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn dir() -> PathBuf {
@@ -72,16 +82,15 @@ pub fn subs() -> Vec<Sub> {
     std::fs::read_to_string(subs_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save(list: &[Sub]) {
+fn save(list: &[Sub]) -> std::io::Result<()> {
     let path = subs_path();
     let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, serde_json::to_string_pretty(list).unwrap_or_default()).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
-    }
+    std::fs::write(&tmp, serde_json::to_string_pretty(list).unwrap_or_default())?;
+    std::fs::rename(&tmp, &path)
 }
 
 /// A phone switched notifications on (one subscription per phone).
-pub fn subscribe(device: &str, sub: &serde_json::Value) -> Result<()> {
+pub fn subscribe(device: &str, token: &str, sub: &serde_json::Value) -> Result<()> {
     let endpoint = sub["endpoint"].as_str().ok_or_else(|| anyhow!("no push address"))?.to_string();
     if !endpoint.starts_with("https://") {
         return Err(anyhow!("that isn't a push service address"));
@@ -96,23 +105,66 @@ pub fn subscribe(device: &str, sub: &serde_json::Value) -> Result<()> {
     let _g = LOCK.lock();
     let mut list = subs();
     list.retain(|s| s.device != device && s.endpoint != endpoint);
-    list.push(Sub { device: device.to_string(), endpoint, p256dh, auth });
-    save(&list);
-    Ok(())
+    list.push(Sub { device: device.to_string(), endpoint, p256dh, auth, pair: pair_id(token) });
+    save(&list).map_err(|e| anyhow!("couldn't save the phone's notifications ({e})"))
 }
 
 /// A phone switched them off (or was removed).
-pub fn unsubscribe(device: &str) {
+pub fn unsubscribe(device: &str) -> std::io::Result<()> {
     let _g = LOCK.lock();
     let mut list = subs();
+    if !list.iter().any(|s| s.device == device) {
+        return Ok(());
+    }
     list.retain(|s| s.device != device);
-    save(&list);
+    save(&list)
 }
 
-/// Tell one phone (by its paired name), in the background.
-pub fn send_to(device: &str, title: &str, body: &str, tag: &str) {
-    let list: Vec<Sub> = subs().into_iter().filter(|s| s.device == device).collect();
-    send_list(list, title, body, tag);
+/// Tell the one phone paired with this pass, in the background, if it's
+/// still paired and turned notifications on with it. False if nothing went.
+pub fn send_to_pairing(token: &str, title: &str, body: &str, tag: &str) -> bool {
+    // Checked at sending, not when the job began: a pass forgotten or
+    // replaced since gets nothing.
+    if crate::remote::device(Some(token)).is_err() {
+        return false;
+    }
+    let list = of_pairing(subs(), token);
+    let any = !list.is_empty();
+    send_list_as(list, title, body, tag, Some(pair_id(token)));
+    any
+}
+
+/// The pairings linked right now, as [`pair_id`]s (None: settings can't be read).
+fn linked_pairs() -> Option<Vec<String>> {
+    let store = crate::state::try_store()?;
+    Some(store.settings().linked_devices.iter().map(|d| pair_id(&d.token)).collect())
+}
+
+/// Right before a private reply goes to `endpoint`: is that pairing still
+/// linked, and is this still its subscription? Unknown is no.
+fn private_ok(id: &str, linked: Option<&[String]>, current: &[Sub], endpoint: &str) -> bool {
+    linked.is_some_and(|l| l.iter().any(|p| p == id)) && current.iter().any(|s| s.endpoint == endpoint && s.pair == id)
+}
+
+/// Is this pairing subscribed?
+/// This phone gets notifications at all: through its pairing, or an older
+/// subscription made before pairings were recorded (general ones only).
+pub fn notifies(device: &str, token: &str) -> bool {
+    notifies_in(&subs(), device, token)
+}
+
+fn notifies_in(list: &[Sub], device: &str, token: &str) -> bool {
+    let id = pair_id(token);
+    list.iter().any(|s| if s.pair.is_empty() { s.device == device } else { s.pair == id })
+}
+
+fn of_pairing(list: Vec<Sub>, token: &str) -> Vec<Sub> {
+    let id = pair_id(token);
+    list.into_iter().filter(|s| !s.pair.is_empty() && s.pair == id).collect()
+}
+
+fn still_paired(list: Vec<Sub>, paired: &[&str]) -> Vec<Sub> {
+    list.into_iter().filter(|s| paired.contains(&s.device.as_str())).collect()
 }
 
 /// Tell every subscribed phone, in the background. `tag` replaces an older
@@ -122,13 +174,34 @@ pub fn send_all(title: &str, body: &str, tag: &str) {
 }
 
 fn send_list(list: Vec<Sub>, title: &str, body: &str, tag: &str) {
+    send_list_as(list, title, body, tag, None)
+}
+
+/// `private`: the pairing a private reply belongs to. Each send re-checks it
+/// in the worker, just before it goes (a pairing revoked meanwhile gets
+/// nothing; one already handed to the push service can't be recalled).
+fn send_list_as(list: Vec<Sub>, title: &str, body: &str, tag: &str, private: Option<String>) {
+    // Only phones paired right now: a forgotten phone's old subscription is never used.
+    let list = match crate::state::try_store() {
+        Some(store) => still_paired(list, &store.settings().linked_devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>()),
+        None => list,
+    };
     if list.is_empty() {
         return;
     }
-    let payload = json!({ "title": title, "body": body.chars().take(300).collect::<String>(), "tag": tag }).to_string();
+    // A late answer's notice opens that answer in full (call.rs /late), for its pairing only.
+    // `id` (a hash of the pass, never the pass) tells the phone which of its PCs to ask.
+    let open = private.as_ref().filter(|_| tag.starts_with("pc-job-")).map(|id| format!("./#late={tag}.{id}"));
+    let payload = json!({ "title": title, "body": body.chars().take(300).collect::<String>(), "tag": tag, "open": open }).to_string();
     std::thread::spawn(move || {
         let mut gone = Vec::new();
         for s in &list {
+            if let Some(id) = &private {
+                if !private_ok(id, linked_pairs().as_deref(), &subs(), &s.endpoint) {
+                    eprintln!("[push] {}'s pairing changed before sending: not sent", s.device);
+                    continue;
+                }
+            }
             match send(s, payload.as_bytes()) {
                 Ok(()) => {}
                 Err(e) if e.to_string().contains("gone") => gone.push(s.endpoint.clone()),
@@ -139,7 +212,9 @@ fn send_list(list: Vec<Sub>, title: &str, body: &str, tag: &str) {
             let _g = LOCK.lock();
             let mut all = subs();
             all.retain(|s| !gone.contains(&s.endpoint));
-            save(&all);
+            if let Err(e) = save(&all) {
+                eprintln!("[push] couldn't drop the phones the push service no longer knows: {e}");
+            }
             eprintln!("[push] dropped {} phone(s) the push service no longer knows", gone.len());
         }
     });
@@ -245,6 +320,62 @@ fn keys(ecdh: &[u8], ua_public: &[u8], as_public: &[u8], auth: &[u8], salt: &[u8
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_push_for_one_phone_skips_the_other() {
+        let sub = |device: &str, pass: &str, endpoint: &str| Sub { device: device.into(), endpoint: endpoint.into(), p256dh: String::new(), auth: String::new(), pair: pair_id(pass) };
+        let got = of_pairing(vec![sub("Ada's phone", "pass-a-0000000000000000", "https://push/a"), sub("Kid's tablet", "pass-b-0000000000000000", "https://push/b")], "pass-a-0000000000000000");
+        assert_eq!(got.iter().map(|s| s.endpoint.as_str()).collect::<Vec<_>>(), ["https://push/a"]);
+    }
+
+    /// Queued for the old phone, then it was unlinked (or its subscription
+    /// dropped) before the worker sent it: nothing goes.
+    #[test]
+    fn a_private_reply_is_rechecked_just_before_it_is_sent() {
+        let id = pair_id("old-iphone-pass-0000000000");
+        let sub = Sub { device: "iPhone".into(), endpoint: "https://push/old".into(), p256dh: String::new(), auth: String::new(), pair: id.clone() };
+        let linked = vec![id.clone()];
+        assert!(private_ok(&id, Some(&linked), &[sub.clone()], "https://push/old"), "still linked and subscribed");
+        assert!(!private_ok(&id, Some(&[]), &[sub.clone()], "https://push/old"), "unlinked after queuing");
+        assert!(!private_ok(&id, Some(&linked), &[], "https://push/old"), "subscription dropped after queuing");
+        assert!(!private_ok(&id, None, &[sub.clone()], "https://push/old"), "settings unreadable: fail closed");
+        let other = Sub { pair: pair_id("new-iphone-pass-1111111111"), ..sub };
+        assert!(!private_ok(&id, Some(&linked), &[other], "https://push/old"), "that endpoint now belongs to another pairing");
+    }
+
+    /// A job asked by the old "iPhone"; mid-job a new phone pairs as "iPhone"
+    /// and turns notifications on. The old phone's reply never reaches it.
+    #[test]
+    fn a_new_phone_with_an_old_name_never_gets_the_old_ones_reply() {
+        let (old, new) = ("old-iphone-pass-0000000000", "new-iphone-pass-1111111111");
+        let subs = vec![Sub { device: "iPhone".into(), endpoint: "https://push/new".into(), p256dh: String::new(), auth: String::new(), pair: pair_id(new) }];
+        assert!(of_pairing(subs.clone(), old).is_empty(), "same name, other pairing");
+        assert_eq!(of_pairing(subs, new).len(), 1);
+        let legacy = Sub { device: "iPhone".into(), endpoint: "https://push/x".into(), p256dh: String::new(), auth: String::new(), pair: String::new() };
+        assert!(of_pairing(vec![legacy], old).is_empty(), "no pairing recorded: never a private reply");
+        assert_ne!(pair_id(old), pair_id(new));
+        assert_eq!(pair_id(old).len(), 32);
+    }
+
+    /// An older subscription (no pairing recorded) still shows as on, so
+    /// the phone offers "turn off"; it never gets a private reply.
+    #[test]
+    fn an_older_subscription_still_shows_as_on() {
+        let legacy = Sub { device: "iPhone".into(), endpoint: "https://push/x".into(), p256dh: String::new(), auth: String::new(), pair: String::new() };
+        assert!(notifies_in(&[legacy.clone()], "iPhone", "any-pass-000000000000"));
+        assert!(!notifies_in(&[legacy.clone()], "Pixel", "any-pass-000000000000"), "another phone's");
+        assert!(of_pairing(vec![legacy], "any-pass-000000000000").is_empty(), "general only");
+        let paired = Sub { device: "iPhone".into(), endpoint: "https://push/y".into(), p256dh: String::new(), auth: String::new(), pair: pair_id("new-pass-1111111111111") };
+        assert!(notifies_in(&[paired.clone()], "iPhone", "new-pass-1111111111111"));
+        assert!(!notifies_in(&[paired], "iPhone", "old-pass-0000000000000"), "same name, other pairing");
+    }
+
+    #[test]
+    fn a_forgotten_phone_gets_no_more_pushes() {
+        let sub = |device: &str, endpoint: &str| Sub { device: device.into(), endpoint: endpoint.into(), p256dh: String::new(), auth: String::new(), pair: String::new() };
+        let got = still_paired(vec![sub("iPhone", "https://push/old"), sub("Pixel", "https://push/p")], &["Pixel"]);
+        assert_eq!(got.iter().map(|s| s.endpoint.as_str()).collect::<Vec<_>>(), ["https://push/p"]);
+    }
+
     /// The phone's side (RFC 8291 §3.4): decrypt what `encrypt` made.
     fn decrypt(ua_private: ring::agreement::EphemeralPrivateKey, ua_public: &[u8], auth: &[u8], body: &[u8]) -> Vec<u8> {
         use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_128_GCM};
@@ -293,7 +424,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_subscriptions() {
-        assert!(subscribe("t", &json!({ "endpoint": "http://insecure/x", "keys": { "p256dh": "a", "auth": "b" } })).is_err());
-        assert!(subscribe("t", &json!({ "endpoint": "https://push/x", "keys": { "p256dh": "short", "auth": "b" } })).is_err());
+        assert!(subscribe("t", "pass", &json!({ "endpoint": "http://insecure/x", "keys": { "p256dh": "a", "auth": "b" } })).is_err());
+        assert!(subscribe("t", "pass", &json!({ "endpoint": "https://push/x", "keys": { "p256dh": "short", "auth": "b" } })).is_err());
     }
 }

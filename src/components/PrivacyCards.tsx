@@ -5,6 +5,7 @@ import { jumpTo } from "./JumpBar";
 import { ForgetRecallButton } from "./ForgetRecallButton";
 import { Badge, Section, Toggle, cx } from "./ui";
 import type { Settings } from "../lib/types";
+import { airPowerMessage, turnAirOff, turnAirOn, useAirPower } from "../lib/airPower";
 
 /** Jump to a card elsewhere in the app (switching tab first when needed). */
 function useGoTo() {
@@ -24,6 +25,7 @@ type AccessRow = {
   /** A switch for it… */
   on?: boolean;
   set?: (v: boolean) => void;
+  disabled?: boolean;
   /** …or a state to read, and where to change it. */
   status?: ReactNode;
   manage?: { id: string; tab?: TabId };
@@ -57,6 +59,8 @@ function savedKeys(s: Settings): string[] {
 export function AccessCard() {
   const settings = useIzuki((s) => s.settings);
   const patch = useIzuki((s) => s.patchSettings);
+  const power = useAirPower();
+  const commitAir = async (enabled: boolean) => { patch({ air_enabled: enabled }); await useIzuki.getState().flushSettings(); };
   const goTo = useGoTo();
   const [accounts, setAccounts] = useState<AccountHealth | null>(null);
   const [ext, setExt] = useState<{ connected: boolean } | null>(null);
@@ -81,14 +85,14 @@ export function AccessCard() {
         { icon: "☁️", label: "Sharper hearing", detail: "Sends what you say to Google Gemini or Groq to turn it into text. Off: understood on this PC only.", on: settings.cloud_ears, set: (v) => patch({ cloud_ears: v }) },
         { icon: "🖥️", label: "Your screen", detail: "A picture of your screen goes to the AI you chose, only when you ask Izuki to look or do something on it.", status: <Badge tone="good">Only when you ask</Badge>, manage: { id: "settings-brain" } },
         { icon: "🕘", label: "Recall", detail: "Notes the titles of windows you had open, on this PC for a week, so “what was that site this morning?” works. Never private or sign-in windows.", on: settings.recall_enabled, set: (v) => patch({ recall_enabled: v }),
-          extra: settings.recall_enabled ? (
+          extra: (
             <ForgetRecallButton
               label="Forget what Recall noted"
               className="izk-no-drag mt-1 block text-[10.5px] font-medium text-izk-teal hover:underline disabled:opacity-50"
             />
-          ) : undefined },
+          ) },
         { icon: "⏱️", label: "Screen time", detail: "Counts minutes per app and big site (names only, this PC, two weeks).", on: settings.screen_time_enabled, set: (v) => patch({ screen_time_enabled: v }) },
-        { icon: "📷", label: "Camera (Hand and Eye control)", detail: "Your camera, on this PC only, while Hand or Eye control is on. No picture is saved or sent.", on: settings.air_enabled, set: (v) => (v ? void api.airArm().catch(() => undefined).finally(() => patch({ air_enabled: true })) : patch({ air_enabled: false })), manage: { id: "settings-air" } },
+        { icon: "📷", label: "Camera (Hand and Eye control)", detail: "Your camera, on this PC only, while Hand or Eye control is on. No picture is saved or sent.", on: settings.air_enabled && power !== "arming", disabled: power === "stopping" || power === "stop-error", set: (v) => { if (power === "arming" || !v) void turnAirOff(commitAir); else void turnAirOn(commitAir); }, manage: { id: "settings-air" }, extra: power !== "idle" ? <span role="status" className="mt-1 block text-[10.5px] text-izk-muted">{airPowerMessage(power)} {power === "arming" || power === "stop-error" ? <button type="button" onClick={() => void turnAirOff(commitAir)} className="underline text-rose-300">{power === "arming" ? "Cancel start" : "Stop again"}</button> : null}</span> : undefined },
       ],
     },
     {
@@ -151,7 +155,7 @@ export function AccessCard() {
                     )}
                     {r.extra}
                   </span>
-                  <span className="shrink-0 pt-0.5">{r.set ? <Toggle checked={!!r.on} onChange={r.set} label={r.label} /> : r.status}</span>
+                  <span className="shrink-0 pt-0.5">{r.set ? <Toggle checked={!!r.on} onChange={r.set} label={r.label} disabled={r.disabled} /> : r.status}</span>
                 </li>
               ))}
             </ul>

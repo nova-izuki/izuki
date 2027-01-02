@@ -83,6 +83,37 @@ const shot = async (name) => {
     await pause(600);
     await shot('settings-top-before.png');
 
+    // Search is one route, not two conflicting navigation panels. The old
+    // full rail stayed visible over filtered-out cards and suggested a dead mate.
+    const typeSearch = async (value) => {
+      const input = `document.querySelector('input[aria-label="Search settings"]')`;
+      await evaluate(`(() => { const e=${input}; e.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)}); e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+      await pause(200);
+    };
+    const initialChips = await evaluate(`document.querySelectorAll('.izk-jump-chip').length`);
+    assert.equal(initialChips,32,'Full rail enumerates the real shared section registry');
+    const missingAnchors = await evaluate(`[...document.querySelectorAll('[data-jump]')].map(b=>b.dataset.jump).filter(id=>!id.startsWith('style-')&&!document.getElementById(id))`);
+    assert.deepEqual(missingAnchors,[],'Every on-page jump has a real destination');
+    await typeSearch('boost');
+    assert.equal(await evaluate(`document.querySelector('.izk-jumpbar')?.getClientRects().length || 0`),0,'Search must not leave full navigation to hidden sections');
+    assert.equal(await evaluate(`document.querySelector('#settings-boost').getClientRects().length > 0`),true,'Keyword search shows its actual PC Care section');
+    await typeSearch('desktop mate');
+    assert(!await evaluate(`[...document.querySelectorAll('[data-settings-result]')].some(b=>b.dataset.settingsResult==='settings-mate')`),'No dead Desktop mate result');
+    await typeSearch('browser extension');
+    const destination = await evaluate(`[...document.querySelectorAll('[data-settings-result]')].find(b=>b.dataset.settingsResult==='settings-extension')?.dataset.settingsResult`);
+    assert.equal(destination,'settings-extension','Browser result targets the actual card');
+    await evaluate(`document.querySelector('[data-settings-result="settings-extension"]').click()`);
+    await pause(400);
+    assert.equal(await evaluate(`document.querySelector('input[aria-label="Search settings"]').value`),'','Picking a result clears search');
+    assert.equal(await evaluate(`document.activeElement.closest('#settings-extension')?.id`),'settings-extension','Keyboard focus lands on selected section');
+    await typeSearch('privacy');
+    await evaluate(`document.querySelector('[data-izk-clear-search]').click()`);
+    await pause(120);
+    assert.equal(await evaluate(`document.activeElement.getAttribute('aria-label')`),'Search settings','Clear restores input focus');
+    assert(await evaluate(`document.querySelectorAll('.izk-jump-chip').length >= ${initialChips}`),'Full navigation returns after clearing');
+    await evaluate(`document.querySelector('#settings-main').scrollTo({top:0,behavior:'instant'})`);
+    await pause(150);
+
     const atRest = await evaluate(`(() => {
       const main = document.querySelector('#settings-main').getBoundingClientRect();
       const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
@@ -133,14 +164,18 @@ const shot = async (name) => {
     assert(stuck.barTop >= stuck.mainTop - 0.5, `the stuck bar is clipped at the top: ${JSON.stringify(stuck)}`);
     assert(stuck.barBottom <= stuck.mainTop + 120, `the stuck bar is too tall: ${JSON.stringify(stuck)}`);
 
-    // All 20 opens the bar into wrapped rows so no section needs sideways scrolling.
+    // All registered sections open the bar into wrapped rows so no section needs sideways scrolling.
     const toggle = await evaluate(`(() => { const b = document.querySelector('.izk-jump-toggle'); if (!b) return null; const r = b.getBoundingClientRect(); return { expanded: b.getAttribute('aria-expanded'), text: b.textContent.replace(/\\s+/g, ' ').trim(), inside: r.left >= -0.5 && r.right <= innerWidth + 0.5 }; })()`);
     assert(toggle, 'the overflowing Settings bar shows an expand key');
     assert.equal(toggle.expanded, 'false', 'the Settings bar starts folded');
-    assert.match(toggle.text, /All 20/, 'the expand key says All 20');
+    assert.match(toggle.text, /All 32/, 'the expand key counts all 32 sections');
     assert(toggle.inside, `the expand key stays inside the window: ${JSON.stringify(toggle)}`);
+    const beforeExpandScroll = await evaluate("document.querySelector('#settings-main').scrollTop");
     await evaluate(`document.querySelector('.izk-jump-toggle').click()`);
     await pause(600);
+    const afterExpandScroll = await evaluate("document.querySelector('#settings-main').scrollTop");
+    assert(Math.abs(afterExpandScroll - beforeExpandScroll) < 10,
+      `expanding the rail must not scroll the page: ${beforeExpandScroll} -> ${afterExpandScroll}`);
     const opened = await evaluate(`(() => {
       const rail = document.querySelector('.izk-jumpbar-rail');
       const rr = rail.getBoundingClientRect();
@@ -148,7 +183,9 @@ const shot = async (name) => {
       const tr = document.querySelector('.izk-jump-toggle').getBoundingClientRect();
       return {
         rows: new Set(rects.map((r) => Math.round(r.top))).size,
-        allInside: rects.every((r) => r.left >= rr.left - 1 && r.right <= rr.right + 1 && r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5),
+        // Sideways, every chip fits; downwards, inside the open rows or, once they're
+        // capped on a narrow window, reached by scrolling those rows (never sideways).
+        allInside: rects.every((r) => r.left >= rr.left - 1 && r.right <= rr.right + 1 && r.left >= -0.5 && r.right <= innerWidth + 0.5 && ((r.top >= rr.top - 1 && r.bottom <= rr.bottom + 1) || (/auto|scroll/.test(getComputedStyle(rail).overflowY) && r.bottom - rr.top + rail.scrollTop <= rail.scrollHeight + 1))),
         arrows: document.querySelectorAll('.izk-jump-arrow').length,
         scrollW: rail.scrollWidth, clientW: rail.clientWidth,
         overflow: getComputedStyle(rail).overflowX,
@@ -192,6 +229,29 @@ const shot = async (name) => {
 
     // 1) Scroll the page under the open bar.
     await reopen();
+    // The open rows never cover most of Settings, and every section can still be reached.
+    const open = await evaluate(`(() => { const b = document.querySelector('.izk-jumpbar').getBoundingClientRect(); const r = document.querySelector('.izk-jumpbar-rail'); return { height: b.height, inner: innerHeight, reachable: r.scrollHeight <= r.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(r).overflowY) }; })()`);
+    assert.ok(open.height <= open.inner * 0.5, `the open Settings bar leaves most of the window visible: ${JSON.stringify(open)}`);
+    assert.ok(open.reachable, 'every section in the open bar can be reached');
+    // Scrolling inside the capped open rows must not chain to the page and fold the bar.
+    const railWheel = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + Math.min(40, b.height / 2), max: r.scrollHeight - r.clientHeight, page: document.querySelector('#settings-main').scrollTop }; })()`);
+    if (railWheel.max > 0) {
+      // Like a person: point at the rows and let the open layout reach a frame
+      // before wheeling (a busy CI runner flaked when wheeling straight away).
+      await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: railWheel.x, y: railWheel.y });
+      await evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+      for (let i = 0; i < 6; i++) await call('Input.dispatchMouseEvent', { type: 'mouseWheel', x: railWheel.x, y: railWheel.y, deltaX: 0, deltaY: 300 });
+      let railTop = 0;
+      for (let i = 0; i < 60 && !railTop; i++) {
+        await pause(50);
+        railTop = await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollTop`);
+      }
+      const afterWheel = await evaluate(`(() => { const r = document.querySelector('.izk-jumpbar-rail'); const b = document.querySelector('.izk-jumpbar'); const m = document.querySelector('#settings-main'); return { top: r.scrollTop, max: r.scrollHeight - r.clientHeight, expanded: b.dataset.expanded === 'true', page: m.scrollTop }; })()`);
+      assert.ok(afterWheel.top > 0 && afterWheel.top <= afterWheel.max, `the capped open rows scroll inside on wheel: ${JSON.stringify({ railWheel, afterWheel })}`);
+      assert.equal(afterWheel.expanded, true, 'wheel scrolling the open rows does not fold the bar');
+      assert.equal(afterWheel.page, railWheel.page, 'wheel over the open rows does not scroll the page under it');
+      await evaluate(`document.querySelector('.izk-jumpbar-rail').scrollTo({ top: 0, behavior: 'instant' })`);
+    }
     await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 0, behavior: 'instant' })`);
     await pause(450);
     let auto = await foldedState();
@@ -202,7 +262,24 @@ const shot = async (name) => {
     // 2) Click a real section control below the bar: it must act, and the bar
     // folds on that same click (not on the press, which would move the page
     // away under the pointer).
-    await evaluate(`document.querySelector('#settings-main').scrollTo({ top: 300, behavior: 'instant' })`);
+    // Pick a real control below the rail before expanding; the previous fixed
+    // scroll offset happened to rely on the browser shifting the page on open.
+    const positioned = await evaluate(`(() => {
+      const main = document.querySelector('#settings-main');
+      const bar = document.querySelector('.izk-jumpbar').getBoundingClientRect();
+      const y = main.getBoundingClientRect().top + bar.height + 30;
+      const control = [...main.querySelectorAll('button[aria-expanded]')].find(x => {
+        const r = x.getBoundingClientRect();
+        const target = main.scrollTop + r.top - y;
+        return !x.closest('.izk-jumpbar') && !x.disabled && x.getClientRects().length &&
+          r.left > 40 && r.right < innerWidth - 40 && r.height <= 40 &&
+          target > 100 && target <= main.scrollHeight - main.clientHeight;
+      });
+      if (!control) return false;
+      main.scrollTo({top: main.scrollTop + control.getBoundingClientRect().top - y, behavior:'instant'});
+      return true;
+    })()`);
+    assert(positioned, 'a real control can be positioned below the expanded rail');
     await pause(350);
     await reopen();
     const control = await evaluate(`(() => {
@@ -218,6 +295,9 @@ const shot = async (name) => {
     })()`);
     assert.ok(control && control.x > 0 && control.y > 0, 'the fixture shows a section control below the open bar');
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: control.x, y: control.y, button: 'left', buttons: 1, clickCount: 1 });
+    await pause(180);
+    assert.equal((await foldedState()).expanded, 'true', 'focus transfer during the outside press cannot move the click target before release');
+    assert.equal(await evaluate('window.__autoFoldEl?.getAttribute("aria-expanded")'), await evaluate('window.__autoFoldBefore'), 'the outside control has not acted before release');
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: control.x, y: control.y, button: 'left', buttons: 0, clickCount: 1 });
     await pause(450);
     auto = await foldedState();

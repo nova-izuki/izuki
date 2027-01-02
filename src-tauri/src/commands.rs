@@ -1313,15 +1313,55 @@ pub fn panic_stop(app: AppHandle) {
 // Providers, clipboard, prediction
 // ---------------------------------------------------------------------------
 
+#[derive(serde::Serialize)]
+pub struct ProviderProbeConfig {
+    config: crate::settings::ProviderConfig,
+    revision: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct ProviderProbeResult {
+    revision: String,
+    response: String,
+}
+
+#[tauri::command]
+pub fn get_provider_probe_config(id: String) -> R<ProviderProbeConfig> {
+    let pid = ProviderId::parse(&id).ok_or_else(|| format!("unknown provider: {id}"))?;
+    let (config, revision) = state::store().provider_probe_config(pid).ok_or_else(|| format!("{id} is not configured"))?;
+    Ok(ProviderProbeConfig { config, revision })
+}
+
 #[tauri::command]
 pub async fn probe_provider(id: String) -> R<String> {
-    let settings = state::store().settings();
+    run_provider_probe(id, None).await.map(|result| result.response)
+}
+
+#[tauri::command]
+pub async fn probe_provider_at_revision(id: String, expected_revision: String) -> R<ProviderProbeResult> {
+    run_provider_probe(id, Some(expected_revision)).await
+}
+
+async fn run_provider_probe(id: String, expected: Option<String>) -> R<ProviderProbeResult> {
     let pid = ProviderId::parse(&id).ok_or_else(|| format!("unknown provider: {id}"))?;
-    let cfg = settings
-        .provider(pid)
-        .cloned()
-        .ok_or_else(|| format!("{id} is not configured"))?;
-    blocking(move || vision::probe(&cfg).map_err(err)).await?
+    let store = state::store();
+    let snapshot = match expected.as_deref() {
+        Some(revision) => store.provider_probe_snapshot_at(pid, Some(revision))
+            .ok_or_else(|| "AI connection changed before admission. Try again.".to_string())?,
+        None => store.provider_probe_snapshot(pid).ok_or_else(|| format!("{id} is not configured"))?,
+    };
+    let worker_store = store.clone();
+    let (snapshot, result) = blocking(move || {
+        let result = worker_store.checked_provider_probe(&snapshot, vision::probe).map_err(err);
+        (snapshot, result)
+    }).await?;
+    // The completed result may wait to be delivered back to this async
+    // command. Reject a change at that boundary as well.
+    if !store.probe_snapshot_current(&snapshot) {
+        return Err("AI connection changed before returning its check. Try again.".into());
+    }
+    let revision = store.probe_snapshot_revision(&snapshot);
+    result.map(|response| ProviderProbeResult { revision, response })
 }
 
 /// Search the person's own key for the free models that fit Izuki: each
@@ -2113,8 +2153,8 @@ pub fn copy_again(index: usize) -> bool {
 
 /// Forget everything Recall noted.
 #[tauri::command]
-pub fn recall_forget() {
-    crate::recall::forget();
+pub fn recall_forget() -> R<()> {
+    crate::recall::forget().map_err(err)
 }
 
 /// The status screen's live numbers (CPU, memory, space, battery, online).
@@ -2165,6 +2205,10 @@ pub fn link_forget(name: String) {
     s.linked_devices.retain(|d| d.name != name);
     store.set_settings(s);
     crate::state::settings_changed_elsewhere();
+    // Forgotten first: what's left is never sent to (it must belong to a linked device).
+    if let Err(e) = crate::webpush::unsubscribe(&name) {
+        eprintln!("[link] couldn't clear \"{name}\" notifications: {e}");
+    }
 }
 
 /// "Open Netflix on the TV" and friends. What to say back.

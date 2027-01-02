@@ -128,7 +128,9 @@ fn google_via_gemini(q: &str) -> Result<Vec<Hit>> {
         if let Some(config) = crate::vision::gemini_no_think(&model).thinking_config() {
             body["generationConfig"]["thinkingConfig"] = config;
         }
-        let res = client()?.post(format!("{base}/v1beta/models/{model}:generateContent")).header("x-goog-api-key", cfg.api_key.trim()).json(&body).send()?;
+        // The key header never follows a redirect to another origin.
+        let keyed = reqwest::blocking::Client::builder().user_agent(UA).redirect(crate::transport::redirects()).timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)).build()?;
+        let res = keyed.post(format!("{base}/v1beta/models/{model}:generateContent")).header("x-goog-api-key", cfg.api_key.trim()).json(&body).send()?;
         let status = res.status();
         if !status.is_success() {
             let why: String = res.text().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1400).collect();

@@ -329,3 +329,15 @@ fn live_own_project_questions_are_not_web_searches() {
     }
     }
 }
+
+/// The screen agent never asks Meta's closed API for a plan (watchers and
+/// yes/no checks go through the same ask): refused before anything is sent.
+#[test]
+fn the_closed_meta_api_is_never_asked_for_a_plan() {
+    let srv = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = srv.server_addr().to_ip().unwrap().port();
+    let c = cfg(ProviderId::Meta, format!("http://127.0.0.1:{port}/v1"), "Llama-4-Maverick", "LLM|fake");
+    let said = vision::ask(&c, &request()).err().map(|e| e.to_string());
+    assert_eq!(said.as_deref(), Some(crate::settings::META_GONE));
+    assert!(srv.recv_timeout(std::time::Duration::from_millis(300)).unwrap().is_none(), "nothing reached the server");
+}

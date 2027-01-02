@@ -78,6 +78,7 @@ let answer = { text: "" };
 const saids = [];
 const asked = [];
 const askPc = async (t) => { asked.push(t); return answer; };
+const pc = "http://pc.test/", pcKey = (link) => link, pcPass = () => "pass";
 const canvas = [];
 const bubble = (who, text, opts) => { canvas.push({ who, text, opts }); return {}; };
 const out = { remove() { this.removed = true; } };

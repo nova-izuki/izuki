@@ -23,6 +23,9 @@ export function CollapsibleSections({ children }: { children: ReactNode }) {
   );
 }
 
+/** Current query for a navigation rail inside a scoped settings page. */
+export function useSectionSearch() { return useContext(SectionContext)?.search ?? ""; }
+
 export function SectionControls() {
   const scope = useContext(SectionContext);
   if (!scope) return null;
@@ -133,43 +136,49 @@ export function Section({
 export function SettingsSearch({
   placeholder = "Search settings…",
   suggest,
+  matchAnchors,
   onPick,
 }: {
   placeholder?: string;
   /** Extra matches by keyword ("boost" → PC Care), shown as jump buttons. */
   suggest?: (q: string) => { label: string; id: string }[];
+  matchAnchors?: (q: string) => string[];
   onPick?: (id: string) => void;
 }) {
   const scope = useContext(SectionContext);
   const [localQuery, setLocalQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const q = scope?.search ?? localQuery;
   const setQ = scope?.setSearch ?? setLocalQuery;
   useEffect(() => {
     const want = q.trim().toLowerCase();
     const root = scope?.root.current ?? document;
     const sections = Array.from(root.querySelectorAll<HTMLElement>("[data-izk-section]"));
+    const anchors = (matchAnchors?.(q) ?? []).map(id => root.querySelector<HTMLElement>(`#${CSS.escape(id)}`)).filter((el): el is HTMLElement => !!el);
     for (const el of sections) {
-      const hit = !want || (el.textContent ?? "").toLowerCase().includes(want) || (el.dataset.izkGroup ?? "").toLowerCase().includes(want);
+      const hit = !want || (el.textContent ?? "").toLowerCase().includes(want) || (el.dataset.izkGroup ?? "").toLowerCase().includes(want) || anchors.some(anchor => el === anchor || el.contains(anchor) || anchor.contains(el));
       el.style.display = hit ? "" : "none";
     }
     return () => {
       for (const el of sections) el.style.display = "";
     };
-  }, [q]);
+  }, [q, matchAnchors]);
   const picks = q.trim() && suggest ? suggest(q) : [];
   return (
     <div>
       <div className="izk-card izk-grain flex items-center gap-2 px-3 py-2">
         <span aria-hidden className="text-[12px] text-izk-muted">🔍</span>
         <input
+          ref={input}
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); } }}
           placeholder={placeholder}
           aria-label="Search settings"
           className="izk-no-drag min-w-0 flex-1 bg-transparent text-[12.5px] text-izk-ink outline-none placeholder:text-izk-muted"
         />
         {q && (
-          <button type="button" onClick={() => setQ("")} data-izk-clear-search="" aria-label="Clear the search" className="izk-pill px-2 py-0.5 text-[11px]">
+          <button type="button" onClick={() => { setQ(""); input.current?.focus(); }} data-izk-clear-search="" aria-label="Clear the search" className="izk-pill px-2 py-0.5 text-[11px]">
             Clear
           </button>
         )}
@@ -178,6 +187,7 @@ export function SettingsSearch({
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {picks.map(({ label, id }) => (
             <button
+              data-settings-result={id}
               key={`${id}:${label}`}
               type="button"
               className="izk-pill izk-no-drag px-2 py-1 text-[10.5px]"
